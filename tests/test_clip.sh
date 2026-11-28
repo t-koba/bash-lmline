@@ -4415,11 +4415,10 @@ same_prefix_second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_
 ok "pasted realm shield with current prefix"
 
 # A realm control on the same line never shields a later Authorization
-# credential. Each "?Authorization" is redacted per occurrence, so the
-# second credential is masked even when the line also holds realm="...".
-# The triple-equals form is the reported leak; the quadruple-equals form
-# covers a separator variant. Both fail on the line-wide guard and pass
-# with per-occurrence handling.
+# credential. The realm value is shielded only at its own match, so the
+# unchanged redaction rules still mask the second credential on the line.
+# The triple-equals, quadruple-equals and quoted-scheme forms cover the
+# reported leaks; all three fail on a line-wide guard or a partial rewrite.
 expect_exact 'realm control with triple-equals credential' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization===SYNTHSECRETAAA==; echo END' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
@@ -4429,6 +4428,12 @@ expect_masked 'realm control triple-equals masked' \
 expect_exact 'realm control with quadruple-equals credential' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization====SYNTHSECRETBBB==; echo END' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
+expect_exact 'realm control with quoted scheme credential' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Basic="dXNlcjpwYXNz=="; echo KEEP' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Basic="***REDACTED***"; echo KEEP'
+expect_masked 'realm control quoted scheme masked' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Basic="dXNlcjpwYXNz=="; echo KEEP' \
+  dXNlcjpwYXNz== 'echo KEEP'
 
 # The shield nonce must be unique per clip call even in zsh command substitution.
 if command -v zsh >/dev/null 2>&1; then
