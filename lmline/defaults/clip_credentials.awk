@@ -78,25 +78,41 @@
     # A command phrase that appears before the active rule spent a credential
     # is an operand, not a nested command. Join it in a bounded union that
     # holds the active flags plus the candidate credential flags and both
-    # positional key sets until a shell separator. Further boundaries stay
-    # suppressed while the union is active, so no tail search is needed.
+    # positional key sets until a shell separator. Each later distinct policy
+    # command merges into the same union; a rule already merged is skipped so
+    # the union stays bounded by the policy size and the scan stays linear.
     function build_union(active, cand,    j) {
       union_idx = rule_count + 1
+      for (j = 1; j <= rule_count; j++) delete union_seen[union_idx SUBSEP j]
       cred_n[union_idx] = 0
       for (j = 1; j <= cred_n[active]; j++) {
         cred_n[union_idx]++
         cred_f[union_idx, cred_n[union_idx]] = cred_f[active, j]
-      }
-      for (j = 1; j <= cred_n[cand]; j++) {
-        cred_n[union_idx]++
-        cred_f[union_idx, cred_n[union_idx]] = cred_f[cand, j]
       }
       keep_n[union_idx] = 0
       for (j = 1; j <= keep_n[active]; j++) {
         keep_n[union_idx]++
         keep_f[union_idx, keep_n[union_idx]] = keep_f[active, j]
       }
-      rule_pos[union_idx] = rule_pos[active] substr(rule_pos[cand], 2)
+      rule_pos[union_idx] = rule_pos[active]
+      union_seen[union_idx SUBSEP active] = 1
+      if (cand != active) {
+        extend_union(cand)
+        union_seen[union_idx SUBSEP cand] = 1
+      }
+    }
+    # Merge one more distinct policy command into the active union. The
+    # caller checks union_seen first so each rule is added at most once.
+    function extend_union(cand,    j) {
+      for (j = 1; j <= cred_n[cand]; j++) {
+        cred_n[union_idx]++
+        cred_f[union_idx, cred_n[union_idx]] = cred_f[cand, j]
+      }
+      for (j = 1; j <= keep_n[cand]; j++) {
+        keep_n[union_idx]++
+        keep_f[union_idx, keep_n[union_idx]] = keep_f[cand, j]
+      }
+      rule_pos[union_idx] = rule_pos[union_idx] substr(rule_pos[cand], 2)
     }
     function match_long(name,    j, f, best) {
       matched_flag = ""; matched_kind = ""; best = 0
@@ -158,7 +174,7 @@
         value_end = j
       }
     }
-    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k) {
+    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k, skey, qfound) {
       scan_s = s; scan_n = length(s)
       out = ""; i = start; scan_end = scan_n + 1
       scan_saw_cred = 0
@@ -168,14 +184,22 @@
       while (i <= scan_n) {
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/) { out = out c; i++; continue }
-        if (!union_active && i > start && command_at(i) > 0) {
+        if (i > start && command_at(i) > 0) {
           cand = cmd_rule
-          if (scan_saw_cred) {
-            scan_end = i; return out
+          if (!union_active) {
+            if (scan_saw_cred) {
+              scan_end = i; return out
+            }
+            build_union(orig_rule, cand)
+            union_active = 1
+            cur_rule = union_idx
+          } else {
+            skey = union_idx SUBSEP cand
+            if (!union_seen[skey]) {
+              extend_union(cand)
+              union_seen[skey] = 1
+            }
           }
-          build_union(orig_rule, cand)
-          union_active = 1
-          cur_rule = union_idx
         }
         if (is_sep(c)) { out = out c; scan_end = i + 1; return out }
         # The closing quote of a split quoted word is a single delimiter;
@@ -190,10 +214,12 @@
         # Before any credential is spent the candidate is an operand: emit
         # only the prefix, join the union and keep scanning inside the
         # quoted word so its credential flags are redacted under the union.
-        if (!union_active) {
-          for (j = i + 1; j < k; j++) {
-            if (command_at(j) > 0) {
-              cand = cmd_rule
+        # Later quoted candidates merge into the same union the same way.
+        qfound = 0
+        for (j = i + 1; j < k; j++) {
+          if (command_at(j) > 0) {
+            cand = cmd_rule
+            if (!union_active) {
               if (scan_saw_cred) {
                 out = out substr(s, i, j - i); scan_end = j; return out
               }
@@ -203,11 +229,23 @@
               cur_rule = union_idx
               split_k = k
               i = j
+              qfound = 1
+              break
+            } else {
+              skey = union_idx SUBSEP cand
+              if (!union_seen[skey]) {
+                extend_union(cand)
+                union_seen[skey] = 1
+              }
+              out = out substr(s, i, j - i)
+              if (split_k == 0) split_k = k
+              i = j
+              qfound = 1
               break
             }
           }
-          if (union_active) continue
         }
+        if (qfound) continue
         if (w == "--help" || w == "--version") { out = out w; i = k; continue }
         # Bare operands (a registry, a key name, a filename) are copied, not
         # treated as the end of the command. Later arguments still get scanned.

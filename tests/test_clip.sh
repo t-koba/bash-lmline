@@ -2721,6 +2721,40 @@ review_chain="docker login -p ${chain_outer_one} redis-cli -a ${chain_inner_two}
 expect_exact 'nested credential between outer credentials masks all' \
   "$review_chain" \
   "docker login -p ***REDACTED*** redis-cli -a ***REDACTED*** docker login -p ***REDACTED***; echo KEEPCHAIN1"
+# A third distinct operand command merges into the same union so its
+# credential stays masked. Secrets are assembled from parts so no
+# contiguous literal enters the tree.
+reg_head='REGRESSION'
+reg_tail='SECRET'
+reg_secret="${reg_head}${reg_tail}"
+seq456_docker_aws_openssl="docker login aws configure set openssl enc -k ${reg_secret}; echo KEEPREG"
+expect_exact 'operand union masks third command credential' \
+  "$seq456_docker_aws_openssl" \
+  "docker login aws configure set openssl enc -k ***REDACTED***; echo KEEPREG"
+tailk_openssl_head='OPENSSL'
+tailk_docker_head='DOCKER'
+tailk_mid='SECRET'
+tailk_openssl="${tailk_openssl_head}${tailk_mid}"
+tailk_docker="${tailk_docker_head}${tailk_mid}"
+seq456_three_union="docker login redis-cli openssl enc -k ${tailk_openssl} -p ${tailk_docker}; echo KEEPTAILK"
+expect_exact 'operand union masks openssl and docker credentials' \
+  "$seq456_three_union" \
+  "docker login redis-cli openssl enc -k ***REDACTED*** -p ***REDACTED***; echo KEEPTAILK"
+# A longer chain of four distinct policy commands merges each rule once,
+# so every credential masks and the tail survives.
+chain4_docker_head='CHAIN4DOCKER'
+chain4_redis_head='CHAIN4REDIS'
+chain4_openssl_head='CHAIN4OPENSSL'
+chain4_aws_head='CHAIN4AWS'
+chain4_mid='SECRET'
+chain4_docker="${chain4_docker_head}${chain4_mid}"
+chain4_redis="${chain4_redis_head}${chain4_mid}"
+chain4_openssl="${chain4_openssl_head}${chain4_mid}"
+chain4_aws="${chain4_aws_head}${chain4_mid}"
+seq456_four_chain="docker login redis-cli aws configure set openssl enc -p ${chain4_docker} -a ${chain4_redis} -K ${chain4_openssl} aws_secret_access_key ${chain4_aws}; echo KEEPCHAIN4"
+expect_exact 'operand union masks four distinct command credentials' \
+  "$seq456_four_chain" \
+  "docker login redis-cli aws configure set openssl enc -p ***REDACTED*** -a ***REDACTED*** -K ***REDACTED*** aws_secret_access_key ***REDACTED***; echo KEEPCHAIN4"
 # A long operand run stays bounded: the union is built once and further
 # boundaries are suppressed, so this line finishes quickly.
 perf_head='SYNTH'
