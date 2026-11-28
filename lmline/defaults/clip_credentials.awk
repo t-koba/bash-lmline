@@ -10,60 +10,81 @@
         return sq "***REDACTED***" sq
       return "***REDACTED***"
     }
-    # A new segment that starts immediately after a previous quoted segment
-    # (preceding byte is a quote) or after a pass:-style prefix (preceding
-    # is a colon) continues the same shell word, so adjacent pieces mask
-    # together. This joins adjacent double, single and ANSI-C pieces as well
-    # as pass:-prefixed ones. The after-quote check below keeps the
-    # nested-command case where a closing outer quote is followed by an
-    # adjacent opening quote; a quote followed by a plain glued suffix with
-    # no preceding quote or colon still closes the word (seq 461).
-    function is_adjacent(s, i, c,    prev, nxt) {
-      prev = (i > 1 ? substr(s, i - 1, 1) : "")
-      if (prev == "\"" || prev == sq || prev == ":") return 1
-      if (c == "\"") {
-        nxt = substr(s, i + 1, 1)
-        if (nxt == "\"") return 1
-        if (nxt == "\\" && substr(s, i + 2, 1) == "\"") return 1
-        return 0
-      }
-      if (c == sq) {
-        nxt = substr(s, i + 1, 1)
-        if (nxt == sq) return 1
-        if (nxt == "\\" && substr(s, i + 2, 1) == sq && substr(s, i + 3, 1) == sq) return 1
-        return 0
-      }
-      return 0
+    # A shell word is an ordered sequence of structural segments: plain runs,
+    # the opening quote, body and escapes of a quoted piece, and any glued
+    # suffix. Joining is decided by those segment kinds, never by the byte
+    # before the next quote.
+    function add_seg(text, begin, finish, quote, colon, closer, escape,    k) {
+      k = ++seg_count
+      seg_text[k] = text
+      seg_start[k] = begin
+      seg_end[k] = finish
+      seg_quote[k] = quote
+      seg_colon[k] = colon
+      seg_close[k] = closer
+      seg_escape[k] = escape
+      word_text = word_text seg_text[k]
     }
-    function parse_word(s, i,    c, out, n, q) {
-      out = ""
+    # An opening quote continues a glued word when it forms an empty pair with
+    # the next quote, or when its body starts with an escaped quote of the
+    # same family. Single quotes require the escaped quote to close the piece.
+    function quote_continues(s, i, q) {
+      if (substr(s, i + 1, 1) == q) return 1
+      if (substr(s, i + 1, 1) != "\\" || substr(s, i + 2, 1) != q) return 0
+      return (q != sq || substr(s, i + 3, 1) == sq)
+    }
+    function parse_word(s, i,    c, n, q, begin, open, mark, last, closed, prev) {
+      word_text = ""
+      seg_count = 0
       n = length(s)
       while (i <= n) {
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/ || is_sep(c)) break
         if (c == "\"" || c == sq || (c == "$" && substr(s, i + 1, 1) == sq)) {
-          # A quote after glued content continues the same word when the new
-          # segment starts immediately after a previous quoted segment or a
-          # pass:-style prefix; otherwise only an immediately adjacent quote
-          # of the same kind continues it. A quote followed by a plain glued
-          # suffix with no preceding quote or colon still closes the word so
-          # scan emits the value separately and the suffix survives.
-          if (out != "" && !is_adjacent(s, i, (c == "$" ? "$" : c))) break
-          q = c
-          if (q == "$") { out = out "$"; i++; q = sq }
-          out = out q; i++
+          if (seg_count > 0) {
+            prev = seg_count
+            q = (c == "$" ? "$" sq : c)
+            if (!seg_close[prev] && !seg_colon[prev] && !quote_continues(s, i, q)) break
+          }
+          begin = i
+          open = (c == "$" ? 2 : 1)
+          q = (c == "$" ? "$" sq : c)
+          add_seg(substr(s, i, open), i, i + open, q, 0, 0, 0)
+          i += open
+          mark = i
+          closed = 0
           while (i <= n) {
             c = substr(s, i, 1)
-            out = out c; i++
-            if (c == "\\" && i <= n) { out = out substr(s, i, 1); i++; continue }
-            if (c == q) break
+            if (c == "\\" && i < n) {
+              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
+              add_seg(substr(s, i, 2), i, i + 2, q, 0, 0, 1)
+              i += 2
+              mark = i
+              continue
+            }
+            if (c == substr(q, length(q), 1)) {
+              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
+              add_seg(c, i, i + 1, q, 0, 1, 0)
+              i++
+              closed = 1
+              break
+            }
+            i++
           }
+          if (!closed && i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
           continue
         }
-        if (c == "\"" || c == sq || (c == "$" && substr(s, i + 1, 1) == sq)) break
-        out = out c; i++
+        begin = i
+        last = ""
+        while (i <= n) {
+          c = substr(s, i, 1)
+          if (c ~ /[[:space:]]/ || is_sep(c) || c == "\"" || c == sq ||
+              (c == "$" && substr(s, i + 1, 1) == sq)) break
+          last = c
+          i++
+        }
+        add_seg(substr(s, begin, i - begin), begin, i, "", (last == ":"), 0, 0)
       }
-      word_text = out
       word_end = i
     }
     BEGIN {
@@ -185,7 +206,7 @@
     }
     # Consume one following word, keeping whitespace and separators byte-exact.
     # A preserved flag does not swallow the next flag as its value.
-    function append_value(mask, from,    j) {
+    function append_value(mask, from,    j, value_text) {
       value_out = ""; value_end = from
       j = from
       while (j <= scan_n && substr(scan_s, j, 1) ~ /[[:space:]]/) {
@@ -194,18 +215,21 @@
       if (j <= scan_n && !is_sep(substr(scan_s, j, 1)) &&
           (mask || substr(scan_s, j, 1) != "-")) {
         parse_word(scan_s, j)
+        # Every segment of this word is part of the value; the last one ends
+        # the span before any separator or next shell word.
+        value_text = substr(scan_s, j, seg_end[seg_count] - j)
         if (mask) {
-          value_out = value_out redact_value(word_text)
+          value_out = value_out redact_value(value_text)
           scan_saw_cred = 1
         } else {
-          value_out = value_out word_text
+          value_out = value_out value_text
         }
-        value_end = word_end
+        value_end = seg_end[seg_count]
       } else {
         value_end = j
       }
     }
-    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k, skey, qfound) {
+    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k, skey, qfound, sk, first) {
       scan_s = s; scan_n = length(s)
       out = ""; i = start; scan_end = scan_n + 1
       scan_saw_cred = 0
@@ -247,32 +271,35 @@
         # quoted word so its credential flags are redacted under the union.
         # Later quoted candidates merge into the same union the same way.
         qfound = 0
-        for (j = i + 1; j < k; j++) {
-          if (command_at(j) > 0) {
-            cand = cmd_rule
-            if (!union_active) {
-              if (scan_saw_cred) {
-                out = out substr(s, i, j - i); scan_end = j; return out
+        for (sk = 1; sk <= seg_count && !qfound; sk++) {
+          first = (sk == 1 ? seg_start[sk] + 1 : seg_start[sk])
+          for (j = first; j < seg_end[sk]; j++) {
+            if (command_at(j) > 0) {
+              cand = cmd_rule
+              if (!union_active) {
+                if (scan_saw_cred) {
+                  out = out substr(s, i, j - i); scan_end = j; return out
+                }
+                out = out substr(s, i, j - i)
+                build_union(orig_rule, cand)
+                union_active = 1
+                cur_rule = union_idx
+                split_k = k
+                i = j
+                qfound = 1
+                break
+              } else {
+                skey = union_idx SUBSEP cand
+                if (!union_seen[skey]) {
+                  extend_union(cand)
+                  union_seen[skey] = 1
+                }
+                out = out substr(s, i, j - i)
+                if (split_k == 0) split_k = k
+                i = j
+                qfound = 1
+                break
               }
-              out = out substr(s, i, j - i)
-              build_union(orig_rule, cand)
-              union_active = 1
-              cur_rule = union_idx
-              split_k = k
-              i = j
-              qfound = 1
-              break
-            } else {
-              skey = union_idx SUBSEP cand
-              if (!union_seen[skey]) {
-                extend_union(cand)
-                union_seen[skey] = 1
-              }
-              out = out substr(s, i, j - i)
-              if (split_k == 0) split_k = k
-              i = j
-              qfound = 1
-              break
             }
           }
         }
