@@ -2614,6 +2614,33 @@ expect_exact 'nested redis credential inside double quotes is masked' "$nested_r
   "sshpass -p ***REDACTED*** ssh host \"redis-cli -a ***REDACTED***\"; echo KEEPDQ"
 expect_exact 'nested redis credential after openssl operand is masked' "$nested_redis_openssl" \
   "openssl enc -k ***REDACTED*** input.txt redis-cli -a ***REDACTED***; echo KEEPO"
+# A command name used as a data operand must not end the outer credential
+# scan. Secrets are assembled so no provider-token literal enters the tree.
+operand_word='SYNTH'
+fix_tail='FIX'
+hex_tail='HEX'
+nest_tail='NEST'
+fix_secret="${operand_word}${fix_tail}"
+hex_secret="${operand_word}${hex_tail}"
+nest_a="${operand_word}${nest_tail}A"
+nest_b="${operand_word}${nest_tail}B"
+command_operand_bare="docker login redis-cli -p ${fix_secret}; echo TAIL"
+command_operand_quoted="docker login 'redis-cli' -p ${fix_secret}; echo TAIL"
+command_operand_openssl="openssl enc -aes-256-cbc -provider redis-cli -K ${hex_secret}; echo TAIL"
+command_operand_nested="docker login -p ${nest_a} redis-cli -a ${nest_b}; echo KEEPTAIL"
+
+expect_exact 'bare credential command operand keeps outer password masked' \
+  "$command_operand_bare" \
+  "docker login redis-cli -p ***REDACTED***; echo TAIL"
+expect_exact 'single-quoted credential command operand keeps outer password masked' \
+  "$command_operand_quoted" \
+  "docker login 'redis-cli' -p ***REDACTED***; echo TAIL"
+expect_exact 'openssl provider operand keeps later key masked' \
+  "$command_operand_openssl" \
+  "openssl enc -aes-256-cbc -provider redis-cli -K ***REDACTED***; echo TAIL"
+expect_exact 'genuine nested redis command masks both credentials' \
+  "$command_operand_nested" \
+  "docker login -p ***REDACTED*** redis-cli -a ***REDACTED***; echo KEEPTAIL"
 wrapper_as_operand='openssl enc -k SECRET_A ssh -K SECRET_B; echo KEEPW'
 expect_exact 'wrapper word as operand keeps outer credential flags' "$wrapper_as_operand" \
   "openssl enc -k ***REDACTED*** ssh -K ***REDACTED***; echo KEEPW"

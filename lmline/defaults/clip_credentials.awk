@@ -111,6 +111,43 @@
         }
       }
     }
+    # A policy command name can also be a data operand of the active rule.
+    # Keep scanning under that rule when it still owns a credential in the
+    # tail of the same command; a shell separator ends that search.
+    function own_credential_after(pos,    j, k, fpos, w, name, eq, qc) {
+      j = pos
+      while (j <= scan_n) {
+        if (is_sep(substr(scan_s, j, 1))) return 0
+        if (substr(scan_s, j, 1) ~ /[[:space:]]/) { j++; continue }
+        parse_word(scan_s, j)
+        w = word_text; k = word_end
+        if (k <= j) { j++; continue }
+        # A parse starting inside a quoted word stops before its closing
+        # quote; that quote is not the start of another word.
+        qc = substr(scan_s, k, 1)
+        if (substr(w, 1, 1) != sq && substr(w, 1, 1) != "\"" &&
+            (qc == sq || qc == "\"")) k++
+        if (substr(w, 1, 2) == "--") {
+          name = substr(w, 3)
+          eq = index(name, "=")
+          if (eq > 0) name = substr(name, 1, eq - 1)
+          match_long(name)
+          if (matched_flag != "" && matched_kind == "cred") return 1
+        } else if (substr(w, 1, 1) == "-" && length(w) > 1) {
+          name = substr(w, 2)
+          eq = index(name, "=")
+          if (eq > 0) name = substr(name, 1, eq - 1)
+          fpos = 1
+          while (fpos <= length(name)) {
+            match_at(name, fpos)
+            if (matched_flag != "" && matched_kind == "cred") return 1
+            fpos += matched_flag != "" ? length(matched_flag) : 1
+          }
+        }
+        j = k
+      }
+      return 0
+    }
     # Consume one following word, keeping whitespace and separators byte-exact.
     # A preserved flag does not swallow the next flag as its value.
     function append_value(mask, from,    j) {
@@ -134,14 +171,16 @@
       while (i <= scan_n) {
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/) { out = out c; i++; continue }
-        if (i > start && command_at(i) > 0) { scan_end = i; return out }
+        if (i > start && command_at(i) > 0 && !own_credential_after(i)) {
+          scan_end = i; return out
+        }
         if (is_sep(c)) { out = out c; scan_end = i + 1; return out }
         parse_word(s, i)
         w = word_text; k = word_end
         # A quoted word can contain a whole command line; stop inside it so
         # process() can match the nested command with its own policy row.
         for (j = i + 1; j < k; j++) {
-          if (command_at(j) > 0) {
+          if (command_at(j) > 0 && !own_credential_after(j)) {
             out = out substr(s, i, j - i); scan_end = j; return out
           }
         }
