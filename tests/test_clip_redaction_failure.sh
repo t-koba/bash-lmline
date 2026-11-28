@@ -60,4 +60,43 @@ for provider in nonemptyfail emptyfail; do
   fi
 done
 
+# A failure in an earlier awk stage must abort too, not only a failing final
+# sed. The pipeline reports only its last stage unless the redactor enables
+# pipefail itself, so pin an invalid credentials AWK in a private defaults
+# directory and verify that no prompt and no engine call follow.
+bad_defaults="$cfg_tmp/bad-defaults"
+mkdir -p "$bad_defaults"
+cp "$repo_dir"/lmline/defaults/* "$bad_defaults/" || fail "cannot copy defaults"
+printf 'BEGIN { this is not awk\n' >"$bad_defaults/clip_credentials.awk"
+called="$cfg_tmp/engine-called-awk-stage"
+if LMLINE_DEFAULTS_DIR="$bad_defaults" \
+   LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+   LMLINE_ENGINE="$cfg_tmp/engine" \
+   LMLINE_TEST_ENGINE_CALLED="$called" \
+   "$repo_dir/lmline/lmline" clip --provider nonemptyfail 'explain' \
+   >"$cfg_tmp/out-awk-stage" 2>&1; then
+  fail "clip accepted a failed credentials AWK stage"
+fi
+[[ ! -e "$called" ]] || fail "engine invoked after failed credentials AWK"
+if grep -Fq 'REDACTIONFAIL' "$cfg_tmp/out-awk-stage"; then
+  fail "failed AWK stage output reached the prompt"
+fi
+if grep -Fq 'Clipboard redacted bytes' "$cfg_tmp/out-awk-stage"; then
+  fail "prompt built after failed credentials AWK"
+fi
+
+# The sourced actions must fail closed in zsh too, where pipefail is not on by
+# default and the caller may not enable it.
+if command -v zsh >/dev/null 2>&1; then
+  zsh_prompt=$(
+    LMLINE_DEFAULTS_DIR="$bad_defaults" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BIND_KEYS=0 \
+      zsh -f -c 'source "$1/lmline/actions.bash"; __lmline_prepare_clip_input explain REDACTIONFAILNONEMPTY test 65536 "@@LMLINE_REALM_SHIELD_TEST@@"' \
+      _ "$repo_dir" 2>&1
+  ) && zsh_status=0 || zsh_status=$?
+  (( zsh_status != 0 )) || fail "zsh accepted a failed credentials AWK stage"
+  [[ $zsh_prompt != *'Clipboard redacted bytes'* ]] ||
+    fail "zsh built a prompt after a failed credentials AWK stage"
+  ok "zsh redaction stage failure stops before prompt"
+fi
+
 printf 'ok - clip redaction failure stops before engine\n'

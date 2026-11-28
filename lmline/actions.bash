@@ -441,7 +441,12 @@ __lmline_redact_clip_text() {
   # internal one followed by credential text stays part of the value.
   # The terminal scheme rule skips canonical markers by their leading * or @
   # so a second pass keeps its closing quote and command group.
-  awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
+  # Any redaction stage can fail. Enable pipefail in this subshell so the
+  # function fails closed even when the caller has not enabled it, and the
+  # prompt builder never sees a partially redacted clipboard.
+  (
+    set -o pipefail 2>/dev/null || true
+    awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)'(([^'\\\\]|\\\\.)*)'/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)[[:space:]]*${auth_marker}/!s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)/\\1\\2${auth_scheme_bare_canonical}:/Ig" \
@@ -703,6 +708,7 @@ __lmline_redact_clip_text() {
       printf "%s\n", $0
     }
   '
+  )
 }
 __lmline_prepare_clip_input() {
   local question=$1 clipboard=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
