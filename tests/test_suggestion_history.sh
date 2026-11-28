@@ -912,4 +912,37 @@ for shell in bash zsh; do
   [[ $live_current == "$live_owner" ]] ||
     fail "$shell changed a live-owner suggestion lock"
   ok "$shell keeps a live-owner suggestion lock"
+
+  # A live owner with a transiently unreadable pid is still protected by its
+  # private claim; a contender must not record or replace that lock.
+  claim_live_dir="$tmp/claim-live-lock-$shell"
+  mkdir -m 700 "$claim_live_dir"
+  mkdir "$claim_live_dir/.suggestions.lock"
+  printf '%s\n' "$$" >"$claim_live_dir/.suggestions.lock/pid"
+  printf '%s\n' "$$" >"$claim_live_dir/.suggestions.lock/claim.$$"
+  claim_live_owner=$(command cat "$claim_live_dir/.suggestions.lock/pid") ||
+    fail "$shell cannot read live-claim lock fixture"
+  if LMLINE_TEST_CAT=$(type -P cat) LMLINE_TEST_DD=$(type -P dd) \
+    PATH="$tmp/empty-pid-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-claim-live-$shell" LMLINE_HISTORY_DIR="$claim_live_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/private-writer" "$repo_dir" "$shell" \
+    >"$tmp/claim-live-$shell.out" 2>"$tmp/claim-live-$shell.err"; then
+    cat "$tmp/claim-live-$shell.err" >&2
+    fail "$shell live-claim writer reported success after its wait expired"
+  fi
+  if grep -q 'suggestions\.lock\|\.stale\|/pid' "$tmp/claim-live-$shell.err" 2>/dev/null; then
+    cat "$tmp/claim-live-$shell.err" >&2
+    fail "$shell live-claim writer wrote lock noise to stderr"
+  fi
+  ! grep -q '^id=' "$claim_live_dir/suggestions.log" 2>/dev/null ||
+    fail "$shell stole a claimed live-owner suggestion lock"
+  [[ -d "$claim_live_dir/.suggestions.lock" ]] ||
+    fail "$shell removed a claimed live-owner suggestion lock"
+  claim_live_current=$(command cat "$claim_live_dir/.suggestions.lock/pid") ||
+    claim_live_current=
+  [[ $claim_live_current == "$claim_live_owner" ]] ||
+    fail "$shell changed a claimed live-owner suggestion lock"
+  [[ -e "$claim_live_dir/.suggestions.lock/claim.$$" ]] ||
+    fail "$shell removed a live owner's private claim"
+  ok "$shell keeps a live-owner claim when the pid reads empty"
 done

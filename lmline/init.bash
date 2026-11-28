@@ -677,7 +677,7 @@ __lmline_record_suggestion() {
   # A directory lock serializes appends because concurrent writes can interleave lines;
   # dd only reads the shell-backed here-string, it does not make the append atomic.
   # The pid file lets a later record reclaim a lock whose owner died.
-  local lock_dir=$LMLINE_HISTORY_DIR/.suggestions.lock attempt owner current stale_dir
+  local lock_dir=$LMLINE_HISTORY_DIR/.suggestions.lock attempt owner current stale_dir claim_file claim_pid
   local live_wait=0
   # Wait for a live owner on its own budget: its append duration is unrelated
   # to this waiter's record size. Report either expired budget as a failure.
@@ -686,10 +686,10 @@ __lmline_record_suggestion() {
     if command mkdir "$lock_dir" 2>/dev/null; then
       # A restrictive umask must not make the new lock unwritable.
       command chmod 700 "$lock_dir" 2>/dev/null || true
-      # Publish the owner before stale cleanup so a live creator is never displaced.
-      { printf '%s\n' "$$" >"$lock_dir/pid"; } 2>/dev/null || true
-      # A private claim survives a momentarily empty pid but not displacement.
+      # Publish the private claim before the pid, so an empty pid can never
+      # make a live owner look stale to a contender.
       { printf '%s\n' "$$" >"$lock_dir/claim.$$"; } 2>/dev/null || true
+      { printf '%s\n' "$$" >"$lock_dir/pid"; } 2>/dev/null || true
       # A killed reclamation may leave a renamed lock; it never blocks mkdir.
       command rm -rf "$lock_dir".stale.* 2>/dev/null || true
       break
@@ -721,6 +721,15 @@ __lmline_record_suggestion() {
       sleep 0.025 2>/dev/null || true
       continue
     fi
+    # A live owner's private claim outranks a momentarily unreadable pid.
+    for claim_file in "$lock_dir"/claim.[0-9]*; do
+      [[ -e $claim_file ]] || continue
+      claim_pid=${claim_file##*.}
+      if [[ $claim_pid != "$$" ]] && kill -0 "$claim_pid" 2>/dev/null; then
+        sleep 0.025 2>/dev/null || true
+        continue 2
+      fi
+    done
     # Stale: one atomic rename decides the winner; losers retry.
     stale_dir="$lock_dir.stale.$$"
     if [[ ! -e "$stale_dir" ]]; then
