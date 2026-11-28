@@ -2715,6 +2715,32 @@ for glued_quote_case in "$glued_quote_docker" "$glued_quote_ssh"; do
   glued_quote_twice=$(redact_clip_line "$glued_quote_out") || fail "glued split quote second pass failed: $glued_quote_out"
   [[ "$glued_quote_twice" == "$glued_quote_out" ]] || fail "glued split quote second pass changed $glued_quote_out to $glued_quote_twice"
 done
+# An adjacent quoted segment is part of the same credential value: both pieces
+# mask together while the glued suffix and tail stay scannable. Secrets are
+# assembled from parts so no contiguous literal enters the tree.
+adjacent_head='ADJACENT'
+adjacent_first='FIRST'
+adjacent_second='SECOND'
+adjacent_secret_first="${adjacent_head}${adjacent_first}"
+adjacent_secret_second="${adjacent_head}${adjacent_second}"
+adjacent_docker_glued="docker login \"sudo redis-cli -a ${adjacent_secret_first}\"\"${adjacent_secret_second}\"foo; echo KEEPADJGLUED"
+adjacent_docker_bare="docker login \"sudo redis-cli -a ${adjacent_secret_first}\"\"${adjacent_secret_second}\"; echo KEEPADJBARE"
+adjacent_ssh_single="sshpass -v ssh -t 'sudo redis-cli -a ${adjacent_secret_first}'\\''${adjacent_secret_second}'tail; echo KEEPADJSINGLE"
+expect_exact 'adjacent double quotes mask glued suffix' \
+  "$adjacent_docker_glued" \
+  'docker login "sudo redis-cli -a ***REDACTED***"foo; echo KEEPADJGLUED'
+expect_exact 'adjacent double quotes mask bare tail' \
+  "$adjacent_docker_bare" \
+  'docker login "sudo redis-cli -a ***REDACTED***"; echo KEEPADJBARE'
+expect_exact 'adjacent single quotes mask glued tail' \
+  "$adjacent_ssh_single" \
+  "sshpass -v ssh -t 'sudo redis-cli -a ***REDACTED***'tail; echo KEEPADJSINGLE"
+for adjacent_case in "$adjacent_docker_glued" "$adjacent_docker_bare" "$adjacent_ssh_single"; do
+  adjacent_out=$(redact_clip_line "$adjacent_case") || fail "adjacent quote redaction failed: $adjacent_case"
+  printf '%s\n' "$adjacent_out" | bash -n || fail "adjacent quote output is not valid shell: $adjacent_out"
+  adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed: $adjacent_out"
+  [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed $adjacent_out to $adjacent_twice"
+done
 # A quoted pipeline followed by a later operand command masks both
 # credentials under the union and keeps the tail, with or without a space
 # before the separator.
