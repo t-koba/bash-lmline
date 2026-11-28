@@ -468,6 +468,80 @@
       t = mask_body(t, "glpat-[A-Za-z0-9_-]+", 6, 7)
       return mask_google(t)
     }
+    # The --password argument rules keep their original sed order: a bare
+    # value, a double-quoted value, then a single-quoted value. Each prefix,
+    # flag spelling and quote byte is emitted unchanged, and the body becomes
+    # the internal token that the sed chain translates for the caller.
+    function password_flag(s, i,    j) {
+      j = i
+      if (j <= length(s) && substr(s, j, 1) ~ /[[:space:]]/) j++
+      if (tolower(substr(s, j, 10)) != "--password") return 0
+      j += 10
+      if (j > length(s) || substr(s, j, 1) !~ /[[:space:]]/) return 0
+      while (j <= length(s) && substr(s, j, 1) ~ /[[:space:]]/) j++
+      flag_end = j
+      return 1
+    }
+    # A bare value is a run of word bytes or backslash-escaped pairs. Quotes
+    # and shell separators end the run; an escaped pair is kept byte-exact.
+    function password_bare(s,    out, i, n, j, c, seen) {
+      out = ""; i = 1; n = length(s)
+      while (i <= n) {
+        if ((i == 1 || substr(s, i, 1) ~ /[[:space:]]/) && password_flag(s, i)) {
+          j = flag_end; seen = 0
+          while (j <= n) {
+            c = substr(s, j, 1)
+            if (c == "\\") {
+              if (j + 1 > n) break
+              j += 2; seen = 1; continue
+            }
+            if (c ~ /[[:space:]]/ || c == "\"" || c == sq ||
+                c == ";" || c == "&" || c == "|" || c == "," ||
+                c == "<" || c == ">") break
+            j++; seen = 1
+          }
+          if (seen) {
+            out = out substr(s, i, flag_end - i) provider_mask
+            i = j
+            continue
+          }
+        }
+        out = out substr(s, i, 1); i++
+      }
+      return out
+    }
+    # A quoted value can hold spaces and separators. The double-quoted body
+    # cannot hold either quote; the single-quoted body cannot hold a single
+    # quote. When other is empty, no second character excludes the body.
+    function password_quoted(s, quote, other,    out, i, n, j, c, end_quote, seen) {
+      out = ""; i = 1; n = length(s)
+      while (i <= n) {
+        if ((i == 1 || substr(s, i, 1) ~ /[[:space:]]/) && password_flag(s, i)) {
+          j = flag_end
+          if (substr(s, j, 1) == quote) {
+            end_quote = 0; seen = 0; j++
+            while (j <= n) {
+              c = substr(s, j, 1)
+              if (c == quote) { end_quote = j; break }
+              if (other != "" && c == other) break
+              seen = 1; j++
+            }
+            if (end_quote && seen) {
+              out = out substr(s, i, flag_end - i) quote provider_mask quote
+              i = end_quote + 1
+              continue
+            }
+          }
+        }
+        out = out substr(s, i, 1); i++
+      }
+      return out
+    }
+    function password_rules(s) {
+      s = password_bare(s)
+      s = password_quoted(s, "\"", sq)
+      return password_quoted(s, sq, "")
+    }
     # A private-key block stays redacted until its matching end marker, and
     # to EOF when no end marker arrives. The range rule runs after the token
     # rules, so every line of the block becomes the exact public mask.
@@ -484,4 +558,4 @@
       }
       return s
     }
-    { print mask_pem(provider_rules(process($0))) }
+    { print mask_pem(provider_rules(password_rules(process($0)))) }
