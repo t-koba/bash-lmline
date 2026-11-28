@@ -2741,6 +2741,63 @@ for adjacent_case in "$adjacent_docker_glued" "$adjacent_docker_bare" "$adjacent
   adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed: $adjacent_out"
   [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed $adjacent_out to $adjacent_twice"
 done
+# Direct credential flags with adjacent quoted segments mask together. Each
+# secret is assembled from parts so no contiguous literal enters the tree;
+# the tail stays scannable and the redacted line stays valid shell.
+direct_seed_head='SEED'
+direct_seed_tail='FIRST'
+direct_seed="${direct_seed_head}${direct_seed_tail}"
+direct_leak_d1_head='LEAKDIRECT'
+direct_leak_d1_tail='1'
+direct_leak_d1="${direct_leak_d1_head}${direct_leak_d1_tail}"
+direct_leak_ssh_head='LEAKSSH'
+direct_leak_ssh_tail='1'
+direct_leak_ssh="${direct_leak_ssh_head}${direct_leak_ssh_tail}"
+direct_leak_d3_head='LEAKDIRECT'
+direct_leak_d3_tail='3'
+direct_leak_d3="${direct_leak_d3_head}${direct_leak_d3_tail}"
+direct_leak_redis_head='LEAKREDIS'
+direct_leak_redis_tail='1'
+direct_leak_redis="${direct_leak_redis_head}${direct_leak_redis_tail}"
+direct_leak_ssl_head='LEAKSSL'
+direct_leak_ssl_tail='1'
+direct_leak_ssl="${direct_leak_ssl_head}${direct_leak_ssl_tail}"
+direct_docker_double="docker login -p \"${direct_seed}\"\"${direct_leak_d1}\"; echo KEEPDIRECT1"
+direct_ssh_single="sshpass -p \"${direct_seed}\"'${direct_leak_ssh}'; echo KEEPSSH1"
+direct_docker_ansi="docker login -p \"${direct_seed}\"\$'${direct_leak_d3}'; echo KEEPDIRECT3"
+direct_redis_ansi="redis-cli -a \"${direct_seed}\"\$'${direct_leak_redis}'"
+direct_openssl="openssl enc -pass pass:\"${direct_seed}\"'${direct_leak_ssl}'"
+expect_exact 'direct adjacent double quotes mask together' \
+  "$direct_docker_double" \
+  'docker login -p "***REDACTED***"; echo KEEPDIRECT1'
+expect_exact 'direct adjacent single quote masks together' \
+  "$direct_ssh_single" \
+  'sshpass -p ***REDACTED***; echo KEEPSSH1'
+expect_exact 'direct adjacent ANSI-C masks together' \
+  "$direct_docker_ansi" \
+  'docker login -p ***REDACTED***; echo KEEPDIRECT3'
+expect_exact 'direct adjacent redis ANSI-C masks together' \
+  "$direct_redis_ansi" \
+  'redis-cli -a ***REDACTED***'
+expect_exact 'direct adjacent openssl masks together' \
+  "$direct_openssl" \
+  'openssl enc -pass ***REDACTED***'
+for direct_case in "$direct_docker_double" "$direct_ssh_single" "$direct_docker_ansi" "$direct_redis_ansi" "$direct_openssl"; do
+  direct_out=$(redact_clip_line "$direct_case") || fail "direct adjacent redaction failed: $direct_case"
+  printf '%s\n' "$direct_out" | bash -n || fail "direct adjacent output is not valid shell: $direct_out"
+  direct_twice=$(redact_clip_line "$direct_out") || fail "direct adjacent second pass failed: $direct_out"
+  [[ "$direct_twice" == "$direct_out" ]] || fail "direct adjacent second pass changed $direct_out to $direct_twice"
+done
+expect_masked 'direct docker second piece masked' "$direct_docker_double" "$direct_leak_d1" 'KEEPDIRECT1'
+expect_masked 'direct ssh second piece masked' "$direct_ssh_single" "$direct_leak_ssh" 'KEEPSSH1'
+expect_masked 'direct docker ANSI-C second piece masked' "$direct_docker_ansi" "$direct_leak_d3" 'KEEPDIRECT3'
+direct_redis_out=$(redact_clip_line "$direct_redis_ansi") || fail "direct redis redaction failed"
+grep -Fq "$direct_leak_redis" <<<"$direct_redis_out" && fail "direct redis leaked the second piece"
+printf '%s\n' "$direct_redis_out" | bash -n || fail "direct redis output is not valid shell: $direct_redis_out"
+direct_openssl_out=$(redact_clip_line "$direct_openssl") || fail "direct openssl redaction failed"
+grep -Fq "$direct_leak_ssl" <<<"$direct_openssl_out" && fail "direct openssl leaked the second piece"
+grep -Fq "$direct_seed" <<<"$direct_openssl_out" && fail "direct openssl leaked the first piece"
+printf '%s\n' "$direct_openssl_out" | bash -n || fail "direct openssl output is not valid shell: $direct_openssl_out"
 # A quoted pipeline followed by a later operand command masks both
 # credentials under the union and keeps the tail, with or without a space
 # before the separator.

@@ -10,7 +10,17 @@
         return sq "***REDACTED***" sq
       return "***REDACTED***"
     }
-    function is_adjacent(s, i, c,    nxt) {
+    # A new segment that starts immediately after a previous quoted segment
+    # (preceding byte is a quote) or after a pass:-style prefix (preceding
+    # is a colon) continues the same shell word, so adjacent pieces mask
+    # together. This joins adjacent double, single and ANSI-C pieces as well
+    # as pass:-prefixed ones. The after-quote check below keeps the
+    # nested-command case where a closing outer quote is followed by an
+    # adjacent opening quote; a quote followed by a plain glued suffix with
+    # no preceding quote or colon still closes the word (seq 461).
+    function is_adjacent(s, i, c,    prev, nxt) {
+      prev = (i > 1 ? substr(s, i - 1, 1) : "")
+      if (prev == "\"" || prev == sq || prev == ":") return 1
       if (c == "\"") {
         nxt = substr(s, i + 1, 1)
         if (nxt == "\"") return 1
@@ -32,11 +42,12 @@
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/ || is_sep(c)) break
         if (c == "\"" || c == sq || (c == "$" && substr(s, i + 1, 1) == sq)) {
-          # A quote after glued content starts a new segment only when it is
-          # immediately adjacent to a quote of the same kind: "" or
-          # escaped \" for double quotes, '' or '\'' for single quotes.
-          # A quote followed by a plain glued suffix character closes the
-          # word so scan emits the value separately and the suffix survives.
+          # A quote after glued content continues the same word when the new
+          # segment starts immediately after a previous quoted segment or a
+          # pass:-style prefix; otherwise only an immediately adjacent quote
+          # of the same kind continues it. A quote followed by a plain glued
+          # suffix with no preceding quote or colon still closes the word so
+          # scan emits the value separately and the suffix survives.
           if (out != "" && !is_adjacent(s, i, (c == "$" ? "$" : c))) break
           q = c
           if (q == "$") { out = out "$"; i++; q = sq }
