@@ -14,16 +14,13 @@
     # the opening quote, body and escapes of a quoted piece, and any glued
     # suffix. Joining is decided by those segment kinds, never by the byte
     # before the next quote.
-    function add_seg(text, begin, finish, quote, colon, closer, escape,    k) {
+    function add_seg(text, begin, finish, colon, closer,    k) {
       k = ++seg_count
-      seg_text[k] = text
       seg_start[k] = begin
       seg_end[k] = finish
-      seg_quote[k] = quote
       seg_colon[k] = colon
       seg_close[k] = closer
-      seg_escape[k] = escape
-      word_text = word_text seg_text[k]
+      word_text = word_text text
     }
     # An opening quote continues a glued word when it forms an empty pair with
     # the next quote, or when its body starts with an escaped quote of the
@@ -46,32 +43,31 @@
             q = (c == "$" ? "$" sq : c)
             if (!seg_close[prev] && !seg_colon[prev] && !quote_continues(s, i, q)) break
           }
-          begin = i
           open = (c == "$" ? 2 : 1)
           q = (c == "$" ? "$" sq : c)
-          add_seg(substr(s, i, open), i, i + open, q, 0, 0, 0)
+          add_seg(substr(s, i, open), i, i + open, 0, 0)
           i += open
           mark = i
           closed = 0
           while (i <= n) {
             c = substr(s, i, 1)
             if (c == "\\" && i < n) {
-              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
-              add_seg(substr(s, i, 2), i, i + 2, q, 0, 0, 1)
+              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, 0, 0)
+              add_seg(substr(s, i, 2), i, i + 2, 0, 0)
               i += 2
               mark = i
               continue
             }
             if (c == substr(q, length(q), 1)) {
-              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
-              add_seg(c, i, i + 1, q, 0, 1, 0)
+              if (i > mark) add_seg(substr(s, mark, i - mark), mark, i, 0, 0)
+              add_seg(c, i, i + 1, 0, 1)
               i++
               closed = 1
               break
             }
             i++
           }
-          if (!closed && i > mark) add_seg(substr(s, mark, i - mark), mark, i, q, 0, 0, 0)
+          if (!closed && i > mark) add_seg(substr(s, mark, i - mark), mark, i, 0, 0)
           continue
         }
         begin = i
@@ -83,7 +79,7 @@
           last = c
           i++
         }
-        add_seg(substr(s, begin, i - begin), begin, i, "", (last == ":"), 0, 0)
+        add_seg(substr(s, begin, i - begin), begin, i, (last == ":"), 0)
       }
       word_end = i
     }
