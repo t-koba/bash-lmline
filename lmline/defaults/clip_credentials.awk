@@ -16,6 +16,10 @@
       while (i <= n) {
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/ || is_sep(c)) break
+        # A split quoted word ends at word_stop: its closing quote is a
+        # delimiter, never the opening of a glued segment, so the value
+        # stops before it and scan emits it separately.
+        if (word_stop > 0 && i == word_stop) break
         if ((c == "\"" || c == sq || (c == "$" && substr(s, i + 1, 1) == sq)) &&
             (out == "" || (i < n && substr(s, i + 1, 1) !~ /[[:space:]]/ && !is_sep(substr(s, i + 1, 1))))) {
           q = c
@@ -37,6 +41,7 @@
     }
     BEGIN {
       sq = sprintf("%c", 39)
+      word_stop = 0
       no_value = ",v,e,T,h,"
       rule_count = 0
       rows = split(credential_spec, rule_rows, "[|]")
@@ -174,12 +179,13 @@
         value_end = j
       }
     }
-    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k, skey, qfound) {
+    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k, skey, qfound, oq, qp, qp_start, qpos) {
       scan_s = s; scan_n = length(s)
       out = ""; i = start; scan_end = scan_n + 1
       scan_saw_cred = 0
       union_active = 0
       split_k = 0
+      word_stop = 0
       orig_rule = cur_rule
       while (i <= scan_n) {
         c = substr(s, i, 1)
@@ -203,9 +209,11 @@
         }
         if (is_sep(c)) { out = out c; scan_end = i + 1; return out }
         # The closing quote of a split quoted word is a single delimiter;
-        # emitting it alone keeps the bytes after the word scannable.
-        if (union_active && split_k > 0 && i == split_k - 1 && (c == "\"" || c == sq)) {
-          out = out c; i++; split_k = 0; continue
+        # emitting it alone keeps the bytes after the word scannable. When
+        # the quote is glued to a suffix it sits before split_k - 1, so the
+        # bounded word_stop marks it exactly.
+        if (union_active && ((word_stop > 0 && i == word_stop) || (split_k > 0 && i == split_k - 1)) && (c == "\"" || c == sq)) {
+          out = out c; i++; word_stop = 0; split_k = 0; continue
         }
         parse_word(s, i)
         w = word_text; k = word_end
@@ -228,6 +236,17 @@
               union_active = 1
               cur_rule = union_idx
               split_k = k
+              oq = substr(s, i, 1)
+              qp_start = i + 1
+              if (oq == "$" && substr(s, i + 1, 1) == sq) { oq = sq; qp_start = i + 2 }
+              if (oq == "\"" || oq == sq) {
+                qpos = 0
+                for (qp = qp_start; qp < k; qp++) {
+                  if (substr(s, qp, 1) == "\\") { qp++; continue }
+                  if (substr(s, qp, 1) == oq) { qpos = qp; break }
+                }
+                if (qpos > 0) word_stop = qpos
+              }
               i = j
               qfound = 1
               break
@@ -239,6 +258,19 @@
               }
               out = out substr(s, i, j - i)
               if (split_k == 0) split_k = k
+              if (word_stop == 0) {
+                oq = substr(s, i, 1)
+                qp_start = i + 1
+                if (oq == "$" && substr(s, i + 1, 1) == sq) { oq = sq; qp_start = i + 2 }
+                if (oq == "\"" || oq == sq) {
+                  qpos = 0
+                  for (qp = qp_start; qp < k; qp++) {
+                    if (substr(s, qp, 1) == "\\") { qp++; continue }
+                    if (substr(s, qp, 1) == oq) { qpos = qp; break }
+                  }
+                  if (qpos > 0) word_stop = qpos
+                }
+              }
               i = j
               qfound = 1
               break

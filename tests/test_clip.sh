@@ -2692,6 +2692,49 @@ quoted_docker_union="docker login \"sudo redis-cli -a ${quoted_union_inner}\" -p
 expect_exact 'quoted operand union masks docker inner and outer credentials' \
   "$quoted_docker_union" \
   'docker login "sudo redis-cli -a ***REDACTED***" -p ***REDACTED***; echo KEEPTAILQUOTED'
+# A closing quote glued to trailing text stays a delimiter: the quoted
+# credential masks, the quote survives once and the suffix plus tail stay
+# scannable. Secrets are assembled from parts so no contiguous literal
+# enters the tree.
+glued_quote_head='SECRET'
+glued_quote_q='Q'
+glued_quote_r='R'
+glued_quote_secret_q="${glued_quote_head}${glued_quote_q}"
+glued_quote_secret_r="${glued_quote_head}${glued_quote_r}"
+glued_quote_docker="docker login \"sudo redis-cli -a ${glued_quote_secret_q}\"foo; echo KEEPQ"
+glued_quote_ssh="sshpass -v ssh -t \"sudo redis-cli -a ${glued_quote_secret_r}\"tail; echo KEEPR"
+expect_exact 'glued suffix after split quote keeps docker tail' \
+  "$glued_quote_docker" \
+  'docker login "sudo redis-cli -a ***REDACTED***"foo; echo KEEPQ'
+expect_exact 'glued suffix after split quote keeps ssh tail' \
+  "$glued_quote_ssh" \
+  'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***"tail; echo KEEPR'
+for glued_quote_case in "$glued_quote_docker" "$glued_quote_ssh"; do
+  glued_quote_out=$(redact_clip_line "$glued_quote_case") || fail "glued split quote redaction failed: $glued_quote_case"
+  printf '%s\n' "$glued_quote_out" | bash -n || fail "glued split quote output is not valid shell: $glued_quote_out"
+  glued_quote_twice=$(redact_clip_line "$glued_quote_out") || fail "glued split quote second pass failed: $glued_quote_out"
+  [[ "$glued_quote_twice" == "$glued_quote_out" ]] || fail "glued split quote second pass changed $glued_quote_out to $glued_quote_twice"
+done
+# A quoted pipeline followed by a later operand command masks both
+# credentials under the union and keeps the tail, with or without a space
+# before the separator.
+pipe_union_head='PIPELINE'
+pipe_union_mid='SECRET'
+pipe_union_tail='LATER'
+pipe_union_inner="${pipe_union_head}${pipe_union_mid}"
+pipe_union_outer="${pipe_union_tail}${pipe_union_mid}"
+pipe_union_spaced="sshpass -v ssh -t \"sudo redis-cli -a ${pipe_union_inner}\"; docker login -p ${pipe_union_outer} ; echo AFTER"
+pipe_union_glued="sshpass -v ssh -t \"sudo redis-cli -a ${pipe_union_inner}\";docker login -p ${pipe_union_outer}; echo AFTER"
+expect_exact 'quoted pipeline union keeps tail with space' \
+  "$pipe_union_spaced" \
+  'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***"; docker login -p ***REDACTED*** ; echo AFTER'
+expect_exact 'quoted pipeline union keeps tail without space' \
+  "$pipe_union_glued" \
+  'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***";docker login -p ***REDACTED***; echo AFTER'
+for pipe_union_case in "$pipe_union_spaced" "$pipe_union_glued"; do
+  pipe_union_out=$(redact_clip_line "$pipe_union_case") || fail "pipeline union redaction failed: $pipe_union_case"
+  printf '%s\n' "$pipe_union_out" | bash -n || fail "pipeline union output is not valid shell: $pipe_union_out"
+done
 # A positional key after an operand command stays a credential under the
 # union. Both bare and single-quoted operands keep the tail.
 pos_head='POSITION'
