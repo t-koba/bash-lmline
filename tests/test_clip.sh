@@ -4434,6 +4434,12 @@ expect_exact 'realm control with quoted scheme credential' \
 expect_masked 'realm control quoted scheme masked' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Basic="dXNlcjpwYXNz=="; echo KEEP' \
   dXNlcjpwYXNz== 'echo KEEP'
+expect_exact 'realm control with tchar scheme credential' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Bearer!="dXNlcjpwYXNz=="; echo KEEP' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Bearer!="***REDACTED***"; echo KEEP'
+expect_masked 'realm control tchar scheme masked' \
+  '?Authorization:realm="example.com"; echo T ?Authorization:Auth#="dXNlcjpwYXNz=="; echo KEEP' \
+  dXNlcjpwYXNz== 'echo KEEP'
 
 # The shield nonce must be unique per clip call even in zsh command substitution.
 if command -v zsh >/dev/null 2>&1; then

@@ -249,6 +249,7 @@ __lmline_redact_clip_text() {
   local auth_prefix_quoted_dq auth_prefix_quoted_sq auth_marker auth_redacted_value
   local realm_shield_prefix=${1-}
   local realm_value_token="@@LMLINE_REALM_VALUE_${RANDOM}_${RANDOM}_${__LMLINE_REALM_SHIELD_SEQ:-0}_"
+  local quoted_value_token="@@LMLINE_QUOTED_VALUE_${RANDOM}_${RANDOM}_"
   local encoded_mask cont_token cont_token_lf cont_token_cr cont_token_protect
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   local credential_arguments_file credential_arguments_spec clip_continuations_file
@@ -424,7 +425,6 @@ __lmline_redact_clip_text() {
   # value before quoted-value rules can consume the closing quote and the
   # following shell command. Any character after the closing quote is
   # tolerated, so a glued suffix cannot hide the credential. A realm field
-  # is a named, non-secret query parameter, not a credential value: an awk
   # is a named, non-secret query parameter, not a credential value: shield
   # only that match with a hidden per-call token before the /g redaction
   # rules run, then restore it by that exact token. Other Authorization
@@ -459,9 +459,13 @@ __lmline_redact_clip_text() {
     -e "s/${auth_header_start}[[:space:]:=]*[:=][[:space:]:=]*([^[:space:]\"';,|&<>]+)/\\1Authorization: ***REDACTED***/Ig" \
     -e "s/(^|[[:space:]])(-u=|--u=|--user=)([[:space:]]+|[^[:space:]\"':;,|&<>/]+[[:space:]]+)[^[:space:]\"':;,|&<>/]+:[^[:space:]\"';,&|<>/]+/\1\2***REDACTED***/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(realm)=/\1\2\3${realm_value_token}\4@@/Ig" \
+    -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(${auth_scheme_bare_noquote}+)([[:space:]]*[:=]+[[:space:]]*)\"(([^\"\\\\]|\\\\.)*)\"/\1\2\3\4\5${quoted_value_token}D/Ig" \
+    -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(${auth_scheme_bare_noquote}+)([[:space:]]*[:=]+[[:space:]]*)'(([^'\\\\]|\\\\.)*)'/\1\2\3\4\5${quoted_value_token}S/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,\"']+[^[:space:]&;,\"']*=)((\\\\?[\"'])|[[:space:];,&<>|]|$)/\1\2:***REDACTED***\6/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*={2,}|[^[:space:]&;,=\"']*:+|([A-Za-z0-9+/]{4})*[A-Za-z0-9+/]{3}=)((\\\\?[\"'])|[[:space:];,&<>|]|$)/\1\2:***REDACTED***\7/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)${realm_value_token}([A-Za-z]+)@@/\1\2\3\4=/Ig" \
+    -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(${auth_scheme_bare_noquote}+)([[:space:]]*[:=]+[[:space:]]*)${quoted_value_token}D/\1\2\3\4=\"***REDACTED***\"/Ig" \
+    -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(${auth_scheme_bare_noquote}+)([[:space:]]*[:=]+[[:space:]]*)${quoted_value_token}S/\1\2\3\4='***REDACTED***'/Ig" \
     -e "s/(^|[^[:alnum:]_-])(-u)([^[:space:]\"':;,|&<>=]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))*)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
     -e "s/(^|[^[:alnum:]_-])(-u)([^[:space:]\"':;,|&<>=]+):(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))+)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
     -e "s/(^|[^[:alnum:]_-])(-u)([\"'])([^\"':]+):([^\"']+)([\"'])/\\1\\2\\3\\4:@@LMLINE_REDACTED@@\\6/Ig" \
