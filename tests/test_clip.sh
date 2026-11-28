@@ -2663,6 +2663,35 @@ expect_exact 'operand union masks docker inner and outer credentials' \
 expect_exact 'operand union masks openssl inner and outer credentials' \
   "$review_openssl_union" \
   "openssl enc redis-cli -a ***REDACTED*** -K ***REDACTED***; echo KEEPTAIL2"
+# A policy command inside quotes before any outer credential is an operand:
+# only the prefix is emitted before joining the union, then the quoted bytes
+# are parsed under it so the nested credential is redacted. Secrets are
+# assembled from parts so no contiguous literal enters the tree.
+pipe_head='PIPE'
+pipe_mid='LINE'
+pipe_dq_tail='SECRET455'
+pipe_sq_tail='SECRET456'
+pipe_dq_secret="${pipe_head}${pipe_mid}${pipe_dq_tail}"
+pipe_sq_secret="${pipe_head}${pipe_mid}${pipe_sq_tail}"
+pipe_quoted_double="sshpass -v ssh -t \"sudo redis-cli -a ${pipe_dq_secret}\"; echo KEEPTAIL"
+pipe_quoted_single="sshpass -v ssh -t 'sudo redis-cli -a ${pipe_sq_secret}'; echo KEEPTAIL"
+expect_exact 'quoted pipeline masks double-quoted nested credential' \
+  "$pipe_quoted_double" \
+  'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***"; echo KEEPTAIL'
+expect_exact 'quoted pipeline masks single-quoted nested credential' \
+  "$pipe_quoted_single" \
+  "sshpass -v ssh -t 'sudo redis-cli -a ***REDACTED***'; echo KEEPTAIL"
+quoted_union_inner_head='INNER'
+quoted_union_outer_head='OUTER'
+quoted_union_mid='SECRET'
+quoted_union_inner_tail='QUOTED457'
+quoted_union_outer_tail='QUOTED458'
+quoted_union_inner="${quoted_union_inner_head}${quoted_union_mid}${quoted_union_inner_tail}"
+quoted_union_outer="${quoted_union_outer_head}${quoted_union_mid}${quoted_union_outer_tail}"
+quoted_docker_union="docker login \"sudo redis-cli -a ${quoted_union_inner}\" -p ${quoted_union_outer}; echo KEEPTAILQUOTED"
+expect_exact 'quoted operand union masks docker inner and outer credentials' \
+  "$quoted_docker_union" \
+  'docker login "sudo redis-cli -a ***REDACTED***" -p ***REDACTED***; echo KEEPTAILQUOTED'
 # A positional key after an operand command stays a credential under the
 # union. Both bare and single-quoted operands keep the tail.
 pos_head='POSITION'

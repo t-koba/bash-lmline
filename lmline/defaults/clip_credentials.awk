@@ -158,11 +158,12 @@
         value_end = j
       }
     }
-    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active) {
+    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active, split_k) {
       scan_s = s; scan_n = length(s)
       out = ""; i = start; scan_end = scan_n + 1
       scan_saw_cred = 0
       union_active = 0
+      split_k = 0
       orig_rule = cur_rule
       while (i <= scan_n) {
         c = substr(s, i, 1)
@@ -177,10 +178,18 @@
           cur_rule = union_idx
         }
         if (is_sep(c)) { out = out c; scan_end = i + 1; return out }
+        # The closing quote of a split quoted word is a single delimiter;
+        # emitting it alone keeps the bytes after the word scannable.
+        if (union_active && split_k > 0 && i == split_k - 1 && (c == "\"" || c == sq)) {
+          out = out c; i++; split_k = 0; continue
+        }
         parse_word(s, i)
         w = word_text; k = word_end
         # A quoted word can contain a whole command line; stop inside it so
         # process() can match the nested command with its own policy row.
+        # Before any credential is spent the candidate is an operand: emit
+        # only the prefix, join the union and keep scanning inside the
+        # quoted word so its credential flags are redacted under the union.
         if (!union_active) {
           for (j = i + 1; j < k; j++) {
             if (command_at(j) > 0) {
@@ -188,12 +197,16 @@
               if (scan_saw_cred) {
                 out = out substr(s, i, j - i); scan_end = j; return out
               }
+              out = out substr(s, i, j - i)
               build_union(orig_rule, cand)
               union_active = 1
               cur_rule = union_idx
+              split_k = k
+              i = j
               break
             }
           }
+          if (union_active) continue
         }
         if (w == "--help" || w == "--version") { out = out w; i = k; continue }
         # Bare operands (a registry, a key name, a filename) are copied, not
