@@ -4397,6 +4397,23 @@ done
 ok "token collision protection"
 
 
+# A pasted realm shield marker is plain text, not a stage token: a different
+# prefix and the current call prefix both keep their marker and command tail.
+expect_exact 'pasted realm shield with different prefix' \
+  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD' \
+  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
+expect_exact 'pasted realm shield with different prefix and glued tail' \
+  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED' \
+  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED'
+same_prefix='@@LMLINE_REALM_SHIELD_99_99_'
+same_prefix_fixture="curl \"https://x/?Authorization:${same_prefix}FOO@@\" ; echo KEEPSAMEPREFIX"
+same_prefix_actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_fixture") || fail "same-prefix shield redaction failed"
+[[ $same_prefix_actual == "$same_prefix_fixture" ]] || fail "same-prefix shield changed bytes: $same_prefix_actual"
+printf '%s\n' "$same_prefix_actual" | bash -n || fail "same-prefix shield output is not valid shell: $same_prefix_actual"
+same_prefix_second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_actual") || fail "same-prefix shield second pass failed"
+[[ $same_prefix_second == "$same_prefix_fixture" ]] || fail "same-prefix shield second pass changed bytes: $same_prefix_second"
+ok "pasted realm shield with current prefix"
+
 # The shield nonce must be unique per clip call even in zsh command substitution.
 if command -v zsh >/dev/null 2>&1; then
   zsh_marker_out=$(zsh -c 'unset RANDOM; source "$1"; __lmline_next_realm_shield_prefix; first=$__LMLINE_REALM_SHIELD_PREFIX; __lmline_next_realm_shield_prefix; second=$__LMLINE_REALM_SHIELD_PREFIX; [[ $first != $second ]] || exit 11; fixture="curl \"https://x/?Authorization=${first}FOO@@\" ; echo KEEPZSHCLIP"; printf "%s\n" "$fixture" | __lmline_redact_clip_text "$second"' _ "$repo_dir/lmline/actions.bash") || fail "zsh realm shield nonce is not per-invocation"
