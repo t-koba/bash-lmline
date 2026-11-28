@@ -251,7 +251,7 @@ __lmline_redact_clip_text() {
   local encoded_mask cont_token cont_token_lf cont_token_cr cont_token_protect
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   local credential_arguments_file credential_arguments_spec clip_continuations_file
-  local clip_credentials_file
+  local clip_credentials_file clip_url_authorization_file
   [[ -n $realm_shield_prefix ]] || return 1
   if [[ -n ${LMLINE_CREDENTIAL_ARGUMENTS_FILE:-} ]]; then
     credential_arguments_file=$LMLINE_CREDENTIAL_ARGUMENTS_FILE
@@ -299,6 +299,15 @@ __lmline_redact_clip_text() {
   fi
   [[ -r $clip_credentials_file ]] || {
     printf 'lmline: clip credentials file is not readable: %s\n' "$clip_credentials_file" >&2
+    return 1
+  }
+  clip_url_authorization_file=${LMLINE_DEFAULTS_DIR:-$__LMLINE_ACTIONS_DIR/defaults}/clip_url_authorization.awk
+  if [[ -n ${ZSH_VERSION-} && ! -r $clip_url_authorization_file ]]; then
+    # zsh does not populate BASH_SOURCE; %x inside this sourced file names it.
+    clip_url_authorization_file=$(eval 'printf "%s\n" "${${(%):-%x}:A:h}"' 2>/dev/null)/defaults/clip_url_authorization.awk
+  fi
+  [[ -r $clip_url_authorization_file ]] || {
+    printf 'lmline: clip URL authorization file is not readable: %s\n' "$clip_url_authorization_file" >&2
     return 1
   }
   # A backslash-newline or backslash-CR-newline outside single quotes is a
@@ -423,10 +432,12 @@ __lmline_redact_clip_text() {
   # value before quoted-value rules can consume the closing quote and the
   # following shell command. Any character after the closing quote is
   # tolerated, so a glued suffix cannot hide the credential. A realm field
-  # is a named, non-secret query parameter, not a credential value: its key
-  # is a structural boundary at the value position, so the URL rule skips
-  # that field and copies its bytes through. No marker round-trip is used;
-  # pasted shield-shaped text is never rewritten or restored.
+  # is a named, non-secret query parameter, not a credential value: an awk
+  # stage walks each "?Authorization" occurrence independently, copies a
+  # realm field through byte-identically, and masks every other value that
+  # contains "=" so a realm control on the same line never shields a live
+  # credential. No marker round-trip is used; pasted shield-shaped text is
+  # never rewritten or restored.
   # sshpass takes its password from -p, not from a key=value pair. Mask its
   # own password arguments before the other rules, leaving later command
   # options such as an ssh port untouched.
@@ -448,13 +459,12 @@ __lmline_redact_clip_text() {
   # prompt builder never sees a partially redacted clipboard.
   (
     set -o pipefail 2>/dev/null || true
-    awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
+    awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | awk -f "$clip_url_authorization_file" | sed -E \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)'(([^'\\\\]|\\\\.)*)'/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)[[:space:]]*${auth_marker}/!s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)/\\1\\2${auth_scheme_bare_canonical}:/Ig" \
     -e "s/${auth_header_start}[[:space:]:=]*[:=][[:space:]:=]*([^[:space:]\"';,|&<>]+)/\\1Authorization: ***REDACTED***/Ig" \
     -e "s/(^|[[:space:]])(-u=|--u=|--user=)([[:space:]]+|[^[:space:]\"':;,|&<>/]+[[:space:]]+)[^[:space:]\"':;,|&<>/]+:[^[:space:]\"';,&|<>/]+/\1\2***REDACTED***/Ig" \
-    -e "/([?])([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn])[[:space:]]*[:=]+[[:space:]]*[Rr][Ee][Aa][Ll][Mm]=/!s/([?])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,\"']+[^[:space:]&;,\"']*=)((\\\\?[\"'])|[[:space:];,&<>|]|$)/\1\2:***REDACTED***\6/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*={2,}|[^[:space:]&;,=\"']*:+|([A-Za-z0-9+/]{4})*[A-Za-z0-9+/]{3}=)((\\\\?[\"'])|[[:space:];,&<>|]|$)/\1\2:***REDACTED***\7/Ig" \
     -e "s/(^|[^[:alnum:]_-])(-u)([^[:space:]\"':;,|&<>=]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))*)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
     -e "s/(^|[^[:alnum:]_-])(-u)([^[:space:]\"':;,|&<>=]+):(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))+)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \

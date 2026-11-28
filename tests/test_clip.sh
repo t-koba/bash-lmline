@@ -4414,6 +4414,22 @@ same_prefix_second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_
 [[ $same_prefix_second == "$same_prefix_fixture" ]] || fail "same-prefix shield second pass changed bytes: $same_prefix_second"
 ok "pasted realm shield with current prefix"
 
+# A realm control on the same line never shields a later Authorization
+# credential. Each "?Authorization" is redacted per occurrence, so the
+# second credential is masked even when the line also holds realm="...".
+# The triple-equals form is the reported leak; the quadruple-equals form
+# covers a separator variant. Both fail on the line-wide guard and pass
+# with per-occurrence handling.
+expect_exact 'realm control with triple-equals credential' \
+  '?Authorization:realm="example.com"; echo TAIL ?Authorization===SYNTHSECRETAAA==; echo END' \
+  '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
+expect_masked 'realm control triple-equals masked' \
+  '?Authorization:realm="example.com"; echo TAIL ?Authorization===SYNTHSECRETAAA==; echo END' \
+  SYNTHSECRETAAA 'echo END'
+expect_exact 'realm control with quadruple-equals credential' \
+  '?Authorization:realm="example.com"; echo TAIL ?Authorization====SYNTHSECRETBBB==; echo END' \
+  '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
+
 # The shield nonce must be unique per clip call even in zsh command substitution.
 if command -v zsh >/dev/null 2>&1; then
   zsh_marker_out=$(zsh -c 'unset RANDOM; source "$1"; __lmline_next_realm_shield_prefix; first=$__LMLINE_REALM_SHIELD_PREFIX; __lmline_next_realm_shield_prefix; second=$__LMLINE_REALM_SHIELD_PREFIX; [[ $first != $second ]] || exit 11; fixture="curl \"https://x/?Authorization=${first}FOO@@\" ; echo KEEPZSHCLIP"; printf "%s\n" "$fixture" | __lmline_redact_clip_text "$second"' _ "$repo_dir/lmline/actions.bash") || fail "zsh realm shield nonce is not per-invocation"
