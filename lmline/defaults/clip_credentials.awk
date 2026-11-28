@@ -60,8 +60,9 @@
     }
     # A command phrase in the policy marks a boundary: process() can re-enter
     # with the rule for that command instead of applying the outer rule further.
-    function command_at(pos,    ci, clen, best, before, after) {
-      best = 0
+    # The matched rule id is kept in cmd_rule for the union decision.
+    function command_at(pos,    ci, clen, best, best_rule, before, after) {
+      best = 0; best_rule = 0
       for (ci = 1; ci <= rule_count; ci++) {
         if (rule_cred[ci] == ",," && rule_pos[ci] == ",,") continue
         clen = length(rule_cmd[ci])
@@ -69,9 +70,33 @@
         before = pos > 1 ? substr(line_text, pos - 1, 1) : ""
         after = substr(line_text, pos + clen, 1)
         if ((pos == 1 || is_before(before) || before == sq) &&
-            (after == "" || is_after(after) || after == sq)) best = clen
+            (after == "" || is_after(after) || after == sq)) { best = clen; best_rule = ci }
       }
+      cmd_rule = best_rule
       return best
+    }
+    # A command phrase that appears before the active rule spent a credential
+    # is an operand, not a nested command. Join it in a bounded union that
+    # holds the active flags plus the candidate credential flags and both
+    # positional key sets until a shell separator. Further boundaries stay
+    # suppressed while the union is active, so no tail search is needed.
+    function build_union(active, cand,    j) {
+      union_idx = rule_count + 1
+      cred_n[union_idx] = 0
+      for (j = 1; j <= cred_n[active]; j++) {
+        cred_n[union_idx]++
+        cred_f[union_idx, cred_n[union_idx]] = cred_f[active, j]
+      }
+      for (j = 1; j <= cred_n[cand]; j++) {
+        cred_n[union_idx]++
+        cred_f[union_idx, cred_n[union_idx]] = cred_f[cand, j]
+      }
+      keep_n[union_idx] = 0
+      for (j = 1; j <= keep_n[active]; j++) {
+        keep_n[union_idx]++
+        keep_f[union_idx, keep_n[union_idx]] = keep_f[active, j]
+      }
+      rule_pos[union_idx] = rule_pos[active] substr(rule_pos[cand], 2)
     }
     function match_long(name,    j, f, best) {
       matched_flag = ""; matched_kind = ""; best = 0
@@ -111,43 +136,6 @@
         }
       }
     }
-    # A policy command name can also be a data operand of the active rule.
-    # Keep scanning under that rule when it still owns a credential in the
-    # tail of the same command; a shell separator ends that search.
-    function own_credential_after(pos,    j, k, fpos, w, name, eq, qc) {
-      j = pos
-      while (j <= scan_n) {
-        if (is_sep(substr(scan_s, j, 1))) return 0
-        if (substr(scan_s, j, 1) ~ /[[:space:]]/) { j++; continue }
-        parse_word(scan_s, j)
-        w = word_text; k = word_end
-        if (k <= j) { j++; continue }
-        # A parse starting inside a quoted word stops before its closing
-        # quote; that quote is not the start of another word.
-        qc = substr(scan_s, k, 1)
-        if (substr(w, 1, 1) != sq && substr(w, 1, 1) != "\"" &&
-            (qc == sq || qc == "\"")) k++
-        if (substr(w, 1, 2) == "--") {
-          name = substr(w, 3)
-          eq = index(name, "=")
-          if (eq > 0) name = substr(name, 1, eq - 1)
-          match_long(name)
-          if (matched_flag != "" && matched_kind == "cred") return 1
-        } else if (substr(w, 1, 1) == "-" && length(w) > 1) {
-          name = substr(w, 2)
-          eq = index(name, "=")
-          if (eq > 0) name = substr(name, 1, eq - 1)
-          fpos = 1
-          while (fpos <= length(name)) {
-            match_at(name, fpos)
-            if (matched_flag != "" && matched_kind == "cred") return 1
-            fpos += matched_flag != "" ? length(matched_flag) : 1
-          }
-        }
-        j = k
-      }
-      return 0
-    }
     # Consume one following word, keeping whitespace and separators byte-exact.
     # A preserved flag does not swallow the next flag as its value.
     function append_value(mask, from,    j) {
@@ -159,29 +147,52 @@
       if (j <= scan_n && !is_sep(substr(scan_s, j, 1)) &&
           (mask || substr(scan_s, j, 1) != "-")) {
         parse_word(scan_s, j)
-        value_out = value_out (mask ? redact_value(word_text) : word_text)
+        if (mask) {
+          value_out = value_out redact_value(word_text)
+          scan_saw_cred = 1
+        } else {
+          value_out = value_out word_text
+        }
         value_end = word_end
       } else {
         value_end = j
       }
     }
-    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen) {
+    function scan(s, start,    i, c, out, w, k, name, eq, attached, has_eq, stub, j, pending, rest, tail, clen, orig_rule, cand, union_active) {
       scan_s = s; scan_n = length(s)
       out = ""; i = start; scan_end = scan_n + 1
+      scan_saw_cred = 0
+      union_active = 0
+      orig_rule = cur_rule
       while (i <= scan_n) {
         c = substr(s, i, 1)
         if (c ~ /[[:space:]]/) { out = out c; i++; continue }
-        if (i > start && command_at(i) > 0 && !own_credential_after(i)) {
-          scan_end = i; return out
+        if (!union_active && i > start && command_at(i) > 0) {
+          cand = cmd_rule
+          if (scan_saw_cred) {
+            scan_end = i; return out
+          }
+          build_union(orig_rule, cand)
+          union_active = 1
+          cur_rule = union_idx
         }
         if (is_sep(c)) { out = out c; scan_end = i + 1; return out }
         parse_word(s, i)
         w = word_text; k = word_end
         # A quoted word can contain a whole command line; stop inside it so
         # process() can match the nested command with its own policy row.
-        for (j = i + 1; j < k; j++) {
-          if (command_at(j) > 0 && !own_credential_after(j)) {
-            out = out substr(s, i, j - i); scan_end = j; return out
+        if (!union_active) {
+          for (j = i + 1; j < k; j++) {
+            if (command_at(j) > 0) {
+              cand = cmd_rule
+              if (scan_saw_cred) {
+                out = out substr(s, i, j - i); scan_end = j; return out
+              }
+              build_union(orig_rule, cand)
+              union_active = 1
+              cur_rule = union_idx
+              break
+            }
           }
         }
         if (w == "--help" || w == "--version") { out = out w; i = k; continue }
@@ -205,8 +216,13 @@
           if (matched_flag != "") {
             stub = "--" name (has_eq ? "=" : "")
             if (attached != "") {
-              out = out stub (matched_kind == "cred" ? redact_value(attached) : attached)
-                            i = k
+              if (matched_kind == "cred") {
+                out = out stub redact_value(attached)
+                scan_saw_cred = 1
+              } else {
+                out = out stub attached
+              }
+              i = k
               continue
             }
             append_value(matched_kind == "cred", k)
@@ -229,9 +245,13 @@
               pending = j + length(matched_flag)
               rest = substr(name, pending)
               if (rest != "" || tail != "") {
-                out = out (rest != "" ? "" : "=") \
-                  (matched_kind == "cred" ? redact_value(rest tail) : rest tail)
-                                i = k
+                if (matched_kind == "cred") {
+                  out = out (rest != "" ? "" : "=") redact_value(rest tail)
+                  scan_saw_cred = 1
+                } else {
+                  out = out (rest != "" ? "" : "=") rest tail
+                }
+                i = k
                 break
               }
               append_value(matched_kind == "cred", k)

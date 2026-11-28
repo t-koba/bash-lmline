@@ -2641,6 +2641,72 @@ expect_exact 'openssl provider operand keeps later key masked' \
 expect_exact 'genuine nested redis command masks both credentials' \
   "$command_operand_nested" \
   "docker login -p ***REDACTED*** redis-cli -a ***REDACTED***; echo KEEPTAIL"
+# An operand command before any outer credential joins a bounded union so
+# both the inner and outer secrets stay masked. Secrets are assembled from
+# parts so no contiguous token literal enters the tree.
+review_inner_head='INNER'
+review_outer_head='OUTER'
+review_mid='SECRET'
+review_alpha_tail='ALPHA'
+review_bravo_tail='BRAVO'
+review_charlie_tail='CHARLIE'
+review_delta_tail='DELTA'
+review_inner_alpha="${review_inner_head}${review_mid}${review_alpha_tail}"
+review_outer_bravo="${review_outer_head}${review_mid}${review_bravo_tail}"
+review_inner_charlie="${review_inner_head}${review_mid}${review_charlie_tail}"
+review_outer_delta="${review_outer_head}${review_mid}${review_delta_tail}"
+review_docker_union="docker login redis-cli -a ${review_inner_alpha} -p ${review_outer_bravo}; echo KEEPTAIL1"
+review_openssl_union="openssl enc redis-cli -a ${review_inner_charlie} -K ${review_outer_delta}; echo KEEPTAIL2"
+expect_exact 'operand union masks docker inner and outer credentials' \
+  "$review_docker_union" \
+  "docker login redis-cli -a ***REDACTED*** -p ***REDACTED***; echo KEEPTAIL1"
+expect_exact 'operand union masks openssl inner and outer credentials' \
+  "$review_openssl_union" \
+  "openssl enc redis-cli -a ***REDACTED*** -K ***REDACTED***; echo KEEPTAIL2"
+# A positional key after an operand command stays a credential under the
+# union. Both bare and single-quoted operands keep the tail.
+pos_head='POSITION'
+pos_leak_tail='ALLEAK1'
+pos_leak="${pos_head}${pos_leak_tail}"
+pos_single_head='POSITION'
+pos_single_tail='ALLEAK1'
+pos_single_leak="${pos_single_head}${pos_single_tail}"
+review_aws_union="aws configure set redis-cli aws_secret_access_key ${pos_leak}; echo KEEPPOS1"
+review_aws_quoted="aws configure set 'redis-cli' aws_secret_access_key ${pos_single_leak}; echo KEEPPOS1"
+expect_exact 'operand union masks aws positional credential' \
+  "$review_aws_union" \
+  "aws configure set redis-cli aws_secret_access_key ***REDACTED***; echo KEEPPOS1"
+expect_exact 'single-quoted operand union masks aws positional credential' \
+  "$review_aws_quoted" \
+  "aws configure set 'redis-cli' aws_secret_access_key ***REDACTED***; echo KEEPPOS1"
+# A nested credential between two outer credentials masks all three values.
+chain_outer_head='OUTER'
+chain_inner_head='INNER'
+chain_one_tail='ONE'
+chain_two_tail='TWO'
+chain_three_tail='THREE'
+chain_outer_one="${chain_outer_head}${chain_one_tail}"
+chain_inner_two="${chain_inner_head}${chain_two_tail}"
+chain_outer_three="${chain_outer_head}${chain_three_tail}"
+review_chain="docker login -p ${chain_outer_one} redis-cli -a ${chain_inner_two} docker login -p ${chain_outer_three}; echo KEEPCHAIN1"
+expect_exact 'nested credential between outer credentials masks all' \
+  "$review_chain" \
+  "docker login -p ***REDACTED*** redis-cli -a ***REDACTED*** docker login -p ***REDACTED***; echo KEEPCHAIN1"
+# A long operand run stays bounded: the union is built once and further
+# boundaries are suppressed, so this line finishes quickly.
+perf_head='SYNTH'
+perf_tail='PERF'
+perf_secret="${perf_head}${perf_tail}"
+perf_line="docker login"
+perf_expected="docker login"
+for perf_i in $(seq 1 400); do
+  perf_line="${perf_line} redis-cli word${perf_i}"
+  perf_expected="${perf_expected} redis-cli word${perf_i}"
+done
+perf_line="${perf_line} -p ${perf_secret}; echo KEEPPERF"
+perf_expected="${perf_expected} -p ***REDACTED***; echo KEEPPERF"
+expect_exact 'bounded operand scan masks tail after many operands' \
+  "$perf_line" "$perf_expected"
 wrapper_as_operand='openssl enc -k SECRET_A ssh -K SECRET_B; echo KEEPW'
 expect_exact 'wrapper word as operand keeps outer credential flags' "$wrapper_as_operand" \
   "openssl enc -k ***REDACTED*** ssh -K ***REDACTED***; echo KEEPW"
