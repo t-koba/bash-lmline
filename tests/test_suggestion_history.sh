@@ -28,8 +28,8 @@ mkdir "$tmp/tendencies"
   append_history_record id-fix fix
 } >"$tmp/tendencies/suggestions.log"
 tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/tendencies" \
-  "$repo_dir/lmline/lmline" history tendencies | sort) || fail "history tendencies command failed"
-[[ $tendencies == $'fix=1\ngenerate=1\ntotal=2' ]] || fail "unexpected history tendencies: $tendencies"
+  "$repo_dir/lmline/lmline" history tendencies) || fail "history tendencies command failed"
+[[ $tendencies == $'total=2\nfix=1\ngenerate=1' ]] || fail "unexpected history tendencies: $tendencies"
 ok "history tendencies count only nonempty modes"
 
 mkdir "$tmp/history=sample"
@@ -41,9 +41,9 @@ mkdir "$tmp/history=sample"
 equals_tendencies=$(
   cd -- "$tmp" &&
     LMLINE_CONFIG_DIR="$tmp/config-equals" LMLINE_HISTORY_DIR='history=sample' \
-      "$repo_dir/lmline/lmline" history tendencies </dev/null | sort
+      "$repo_dir/lmline/lmline" history tendencies </dev/null
 ) || fail "history tendencies failed for an equals-bearing relative path"
-[[ $equals_tendencies == $'fix=1\ngenerate=2\ntotal=3' ]] ||
+[[ $equals_tendencies == $'total=3\nfix=1\ngenerate=2' ]] ||
   fail "unexpected history tendencies for equals-bearing relative path: $equals_tendencies"
 ok "history tendencies reads equals-bearing relative paths with closed stdin"
 
@@ -86,9 +86,9 @@ cut_show=$(LMLINE_CONFIG_DIR="$tmp/config" \
 printf '\n' >>"$tmp/tendencies-unterminated/suggestions.log"
 terminated_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
   LMLINE_HISTORY_DIR="$tmp/tendencies-unterminated" \
-  "$repo_dir/lmline/lmline" history tendencies | sort) ||
+  "$repo_dir/lmline/lmline" history tendencies) ||
   fail "history tendencies failed after the final newline arrived"
-[[ $terminated_tendencies == $'fix=1\ngenerate=1\ntotal=2' ]] ||
+[[ $terminated_tendencies == $'total=2\nfix=1\ngenerate=1' ]] ||
   fail "terminated final record was not counted: $terminated_tendencies"
 ok "history readers require the record's terminating newline"
 
