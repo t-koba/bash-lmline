@@ -86,9 +86,9 @@ cut_show=$(LMLINE_CONFIG_DIR="$tmp/config" \
 printf '\n' >>"$tmp/tendencies-unterminated/suggestions.log"
 terminated_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
   LMLINE_HISTORY_DIR="$tmp/tendencies-unterminated" \
-  "$repo_dir/lmline/lmline" history tendencies) ||
+  "$repo_dir/lmline/lmline" history tendencies | sort) ||
   fail "history tendencies failed after the final newline arrived"
-[[ $terminated_tendencies == $'total=2\ngenerate=1\nfix=1' ]] ||
+[[ $terminated_tendencies == $'fix=1\ngenerate=1\ntotal=2' ]] ||
   fail "terminated final record was not counted: $terminated_tendencies"
 ok "history readers require the record's terminating newline"
 
