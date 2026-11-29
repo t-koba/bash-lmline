@@ -1764,6 +1764,13 @@ case "$cmd" in
     if __lmline_path_has_traversal_after_component "$log_dir" || [[ -L "$log_dir" ]]; then
       suggestions=
     fi
+    # The writer terminates every field with a newline; an unterminated last
+    # field is still a fragment even when all six markers are present.
+    drop_last=0
+    if [[ -n $suggestions && -f $suggestions && ! -L $suggestions && -s $suggestions ]]; then
+      last_byte=$(command tail -c 1 "$suggestions" | command od -An -tu1)
+      [[ ${last_byte//[[:space:]]/} == 10 ]] || drop_last=1
+    fi
     # Both readers use the same six-field record validator: shift a six-line
     # window and accept it only when every field marker is in its place.
     # Fragments at either end of the log are ignored. show keeps the seven
@@ -1779,18 +1786,27 @@ case "$cmd" in
         for (i = 1; i <= 6; i++) kept[slot * 6 + i] = record[i]
         total++
       }
-      {
+      # The writer terminates every field with a newline. Hold one line back
+      # so an unterminated final field can never complete a record.
+      function shift(line,    i) {
         for (i = 1; i < 6; i++) record[i] = record[i + 1]
-        record[6] = $0
-        if (seen++ < 5) next
-        if (!valid()) next
+        record[6] = line
+        return seen++ >= 5 && valid()
+      }
+      function use() {
         if (reader_mode == "show") keep()
         else if (reader_mode == "tendencies" && length(record[4]) > 5) {
           counts[substr(record[4], 6)]++
           total++
         }
       }
+      {
+        if (have && shift(pending)) use()
+        pending = $0
+        have = 1
+      }
       END {
+        if (have && !drop_last && shift(pending)) use()
         if (reader_mode == "show") {
           first = total > 7 ? total - 7 : 0
           for (n = first; n < total; n++) {
@@ -1807,13 +1823,13 @@ case "$cmd" in
       show)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          awk -v reader_mode=show "$history_record_awk" <"$suggestions"
+          awk -v reader_mode=show -v drop_last="$drop_last" "$history_record_awk" <"$suggestions"
         fi
         ;;
       tendencies)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history tendencies; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          awk -v reader_mode=tendencies "$history_record_awk" <"$suggestions"
+          awk -v reader_mode=tendencies -v drop_last="$drop_last" "$history_record_awk" <"$suggestions"
         fi
         ;;
       *) usage; exit 2 ;;

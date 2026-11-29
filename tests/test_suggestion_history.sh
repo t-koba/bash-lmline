@@ -63,6 +63,35 @@ fragment_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
   fail "unexpected history tendencies with a trailing fragment: $fragment_tendencies"
 ok "history tendencies ignores a mode line in a trailing fragment"
 
+# Six field markers are not enough when the append stopped before its final
+# newline: the recorder always terminates candidate= with LF. Both readers
+# must reject that record until the terminator is actually written.
+mkdir "$tmp/tendencies-unterminated"
+{
+  append_history_record id-complete generate
+  printf 'id=cut\ntimestamp=2026-01-04T00:00:00Z\ncwd=/work\nmode=fix\noriginal=cut\ncandidate=cut'
+} >"$tmp/tendencies-unterminated/suggestions.log"
+cut_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$tmp/tendencies-unterminated" \
+  "$repo_dir/lmline/lmline" history tendencies) ||
+  fail "history tendencies failed with an unterminated final record"
+[[ $cut_tendencies == $'total=1\ngenerate=1' ]] ||
+  fail "unterminated final record was counted: $cut_tendencies"
+cut_show=$(LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$tmp/tendencies-unterminated" \
+  "$repo_dir/lmline/lmline" history show) ||
+  fail "history show failed with an unterminated final record"
+[[ $cut_show == "$(append_history_record id-complete generate)" ]] ||
+  fail "history show displayed an unterminated final record: $cut_show"
+printf '\n' >>"$tmp/tendencies-unterminated/suggestions.log"
+terminated_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$tmp/tendencies-unterminated" \
+  "$repo_dir/lmline/lmline" history tendencies) ||
+  fail "history tendencies failed after the final newline arrived"
+[[ $terminated_tendencies == $'total=2\ngenerate=1\nfix=1' ]] ||
+  fail "terminated final record was not counted: $terminated_tendencies"
+ok "history readers require the record's terminating newline"
+
 # Exceed common shell stdio buffer sizes; one print call need not be one write.
 printf -v padding '%8192s' ''
 padding=${padding// /x}
@@ -720,6 +749,8 @@ if grep -Fxq 'timestamp=2026-01-11T00:00:00Z' <<<"$show_records"; then
   fail "history show included the truncated record's timestamp"
 fi
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
+ok "history show prints seven whole records from a ten-entry log with a truncated tail"
+
 
 # Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
 # must keep today's behavior.
