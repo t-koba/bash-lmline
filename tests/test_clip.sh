@@ -3600,6 +3600,29 @@ done
 expect_exact 'quoted password before redirect' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1' \
   'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 
+# Repeated attached -p values mask the last value of each command run. The
+# secret-shaped tokens are joined at runtime, never written contiguously.
+repeat_a='SYNTH'
+repeat_b='REPEAT'
+repeated_first="${repeat_a}${repeat_b}F"
+repeated_last="${repeat_a}${repeat_b}L"
+repeated_tail="KEEP${repeat_b}PW"
+expect_exact 'seq 502 repeated bare password' \
+  "mysql -p${repeated_first} -p${repeated_last}; echo ${repeated_tail}" \
+  "mysql -p${repeated_first} -p***REDACTED***; echo ${repeated_tail}"
+expect_exact 'seq 502 repeated command password' \
+  "mysql -p${repeated_first} mysql -p${repeated_last}" \
+  "mysql -p${repeated_first} mysql -p***REDACTED***"
+expect_exact 'seq 502 repeated quoted password' \
+  "mysql -p\"${repeated_first}\" -p\"${repeated_last}\"; echo ${repeated_tail}" \
+  "mysql -p\"${repeated_first}\" -p\"***REDACTED***\"; echo ${repeated_tail}"
+expect_exact 'seq 502 repeated mixed quoted password' \
+  "mysql -p\"${repeated_first}\" -p'${repeated_last}'; echo ${repeated_tail}" \
+  "mysql -p\"${repeated_first}\" -p'***REDACTED***'; echo ${repeated_tail}"
+expect_exact 'seq 502 repeated separated clients' \
+  "mysql -p${repeated_first}; mysqldump -p${repeated_last}; echo ${repeated_tail}" \
+  "mysql -p***REDACTED***; mysqldump -p***REDACTED***; echo ${repeated_tail}"
+
 # Spaced quoted values keep the quotes, the tail and their idempotence.
 quoted_fixtures=(
   'Authorization: my_scheme: "SYNTHQUOTED1"; echo KEEPQUOTED1'

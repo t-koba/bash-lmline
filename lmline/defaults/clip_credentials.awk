@@ -488,4 +488,116 @@
       s = password_quoted(s, "\"", sq)
       return password_quoted(s, sq, "")
     }
-{ print password_rules(process($0)) }
+    # Database clients keep the marker insertion boundaries: a command starts
+    # at the line or after a shell/URL boundary and ends at a boundary or the
+    # end of the line. Only the last attached -p value in each separated
+    # command run is masked, as the greedy sed match did.
+    function db_boundary(c, before) {
+      if (c == "") return 1
+      return (c ~ /[[:space:];,&|=]/ || c == "/" ||
+              (before ? c == "(" : c == ")"))
+    }
+    function db_name_len(s, i,    names, count, k, name, before) {
+      before = (i == 1 ? "" : substr(s, i - 1, 1))
+      if (i > 1 && !db_boundary(before, 1)) return 0
+      count = split("mariadb-admin mariadb-dump mysqladmin mysqldump mysqlshow mariadb mysql", names, " ")
+      for (k = 1; k <= count; k++) {
+        name = names[k]
+        if (tolower(substr(s, i, length(name))) == name &&
+            db_boundary(substr(s, i + length(name), 1), 0))
+          return length(name)
+      }
+      return 0
+    }
+    function db_first_mark(s, from, stop,    i, len) {
+      for (i = from; i < stop; i++) {
+        len = db_name_len(s, i)
+        if (len) return i + len
+      }
+      return 0
+    }
+    # A bare value is a run of word bytes or backslash-escaped pairs. Quotes
+    # and shell separators end it, so a later quoted -p stays for the next
+    # rule. The first excluded byte is returned.
+    function db_bare_end(s, j,    n, c) {
+      n = length(s)
+      while (j <= n) {
+        c = substr(s, j, 1)
+        if (c == "\\") {
+          if (j + 1 > n) break
+          j += 2
+          continue
+        }
+        if (c ~ /[[:space:]]/ || c == "\"" || c == sq || c == ")" ||
+            c == ";" || c == "," || c == "&" || c == "|" ||
+            c == "<" || c == ">") break
+        j++
+      }
+      return j
+    }
+    # The quoted sed classes keep a backslash as a delimiter: the body
+    # excludes it and the closing byte may be one. Only a byte that closes
+    # the quoted piece is kept; the body between the delimiters is masked.
+    function db_quoted_end(s, open,    j, n, c, seen) {
+      n = length(s)
+      j = open + 1
+      seen = 0
+      while (j <= n) {
+        c = substr(s, j, 1)
+        if (c == "\"" || c == sq || c == "\\") return (seen ? j : 0)
+        seen = 1
+        j++
+      }
+      return 0
+    }
+    # A marked run reaches to the next shell separator. Its first command
+    # mark owns the whole run: the last matching -p in it is the one masked.
+    # The bare pass runs first, then the quoted pass, as the sed rules did.
+    function db_mask(s, bare,    out, i, n, stop, mark, j, e, q, best, best_end) {
+      out = ""
+      i = 1
+      n = length(s)
+      while (i <= n) {
+        stop = i
+        while (stop <= n && substr(s, stop, 1) !~ /[;&|]/) stop++
+        mark = db_first_mark(s, i, stop)
+        best = 0
+        best_end = 0
+        if (mark) {
+          for (j = mark; j < stop; j++) {
+            if (substr(s, j, 2) != "-p") continue
+            if (bare) {
+              if (j == 1 || substr(s, j - 1, 1) !~ /[[:space:]]/) continue
+              e = db_bare_end(s, j + 2)
+              if (e > j + 2) {
+                best = j + 2
+                best_end = e - 1
+              }
+            } else {
+              q = substr(s, j + 2, 1)
+              if (q != "\"" && q != sq && q != "\\") continue
+              e = db_quoted_end(s, j + 2)
+              if (e > j + 3) {
+                best = j + 3
+                best_end = e - 1
+              }
+            }
+          }
+        }
+        if (best) {
+          # A value may cross an escaped separator; sed resumes after the
+          # whole match, not at the separator inside the value.
+          out = out substr(s, i, best - i) password_mask
+          i = best_end + 1
+        } else {
+          out = out substr(s, i, (stop > n ? n : stop) - i + 1)
+          if (stop > n) break
+          i = stop + 1
+        }
+      }
+      return out
+    }
+    function db_password_rules(s) {
+      return db_mask(db_mask(s, 1), 0)
+    }
+{ print db_password_rules(password_rules(process($0))) }
