@@ -883,7 +883,7 @@ EOF
     history:show) cat <<'EOF'
 usage: lmline history show
 
-Show recorded lmline suggestion entries.
+Show the seven most recent recorded lmline suggestion entries.
 EOF
       ;;
     history:tendencies) cat <<'EOF'
@@ -1768,7 +1768,9 @@ case "$cmd" in
       show)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          tail -n 40 <"$suggestions"
+          # Every record is six lines; a whole-record tail shows the seven
+          # most recent entries without starting inside a record.
+          tail -n 42 <"$suggestions"
         fi
         ;;
       tendencies)

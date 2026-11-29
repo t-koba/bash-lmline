@@ -633,6 +633,31 @@ for shell in bash zsh; do
   ok "$shell writes no record when the history directory cannot be established"
 done
 
+# A raw line tail can begin inside a six-line record when the log holds more
+# than the displayed seven entries. Verify the display starts and ends on
+# record boundaries and omits the older records entirely.
+show_records_dir="$tmp/history-show-records"
+mkdir -m 700 "$show_records_dir"
+show_log="$show_records_dir/suggestions.log"
+: >"$show_log"
+chmod 600 "$show_log"
+for entry in {1..10}; do
+  printf 'id=id-%04d\ntimestamp=2026-01-%02dT00:00:00Z\ncwd=/work/%d\nmode=generate\noriginal=original-%d\ncandidate=candidate-%04d\n' \
+    "$entry" "$entry" "$entry" "$entry" "$entry" >>"$show_log"
+done
+show_records=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$show_records_dir" \
+  "$repo_dir/lmline/lmline" history show) || fail "history show failed with ten records"
+[[ $(head -n 1 <<<"$show_records") == 'id=id-0004' ]] ||
+  fail "history show started inside a record: $(head -n 1 <<<"$show_records")"
+[[ $(tail -n 1 <<<"$show_records") == 'candidate=candidate-0010' ]] ||
+  fail "history show ended inside a record"
+grep -Fxq 'candidate=candidate-0010' <<<"$show_records" ||
+  fail "history show omitted the newest candidate"
+if grep -Fxq 'id=id-0003' <<<"$show_records"; then
+  fail "history show included the first omitted record"
+fi
+ok "history show prints whole records from a ten-entry log"
+
 # Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
 # must keep today's behavior.
 for shell in bash zsh; do
