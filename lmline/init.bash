@@ -133,8 +133,13 @@ __lmline_candidate_notice() {
   esac
 }
 
-__lmline_history_timeout_notice() {
-  __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history lock timed out"
+__lmline_history_notice() {
+  local notice_status=${1:-1}
+  if (( notice_status == 1 )); then
+    __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history lock timed out"
+  else
+    __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history append failed"
+  fi
 }
 
 __lmline_spinner_enabled() {
@@ -769,19 +774,23 @@ __lmline_record_suggestion() {
   # A stalled creator can be displaced before its pid is visible. The private
   # claim proves the active lock is still ours even if pid reads transiently empty.
   [[ -e "$lock_dir/claim.$$" ]] || return 0
-  bytes=$(command wc -c 2>/dev/null <<<"$record") || {
+  local wc_status=0 dd_status=0
+  bytes=$(command wc -c 2>/dev/null <<<"$record") || wc_status=$?
+  if (( wc_status != 0 )); then
     if [[ -e "$lock_dir/claim.$$" ]]; then
       command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
       command rmdir "$lock_dir" 2>/dev/null || true
     fi
-    return 0
-  }
+    return 2
+  fi
   [[ -e "$lock_dir/claim.$$" ]] || return 0
-  command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || true
+  command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || dd_status=$?
   if [[ -e "$lock_dir/claim.$$" ]]; then
     command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
     command rmdir "$lock_dir" 2>/dev/null || true
   fi
+  (( dd_status == 0 )) || return 2
+  return 0
 }
 
 # Applies the candidate at the given index using the engine's risk/flag
@@ -807,8 +816,10 @@ __lmline_apply_candidate() {
       __lmline_hint clear
     fi
     __LMLINE_SHOW_CANDIDATE_COUNT=0
-    if ! __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"; then
-      __lmline_history_timeout_notice
+    local record_status=0
+    __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd" || record_status=$?
+    if (( record_status != 0 )); then
+      __lmline_history_notice "$record_status"
     fi
     return 0
   fi
@@ -837,9 +848,12 @@ __lmline_apply_candidate() {
   esac
   __LMLINE_SHOW_CANDIDATE_COUNT=0
   __lmline_copilot_accept "$flags"
-  if ! __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"; then
-    __lmline_history_timeout_notice
+  local record_status=0
+  __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd" || record_status=$?
+  if (( record_status != 0 )); then
+    __lmline_history_notice "$record_status"
   fi
+  return 0
 }
 
 __lmline_select_candidate() {

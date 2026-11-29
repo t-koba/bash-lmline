@@ -355,8 +355,13 @@ __lmline_zsh_clear_hint() {
   esac
 }
 
-__lmline_zsh_history_timeout_notice() {
-  __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history lock timed out"
+__lmline_zsh_history_notice() {
+  local notice_status=${1:-1}
+  if (( notice_status == 1 )); then
+    __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history lock timed out"
+  else
+    __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history append failed"
+  fi
 }
 
 __lmline_zsh_spinner_enabled() {
@@ -1213,19 +1218,23 @@ candidate=${(q)candidate}"
   # A stalled creator can be displaced before its pid is visible. The private
   # claim proves the active lock is still ours even if pid reads transiently empty.
   [[ -e "$lock_dir/claim.$$" ]] || return 0
-  bytes=$(command wc -c 2>/dev/null <<<"$record") || {
+  local wc_status=0 dd_status=0
+  bytes=$(command wc -c 2>/dev/null <<<"$record") || wc_status=$?
+  if (( wc_status != 0 )); then
     if [[ -e "$lock_dir/claim.$$" ]]; then
       command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
       command rmdir "$lock_dir" 2>/dev/null || true
     fi
-    return 0
-  }
+    return 2
+  fi
   [[ -e "$lock_dir/claim.$$" ]] || return 0
-  command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || true
+  command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || dd_status=$?
   if [[ -e "$lock_dir/claim.$$" ]]; then
     command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
     command rmdir "$lock_dir" 2>/dev/null || true
   fi
+  (( dd_status == 0 )) || return 2
+  return 0
 }
 
 # Applies the candidate at the given index using the engine's risk/flag
@@ -1258,7 +1267,9 @@ __lmline_zsh_apply_index() {
     local record_status=0
     __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate" || record_status=$?
     zle redisplay 2>/dev/null || true
-    (( record_status == 0 )) || __lmline_zsh_history_timeout_notice
+    if (( record_status != 0 )); then
+      __lmline_zsh_history_notice "$record_status"
+    fi
     return 0
   fi
   case "$risk" in
@@ -1297,7 +1308,10 @@ __lmline_zsh_apply_index() {
   local record_status=0
   __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate" || record_status=$?
   zle redisplay 2>/dev/null || true
-  (( record_status == 0 )) || __lmline_zsh_history_timeout_notice
+  if (( record_status != 0 )); then
+    __lmline_zsh_history_notice "$record_status"
+  fi
+  return 0
 }
 
 __lmline_zsh_bridge_candidates() {

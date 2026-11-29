@@ -1085,3 +1085,86 @@ for shell in bash zsh; do
     ok "$shell $branch surfaces an expired history wait without exposing text"
   done
 done
+
+# An append failure must also keep the inserted line and report a static
+# notice. Only dd is accelerated; it fails before writing any record.
+mkdir -p "$tmp/append-fail-bin"
+cat >"$tmp/append-fail-bin/dd" <<'FAIL_DD'
+#!/bin/sh
+exit 1
+FAIL_DD
+chmod +x "$tmp/append-fail-bin/dd"
+cat >"$tmp/append-fail-writer" <<'APPEND_WRITER'
+source "$1/lmline/init.$2"
+branch=${3:-rewrite}
+if [[ $2 == bash ]]; then
+  __LMLINE_CANDIDATES=("APPENDSECRET-candidate")
+  __LMLINE_CANDIDATE_RISKS=(low)
+  __LMLINE_CANDIDATE_REASONS=(-)
+  __LMLINE_CANDIDATE_FLAGS=(-)
+  if [[ $branch == rewrite ]]; then
+    __LMLINE_LAST_MODE=rewrite
+    __LMLINE_LAST_ORIGINAL="APPENDSECRET-candidate"
+  else
+    __LMLINE_LAST_MODE=generate
+    __LMLINE_LAST_ORIGINAL="APPENDSECRET-original"
+  fi
+  __LMLINE_SHOW_CANDIDATE_COUNT=0
+  __lmline_apply_candidate 0
+  [[ $READLINE_LINE == "APPENDSECRET-candidate" ]] || exit 9
+else
+  __LMLINE_ZSH_CANDIDATES=("APPENDSECRET-candidate")
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  if [[ $branch == rewrite ]]; then
+    __LMLINE_ZSH_LAST_MODE=rewrite
+    __LMLINE_ZSH_LAST_ORIGINAL="APPENDSECRET-candidate"
+  else
+    __LMLINE_ZSH_LAST_MODE=generate
+    __LMLINE_ZSH_LAST_ORIGINAL="APPENDSECRET-original"
+  fi
+  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+  __lmline_zsh_apply_index 1
+  [[ $BUFFER == "APPENDSECRET-candidate" ]] || exit 9
+fi
+APPEND_WRITER
+
+append_fail_apply_record() {
+  local shell=$1 history_dir=$2 branch=$3
+  local flags=(-f -e -i)
+  [[ $shell != bash ]] || flags=(--norc -e -i)
+  PATH="$tmp/append-fail-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-append-fail-$shell-$branch" LMLINE_HISTORY_DIR="$history_dir" \
+    LMLINE_BIND_KEYS=0 LMLINE_SPINNER=0 \
+    "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/append-fail-writer" "$repo_dir" \
+    "$shell" "$branch" \
+    >"$tmp/append-fail-$shell-$branch.out" 2>"$tmp/append-fail-$shell-$branch.err"
+}
+
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null; then
+    printf 'skip - %s widget history append failure (shell unavailable)\n' "$shell"
+    continue
+  fi
+  for branch in rewrite normal; do
+    append_dir="$tmp/append-fail-$shell-$branch"
+    mkdir -m 700 "$append_dir"
+    : >"$append_dir/suggestions.log"
+    if ! append_fail_apply_record "$shell" "$append_dir" "$branch"; then
+      cat "$tmp/append-fail-$shell-$branch.out" "$tmp/append-fail-$shell-$branch.err" >&2
+      fail "$shell $branch apply failed after a history append failure"
+    fi
+    combined="$tmp/append-fail-$shell-$branch.combined"
+    cat "$tmp/append-fail-$shell-$branch.out" "$tmp/append-fail-$shell-$branch.err" >"$combined"
+    grep -q 'history append failed' "$combined" 2>/dev/null ||
+      fail "$shell $branch apply hid the history append failure"
+    if grep -q 'APPENDSECRET' "$combined" 2>/dev/null; then
+      cat "$combined" >&2
+      fail "$shell $branch append notice exposed candidate or original data"
+    fi
+    [[ ! -s "$append_dir/suggestions.log" ]] ||
+      fail "$shell $branch appended a record after a failed history append"
+    ok "$shell $branch surfaces a failed history append without exposing text"
+  done
+done
