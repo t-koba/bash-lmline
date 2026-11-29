@@ -1768,9 +1768,31 @@ case "$cmd" in
       show)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          # Every record is six lines; a whole-record tail shows the seven
-          # most recent entries without starting inside a record.
-          tail -n 42 <"$suggestions"
+          # A record is six lines ending in candidate=. Keep the seven newest
+          # whole records, ignoring any fragment at either end of the log.
+          awk '
+            function keep() {
+              slot = total % 7
+              for (i = 1; i <= 6; i++) kept[slot * 6 + i] = record[i]
+              total++
+            }
+            {
+              for (i = 1; i < 6; i++) record[i] = record[i + 1]
+              record[6] = $0
+              if (seen++ < 5) next
+              if (record[1] ~ /^id=/ && record[2] ~ /^timestamp=/ &&
+                  record[3] ~ /^cwd=/ && record[4] ~ /^mode=/ &&
+                  record[5] ~ /^original=/ && record[6] ~ /^candidate=/)
+                keep()
+            }
+            END {
+              first = total > 7 ? total - 7 : 0
+              for (n = first; n < total; n++) {
+                slot = n % 7
+                for (i = 1; i <= 6; i++) print kept[slot * 6 + i]
+              }
+            }
+          ' <"$suggestions"
         fi
         ;;
       tendencies)

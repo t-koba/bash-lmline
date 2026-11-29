@@ -634,8 +634,9 @@ for shell in bash zsh; do
 done
 
 # A raw line tail can begin inside a six-line record when the log holds more
-# than the displayed seven entries. Verify the display starts and ends on
-# record boundaries and omits the older records entirely.
+# than the displayed seven entries or ends in a partial record. Verify the
+# display starts and ends on record boundaries and omits older records and
+# trailing fragments entirely.
 show_records_dir="$tmp/history-show-records"
 mkdir -m 700 "$show_records_dir"
 show_log="$show_records_dir/suggestions.log"
@@ -645,6 +646,8 @@ for entry in {1..10}; do
   printf 'id=id-%04d\ntimestamp=2026-01-%02dT00:00:00Z\ncwd=/work/%d\nmode=generate\noriginal=original-%d\ncandidate=candidate-%04d\n' \
     "$entry" "$entry" "$entry" "$entry" "$entry" >>"$show_log"
 done
+# An incomplete record must not shift the seven-entry window or appear in it.
+printf 'id=id-0011\ntimestamp=2026-01-11T00:00:00Z\n' >>"$show_log"
 show_records=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$show_records_dir" \
   "$repo_dir/lmline/lmline" history show) || fail "history show failed with ten records"
 [[ $(head -n 1 <<<"$show_records") == 'id=id-0004' ]] ||
@@ -656,7 +659,13 @@ grep -Fxq 'candidate=candidate-0010' <<<"$show_records" ||
 if grep -Fxq 'id=id-0003' <<<"$show_records"; then
   fail "history show included the first omitted record"
 fi
-ok "history show prints whole records from a ten-entry log"
+if grep -Fxq 'id=id-0011' <<<"$show_records"; then
+  fail "history show included the truncated record"
+fi
+if grep -Fxq 'timestamp=2026-01-11T00:00:00Z' <<<"$show_records"; then
+  fail "history show included the truncated record's timestamp"
+fi
+ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 
 # Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
 # must keep today's behavior.
@@ -732,7 +741,9 @@ reader_ancestor="$tmp/history-reader-ancestor"
 reader_ancestor_link="$tmp/history-reader-ancestor-link"
 reader_history="$reader_ancestor/history"
 mkdir -m 700 "$reader_ancestor" "$reader_history"
-printf '%s\n' 'mode=generate' >"$reader_history/suggestions.log"
+printf '%s\n' 'id=id-linked' 'timestamp=2026-01-01T00:00:00Z' \
+  'cwd=/work/linked' 'mode=generate' 'original=original-linked' \
+  'candidate=candidate-linked' >"$reader_history/suggestions.log"
 ln -s "$reader_ancestor" "$reader_ancestor_link"
 reader_show=$(LMLINE_CONFIG_DIR="$tmp/config" \
   LMLINE_HISTORY_DIR="$reader_ancestor_link/history" \
