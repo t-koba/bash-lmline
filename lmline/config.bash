@@ -150,7 +150,7 @@ __lmline_project_cksum() (
     printf 'no-project-config\n'
     exit 0
   fi
-  local root= file
+  local root='' file
   local -a files=()
   if command -v git >/dev/null 2>&1; then
     root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
