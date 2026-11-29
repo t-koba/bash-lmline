@@ -36,6 +36,8 @@ if [[ -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
 else
   __LMLINE_SETTINGS_CKSUM=no-settings-file
 fi
+__LMLINE_PROJECT_CKSUM=
+__LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
 __lmline_load_all_config
 __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
 

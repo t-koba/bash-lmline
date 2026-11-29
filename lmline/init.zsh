@@ -89,6 +89,7 @@ __lmline_zsh_load_all_config() {
         "${LMLINE_PROJECT_CONFIG:-0}" != 1 &&
         -z "${__LMLINE_ZSH_BRIDGE_KEYS-}" ]]; then
     __LMLINE_ZSH_CONFIG_PWD=$PWD
+    __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
     return 0
   fi
   # Validate the bridge runtime only when config actually needs the Bash bridge.
@@ -220,9 +221,38 @@ __lmline_zsh_load_all_config() {
   done
   __LMLINE_ZSH_BRIDGE_KEYS=$new_keys
   __LMLINE_ZSH_CONFIG_PWD=$PWD
+  __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
 }
 
 typeset -g __LMLINE_ZSH_SETTINGS_CKSUM=
+typeset -g __LMLINE_ZSH_PROJECT_CKSUM=
+
+# Hash the project files the loader would apply. The consent gate comes first
+# so project files are never discovered when project config is disabled.
+__lmline_zsh_project_cksum() {
+  if [[ "${LMLINE_PROJECT_CONFIG:-0}" != 1 ]]; then
+    print -r -- no-project-config
+    return 0
+  fi
+  local root= file
+  local -a files
+  files=()
+  if (( $+commands[git] )); then
+    root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
+  fi
+  [[ -n "$root" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
+  [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
+  if (( ${#files} == 0 )); then
+    print -r -- no-project-file
+    return 0
+  fi
+  {
+    for file in "${files[@]}"; do
+      printf '%s\n' "$file"
+      command cat -- "$file"
+    done
+  } | cksum
+}
 
 # Keep the opt-in prompt hook synchronized with reloaded interactive settings.
 __lmline_zsh_sync_async_notify_hook() {
@@ -238,11 +268,11 @@ __lmline_zsh_sync_async_notify_hook() {
 }
 
 # Mirrors __lmline_reload_settings_if_changed for the zsh environment: re-exports
-# settings.bash values when the file content changed, so "lmline config set"
-# applies to the next widget invocation without restarting the shell. Content
-# identity (not second-precision mtimes) catches same-second replacements.
+# settings.bash and applicable project file values when their content changed,
+# so edits apply to the next widget invocation without restarting the shell.
+# Content identity (not second-precision mtimes) catches same-second replacements.
 __lmline_zsh_reload_settings_if_changed() {
-  local file=$LMLINE_CONFIG_DIR/settings.bash sum
+  local file=$LMLINE_CONFIG_DIR/settings.bash sum project_sum
   if [[ -f "$file" ]]; then
     sum=$(cksum <"$file" 2>/dev/null) || sum=
     [[ -n "$sum" ]] || return 0
@@ -250,12 +280,15 @@ __lmline_zsh_reload_settings_if_changed() {
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
+  project_sum=$(__lmline_zsh_project_cksum 2>/dev/null) || project_sum=
   if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
+        ( -z "$project_sum" || "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" ) &&
         "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then
     __lmline_zsh_sync_async_notify_hook
     return 0
   fi
   __LMLINE_ZSH_SETTINGS_CKSUM=$sum
+  __LMLINE_ZSH_PROJECT_CKSUM=$project_sum
   __lmline_zsh_load_all_config
   __lmline_zsh_sync_async_notify_hook
   return 0
@@ -267,6 +300,7 @@ if [[ -f "$LMLINE_CONFIG_DIR/settings.bash" ]]; then
 else
   __LMLINE_ZSH_SETTINGS_CKSUM=no-settings-file
 fi
+__LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
 __lmline_zsh_load_all_config
 __lmline_zsh_reload_settings_if_changed
 
@@ -630,7 +664,7 @@ __lmline_zsh_bridge() {
   # The parent zsh has already loaded the current config hierarchy. Seed the
   # child's reload identity so it does not re-apply settings files over a
   # session value that the user changed after that load.
-  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
+  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
   # Caller-shell function names only (never bodies), carried into the Bash
   # child only to be snapshotted and unset there before sourcing context.
   # The child passes them only on its engine command for this (zsh) target;

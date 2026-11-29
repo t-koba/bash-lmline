@@ -424,3 +424,85 @@ if command -v zsh >/dev/null 2>&1; then
 else
   ok "bash reload re-evaluates project settings after cd"
 fi
+
+# An edit to the applicable project file must be visible in the same directory:
+# an unchanged user settings checksum alone cannot prove the config is current.
+project_edit=$reload_tmp/project-edit
+for shell_name in bash zsh; do
+  mkdir -p "$project_edit/$shell_name/config" "$project_edit/$shell_name/project"
+  printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' \
+    >"$project_edit/$shell_name/config/settings.bash"
+  printf '%s\n' 'export LMLINE_SPINNER=1' \
+    >"$project_edit/$shell_name/project/.lmline.bash"
+done
+LMLINE_CONFIG_DIR="$project_edit/bash/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/project"
+  __lmline_load_all_config
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
+  [[ $LMLINE_SPINNER == 1 ]] || exit 61
+  printf "%s\n" "export LMLINE_SPINNER=0" >"$2/project/.lmline.bash"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_SPINNER == 0 ]] || exit 62
+' _ "$repo_dir" "$project_edit/bash" "$project_edit/bash/config" \
+  || fail "bash reload ignores project file edits"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$project_edit/zsh/config" zsh -fic '
+    cd "$2/project" || exit 1
+    source "$1/lmline/init.zsh" || exit 1
+    [[ $LMLINE_SPINNER == 1 ]] || exit 63
+    printf "%s\n" "export LMLINE_SPINNER=0" >"$2/project/.lmline.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_SPINNER == 0 ]] || exit 64
+  ' _ "$repo_dir" "$project_edit/zsh" >/dev/null 2>&1 \
+    || fail "zsh reload ignores project file edits"
+  ok "shell reloads re-evaluate edited project files"
+else
+  ok "bash reload re-evaluates edited project files"
+fi
+
+# A failed project checksum must not suppress a real settings-file change:
+# the two inputs gate independently, as with a failed settings checksum.
+failed_project=$reload_tmp/failed-project
+for shell_name in bash zsh; do
+  mkdir -p "$failed_project/$shell_name/config" "$failed_project/$shell_name/project"
+  printf '%s\n' \
+    'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_PROGRESS=1' \
+    >"$failed_project/$shell_name/config/settings.bash"
+  printf '%s\n' 'export LMLINE_SPINNER=1' \
+    >"$failed_project/$shell_name/project/.lmline.bash"
+done
+LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/project"
+  __lmline_load_all_config
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
+  __lmline_project_cksum() { return 1; }
+  [[ $LMLINE_PROGRESS == 1 ]] || exit 71
+  printf "%s\n" \
+    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=9" \
+    >"$3/settings.bash"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_PROGRESS == 9 ]] || exit 72
+' _ "$repo_dir" "$failed_project/bash" "$failed_project/bash/config" \
+  || fail "bash failed project checksum suppresses settings reload"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$failed_project/zsh/config" zsh -fic '
+    cd "$2/project" || exit 1
+    source "$1/lmline/init.zsh" || exit 1
+    __lmline_zsh_project_cksum() { return 1; }
+    [[ $LMLINE_PROGRESS == 1 ]] || exit 73
+    printf "%s\n" \
+      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=9" \
+      >"$3/settings.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_PROGRESS == 9 ]] || exit 74
+  ' _ "$repo_dir" "$failed_project/zsh" "$failed_project/zsh/config" >/dev/null 2>&1 \
+    || fail "zsh failed project checksum suppresses settings reload"
+  ok "failed project checksums cannot suppress settings reloads"
+else
+  ok "bash failed project checksum cannot suppress settings reload"
+fi
+

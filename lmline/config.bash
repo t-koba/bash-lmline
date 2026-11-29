@@ -141,6 +141,33 @@ __lmline_settings_cksum() (
   cksum
 )
 
+# Hash the project files the current loader would apply. The gate comes first
+# so a shell with project config disabled never discovers project files.
+__lmline_project_cksum() (
+  __lmline_prepare_hash_environment || exit 1
+  if [[ "${LMLINE_PROJECT_CONFIG:-0}" != 1 ]]; then
+    printf 'no-project-config\n'
+    exit 0
+  fi
+  local root= file
+  local -a files=()
+  if command -v git >/dev/null 2>&1; then
+    root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
+  fi
+  [[ -n "$root" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
+  [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
+  if (( ${#files[@]} == 0 )); then
+    printf 'no-project-file\n'
+    exit 0
+  fi
+  {
+    for file in "${files[@]}"; do
+      printf '%s\n' "$file"
+      command cat -- "$file"
+    done
+  } | cksum
+)
+
 __lmline_quote_single() {
   local value=$1
   printf "'%s'" "${value//\'/\'\\\'\'}"
@@ -432,17 +459,19 @@ __lmline_load_all_config() {
   # helper compares it so a cd into another project forces re-evaluation
   # even when the user settings file is unchanged.
   __LMLINE_CONFIG_PWD=$PWD
+  __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
   return 0
 }
 
-# Re-reads settings.bash when its content changed on disk since the last
-# load, so "lmline config set" takes effect without restarting the shell.
+# Re-reads settings.bash and any applicable project files when their content
+# changed on disk since the last load, so edits take effect without restarting
+# the shell.
 # Content identity (not second-precision mtimes) catches atomic replacements
 # made within the same second. Widgets call this before routing; config_dir
 # must come from the caller because LMLINE_CONFIG_DIR is not exported by the
 # shell integrations.
 __lmline_reload_settings_if_changed() {
-  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file sum
+  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file sum project_sum
   file=$config_dir/settings.bash
   if [[ -f "$file" ]]; then
     sum=$(__lmline_settings_cksum <"$file" 2>/dev/null) || sum=
@@ -451,11 +480,14 @@ __lmline_reload_settings_if_changed() {
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
+  project_sum=$(__lmline_project_cksum 2>/dev/null) || project_sum=
   if [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" &&
+        ( -z "$project_sum" || "$project_sum" == "${__LMLINE_PROJECT_CKSUM-}" ) &&
         "$PWD" == "${__LMLINE_CONFIG_PWD-}" ]]; then
     return 0
   fi
   __LMLINE_SETTINGS_CKSUM=$sum
+  __LMLINE_PROJECT_CKSUM=$project_sum
   __lmline_load_all_config
   return 0
 }
