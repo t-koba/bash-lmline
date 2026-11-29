@@ -355,6 +355,10 @@ __lmline_zsh_clear_hint() {
   esac
 }
 
+__lmline_zsh_history_timeout_notice() {
+  __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history lock timed out"
+}
+
 __lmline_zsh_spinner_enabled() {
   [[ "$LMLINE_SPINNER" == 1 && -t 2 ]] || return 1
   case "$LMLINE_STATUS_MODE" in
@@ -1251,8 +1255,10 @@ __lmline_zsh_apply_index() {
       __lmline_zsh_clear_hint
     fi
     __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
-    __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate"
+    local record_status=0
+    __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate" || record_status=$?
     zle redisplay 2>/dev/null || true
+    (( record_status == 0 )) || __lmline_zsh_history_timeout_notice
     return 0
   fi
   case "$risk" in
@@ -1288,8 +1294,10 @@ __lmline_zsh_apply_index() {
     [[ -n "$token" && "$token" != - ]] && { node "$LMLINE_DIR/copilot-client.js" accept "$token" >/dev/null 2>&1 &! }
   fi
   CURSOR=${#BUFFER}
-  __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate"
+  local record_status=0
+  __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate" || record_status=$?
   zle redisplay 2>/dev/null || true
+  (( record_status == 0 )) || __lmline_zsh_history_timeout_notice
 }
 
 __lmline_zsh_bridge_candidates() {

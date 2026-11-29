@@ -133,6 +133,10 @@ __lmline_candidate_notice() {
   esac
 }
 
+__lmline_history_timeout_notice() {
+  __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history lock timed out"
+}
+
 __lmline_spinner_enabled() {
   [[ "${LMLINE_SPINNER:-1}" == 1 && -t 2 ]] || return 1
   case "${LMLINE_STATUS_MODE:-inline}" in
@@ -803,7 +807,9 @@ __lmline_apply_candidate() {
       __lmline_hint clear
     fi
     __LMLINE_SHOW_CANDIDATE_COUNT=0
-    __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"
+    if ! __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"; then
+      __lmline_history_timeout_notice
+    fi
     return 0
   fi
   case "$risk" in
@@ -831,7 +837,9 @@ __lmline_apply_candidate() {
   esac
   __LMLINE_SHOW_CANDIDATE_COUNT=0
   __lmline_copilot_accept "$flags"
-  __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"
+  if ! __lmline_record_suggestion "${__LMLINE_LAST_MODE:-unknown}" "${__LMLINE_LAST_ORIGINAL:-}" "$cmd"; then
+    __lmline_history_timeout_notice
+  fi
 }
 
 __lmline_select_candidate() {

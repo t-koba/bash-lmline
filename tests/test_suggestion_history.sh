@@ -993,3 +993,95 @@ for shell in bash zsh; do
     fail "$shell removed a live owner's private claim"
   ok "$shell keeps a live-owner claim when the pid reads empty"
 done
+
+# A widget keeps the inserted line but must report an expired history wait.
+# Only the child's sleep is accelerated; the recorder's retry budget and its
+# live-owner check are unchanged.
+mkdir -p "$tmp/timeout-bin"
+cat >"$tmp/timeout-bin/sleep" <<'FAKE_SLEEP'
+#!/bin/sh
+exit 0
+FAKE_SLEEP
+chmod +x "$tmp/timeout-bin/sleep"
+cat >"$tmp/timeout-writer" <<'TIMEOUT_WRITER'
+source "$1/lmline/init.$2"
+lock_dir=$LMLINE_HISTORY_DIR/.suggestions.lock
+command mkdir "$lock_dir" 2>/dev/null || exit 8
+printf '%s\n' "$3" >"$lock_dir/pid" 2>/dev/null || exit 8
+branch=${4:-rewrite}
+if [[ $2 == bash ]]; then
+  __LMLINE_CANDIDATES=("TIMEOUTSECRET-candidate")
+  __LMLINE_CANDIDATE_RISKS=(low)
+  __LMLINE_CANDIDATE_REASONS=(-)
+  __LMLINE_CANDIDATE_FLAGS=(-)
+  if [[ $branch == rewrite ]]; then
+    __LMLINE_LAST_MODE=rewrite
+    __LMLINE_LAST_ORIGINAL="TIMEOUTSECRET-candidate"
+  else
+    __LMLINE_LAST_MODE=generate
+    __LMLINE_LAST_ORIGINAL="TIMEOUTSECRET-original"
+  fi
+  __LMLINE_SHOW_CANDIDATE_COUNT=0
+  __lmline_apply_candidate 0
+  [[ $READLINE_LINE == "TIMEOUTSECRET-candidate" ]] || exit 9
+else
+  __LMLINE_ZSH_CANDIDATES=("TIMEOUTSECRET-candidate")
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  if [[ $branch == rewrite ]]; then
+    __LMLINE_ZSH_LAST_MODE=rewrite
+    __LMLINE_ZSH_LAST_ORIGINAL="TIMEOUTSECRET-candidate"
+  else
+    __LMLINE_ZSH_LAST_MODE=generate
+    __LMLINE_ZSH_LAST_ORIGINAL="TIMEOUTSECRET-original"
+  fi
+  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+  __lmline_zsh_apply_index 1
+  [[ $BUFFER == "TIMEOUTSECRET-candidate" ]] || exit 9
+fi
+TIMEOUT_WRITER
+
+timeout_apply_record() {
+  local shell=$1 history_dir=$2 owner=$3 branch=$4
+  local flags=(-f -e -i)
+  [[ $shell != bash ]] || flags=(--norc -e -i)
+  PATH="$tmp/timeout-bin:$PATH" LMLINE_TEST_DD=$(type -P dd) \
+    LMLINE_CONFIG_DIR="$tmp/config-timeout-$shell-$branch" LMLINE_HISTORY_DIR="$history_dir" \
+    LMLINE_BIND_KEYS=0 LMLINE_SPINNER=0 \
+    "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/timeout-writer" "$repo_dir" \
+    "$shell" "$owner" "$branch" \
+    >"$tmp/timeout-$shell-$branch.out" 2>"$tmp/timeout-$shell-$branch.err"
+}
+
+real_sleep=$(type -P sleep)
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null; then
+    printf 'skip - %s widget history timeout (shell unavailable)\n' "$shell"
+    continue
+  fi
+  for branch in rewrite normal; do
+    "$real_sleep" 120 & owner=$!
+    timeout_dir="$tmp/timeout-$shell-$branch"
+    mkdir -m 700 "$timeout_dir"
+    : >"$timeout_dir/suggestions.log"
+    if ! timeout_apply_record "$shell" "$timeout_dir" "$owner" "$branch"; then
+      cat "$tmp/timeout-$shell-$branch.out" "$tmp/timeout-$shell-$branch.err" >&2
+      fail "$shell $branch apply failed after history wait expired"
+    fi
+    kill "$owner" 2>/dev/null || true
+    wait "$owner" 2>/dev/null || true
+    combined="$tmp/timeout-$shell-$branch.combined"
+    cat "$tmp/timeout-$shell-$branch.out" "$tmp/timeout-$shell-$branch.err" >"$combined"
+    grep -q 'history lock timed out' "$combined" 2>/dev/null ||
+      fail "$shell $branch apply hid the history timeout"
+    if grep -q 'TIMEOUTSECRET' "$combined" 2>/dev/null; then
+      cat "$combined" >&2
+      fail "$shell $branch history notice exposed candidate or original data"
+    fi
+    if grep -q '^id=\|^candidate=' "$timeout_dir/suggestions.log" 2>/dev/null; then
+      fail "$shell $branch appended a record after its history wait expired"
+    fi
+    ok "$shell $branch surfaces an expired history wait without exposing text"
+  done
+done

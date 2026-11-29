@@ -1497,7 +1497,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_CONFIG_DIR` | `~/.config/lmline` | config, installed support files, profiles, secrets, cache, traces |
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
 | `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | recorded suggestion log directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
-| `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in the suggestion history log; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled) |
+| `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in the suggestion history log; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled). If another shell holds the history lock until the wait expires, the suggestion is still inserted and a status notice reports that it was not saved. |
 | `LMLINE_DEFAULTS_DIR` | installed defaults | packaged data-file defaults |
 | `LMLINE_USER_RULES_DIR` | `$LMLINE_CONFIG_DIR` | user override directory for data files |
 
