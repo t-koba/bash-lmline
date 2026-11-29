@@ -1764,47 +1764,56 @@ case "$cmd" in
     if __lmline_path_has_traversal_after_component "$log_dir" || [[ -L "$log_dir" ]]; then
       suggestions=
     fi
+    # Both readers use the same six-field record validator: shift a six-line
+    # window and accept it only when every field marker is in its place.
+    # Fragments at either end of the log are ignored. show keeps the seven
+    # newest whole records; tendencies counts the mode of each whole record.
+    history_record_awk='
+      function valid() {
+        return record[1] ~ /^id=/ && record[2] ~ /^timestamp=/ &&
+               record[3] ~ /^cwd=/ && record[4] ~ /^mode=/ &&
+               record[5] ~ /^original=/ && record[6] ~ /^candidate=/
+      }
+      function keep() {
+        slot = total % 7
+        for (i = 1; i <= 6; i++) kept[slot * 6 + i] = record[i]
+        total++
+      }
+      {
+        for (i = 1; i < 6; i++) record[i] = record[i + 1]
+        record[6] = $0
+        if (seen++ < 5) next
+        if (!valid()) next
+        if (reader_mode == "show") keep()
+        else if (reader_mode == "tendencies" && length(record[4]) > 5) {
+          counts[substr(record[4], 6)]++
+          total++
+        }
+      }
+      END {
+        if (reader_mode == "show") {
+          first = total > 7 ? total - 7 : 0
+          for (n = first; n < total; n++) {
+            slot = n % 7
+            for (i = 1; i <= 6; i++) print kept[slot * 6 + i]
+          }
+        } else if (reader_mode == "tendencies") {
+          printf "total=%d\n", total
+          for (value in counts) printf "%s=%d\n", value, counts[value]
+        }
+      }
+    '
     case "${2-}" in
       show)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          # A record is six lines ending in candidate=. Keep the seven newest
-          # whole records, ignoring any fragment at either end of the log.
-          awk '
-            function keep() {
-              slot = total % 7
-              for (i = 1; i <= 6; i++) kept[slot * 6 + i] = record[i]
-              total++
-            }
-            {
-              for (i = 1; i < 6; i++) record[i] = record[i + 1]
-              record[6] = $0
-              if (seen++ < 5) next
-              if (record[1] ~ /^id=/ && record[2] ~ /^timestamp=/ &&
-                  record[3] ~ /^cwd=/ && record[4] ~ /^mode=/ &&
-                  record[5] ~ /^original=/ && record[6] ~ /^candidate=/)
-                keep()
-            }
-            END {
-              first = total > 7 ? total - 7 : 0
-              for (n = first; n < total; n++) {
-                slot = n % 7
-                for (i = 1; i <= 6; i++) print kept[slot * 6 + i]
-              }
-            }
-          ' <"$suggestions"
+          awk -v reader_mode=show "$history_record_awk" <"$suggestions"
         fi
         ;;
       tendencies)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history tendencies; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          awk '
-            /^mode=./ { sub(/^mode=/, "", $0); counts[$0]++; total++ }
-            END {
-              printf "total=%d\n", total
-              for (mode in counts) printf "%s=%d\n", mode, counts[mode]
-            }
-          ' <"$suggestions"
+          awk -v reader_mode=tendencies "$history_record_awk" <"$suggestions"
         fi
         ;;
       *) usage; exit 2 ;;

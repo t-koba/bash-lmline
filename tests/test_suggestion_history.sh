@@ -13,15 +13,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A complete record has six fields in a fixed order; only those fields are
+# eligible for the history readers.
+append_history_record() {
+  printf 'id=%s\ntimestamp=2026-01-01T00:00:00Z\ncwd=/work\nmode=%s\noriginal=original-%s\ncandidate=candidate-%s\n' \
+    "$1" "$2" "$1" "$1"
+}
+
 mkdir "$tmp/tendencies"
-printf '%s\n' 'mode=generate' 'unrecognized line' 'mode=' 'mode=fix' >"$tmp/tendencies/suggestions.log"
+{
+  append_history_record id-generate generate
+  printf '%s\n' 'unrecognized line'
+  append_history_record id-empty ''
+  append_history_record id-fix fix
+} >"$tmp/tendencies/suggestions.log"
 tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/tendencies" \
   "$repo_dir/lmline/lmline" history tendencies | sort) || fail "history tendencies command failed"
 [[ $tendencies == $'fix=1\ngenerate=1\ntotal=2' ]] || fail "unexpected history tendencies: $tendencies"
 ok "history tendencies count only nonempty modes"
 
 mkdir "$tmp/history=sample"
-printf '%s\n' 'mode=generate' 'mode=fix' 'mode=generate' >"$tmp/history=sample/suggestions.log"
+{
+  append_history_record id-generate-1 generate
+  append_history_record id-fix fix
+  append_history_record id-generate-2 generate
+} >"$tmp/history=sample/suggestions.log"
 equals_tendencies=$(
   cd -- "$tmp" &&
     LMLINE_CONFIG_DIR="$tmp/config-equals" LMLINE_HISTORY_DIR='history=sample' \
@@ -30,6 +46,22 @@ equals_tendencies=$(
 [[ $equals_tendencies == $'fix=1\ngenerate=2\ntotal=3' ]] ||
   fail "unexpected history tendencies for equals-bearing relative path: $equals_tendencies"
 ok "history tendencies reads equals-bearing relative paths with closed stdin"
+
+# A trailing fragment never reaches the candidate= boundary, so its mode
+# marker must not be counted as a recorded suggestion.
+mkdir "$tmp/tendencies-fragment"
+{
+  append_history_record id-1 generate
+  append_history_record id-2 generate
+  printf '%s\n' 'id=frag' 'timestamp=2026-01-03T00:00:00Z' 'mode=fix'
+} >"$tmp/tendencies-fragment/suggestions.log"
+fragment_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$tmp/tendencies-fragment" \
+  "$repo_dir/lmline/lmline" history tendencies) ||
+  fail "history tendencies failed with a trailing fragment"
+[[ $fragment_tendencies == $'total=2\ngenerate=2' ]] ||
+  fail "unexpected history tendencies with a trailing fragment: $fragment_tendencies"
+ok "history tendencies ignores a mode line in a trailing fragment"
 
 # Exceed common shell stdio buffer sizes; one print call need not be one write.
 printf -v padding '%8192s' ''
