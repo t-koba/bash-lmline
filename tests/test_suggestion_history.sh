@@ -447,6 +447,17 @@ esac
 exec "$LMLINE_TEST_CAT" "$@"
 EMPTY_PID_CAT
 chmod +x "$tmp/empty-pid-bin/cat"
+# The sleeper is reaped by its own parent, so a contender sees a dead claim as
+# soon as the owner exits rather than an unreaped zombie.
+cat >"$tmp/expiring-owner" <<'EXPIRING_OWNER'
+#!/bin/sh
+sleep 8 &
+owner=$!
+printf '%s\n' "$owner" >"$1/pid"
+printf '%s\n' "$owner" >"$1/claim.$owner"
+wait "$owner"
+EXPIRING_OWNER
+chmod +x "$tmp/expiring-owner"
 cat >"$tmp/pid-open-writer" <<'PID_OPEN_WRITER'
 source "$1/lmline/init.$2"
 umask 0777
@@ -1005,14 +1016,20 @@ for shell in bash zsh; do
   printf '%s\n' "$$" >"$claim_live_dir/.suggestions.lock/claim.$$"
   claim_live_owner=$(command cat "$claim_live_dir/.suggestions.lock/pid") ||
     fail "$shell cannot read live-claim lock fixture"
-  if LMLINE_TEST_CAT=$(type -P cat) LMLINE_TEST_DD=$(type -P dd) \
+  LMLINE_TEST_CAT=$(type -P cat) LMLINE_TEST_DD=$(type -P dd) \
     PATH="$tmp/empty-pid-bin:$PATH" \
     LMLINE_CONFIG_DIR="$tmp/config-claim-live-$shell" LMLINE_HISTORY_DIR="$claim_live_dir" LMLINE_BIND_KEYS=0 \
     "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/private-writer" "$repo_dir" "$shell" \
-    >"$tmp/claim-live-$shell.out" 2>"$tmp/claim-live-$shell.err"; then
+    >"$tmp/claim-live-$shell.out" 2>"$tmp/claim-live-$shell.err" &
+  claim_live_writer=$!
+  sleep 2
+  if ! kill -0 "$claim_live_writer" 2>/dev/null; then
+    wait "$claim_live_writer" 2>/dev/null || true
     cat "$tmp/claim-live-$shell.err" >&2
-    fail "$shell live-claim writer reported success after its wait expired"
+    fail "$shell live-claim writer exited while the owner was still live"
   fi
+  kill "$claim_live_writer" 2>/dev/null || true
+  wait "$claim_live_writer" 2>/dev/null || true
   if grep -q 'suggestions\.lock\|\.stale\|/pid' "$tmp/claim-live-$shell.err" 2>/dev/null; then
     cat "$tmp/claim-live-$shell.err" >&2
     fail "$shell live-claim writer wrote lock noise to stderr"
@@ -1028,6 +1045,36 @@ for shell in bash zsh; do
   [[ -e "$claim_live_dir/.suggestions.lock/claim.$$" ]] ||
     fail "$shell removed a live owner's private claim"
   ok "$shell keeps a live-owner claim when the pid reads empty"
+
+  # A claimed live owner that exits during the wait must not cost the record:
+  # the claim uses the live-owner budget, then the released lock is reclaimed.
+  claim_wait_dir="$tmp/claim-wait-$shell"
+  mkdir -m 700 "$claim_wait_dir"
+  mkdir "$claim_wait_dir/.suggestions.lock"
+  "$tmp/expiring-owner" "$claim_wait_dir/.suggestions.lock" &
+  expiring_owner=$!
+  claim_ready=0
+  for ((i = 0; i < 200; i++)); do
+    for claim_path in "$claim_wait_dir"/.suggestions.lock/claim.[0-9]*; do
+      [[ -e $claim_path ]] && claim_ready=1
+    done
+    ((claim_ready)) && break
+    sleep 0.025
+  done
+  ((claim_ready)) || fail "$shell expiring-owner fixture never published its claim"
+  LMLINE_TEST_CAT=$(type -P cat) LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/empty-pid-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-claim-wait-$shell" LMLINE_HISTORY_DIR="$claim_wait_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/private-writer" "$repo_dir" "$shell" \
+    >"$tmp/claim-wait-$shell.out" 2>"$tmp/claim-wait-$shell.err" || {
+    cat "$tmp/claim-wait-$shell.err" >&2
+    fail "$shell contender failed while a claimed live owner's pid read empty"
+  }
+  wait "$expiring_owner" || fail "$shell expiring-owner fixture failed"
+  grep -q '^candidate=candidate-private$' "$claim_wait_dir/suggestions.log" ||
+    fail "$shell dropped a record while waiting for a claimed live owner"
+  [[ ! -e "$claim_wait_dir/.suggestions.lock" ]] ||
+    fail "$shell left a lock after a claimed live owner exited"
+  ok "$shell records after a claimed live owner exits when the pid reads empty"
 done
 
 # A widget keeps the inserted line but must report an expired history wait.
