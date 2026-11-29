@@ -3641,6 +3641,12 @@ expect_exact 'separator colon password keeps two tokens' \
   "https://alice:${plain_url_pw}@one.example/x x://;//bob:${separator_url_pw}@two.example/y; echo KEEPF2" \
   'https://alice:***REDACTED***@one.example/x x://;//bob:***REDACTED******REDACTED***@two.example/y; echo KEEPF2'
 
+scheme_url_pw='SECRET''3'
+scheme_sep_pw='SECRET''4'
+expect_exact 'scheme authority before separator authority' \
+  "https://user:${scheme_url_pw}@host1/x and http://;//user2:${scheme_sep_pw}@host2/y; echo KEEPMIX7" \
+  'https://user:***REDACTED***@host1/x and http://;//user2:***REDACTED***@host2/y; echo KEEPMIX7'
+
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.
 repeat_a='SYNTH'
