@@ -747,7 +747,6 @@ if grep -Fxq 'timestamp=2026-01-11T00:00:00Z' <<<"$show_records"; then
   fail "history show included the truncated record's timestamp"
 fi
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
-ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 
 # A log larger than the initial suffix must widen the scan until it holds the
 # seven newest whole records, without exposing the older ones.
