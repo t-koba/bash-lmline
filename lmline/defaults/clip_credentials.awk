@@ -602,72 +602,73 @@
     function db_password_rules(s) {
       return db_mask(db_mask(s, 1), 0)
     }
-    # A URL userinfo password ends at the authority's @, never at a colon
-    # inside the password. Both shipped authority forms share one scan and
-    # emit the internal redaction token for the later sed chain.
+    # Scan both shipped authority forms in one forward pass. Offsets for the
+    # winning match stay together: independent scans could take an earlier @
+    # from one form and a later colon from the other, leaking the first
+    # password and duplicating the text between them.
     function url_bad(c) {
       return c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/
     }
-    function url_user_at(s, from, n,    p, q, colon, j, c, k, letter) {
+    function url_userinfo_next(s, from, n,    p, q, c, colon, j, k, letter) {
       for (p = from; p <= n - 3; p++) {
         if (substr(s, p, 3) != "://") continue
-        q = p - 1
-        while (q >= 1 && substr(s, q, 1) ~ /[A-Za-z0-9+.-]/) q--
         # The removed sed match had no left boundary: it could start at the
         # last letter of the run, even when digits precede that letter.
+        q = p - 1
+        while (q >= 1 && substr(s, q, 1) ~ /[A-Za-z0-9+.-]/) q--
         letter = 0
         for (k = q + 1; k < p; k++) {
           if (substr(s, k, 1) ~ /[A-Za-z]/) { letter = 1; break }
         }
-        if (!letter) continue
-        url_sep_form = 0
-        colon = 0
-        for (j = p + 3; j <= n; j++) {
-          c = substr(s, j, 1)
-          if (c == ":") { colon = j; break }
-          if (c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/) break
+        if (letter) {
+          colon = 0
+          for (j = p + 3; j <= n; j++) {
+            c = substr(s, j, 1)
+            if (c == ":") { colon = j; break }
+            if (url_bad(c)) break
+          }
+          if (colon) {
+            for (j = colon + 1; j <= n; j++) {
+              if (substr(s, j, 1) == "@" && j > colon + 1) {
+                url_colon_pos = colon
+                url_sep_form = 0
+                return j
+              }
+              if (url_bad(substr(s, j, 1))) break
+            }
+          }
         }
-        if (!colon) continue
-        for (j = colon + 1; j <= n; j++) {
-          if (substr(s, j, 1) == "@" && j > colon + 1) { url_colon_pos = colon; return j }
-          if (url_bad(substr(s, j, 1))) break
-        }
-      }
-      return 0
-    }
-    function url_sep_at(s, from, n,    p, colon, j, c) {
-      for (p = from; p <= n - 5; p++) {
-        if (substr(s, p, 3) != "://") continue
         c = substr(s, p + 3, 1)
-        if (c != ";" && c != ",") continue
-        if (substr(s, p + 4, 2) != "//") continue
-        url_sep_form = 1
-        colon = 0
-        for (j = p + 6; j <= n; j++) {
-          c = substr(s, j, 1)
-          if (c == ":") { colon = j; break }
-          if (c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/) break
-        }
-        if (!colon) continue
-        for (j = colon + 1; j <= n; j++) {
-          if (substr(s, j, 1) == "@" && j > colon + 1) { url_colon_pos = colon; return j }
-          if (url_bad(substr(s, j, 1))) break
+        if (c == ";" || c == ",") {
+          if (substr(s, p + 4, 2) == "//") {
+            colon = 0
+            for (j = p + 6; j <= n; j++) {
+              c = substr(s, j, 1)
+              if (c == ":") { colon = j; break }
+              if (url_bad(c)) break
+            }
+            if (colon) {
+              for (j = colon + 1; j <= n; j++) {
+                if (substr(s, j, 1) == "@" && j > colon + 1) {
+                  url_colon_pos = colon
+                  url_sep_form = 1
+                  return j
+                }
+                if (url_bad(substr(s, j, 1))) break
+              }
+            }
+          }
         }
       }
       return 0
     }
-    function url_userinfo_rules(s,    out, i, n, a, b, at, colon, j, mask) {
+    function url_userinfo_rules(s,    out, i, n, at, colon, j, mask) {
       out = ""
       i = 1
       n = length(s)
       while (i <= n) {
-        a = url_user_at(s, i, n)
-        b = url_sep_at(s, i, n)
-        if (a && (!b || a <= b)) {
-          at = a
-        } else if (b) {
-          at = b
-        } else {
+        at = url_userinfo_next(s, i, n)
+        if (!at) {
           out = out substr(s, i)
           break
         }

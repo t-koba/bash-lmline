@@ -3624,6 +3624,13 @@ expect_exact 'installed quoted digit adjacent scheme userinfo' \
   "\"1ftp://user:${url_pw}@host.example/x; echo KEEPURLAWK4" \
   "\"1ftp://user:***REDACTED***@host.example/x; echo KEEPURLAWK4"
 
+expect_exact 'installed mixed scheme then separator userinfo' \
+  "https://u:${url_pw}@host/x ;//v:${url_pw}@host/y; echo KEEPURLAWK5" \
+  'https://u:***REDACTED***@host/x ;//v:***REDACTED***@host/y; echo KEEPURLAWK5'
+expect_exact 'installed mixed separator then scheme userinfo' \
+  "://;//v:${url_pw}@host/y https://u:${url_pw}@host/x; echo KEEPURLAWK6" \
+  '://;//v:***REDACTED***@host/y https://u:***REDACTED***@host/x; echo KEEPURLAWK6'
+
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.
 repeat_a='SYNTH'
