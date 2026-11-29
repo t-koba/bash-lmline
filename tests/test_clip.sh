@@ -3617,6 +3617,12 @@ expect_exact 'installed scheme userinfo redaction' \
 expect_exact 'installed separator userinfo redaction' \
   "curl ;//user:${url_pw}@host.example/x; echo KEEPURLAWK2" \
   'curl ;//user:***REDACTED***@host.example/x; echo KEEPURLAWK2'
+expect_exact 'installed digit adjacent scheme userinfo' \
+  "1https://user:${url_pw}@host.example/x; echo KEEPURLAWK3" \
+  '1https://user:***REDACTED***@host.example/x; echo KEEPURLAWK3'
+expect_exact 'installed quoted digit adjacent scheme userinfo' \
+  "\"1ftp://user:${url_pw}@host.example/x; echo KEEPURLAWK4" \
+  "\"1ftp://user:***REDACTED***@host.example/x; echo KEEPURLAWK4"
 
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.

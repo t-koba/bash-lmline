@@ -608,12 +608,19 @@
     function url_bad(c) {
       return c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/
     }
-    function url_user_at(s, from, n,    p, q, colon, j, c) {
+    function url_user_at(s, from, n,    p, q, colon, j, c, k, letter) {
       for (p = from; p <= n - 3; p++) {
         if (substr(s, p, 3) != "://") continue
         q = p - 1
         while (q >= 1 && substr(s, q, 1) ~ /[A-Za-z0-9+.-]/) q--
-        if (q == p - 1 || substr(s, q + 1, 1) !~ /[A-Za-z]/) continue
+        # The removed sed match had no left boundary: it could start at the
+        # last letter of the run, even when digits precede that letter.
+        letter = 0
+        for (k = q + 1; k < p; k++) {
+          if (substr(s, k, 1) ~ /[A-Za-z]/) { letter = 1; break }
+        }
+        if (!letter) continue
+        url_sep_form = 0
         colon = 0
         for (j = p + 3; j <= n; j++) {
           c = substr(s, j, 1)
@@ -634,6 +641,7 @@
         c = substr(s, p + 3, 1)
         if (c != ";" && c != ",") continue
         if (substr(s, p + 4, 2) != "//") continue
+        url_sep_form = 1
         colon = 0
         for (j = p + 6; j <= n; j++) {
           c = substr(s, j, 1)
@@ -648,7 +656,7 @@
       }
       return 0
     }
-    function url_userinfo_rules(s,    out, i, n, a, b, at, colon, j) {
+    function url_userinfo_rules(s,    out, i, n, a, b, at, colon, j, mask) {
       out = ""
       i = 1
       n = length(s)
@@ -664,7 +672,15 @@
           break
         }
         colon = url_colon_pos
-        out = out substr(s, i, colon - i) ":" password_mask "@"
+        # The separator sed rules ran before the generic key rules; a colon
+        # inside that password was masked once as a key value and once as the
+        # userinfo password. Keep that two-token output for byte parity.
+        mask = password_mask
+        if (url_sep_form) {
+          k = index(substr(s, colon + 1, at - colon - 1), ":")
+          if (k > 0 && k < at - colon - 1) mask = mask mask
+        }
+        out = out substr(s, i, colon - i) ":" mask "@"
         i = at + 1
       }
       return out
