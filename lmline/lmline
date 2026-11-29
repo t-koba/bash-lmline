@@ -883,13 +883,13 @@ EOF
     history:show) cat <<'EOF'
 usage: lmline history show
 
-Show the seven most recent recorded lmline suggestion entries.
+Show the seven most recent complete recorded lmline suggestion entries.
 EOF
       ;;
     history:tendencies) cat <<'EOF'
 usage: lmline history tendencies
 
-Summarize recorded suggestion modes.
+Summarize modes from complete recorded suggestions.
 EOF
       ;;
     risk:) cat <<'EOF'

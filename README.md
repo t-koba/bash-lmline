@@ -1312,8 +1312,10 @@ working directory, the mode, and the original and candidate fields. The history
 directory must be a real, user-owned mode `0700` directory and the log a
 user-owned mode `0600` regular file; symlinks are refused, and records are
 skipped when these checks fail. `lmline history show` prints the seven most
-recent entries from this log, and `lmline history tendencies` summarizes all
-recorded modes. Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording;
+recent complete entries from this log, and `lmline history tendencies`
+summarizes the modes of all complete records. A final record without its
+terminating newline is ignored by both commands. Set
+`LMLINE_RECORD_SUGGESTIONS=0` to stop recording;
 no other value disables it. An empty `LMLINE_HISTORY_DIR` is replaced by the
 default path and does not disable recording. If the history lock wait expires
 or the append fails, the suggestion is still inserted and a static status
