@@ -447,11 +447,12 @@ esac
 exec "$LMLINE_TEST_CAT" "$@"
 EMPTY_PID_CAT
 chmod +x "$tmp/empty-pid-bin/cat"
-# The sleeper is reaped by its own parent, so a contender sees a dead claim as
-# soon as the owner exits rather than an unreaped zombie.
+# Hold well past the short attempt budget but inside the live-owner budget, so
+# a contender that mistakes a private claim for a short wait loses the record.
+# The sleeper is reaped by its own parent, making the claim dead on exit.
 cat >"$tmp/expiring-owner" <<'EXPIRING_OWNER'
 #!/bin/sh
-sleep 8 &
+sleep 15 &
 owner=$!
 printf '%s\n' "$owner" >"$1/pid"
 printf '%s\n' "$owner" >"$1/claim.$owner"
