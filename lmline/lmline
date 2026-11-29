@@ -1823,7 +1823,21 @@ case "$cmd" in
       show)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          awk -v reader_mode=show -v drop_last="$drop_last" "$history_record_awk" <"$suggestions"
+          # Only seven records can be displayed. Read a suffix from the end
+          # and widen it until it holds seven whole records or reaches the
+          # start of the log, so a large log costs no full-file scan.
+          suffix_bytes=8192
+          while :; do
+            shown=$(command tail -c "$suffix_bytes" "$suggestions" |
+              awk -v reader_mode=show -v drop_last="$drop_last" "$history_record_awk")
+            complete=$(printf '%s\n' "$shown" | command grep -c '^id=') || :
+            read_bytes=$(command tail -c "$suffix_bytes" "$suggestions" | command wc -c)
+            if [[ $complete -ge 7 || $read_bytes -lt $suffix_bytes ]]; then
+              [[ -z $shown ]] || printf '%s\n' "$shown"
+              break
+            fi
+            suffix_bytes=$((suffix_bytes * 4))
+          done
         fi
         ;;
       tendencies)

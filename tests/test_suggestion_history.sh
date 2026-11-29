@@ -716,10 +716,8 @@ for shell in bash zsh; do
   ok "$shell writes no record when the history directory cannot be established"
 done
 
-# A raw line tail can begin inside a six-line record when the log holds more
-# than the displayed seven entries or ends in a partial record. Verify the
-# display starts and ends on record boundaries and omits older records and
-# trailing fragments entirely.
+# Only the seven newest records are displayed. Verify the window starts and
+# ends on record boundaries and omits older records and trailing fragments.
 show_records_dir="$tmp/history-show-records"
 mkdir -m 700 "$show_records_dir"
 show_log="$show_records_dir/suggestions.log"
@@ -751,6 +749,30 @@ fi
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 
+# A log larger than the initial suffix must widen the scan until it holds the
+# seven newest whole records, without exposing the older ones.
+large_show_dir="$tmp/history-show-large"
+mkdir -m 700 "$large_show_dir"
+large_show_log="$large_show_dir/suggestions.log"
+: >"$large_show_log"
+chmod 600 "$large_show_log"
+for entry in {1..200}; do
+  printf 'id=id-%04d\ntimestamp=2026-01-01T00:00:00Z\ncwd=/work\nmode=generate\noriginal=original-%d\ncandidate=candidate-%04d\n' \
+    "$entry" "$entry" "$entry" >>"$large_show_log"
+done
+printf 'id=id-0201\nmode=fix\n' >>"$large_show_log"
+large_show=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$large_show_dir" \
+  "$repo_dir/lmline/lmline" history show) || fail "history show failed with 200 records"
+[[ $(grep -c '^id=' <<<"$large_show") == 7 ]] ||
+  fail "history show returned the wrong number of records from a large log"
+[[ $(head -n 1 <<<"$large_show") == 'id=id-0194' ]] ||
+  fail "history show started at the wrong record in a large log"
+[[ $(tail -n 1 <<<"$large_show") == 'candidate=candidate-0200' ]] ||
+  fail "history show ended at the wrong record in a large log"
+if grep -Fxq 'id=id-0193' <<<"$large_show" || grep -Fxq 'id=id-0201' <<<"$large_show"; then
+  fail "history show exposed a record outside its seven-entry window"
+fi
+ok "history show widens its suffix scan to the seven newest records"
 
 # Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
 # must keep today's behavior.
