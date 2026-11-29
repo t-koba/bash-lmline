@@ -118,19 +118,31 @@ check_concurrent_records() {
   for pid in "${pids[@]}"; do
     wait "$pid" || failed=1
   done
-  if ((failed)); then
+  local setup_failure=$failed
+  if ((setup_failure)); then
     concurrent_diagnostic=$(cat "$out_prefix"-*.out 2>&1)
     [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
     concurrent_failure="$shell suggestion writers did not finish"
+  fi
+  # Artifact evidence is terminal even when a writer also exited nonzero. A
+  # later clean trial cannot repair a partial record that already reached the
+  # real history file.
+  local append_calls
+  if [[ -f $history_dir/dd-calls ]]; then
+    # BSD wc pads its count; compare numerically, not as text.
+    append_calls=$(wc -c <"$history_dir/dd-calls")
+    if ((append_calls != 1)); then
+      concurrent_failure="$shell suggestion record used more than one append"
+      concurrent_diagnostic="dd-calls: $append_calls"
+      concurrent_retryable=0
+      return 1
+    fi
+  elif ((setup_failure)); then
     concurrent_retryable=1
     return 1
-  fi
-  # BSD wc pads its count; compare numerically, not as text.
-  local append_calls
-  append_calls=$(wc -c <"$history_dir/dd-calls")
-  if ((append_calls != 1)); then
-    concurrent_failure="$shell suggestion record used more than one append"
-    concurrent_diagnostic="dd-calls: $append_calls"
+  else
+    concurrent_failure="$shell suggestion append did not start"
+    concurrent_diagnostic=
     concurrent_retryable=0
     return 1
   fi
@@ -184,6 +196,9 @@ check_concurrent_records() {
       exit 1
     }
   ' "$history_dir/suggestions.log" 2>&1); then
+    if ((setup_failure)); then
+      concurrent_failure="$shell suggestion writers did not finish with a malformed record"
+    fi
     local bytes newlines
     bytes=$(wc -c <"$history_dir/suggestions.log")
     newlines=$(wc -l <"$history_dir/suggestions.log")
@@ -191,6 +206,10 @@ check_concurrent_records() {
     concurrent_failure="$shell suggestion records interleaved or mismatched"
     concurrent_diagnostic=$diagnostic
     concurrent_retryable=0
+    return 1
+  fi
+  if ((setup_failure)); then
+    concurrent_retryable=1
     return 1
   fi
   concurrent_retryable=0
@@ -254,25 +273,42 @@ for shell in bash zsh; do
   ok "$shell suggestion history survives a long live append"
 done
 
-# An observed record artifact must fail on the first attempt. The stub would
-# succeed on the next trial; a setup-only retry policy would hide the failure.
-(
-  attempts=0
-  check_concurrent_records() {
-    attempts=$((attempts + 1))
-    concurrent_failure='observed malformed record'
-    concurrent_diagnostic=
-    concurrent_retryable=0
-    return 1
-  }
-  run_concurrent_check 'corruption policy' bash corruption '' corruption-config
-  exit 1
-) >"$tmp/corruption-policy.out" 2>&1 &&
-  fail 'observed corruption passed the retry policy'
-[[ $(wc -l <"$tmp/corruption-policy.out") -eq 1 ]] ||
-  fail 'observed corruption was retried'
-grep -Fq 'observed malformed record' "$tmp/corruption-policy.out" ||
-  fail 'observed corruption lost its diagnostic'
+# Inject a truncated append through the real classifier. A later clean trial
+# must never erase an observed partial record, with or without a child failure.
+corrupt_dd_probe() {
+  local label=$1 fail_child=$2 prefix=$3 out=$4
+  (
+    cp "$tmp/bin/dd" "$tmp/bin/dd.probe-orig"
+    cp "$tmp/writer" "$tmp/writer.probe-orig"
+    trap 'mv -f "$tmp/bin/dd.probe-orig" "$tmp/bin/dd"; mv -f "$tmp/writer.probe-orig" "$tmp/writer"' EXIT
+    cat >"$tmp/bin/dd" <<'CORRUPT_DD'
+#!/bin/sh
+printf x >>"$LMLINE_HISTORY_DIR/dd-calls" || exit 1
+: >"$LMLINE_HISTORY_DIR/start-peers" || exit 1
+[ -z "${LMLINE_TEST_DD_SLEEP-}" ] || sleep "$LMLINE_TEST_DD_SLEEP"
+attempt=0
+while [ ! -e "$LMLINE_HISTORY_DIR/done-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/done-3" ]; do
+  attempt=$((attempt + 1))
+  [ "$attempt" -lt 800 ] || exit 1
+  sleep 0.025
+done
+head -c 4096 | "$LMLINE_TEST_DD" "$@"
+exit $?
+CORRUPT_DD
+    chmod +x "$tmp/bin/dd"
+    if [[ -n $fail_child ]]; then
+      printf '\nexit 1\n' >>"$tmp/writer"
+    fi
+    run_concurrent_check "$label" bash "$prefix" '' "$prefix-config"
+    exit 1
+  ) >"$out" 2>&1 && fail "$label passed the retry policy"
+  grep -Fq 'retry -' "$out" && fail "$label was retried after an observed partial record"
+  grep -Fq 'not ok -' "$out" || fail "$label did not fail"
+  grep -Fq 'suggestions.log:' "$out" || fail "$label skipped the record classifier"
+}
+corrupt_dd_probe 'truncated append' '' corrupt-append "$tmp/corrupt-append.out"
+corrupt_dd_probe 'truncated append with failed child' 1 corrupt-child "$tmp/corrupt-child.out"
+ok 'observed partial suggestion records are terminal'
 
 # Zsh must keep shell-quoted newlines and backslashes escaped in the record;
 # reinterpreting them would add a stray physical line to the history log.
