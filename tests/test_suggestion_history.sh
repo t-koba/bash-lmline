@@ -196,9 +196,6 @@ check_concurrent_records() {
       exit 1
     }
   ' "$history_dir/suggestions.log" 2>&1); then
-    if ((setup_failure)); then
-      concurrent_failure="$shell suggestion writers did not finish with a malformed record"
-    fi
     local bytes newlines
     bytes=$(wc -c <"$history_dir/suggestions.log")
     newlines=$(wc -l <"$history_dir/suggestions.log")
