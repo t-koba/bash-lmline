@@ -844,6 +844,9 @@ printf '%s\n' 'ls -p /tmp; echo KEEPP944'
 printf '%s\n' 'mysql -p"SYNTHP945" https://x; echo KEEPP945'
 printf "%s\\n" "mysql -p'SYNTHP946' https://x; echo KEEPP946"
 printf '%s\n' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1'
+printf '%s\n' 'mysql -p"SYNTHBKS1\tail"; echo KEEPBKS1'
+printf "%s\\n" "mysql -p'SYNTHBKS2\\tail'; echo KEEPBKS2"
+printf '%s\n' 'mysql -p"\SYNTHBKS3"; echo KEEPBKS3'
 printf '%s\n' "mysql -p'SYNTHQDB2'<in; echo KEEPQDB2"
 printf '%s\n' 'mysql -p"SYNTHQDB3">>out; echo KEEPQDB3'
 printf '%s\n' 'mkdir -pkeep; echo KEEPPCMDB1'
@@ -3599,6 +3602,12 @@ for case_index in "${!p_fixtures[@]}"; do
 done
 expect_exact 'quoted password before redirect' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1' \
   'mysql -p"***REDACTED***">out; echo KEEPQDB1'
+expect_exact 'backslash in double quoted database password' 'mysql -p"SYNTHBKS1\tail"; echo KEEPBKS1' \
+  'mysql -p"***REDACTED***"; echo KEEPBKS1'
+expect_exact 'backslash in single quoted database password' "mysql -p'SYNTHBKS2\\tail'; echo KEEPBKS2" \
+  "mysql -p'***REDACTED***'; echo KEEPBKS2"
+expect_exact 'leading backslash in database password' 'mysql -p"\SYNTHBKS3"; echo KEEPBKS3' \
+  'mysql -p"***REDACTED***"; echo KEEPBKS3'
 
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.

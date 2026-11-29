@@ -535,16 +535,18 @@
       }
       return j
     }
-    # The quoted sed classes keep a backslash as a delimiter: the body
-    # excludes it and the closing byte may be one. Only a byte that closes
-    # the quoted piece is kept; the body between the delimiters is masked.
-    function db_quoted_end(s, open,    j, n, c, seen) {
+    # A quoted -p body admits backslashes; only a quote byte ends it. The
+    # double-quoted body excludes both quote families, as the old sed class
+    # did, while a single-quoted body excludes only the single quote.
+    function db_quoted_end(s, open,    j, n, c, q, other, seen) {
+      q = substr(s, open, 1)
+      other = (q == "\"" ? sq : "")
       n = length(s)
       j = open + 1
       seen = 0
       while (j <= n) {
         c = substr(s, j, 1)
-        if (c == "\"" || c == sq || c == "\\") return (seen ? j : 0)
+        if (c == q || (other != "" && c == other)) return (seen ? j : 0)
         seen = 1
         j++
       }
