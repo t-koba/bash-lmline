@@ -253,7 +253,7 @@ __lmline_redact_clip_text() {
   local encoded_mask cont_token cont_token_lf cont_token_cr cont_token_protect
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   local credential_arguments_file credential_arguments_spec clip_continuations_file
-  local clip_credentials_file
+  local clip_credentials_file clip_provider_file
   [[ -n $realm_shield_prefix ]] || return 1
   if [[ -n ${LMLINE_CREDENTIAL_ARGUMENTS_FILE:-} ]]; then
     credential_arguments_file=$LMLINE_CREDENTIAL_ARGUMENTS_FILE
@@ -301,6 +301,15 @@ __lmline_redact_clip_text() {
   fi
   [[ -r $clip_credentials_file ]] || {
     printf 'lmline: clip credentials file is not readable: %s\n' "$clip_credentials_file" >&2
+    return 1
+  }
+  clip_provider_file=${LMLINE_DEFAULTS_DIR:-$__LMLINE_ACTIONS_DIR/defaults}/clip_provider.awk
+  if [[ -n ${ZSH_VERSION-} && ! -r $clip_provider_file ]]; then
+    # zsh does not populate BASH_SOURCE; %x inside this sourced file names it.
+    clip_provider_file=$(eval 'printf "%s\n" "${${(%):-%x}:A:h}"' 2>/dev/null)/defaults/clip_provider.awk
+  fi
+  [[ -r $clip_provider_file ]] || {
+    printf 'lmline: clip provider file is not readable: %s\n' "$clip_provider_file" >&2
     return 1
   }
   # A backslash-newline or backslash-CR-newline outside single quotes is a
@@ -688,7 +697,7 @@ __lmline_redact_clip_text() {
     -e "s/([?][^[:space:]&;,]*)([&;,])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*[:=]+)([\"'])/\1\2\3:***REDACTED***\7/Ig" \
     -e 's#@@LMLINE_DBCMD@@##g' \
     -e "s/${encoded_mask}/***REDACTED***/Ig" \
-    -e "s/@@LMLINE_REDACTED@@/***REDACTED***/Ig" | awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
+    -e "s/@@LMLINE_REDACTED@@/***REDACTED***/Ig" | awk -f "$clip_provider_file" | awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
     BEGIN {
       bs = sprintf("%c", 92)
       cr = sprintf("%c", 13)
