@@ -3631,6 +3631,16 @@ expect_exact 'installed mixed separator then scheme userinfo' \
   "://;//v:${url_pw}@host/y https://u:${url_pw}@host/x; echo KEEPURLAWK6" \
   '://;//v:***REDACTED***@host/y https://u:***REDACTED***@host/x; echo KEEPURLAWK6'
 
+plain_url_pw='PLAIN''PW999'
+separator_url_pw='x:COLONPW''888'
+incomplete_url_pw='pa:ssSE''CRET'
+expect_exact 'incomplete separator does not tint a plain URL' \
+  "https://alice:${incomplete_url_pw}@one.example/x x://;//bob:nocolonat; echo KEEPTAIL2" \
+  'https://alice:***REDACTED***@one.example/x x://;//bob:nocolonat; echo KEEPTAIL2'
+expect_exact 'separator colon password keeps two tokens' \
+  "https://alice:${plain_url_pw}@one.example/x x://;//bob:${separator_url_pw}@two.example/y; echo KEEPF2" \
+  'https://alice:***REDACTED***@one.example/x x://;//bob:***REDACTED******REDACTED***@two.example/y; echo KEEPF2'
+
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.
 repeat_a='SYNTH'
