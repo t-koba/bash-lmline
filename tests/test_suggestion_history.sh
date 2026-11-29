@@ -39,7 +39,11 @@ cat >"$tmp/bin/dd" <<'DD'
 #!/bin/sh
 # Hold the lock long enough to exercise contenders, then keep peers waiting
 # while the append fd is open.
-# One record must be one dd invocation: a second call can interleave fields.
+# One record must be one fixture append: a second call can interleave fields.
+# Stage the shell's here-string before releasing peers, then copy it from a
+# regular file so a slow pipe cannot leave a partial record under CI load.
+payload="$LMLINE_HISTORY_DIR/dd-payload.$$"
+command cat >"$payload" || exit 1
 printf x >>"$LMLINE_HISTORY_DIR/dd-calls" || exit 1
 : >"$LMLINE_HISTORY_DIR/start-peers" || exit 1
 [ -z "${LMLINE_TEST_DD_SLEEP-}" ] || sleep "$LMLINE_TEST_DD_SLEEP"
@@ -49,7 +53,10 @@ while [ ! -e "$LMLINE_HISTORY_DIR/done-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/done-
   [ "$attempt" -lt 800 ] || exit 1
   sleep 0.025
 done
-exec "$LMLINE_TEST_DD" "$@"
+command cat "$payload"
+rc=$?
+command rm -f "$payload"
+exit $rc
 DD
 chmod +x "$tmp/bin/dd"
 cat >"$tmp/writer" <<'WRITER'
