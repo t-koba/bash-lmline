@@ -506,3 +506,45 @@ else
   ok "bash failed project checksum cannot suppress settings reload"
 fi
 
+# A project file may set the consent key itself after the loader applied it.
+# Its later edits must still be seen, while the self-opt-out stays in force.
+self_opt_out=$reload_tmp/self-opt-out
+for shell_name in bash zsh; do
+  mkdir -p "$self_opt_out/$shell_name/config" "$self_opt_out/$shell_name/project"
+  printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' \
+    >"$self_opt_out/$shell_name/config/settings.bash"
+  printf '%s\n' \
+    'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_SPINNER=1' \
+    >"$self_opt_out/$shell_name/project/.lmline.bash"
+done
+LMLINE_CONFIG_DIR="$self_opt_out/bash/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/project"
+  __lmline_load_all_config
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
+  [[ $LMLINE_SPINNER == 1 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 81
+  printf "%s\n" \
+    "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_SPINNER=9" \
+    >"$2/project/.lmline.bash"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_SPINNER == 9 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 82
+' _ "$repo_dir" "$self_opt_out/bash" "$self_opt_out/bash/config" \
+  || fail "bash reload misses self-opt-out project edits"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$self_opt_out/zsh/config" zsh -fic '
+    cd "$2/project" || exit 1
+    source "$1/lmline/init.zsh" || exit 1
+    [[ $LMLINE_SPINNER == 1 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 83
+    printf "%s\n" \
+      "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_SPINNER=9" \
+      >"$2/project/.lmline.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_SPINNER == 9 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 84
+  ' _ "$repo_dir" "$self_opt_out/zsh" "$self_opt_out/zsh/config" >/dev/null 2>&1 \
+    || fail "zsh reload misses self-opt-out project edits"
+  ok "shell reloads see edits to self-opt-out project files"
+else
+  ok "bash reload sees edits to self-opt-out project files"
+fi
+

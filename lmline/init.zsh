@@ -89,6 +89,7 @@ __lmline_zsh_load_all_config() {
         "${LMLINE_PROJECT_CONFIG:-0}" != 1 &&
         -z "${__LMLINE_ZSH_BRIDGE_KEYS-}" ]]; then
     __LMLINE_ZSH_CONFIG_PWD=$PWD
+    __LMLINE_PROJECT_FILES_APPLIED=0
     __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
     return 0
   fi
@@ -135,12 +136,14 @@ __lmline_zsh_load_all_config() {
     fi
     export_script='
       source "$1/config.bash"
+      unset __LMLINE_PROJECT_FILES_APPLIED
       __lmline_forget_bridge_keys
       if [[ "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET:-0}" == 1 ]]; then
         printf -v LMLINE_PROJECT_CONFIG "%s" "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE-}"
         export LMLINE_PROJECT_CONFIG
       fi
       __lmline_load_all_config
+      printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}"
       while IFS= read -r key; do
         [[ "$key" =~ ^LMLINE_[A-Z0-9_]*$ ]] || continue
         printf "%s\0%s\0" "$key" "${!key}"
@@ -226,11 +229,13 @@ __lmline_zsh_load_all_config() {
 
 typeset -g __LMLINE_ZSH_SETTINGS_CKSUM=
 typeset -g __LMLINE_ZSH_PROJECT_CKSUM=
+typeset -g __LMLINE_PROJECT_FILES_APPLIED=0
 
-# Hash the project files the loader would apply. The consent gate comes first
-# so project files are never discovered when project config is disabled.
+# Hash the project files the last bridge load actually applied. The recorded
+# gate comes first so project files are never discovered when they were not
+# applied, including when a project file turned consent off after loading.
 __lmline_zsh_project_cksum() {
-  if [[ "${LMLINE_PROJECT_CONFIG:-0}" != 1 ]]; then
+  if [[ "${__LMLINE_PROJECT_FILES_APPLIED:-0}" != 1 ]]; then
     print -r -- no-project-config
     return 0
   fi
@@ -664,7 +669,7 @@ __lmline_zsh_bridge() {
   # The parent zsh has already loaded the current config hierarchy. Seed the
   # child's reload identity so it does not re-apply settings files over a
   # session value that the user changed after that load.
-  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
+  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_PROJECT_FILES_APPLIED=${__LMLINE_PROJECT_FILES_APPLIED-0}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
   # Caller-shell function names only (never bodies), carried into the Bash
   # child only to be snapshotted and unset there before sourcing context.
   # The child passes them only on its engine command for this (zsh) target;

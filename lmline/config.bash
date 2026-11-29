@@ -141,11 +141,12 @@ __lmline_settings_cksum() (
   cksum
 )
 
-# Hash the project files the current loader would apply. The gate comes first
-# so a shell with project config disabled never discovers project files.
+# Hash the project files the last load actually applied. The recorded gate
+# comes first so a shell that did not apply project files never discovers them,
+# even when a project file itself turned consent off after being loaded.
 __lmline_project_cksum() (
   __lmline_prepare_hash_environment || exit 1
-  if [[ "${LMLINE_PROJECT_CONFIG:-0}" != 1 ]]; then
+  if [[ "${__LMLINE_PROJECT_FILES_APPLIED:-0}" != 1 ]]; then
     printf 'no-project-config\n'
     exit 0
   fi
@@ -444,7 +445,9 @@ __lmline_load_all_config() {
   __LMLINE_LOAD_KEYS=
   __lmline_load_export_file "$config_dir/settings.bash"
   __lmline_reconcile_config_load
+  __LMLINE_PROJECT_FILES_APPLIED=0
   if [[ "${LMLINE_PROJECT_CONFIG:-0}" == 1 ]]; then
+    __LMLINE_PROJECT_FILES_APPLIED=1
     if command -v git >/dev/null 2>&1 && root=$(git rev-parse --show-toplevel 2>/dev/null); then
       if [[ -f "$root/.lmline.bash" ]]; then
         __lmline_load_export_file "$root/.lmline.bash"
