@@ -88,6 +88,7 @@ __lmline_zsh_load_all_config() {
   if [[ "${__LMLINE_ZSH_SETTINGS_CKSUM:-}" == no-settings-file &&
         "${LMLINE_PROJECT_CONFIG:-0}" != 1 &&
         -z "${__LMLINE_ZSH_BRIDGE_KEYS-}" ]]; then
+    __LMLINE_ZSH_CONFIG_PWD=$PWD
     return 0
   fi
   # Validate the bridge runtime only when config actually needs the Bash bridge.
@@ -218,6 +219,7 @@ __lmline_zsh_load_all_config() {
     unset "__LMLINE_ZSHSTAMP_$uk"
   done
   __LMLINE_ZSH_BRIDGE_KEYS=$new_keys
+  __LMLINE_ZSH_CONFIG_PWD=$PWD
 }
 
 typeset -g __LMLINE_ZSH_SETTINGS_CKSUM=
@@ -248,7 +250,8 @@ __lmline_zsh_reload_settings_if_changed() {
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
-  if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" ]]; then
+  if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
+        "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then
     __lmline_zsh_sync_async_notify_hook
     return 0
   fi
@@ -627,7 +630,7 @@ __lmline_zsh_bridge() {
   # The parent zsh has already loaded the current config hierarchy. Seed the
   # child's reload identity so it does not re-apply settings files over a
   # session value that the user changed after that load.
-  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM")
+  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
   # Caller-shell function names only (never bodies), carried into the Bash
   # child only to be snapshotted and unset there before sourcing context.
   # The child passes them only on its engine command for this (zsh) target;

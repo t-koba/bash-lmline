@@ -428,6 +428,10 @@ __lmline_load_all_config() {
     fi
     __lmline_reconcile_config_load
   fi
+  # Record the directory whose project files were just applied. The reload
+  # helper compares it so a cd into another project forces re-evaluation
+  # even when the user settings file is unchanged.
+  __LMLINE_CONFIG_PWD=$PWD
   return 0
 }
 
@@ -447,7 +451,10 @@ __lmline_reload_settings_if_changed() {
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
-  [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" ]] && return 0
+  if [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" &&
+        "$PWD" == "${__LMLINE_CONFIG_PWD-}" ]]; then
+    return 0
+  fi
   __LMLINE_SETTINGS_CKSUM=$sum
   __lmline_load_all_config
   return 0

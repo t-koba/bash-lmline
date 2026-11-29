@@ -380,3 +380,47 @@ if command -v zsh >/dev/null 2>&1; then
 fi
 
 ok "settings reload drops obsolete values"
+
+# A long-lived shell must re-evaluate project files when it leaves one project
+# and enters another, even when the user settings file did not change.
+reload_context=$reload_tmp/context
+mkdir -p "$reload_context/config" "$reload_context/A" "$reload_context/none" "$reload_context/B"
+printf '%s\n' \
+  'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_SPINNER=2' \
+  >"$reload_context/config/settings.bash"
+printf '%s\n' 'export LMLINE_SPINNER=1' >"$reload_context/A/.lmline.bash"
+printf '%s\n' 'export LMLINE_SPINNER=0' >"$reload_context/B/.lmline.bash"
+LMLINE_CONFIG_DIR="$reload_context/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/A"
+  __lmline_load_all_config
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
+  [[ $LMLINE_SPINNER == 1 ]] || exit 41
+  cd "$2/none"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_SPINNER == 2 ]] || exit 42
+  cd "$2/B"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_SPINNER == 0 ]] || exit 43
+' _ "$repo_dir" "$reload_context" "$reload_context/config" \
+  || fail "bash reload keeps stale project settings after cd"
+
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$reload_context/config" zsh -fic '
+    source "$1/lmline/init.zsh"
+    cd "$2/A"
+    __lmline_zsh_load_all_config
+    [[ $LMLINE_SPINNER == 1 ]] || exit 51
+    cd "$2/none"
+    __lmline_zsh_reload_settings_if_changed
+    [[ $LMLINE_SPINNER == 2 ]] || exit 52
+    cd "$2/B"
+    __lmline_zsh_reload_settings_if_changed
+    [[ $LMLINE_SPINNER == 0 ]] || exit 53
+  ' _ "$repo_dir" "$reload_context" >/dev/null 2>&1 \
+    || fail "zsh reload keeps stale project settings after cd"
+  ok "shell reloads re-evaluate project settings after cd"
+else
+  ok "bash reload re-evaluates project settings after cd"
+fi

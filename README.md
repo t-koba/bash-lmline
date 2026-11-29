@@ -614,6 +614,8 @@ Config files are loaded in this order:
 4. `.lmline.bash` in `$PWD`, if present.
 
 Later files override earlier values. Unset settings use built-in defaults.
+Shell integrations re-read these files on the next widget invocation when the
+settings file changes or the working directory changes.
 Config files are parsed as simple `export LMLINE_NAME='value'` assignments;
 they are not sourced as shell code.
 
