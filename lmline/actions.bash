@@ -491,8 +491,6 @@ __lmline_redact_clip_text() {
     -e "/@@LMLINE_REDACTED@@/!s/(^|[[:space:]])(-u=|--u=|--user=)(\\\\*)\"([^\"\\\\']*)(\\\\*)\"/\1\2\3\"@@LMLINE_REDACTED@@\5\"/Ig" \
     -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]\"':;,|&]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)/\1\2\3:@@LMLINE_REDACTED@@/Ig" \
     -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([\"'])([^[:space:]\"':]+):([^\"']+)([\"'])/\1\2\3\4:@@LMLINE_REDACTED@@\6/Ig" \
-    -e 's#(([A-Za-z][A-Za-z0-9+.-]*:)//[^:/?#@[:space:]]*:)[^/?#@[:space:]]+@#\1@@LMLINE_REDACTED@@@#g' \
-    -e 's#(://[;,]//[^/?#@[:space:]]*:)[^/?#@[:space:]]+@#\1@@LMLINE_REDACTED@@@#g' \
     -e ':lmline_quote_sep_protect' \
     -e 's%(^|[[:space:]=:,({;|&#)])"(([^"\\]|\\.)*[A-Za-z][A-Za-z0-9+.-]*://([^[:space:]|&#)\\";,]+|[^[:space:]|&#)\\";,?]*[?]([^[:space:]|&#)\\";,]|[;,][^/[:space:]\\"]*=)+));//(([^\\"\\]|\\.)*)"%\1"\2@@LMLINE_QUOTED_SEMI@@\6"%g' \
     -e 's%(^|[[:space:]=:,({;|&#)])"(([^"\\]|\\.)*[A-Za-z][A-Za-z0-9+.-]*://([^[:space:]|&#)\\";,]+|[^[:space:]|&#)\\";,?]*[?]([^[:space:]|&#)\\";,]|[;,][^/[:space:]\\"]*=)+)),//(([^\\"\\]|\\.)*)"%\1"\2@@LMLINE_QUOTED_COMMA@@\6"%g' \

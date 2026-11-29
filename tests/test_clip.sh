@@ -3608,6 +3608,15 @@ expect_exact 'backslash in single quoted database password' "mysql -p'SYNTHBKS2\
   "mysql -p'***REDACTED***'; echo KEEPBKS2"
 expect_exact 'leading backslash in database password' 'mysql -p"\SYNTHBKS3"; echo KEEPBKS3' \
   'mysql -p"***REDACTED***"; echo KEEPBKS3'
+url_pw_a='SYNTH'
+url_pw_b='URLPW'
+url_pw="${url_pw_a}${url_pw_b}"
+expect_exact 'installed scheme userinfo redaction' \
+  "https://user:${url_pw}@host.example/x; echo KEEPURLAWK1" \
+  'https://user:***REDACTED***@host.example/x; echo KEEPURLAWK1'
+expect_exact 'installed separator userinfo redaction' \
+  "curl ;//user:${url_pw}@host.example/x; echo KEEPURLAWK2" \
+  'curl ;//user:***REDACTED***@host.example/x; echo KEEPURLAWK2'
 
 # Repeated attached -p values mask the last value of each command run. The
 # secret-shaped tokens are joined at runtime, never written contiguously.

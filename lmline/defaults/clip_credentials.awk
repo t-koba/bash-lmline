@@ -602,4 +602,71 @@
     function db_password_rules(s) {
       return db_mask(db_mask(s, 1), 0)
     }
-{ print db_password_rules(password_rules(process($0))) }
+    # A URL userinfo password ends at the authority's @, never at a colon
+    # inside the password. Both shipped authority forms share one scan and
+    # emit the internal redaction token for the later sed chain.
+    function url_bad(c) {
+      return c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/
+    }
+    function url_user_at(s, from, n,    p, q, colon, j, c) {
+      for (p = from; p <= n - 3; p++) {
+        if (substr(s, p, 3) != "://") continue
+        q = p - 1
+        while (q >= 1 && substr(s, q, 1) ~ /[A-Za-z0-9+.-]/) q--
+        if (q == p - 1 || substr(s, q + 1, 1) !~ /[A-Za-z]/) continue
+        colon = 0
+        for (j = p + 3; j <= n; j++) {
+          c = substr(s, j, 1)
+          if (c == ":") { colon = j; break }
+          if (c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/) break
+        }
+        if (!colon) continue
+        for (j = colon + 1; j <= n; j++) {
+          if (substr(s, j, 1) == "@" && j > colon + 1) { url_colon_pos = colon; return j }
+          if (url_bad(substr(s, j, 1))) break
+        }
+      }
+      return 0
+    }
+    function url_sep_at(s, from, n,    p, colon, j, c) {
+      for (p = from; p <= n - 5; p++) {
+        if (substr(s, p, 3) != "://") continue
+        c = substr(s, p + 3, 1)
+        if (c != ";" && c != ",") continue
+        if (substr(s, p + 4, 2) != "//") continue
+        colon = 0
+        for (j = p + 6; j <= n; j++) {
+          c = substr(s, j, 1)
+          if (c == ":") { colon = j; break }
+          if (c == "/" || c == "?" || c == "#" || c == "@" || c ~ /[[:space:]]/) break
+        }
+        if (!colon) continue
+        for (j = colon + 1; j <= n; j++) {
+          if (substr(s, j, 1) == "@" && j > colon + 1) { url_colon_pos = colon; return j }
+          if (url_bad(substr(s, j, 1))) break
+        }
+      }
+      return 0
+    }
+    function url_userinfo_rules(s,    out, i, n, a, b, at, colon, j) {
+      out = ""
+      i = 1
+      n = length(s)
+      while (i <= n) {
+        a = url_user_at(s, i, n)
+        b = url_sep_at(s, i, n)
+        if (a && (!b || a <= b)) {
+          at = a
+        } else if (b) {
+          at = b
+        } else {
+          out = out substr(s, i)
+          break
+        }
+        colon = url_colon_pos
+        out = out substr(s, i, colon - i) ":" password_mask "@"
+        i = at + 1
+      }
+      return out
+    }
+{ print url_userinfo_rules(db_password_rules(password_rules(process($0)))) }
