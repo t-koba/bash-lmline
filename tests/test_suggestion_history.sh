@@ -126,10 +126,17 @@ if [[ $writer != 1 ]]; then
   [[ -d "$LMLINE_HISTORY_DIR/.suggestions.lock" ]] || exit 1
   # Signal before recording: writer 1 cannot release the lock until peers do.
   : >"$LMLINE_HISTORY_DIR/done-$writer"
+  # Once writer 1 releases the lock, writers 2 and 3 must not race each other
+  # for it: a contender that is displaced between claiming the lock and its
+  # append can split a record. Hand the lock from writer 2 to writer 3 only
+  # after writer 2's append has finished.
+  [[ $writer != 3 ]] || await finished-2
 fi
 "$record_suggestion" generate "original $writer-$padding" "candidate $writer-$padding"
 if [[ $writer == 1 ]]; then
   : >"$LMLINE_HISTORY_DIR/done-$writer"
+elif [[ $writer == 2 ]]; then
+  : >"$LMLINE_HISTORY_DIR/finished-2"
 fi
 WRITER
 
