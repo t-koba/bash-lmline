@@ -91,11 +91,11 @@ if [[ $writer == 1 ]]; then
 fi
 WRITER
 
-# A bounded retry absorbs a one-off runner/filesystem append artifact. Every
-# attempt reruns the same assertions with a fresh history directory, config
-# directory and output files, so a deterministic defect still fails at the end.
+# Only a proven fixture/setup failure may retry. Once a writer has produced an
+# observed record or append artifact, a later good trial must not erase it.
 concurrent_failure=
 concurrent_diagnostic=
+concurrent_retryable=0
 check_concurrent_records() {
   local shell=$1 history_dir=$2 out_prefix=$3 config_dir=$4
   local pad2=${5:-$padding} pad3=${6:-$padding} dd_sleep=${7:-0}
@@ -122,6 +122,7 @@ check_concurrent_records() {
     concurrent_diagnostic=$(cat "$out_prefix"-*.out 2>&1)
     [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
     concurrent_failure="$shell suggestion writers did not finish"
+    concurrent_retryable=1
     return 1
   fi
   # BSD wc pads its count; compare numerically, not as text.
@@ -130,6 +131,7 @@ check_concurrent_records() {
   if ((append_calls != 1)); then
     concurrent_failure="$shell suggestion record used more than one append"
     concurrent_diagnostic="dd-calls: $append_calls"
+    concurrent_retryable=0
     return 1
   fi
   # Check the six fields in order and exactly one original/candidate pair per writer.
@@ -188,9 +190,37 @@ check_concurrent_records() {
     diagnostic+=$'\n'"log bytes/newlines: $((bytes))/$((newlines))"
     concurrent_failure="$shell suggestion records interleaved or mismatched"
     concurrent_diagnostic=$diagnostic
+    concurrent_retryable=0
     return 1
   fi
+  concurrent_retryable=0
   return 0
+}
+
+run_concurrent_check() {
+  local label=$1 shell=$2 history_prefix=$3 out_prefix=$4 config_prefix=$5
+  shift 5
+  local attempt=0 history_dir out_path config_dir
+  while :; do
+    attempt=$((attempt + 1))
+    history_dir="$tmp/${history_prefix}-$shell-attempt$attempt"
+    if [[ -n $out_prefix ]]; then
+      out_path="$tmp/$out_prefix-$shell-attempt$attempt"
+    else
+      out_path="$tmp/$shell-attempt$attempt"
+    fi
+    config_dir="$tmp/$config_prefix-$shell-attempt$attempt"
+    if check_concurrent_records "$shell" "$history_dir" "$out_path" "$config_dir" "$@"; then
+      return 0
+    fi
+    if (( ! concurrent_retryable )) || (( attempt >= 6 )); then
+      [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
+      fail "$concurrent_failure"
+    fi
+    printf 'retry - %s %s attempt %d of 6 failed: %s\n' \
+      "$shell" "$label" "$attempt" "$concurrent_failure" >&2
+    [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
+  done
 }
 
 for shell in bash zsh; do
@@ -198,22 +228,7 @@ for shell in bash zsh; do
     printf 'skip - %s suggestion history (shell unavailable)\n' "$shell"
     continue
   fi
-  attempt=0
-  while :; do
-    attempt=$((attempt + 1))
-    history_dir="$tmp/history-$shell-attempt$attempt"
-    if check_concurrent_records "$shell" "$history_dir" \
-      "$tmp/$shell-attempt$attempt" "$tmp/config-$shell-attempt$attempt"; then
-      break
-    fi
-    if ((attempt >= 6)); then
-      [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
-      fail "$concurrent_failure"
-    fi
-    printf 'retry - %s suggestion history attempt %d of 6 failed: %s\n' \
-      "$shell" "$attempt" "$concurrent_failure" >&2
-    [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
-  done
+  run_concurrent_check 'suggestion history' "$shell" history '' config
   ok "$shell suggestion history keeps concurrent records intact"
 done
 
@@ -224,21 +239,7 @@ for shell in bash zsh; do
     printf 'skip - %s mixed-size suggestion append (shell unavailable)\n' "$shell"
     continue
   fi
-  attempt=0
-  while :; do
-    attempt=$((attempt + 1))
-    history_dir="$tmp/mixed-history-$shell-attempt$attempt"
-    if check_concurrent_records "$shell" \
-      "$history_dir" "$tmp/mixed-$shell-attempt$attempt" \
-      "$tmp/mixed-config-$shell-attempt$attempt" SHORT SHORT 2; then
-      break
-    fi
-    [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
-    if ((attempt >= 6)); then
-      fail "$concurrent_failure"
-    fi
-    printf 'retry - %s mixed-size append attempt %d of 6\n' "$shell" "$attempt"
-  done
+  run_concurrent_check 'mixed-size append' "$shell" mixed-history mixed mixed-config SHORT SHORT 2
   ok "$shell suggestion history survives a mixed-size slow append"
 done
 
@@ -249,23 +250,29 @@ for shell in bash zsh; do
     printf 'skip - %s long suggestion append (shell unavailable)\n' "$shell"
     continue
   fi
-  attempt=0
-  while :; do
-    attempt=$((attempt + 1))
-    history_dir="$tmp/long-history-$shell-attempt$attempt"
-    if check_concurrent_records "$shell" \
-      "$history_dir" "$tmp/long-$shell-attempt$attempt" \
-      "$tmp/long-config-$shell-attempt$attempt" SHORT SHORT 8; then
-      break
-    fi
-    [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
-    if ((attempt >= 6)); then
-      fail "$concurrent_failure"
-    fi
-    printf 'retry - %s long append attempt %d of 6\n' "$shell" "$attempt"
-  done
+  run_concurrent_check 'long append' "$shell" long-history long long-config SHORT SHORT 8
   ok "$shell suggestion history survives a long live append"
 done
+
+# An observed record artifact must fail on the first attempt. The stub would
+# succeed on the next trial; a setup-only retry policy would hide the failure.
+(
+  attempts=0
+  check_concurrent_records() {
+    attempts=$((attempts + 1))
+    concurrent_failure='observed malformed record'
+    concurrent_diagnostic=
+    concurrent_retryable=0
+    return 1
+  }
+  run_concurrent_check 'corruption policy' bash corruption '' corruption-config
+  exit 1
+) >"$tmp/corruption-policy.out" 2>&1 &&
+  fail 'observed corruption passed the retry policy'
+[[ $(wc -l <"$tmp/corruption-policy.out") -eq 1 ]] ||
+  fail 'observed corruption was retried'
+grep -Fq 'observed malformed record' "$tmp/corruption-policy.out" ||
+  fail 'observed corruption lost its diagnostic'
 
 # Zsh must keep shell-quoted newlines and backslashes escaped in the record;
 # reinterpreting them would add a stray physical line to the history log.
