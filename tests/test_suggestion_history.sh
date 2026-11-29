@@ -85,7 +85,10 @@ while [ ! -e "$LMLINE_HISTORY_DIR/done-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/done-
   [ "$attempt" -lt 800 ] || exit 1
   sleep 0.025
 done
-command cat "$payload"
+# cat is free to split a large file copy across several writes. Replay the
+# staged record through the real dd with the recorder's output block size so
+# a contender cannot observe several appends for one record under CI load.
+"$LMLINE_TEST_DD" if="$payload" "$@"
 rc=$?
 command rm -f "$payload"
 exit $rc
