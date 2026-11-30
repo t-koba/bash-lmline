@@ -562,11 +562,11 @@ LMELINE_U_ATTACHED_SQ_EOF
 }
 LMELINE_CLIP_MARKER_AWK_EOF
   )
-  # POSIX ERE cannot balance arbitrary nesting. For an attached quoted -u
-  # credential followed directly by $(...) or ${...}, mask the whole balanced
-  # substitution run with a dedicated awk pass so no closer or later glued
-  # secret survives outside the mask. Simpler glued forms stay on the sed rules.
-  clip_attached_awk=$(cat <<'LMELINE_CLIP_ATTACHED_AWK_EOF'
+  # POSIX ERE cannot balance arbitrary nesting. For a user flag whose
+  # credential word is followed directly by $(...) or ${...}, mask the whole
+  # balanced substitution run with a dedicated awk pass so no closer or later
+  # glued secret survives outside the mask. Simpler forms stay on sed rules.
+  clip_glued_awk=$(cat <<'LMELINE_CLIP_GLUED_AWK_EOF'
 function subst_end(s, p, open, closer,   i, c, q, depth) {
   depth = 1
   q = ""
@@ -622,65 +622,122 @@ function glued_end(s, p,   c, n, q, d, e) {
   }
   return p
 }
+function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
+  mask_end = 0
+  mask_out = ""
+  if (q == "\"" || q == "'") {
+    j = start + 1
+    while (j <= length(s) && substr(s, j, 1) != ":" &&
+           substr(s, j, 1) != q &&
+           substr(s, j, 1) !~ /[[:space:];,&|<>(){}]/) j++
+    if (j > length(s) || substr(s, j, 1) != ":") return 0
+    user = substr(s, start + 1, j - start - 1)
+    k = j + 1
+    while (k <= length(s)) {
+      c = substr(s, k, 1)
+      if (c == "\\") { k += 2; continue }
+      if (c == q) break
+      k++
+    }
+    if (k > length(s)) return 0
+    n = substr(s, k + 1, 2)
+    if (n != "$(" && n != "${") return 0
+    end = glued_end(s, k + 1)
+    mask_out = prefix q user ":@@LMLINE_REDACTED@@" q
+    mask_end = end
+    return 1
+  }
+  j = start
+  while (j <= length(s)) {
+    c = substr(s, j, 1)
+    if (c == ":" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
+    j++
+  }
+  if (j > length(s) || substr(s, j, 1) != ":") return 0
+  user = substr(s, start, j - start)
+  k = j + 1
+  while (k <= length(s)) {
+    n = substr(s, k, 2)
+    if (n == "$(" || n == "${") break
+    c = substr(s, k, 1)
+    if (c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
+    k++
+  }
+  if (k > length(s)) return 0
+  n = substr(s, k, 2)
+  if (n != "$(" && n != "${") return 0
+  end = glued_end(s, k)
+  mask_out = prefix user ":@@LMLINE_REDACTED@@"
+  mask_end = end
+  return 1
+}
 {
   line = $0
   out = ""
   pos = 1
   while (pos <= length(line)) {
+    i = 0
+    rel = index(substr(line, pos), "--user")
+    if (rel) i = pos + rel - 1
+    rel = index(substr(line, pos), "--u")
+    if (rel) {
+      t = pos + rel - 1
+      if (!i || t < i) i = t
+    }
     rel = index(substr(line, pos), "-u")
-    if (!rel) { out = out substr(line, pos); break }
-    i = pos + rel - 1
+    if (rel) {
+      t = pos + rel - 1
+      if (!i || t < i) i = t
+    }
+    if (!i) { out = out substr(line, pos); break }
     out = out substr(line, pos, i - pos)
-    if ((i > 1 && substr(line, i - 1, 1) ~ /[[:alnum:]_-]/) || i + 2 > length(line)) {
-      out = out "-u"
-      pos = i + 2
+    if (i > 1 && substr(line, i - 1, 1) ~ /[[:alnum:]_-]/) {
+      out = out substr(line, i, 1)
+      pos = i + 1
       continue
     }
-    q = substr(line, i + 2, 1)
-    if (q != "\"" && q != "'") {
-      out = out "-u"
-      pos = i + 2
-      continue
+    if (substr(line, i, 6) == "--user") flen = 6
+    else if (substr(line, i, 3) == "--u") flen = 3
+    else flen = 2
+    p = i + flen
+    c = substr(line, p, 1)
+    if (c == "=") {
+      start = p + 1
+      prefix = substr(line, i, start - i)
+      q = substr(line, start, 1)
+      if (emit_masked(line, start, q, prefix)) {
+        out = out mask_out
+        pos = mask_end
+        continue
+      }
+    } else if (c ~ /[[:space:]]/) {
+      start = p
+      while (start <= length(line) && substr(line, start, 1) ~ /[[:space:]]/) start++
+      prefix = substr(line, i, start - i)
+      q = substr(line, start, 1)
+      if (emit_masked(line, start, q, prefix)) {
+        out = out mask_out
+        pos = mask_end
+        continue
+      }
+    } else if (c == "\"" || c == "'") {
+      if (emit_masked(line, i + flen, c, substr(line, i, flen))) {
+        out = out mask_out
+        pos = mask_end
+        continue
+      }
     }
-    j = i + 3
-    while (j <= length(line) && substr(line, j, 1) != ":" &&
-           substr(line, j, 1) != q &&
-           substr(line, j, 1) !~ /[[:space:];,&|<>(){}]/) j++
-    if (j > length(line) || substr(line, j, 1) != ":") {
-      out = out "-u"
-      pos = i + 2
-      continue
-    }
-    k = j + 1
-    while (k <= length(line)) {
-      c = substr(line, k, 1)
-      if (c == "\\") { k += 2; continue }
-      if (c == q) break
-      k++
-    }
-    if (k > length(line)) {
-      out = out "-u"
-      pos = i + 2
-      continue
-    }
-    n = substr(line, k + 1, 2)
-    if (n != "$(" && n != "${") {
-      out = out substr(line, i, k - i + 1)
-      pos = k + 1
-      continue
-    }
-    end = glued_end(line, k + 1)
-    out = out "-u" q substr(line, i + 3, j - i - 3) ":@@LMLINE_REDACTED@@" q
-    pos = end
+    out = out substr(line, i, flen)
+    pos = p
   }
   print out
 }
-LMELINE_CLIP_ATTACHED_AWK_EOF
+LMELINE_CLIP_GLUED_AWK_EOF
   )
   (
     set -o pipefail 2>/dev/null || true
     awk -v red_token="${literal_redacted_token}" -v auth_token="${literal_auth_token}" "$clip_marker_awk" | \
-    awk "$clip_attached_awk" | \
+    awk "$clip_glued_awk" | \
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
     -e "$u_spaced_rule" \
     -e "$u_equals_adj_rule" \
