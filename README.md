@@ -1012,9 +1012,12 @@ not through shell evaluation. The default `auto` provider uses the first
 available configured provider; when every provider fails, each failure is
 reported on its own line with a pointer to `lmline clip --providers`.
 
-Clipboard text is redacted before it is sent, then condensed to
-`LMLINE_CLIP_MAX_INPUT_BYTES` (see Output Condensation below), and marked as
-untrusted pasted text. Redaction masks these patterns:
+Clipboard text is best-effort redacted for recognized patterns before it is
+sent, then condensed to `LMLINE_CLIP_MAX_INPUT_BYTES` (see Output Condensation
+below), and marked as untrusted pasted text. Unrecognized confidential content
+may still be sent to the configured model; remove anything you do not want sent
+before invoking `lmline clip` or `Ctrl-x Ctrl-v`. The recognized patterns
+include:
 
 ```text
 VAR_TOKEN/SECRET/PASSWORD/KEY=value and key: value assignments (spaces around =/: allowed)
