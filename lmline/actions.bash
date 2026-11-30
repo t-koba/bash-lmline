@@ -531,9 +531,125 @@ LMELINE_U_ATTACHED_SQ_EOF
   u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
   u_attached_dq_glued_rule=${u_attached_dq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_dq_glued_rule#*__CRED_WORD__}
   u_attached_sq_glued_rule=${u_attached_sq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_sq_glued_rule#*__CRED_WORD__}
+  # POSIX ERE cannot balance arbitrary nesting. For an attached quoted -u
+  # credential followed directly by $(...) or ${...}, mask the whole balanced
+  # substitution run with a dedicated awk pass so no closer or later glued
+  # secret survives outside the mask. Simpler glued forms stay on the sed rules.
+  clip_attached_awk=$(cat <<'LMELINE_CLIP_ATTACHED_AWK_EOF'
+function subst_end(s, p, open, closer,   i, c, q, depth) {
+  depth = 1
+  q = ""
+  for (i = p + 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (q != "") {
+      if (c == "\\") i++
+      else if (c == q) q = ""
+      continue
+    }
+    if (c == "\\") { i++; continue }
+    if (c == "\"" || c == "'") { q = c; continue }
+    if (c == open) depth++
+    else if (c == closer) {
+      depth--
+      if (depth == 0) return i
+    }
+  }
+  return 0
+}
+function glued_end(s, p,   c, n, q, d, e) {
+  while (p <= length(s)) {
+    c = substr(s, p, 1)
+    if (c == " " || c == "\t" || index(";,&|<>(){}", c)) break
+    if (c == "$" && p < length(s)) {
+      n = substr(s, p + 1, 1)
+      if (n == "(") {
+        e = subst_end(s, p + 1, "(", ")")
+        if (!e) return length(s) + 1
+        p = e + 1
+        continue
+      }
+      if (n == "{") {
+        e = subst_end(s, p + 1, "{", "}")
+        if (!e) return length(s) + 1
+        p = e + 1
+        continue
+      }
+    }
+    if (c == "\\") { p += 2; continue }
+    if (c == "\"" || c == "'") {
+      q = c
+      p++
+      while (p <= length(s)) {
+        d = substr(s, p, 1)
+        if (d == "\\") { p += 2; continue }
+        if (d == q) { p++; break }
+        p++
+      }
+      continue
+    }
+    p++
+  }
+  return p
+}
+{
+  line = $0
+  out = ""
+  pos = 1
+  while (pos <= length(line)) {
+    rel = index(substr(line, pos), "-u")
+    if (!rel) { out = out substr(line, pos); break }
+    i = pos + rel - 1
+    out = out substr(line, pos, i - pos)
+    if ((i > 1 && substr(line, i - 1, 1) ~ /[[:alnum:]_-]/) || i + 2 > length(line)) {
+      out = out "-u"
+      pos = i + 2
+      continue
+    }
+    q = substr(line, i + 2, 1)
+    if (q != "\"" && q != "'") {
+      out = out "-u"
+      pos = i + 2
+      continue
+    }
+    j = i + 3
+    while (j <= length(line) && substr(line, j, 1) != ":" &&
+           substr(line, j, 1) != q &&
+           substr(line, j, 1) !~ /[[:space:];,&|<>(){}]/) j++
+    if (j > length(line) || substr(line, j, 1) != ":") {
+      out = out "-u"
+      pos = i + 2
+      continue
+    }
+    k = j + 1
+    while (k <= length(line)) {
+      c = substr(line, k, 1)
+      if (c == "\\") { k += 2; continue }
+      if (c == q) break
+      k++
+    }
+    if (k > length(line)) {
+      out = out "-u"
+      pos = i + 2
+      continue
+    }
+    n = substr(line, k + 1, 2)
+    if (n != "$(" && n != "${") {
+      out = out substr(line, i, k - i + 1)
+      pos = k + 1
+      continue
+    }
+    end = glued_end(line, k + 1)
+    out = out "-u" q substr(line, i + 3, j - i - 3) ":@@LMLINE_REDACTED@@" q
+    pos = end
+  }
+  print out
+}
+LMELINE_CLIP_ATTACHED_AWK_EOF
+  )
   (
     set -o pipefail 2>/dev/null || true
     sed -E -e "s/(^|[[:space:]])@@LMLINE_REDACTED@@([^[:alnum:]_]|$)/\1${literal_redacted_token}\2/g" -e "s/(^|[[:space:]])==LMLINE_AUTH_VALUE==([^[:alnum:]_]|$)/\1${literal_auth_token}\2/g" | \
+    awk "$clip_attached_awk" | \
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
     -e "$u_spaced_rule" \
     -e "$u_equals_adj_rule" \
