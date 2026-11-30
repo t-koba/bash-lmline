@@ -657,7 +657,7 @@ function glued_end(s, p,   c, n, q, d, e) {
   }
   return p
 }
-function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
+function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user) {
   mask_end = 0
   mask_out = ""
   if (q == "\"" || q == "'") {
@@ -683,13 +683,29 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
     mask_end = end
     return 1
   }
+  # An attached flag may carry a whole substitution as its credential word,
+  # as in -u${VAULT:-${TOKEN:-${NESTSEC}}}. There is no literal user colon
+  # outside the braces: balance the substitution and mask the entire word.
+  # A substitution with no colon anywhere is not a user:password value.
+  if (subst_word) {
+    n = substr(s, start, 2)
+    if (n == "$(" || n == "${" || substr(s, start, 1) == "`") {
+      end = glued_end(s, start)
+      if (!end || end <= start) return 0
+      if (!index(substr(s, start, end - start), ":")) return 0
+      mask_out = prefix "@@LMLINE_REDACTED@@"
+      mask_end = end
+      return 1
+    }
+  }
   j = start
   while (j <= length(s)) {
     c = substr(s, j, 1)
-    if (c == ":" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
+    if (c == ":" || c == "=" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
     j++
   }
   if (j > length(s) || substr(s, j, 1) != ":") return 0
+  if (subst_word && j == start) return 0
   user = substr(s, start, j - start)
   k = j + 1
   while (k <= length(s)) {
@@ -759,6 +775,12 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
       }
     } else if (c == "\"" || c == "'") {
       if (emit_masked(line, i + flen, c, substr(line, i, flen))) {
+        out = out mask_out
+        pos = mask_end
+        continue
+      }
+    } else {
+      if (emit_masked(line, p, c, substr(line, i, p - i), 1)) {
         out = out mask_out
         pos = mask_end
         continue

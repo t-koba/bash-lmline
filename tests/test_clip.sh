@@ -3839,6 +3839,49 @@ expect_exact 'unrelated url flag' 'curl --url https://x' 'curl --url https://x'
 expect_exact 'unrelated url flag with tail' 'curl --url https://x; echo KEEPURL' 'curl --url https://x; echo KEEPURL'
 expect_exact 'glued verbose flag' 'curl -uvVALUE https://x' 'curl -uvVALUE https://x'
 
+# An attached user flag whose credential word continues with a balanced
+# substitution owns the whole word: nested $()/${} groups and backticks are
+# credential data, while the flag, the next argument and the command tail stay
+# byte-identical.
+attach_u_fixtures=(
+  'curl -ualice:S3cr3t$(echo ${X:-a)bBSECRET}) https://x; echo U1'
+  'curl -u${VAULT:-${TOKEN:-${NESTSEC}}} https://x; echo U2'
+  'curl --ualice:S3cr3t$(echo INNERSECRET) https://x; echo U3'
+  'curl --ualice:S4cr3t`echo BTSECRET` https://x; echo U4'
+  'curl --useralice:S5cr3t$(echo ${Y:-b)cBSECRET}) https://x; echo U5'
+  'curl --useralice:${VAULT:-${TOKEN:-${DEEPSEC}}} https://x; echo U6'
+)
+attach_u_expected=(
+  'curl -ualice:***REDACTED*** https://x; echo U1'
+  'curl -u***REDACTED*** https://x; echo U2'
+  'curl --ualice:***REDACTED*** https://x; echo U3'
+  'curl --ualice:***REDACTED*** https://x; echo U4'
+  'curl --useralice:***REDACTED*** https://x; echo U5'
+  'curl --useralice:***REDACTED*** https://x; echo U6'
+)
+attach_u_secrets=(bBSECRET NESTSEC INNERSECRET BTSECRET cBSECRET DEEPSEC)
+attach_u_tails=('echo U1' 'echo U2' 'echo U3' 'echo U4' 'echo U5' 'echo U6')
+for case_index in "${!attach_u_fixtures[@]}"; do
+  label="ATTACHU$((case_index + 1))"
+  expect_exact "$label exact" \
+    "${attach_u_fixtures[$case_index]}" "${attach_u_expected[$case_index]}"
+  expect_exact "$label second pass" \
+    "${attach_u_expected[$case_index]}" "${attach_u_expected[$case_index]}"
+  expect_idempotent_shell "$label shell" \
+    "${attach_u_fixtures[$case_index]}" \
+    "${attach_u_secrets[$case_index]}" "${attach_u_tails[$case_index]}"
+done
+# Long flags, values without a credential and substitutions without a colon
+# keep their bytes when glued to a user flag.
+expect_exact 'ATTACHU control long flag' \
+  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2' \
+  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2'
+expect_exact 'ATTACHU control value without credential' \
+  'curl -uvVALUE https://x' 'curl -uvVALUE https://x'
+expect_exact 'ATTACHU control substitution without colon' \
+  'curl -u$(echo NOCOLON) https://x; echo KEEPNOCOLON' \
+  'curl -u$(echo NOCOLON) https://x; echo KEEPNOCOLON'
+
 # Attached password flags mask the value and keep the following word and tail.
 p_fixtures=('mysql -uadmin -pSYNTHP941; echo KEEPP941' 'mysql -p"SYNTHP945" https://x; echo KEEPP945')
 p_secrets=(SYNTHP941 SYNTHP945)
