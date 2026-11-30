@@ -140,7 +140,7 @@ __lmline_history_notice() {
   if (( notice_status == 1 )); then
     __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history lock timed out"
   else
-    __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history append failed"
+    __lmline_candidate_notice "${LMLINE_PS0}suggestion not saved: history recording failed"
   fi
 }
 
@@ -684,9 +684,8 @@ __lmline_record_suggestion() {
   __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid
   builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q' \
     "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate"
-  # Invalid or unprivate history paths remain a best-effort skip.
-  __lmline_history_dir_ready || return 0
-  __lmline_history_log_ready || return 0
+  __lmline_history_dir_ready || return 2
+  __lmline_history_log_ready || return 2
   bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
   # Lock and append through the same open file description. Keep its fd
   # across exec so an append child still holds the lock if its parents die.

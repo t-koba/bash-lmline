@@ -402,7 +402,7 @@ __lmline_zsh_history_notice() {
   if (( notice_status == 1 )); then
     __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history lock timed out"
   else
-    __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history append failed"
+    __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history recording failed"
   fi
 }
 
@@ -1175,9 +1175,8 @@ cwd=${(q)PWD}
 mode=${(q)mode}
 original=${(q)original}
 candidate=${(q)candidate}"
-  # Invalid or unprivate history paths remain a best-effort skip.
-  __lmline_zsh_history_dir_ready || return 0
-  __lmline_zsh_history_log_ready || return 0
+  __lmline_zsh_history_dir_ready || return 2
+  __lmline_zsh_history_log_ready || return 2
   bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
   # Lock and append through the same open file description. Keep its fd
   # across exec so an append child still holds the lock if its parents die.

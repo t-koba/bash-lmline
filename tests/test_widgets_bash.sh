@@ -1102,7 +1102,9 @@ TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-mode" LMLINE_ASYNC=
   chmod 777 "$target"
   ln -s "$target" "$link"
   LMLINE_HISTORY_DIR=$link
-  __lmline_record_suggestion "generate" "# say three" "echo three"
+  record_status=0
+  __lmline_record_suggestion "generate" "# say three" "echo three" || record_status=$?
+  [[ $record_status == 2 ]]
   [[ -L $LMLINE_HISTORY_DIR ]]
   [[ $(ls -ld "$target" | cut -c2-10) == rwxrwxrwx ]]
   [[ ! -e "$link/suggestions.log" ]]
