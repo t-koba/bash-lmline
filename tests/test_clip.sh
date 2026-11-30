@@ -2368,12 +2368,33 @@ expect_exact() {
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
   [[ $actual == "$expected" ]] || fail "$label: got $actual"
 }
-expect_masked() {
-  local label=$1 fixture=$2 secret=$3 tail=$4 actual
-  actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
-  grep -Fq "$secret" <<<"$actual" && fail "$label: leaked the credential"
-  grep -Fq "$tail" <<<"$actual" || fail "$label: lost the command tail"
+# Only grep status 1 proves that a secret is absent. Status 2 means the check
+# itself failed, so a broken expression cannot silently disable a case.
+clip_secret_absent() {
+  grep -Fq -- "$1" <<<"$2"
 }
+expect_masked() {
+  local label=$1 fixture=$2 secret=$3 tail=$4 actual status
+  actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
+  if clip_secret_absent "$secret" "$actual"; then status=0; else status=$?; fi
+  if (( status == 0 )); then fail "$label: leaked the credential"; fi
+  if (( status != 1 )); then fail "$label: secret check failed with status $status"; fi
+  grep -Fq -- "$tail" <<<"$actual" || fail "$label: lost the command tail"
+}
+# A forced operational grep error must be rejected without printing content.
+if (
+  calls=0
+  grep() {
+    calls=$((calls + 1))
+    if (( calls == 1 )); then return 2; fi
+    command grep "$@"
+  }
+  expect_masked 'forced grep error' \
+    'Authorization: Bearer SYNTHCONTROL; echo KEEPCONTROL' 'SYNTHCONTROL' 'KEEPCONTROL' 2>/dev/null
+); then
+  fail 'absence checker accepted a grep error'
+fi
+ok 'absence checker rejects grep errors'
 
 # A masked glued -u value must survive a second pass: a grouping operator
 # after it is shell syntax, not part of the password.
