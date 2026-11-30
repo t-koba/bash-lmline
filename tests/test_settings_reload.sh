@@ -571,6 +571,34 @@ if command -v zsh >/dev/null 2>&1; then
   ok 'zsh hashes project files before starting the bridge'
 fi
 
+# When a project file turns consent off, the bridge still applied that file.
+# Its recorded checksum must match what the reload helper recomputes, or every
+# widget starts another Bash bridge without ever settling.
+self_disable=$reload_tmp/zsh-self-disable
+mkdir -p "$self_disable/config" "$self_disable/project"
+printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$self_disable/config/settings.bash"
+printf '%s\n' 'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_SPINNER=2' \
+  >"$self_disable/project/.lmline.bash"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$self_disable/config" zsh -fic '
+    cd "$2/project" || exit 1
+    typeset -g project_enabled=USER_VALUE
+    source "$1/lmline/init.zsh" || exit 1
+    [[ "$project_enabled" == USER_VALUE ]] || exit 40
+    [[ "${LMLINE_SPINNER:-}" == 2 ]] || exit 41
+    bridges=0
+    bash() { bridges=$((bridges + 1)); command bash "$@"; }
+    expected=$(__lmline_zsh_project_cksum) || exit 42
+    for check in one two three; do
+      __lmline_zsh_reload_settings_if_changed || exit 43
+      [[ "${__LMLINE_ZSH_PROJECT_CKSUM-}" == "$expected" ]] || exit 44
+    done
+    (( bridges == 0 ))
+  ' _ "$repo_dir" "$self_disable" >/dev/null 2>&1 \
+    || fail 'zsh reload settles when a project file disables consent'
+  ok 'zsh reload settles when a project file disables consent'
+fi
+
 # One prepared boundary serves both reload checksums: its tab-separated pair
 # must equal the standalone helper outputs, and the project gate still holds.
 combined=$reload_tmp/combined

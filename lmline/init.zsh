@@ -108,19 +108,6 @@ __lmline_zsh_load_all_config() {
     project_config_baseline_set=1
     project_config_baseline_value=${(P)base}
   fi
-  if (( project_config_baseline_set )); then
-    project_enabled=$project_config_baseline_value
-  else
-    project_enabled=${LMLINE_PROJECT_CONFIG:-0}
-  fi
-  __LMLINE_ZSH_PROJECT_CKSUM=
-  if [[ "$project_enabled" == 1 ]]; then
-    __LMLINE_PROJECT_FILES_APPLIED=1
-    __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
-  else
-    __LMLINE_PROJECT_FILES_APPLIED=0
-    __LMLINE_ZSH_PROJECT_CKSUM=no-project-config
-  fi
   # Keep the exclusively created file open and unlink it before exporting any
   # values: a writable TMPDIR must not let pathname replacement redirect I/O.
   if system_features=$(builtin zmodload -L -F zsh/system 2>/dev/null); then
@@ -157,6 +144,7 @@ __lmline_zsh_load_all_config() {
       fi
       __lmline_load_all_config
       printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}"
+      printf "%s\0%s\0" "__LMLINE_ZSH_PROJECT_CKSUM" "${__LMLINE_PROJECT_CKSUM-}"
       while IFS= read -r key; do
         [[ "$key" =~ ^LMLINE_[A-Z0-9_]*$ ]] || continue
         printf "%s\0%s\0" "$key" "${!key}"
