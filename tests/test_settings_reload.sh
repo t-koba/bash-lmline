@@ -462,6 +462,31 @@ else
   ok "bash reload re-evaluates edited project files"
 fi
 
+# One prepared boundary serves both reload checksums: its tab-separated pair
+# must equal the standalone helper outputs, and the project gate still holds.
+combined=$reload_tmp/combined
+mkdir -p "$combined/config" "$combined/project"
+printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$combined/config/settings.bash"
+printf '%s\n' 'export LMLINE_SPINNER=1' >"$combined/project/.lmline.bash"
+LMLINE_CONFIG_DIR="$combined/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/project"
+  __lmline_load_all_config
+  tab=$(printf "\t")
+  pair=$(__lmline_reload_cksums "$3/settings.bash")
+  [[ $pair == *"$tab"* ]] || exit 91
+  settings_sum=${pair%%"$tab"*}
+  project_sum=${pair#*"$tab"}
+  [[ $settings_sum == "$(__lmline_settings_cksum <"$3/settings.bash")" ]] || exit 92
+  [[ $project_sum == "$(__lmline_project_cksum)" ]] || exit 93
+  __LMLINE_PROJECT_FILES_APPLIED=0
+  pair=$(__lmline_reload_cksums "$3/settings.bash")
+  [[ ${pair#*"$tab"} == no-project-config ]] || exit 94
+' _ "$repo_dir" "$combined" "$combined/config" \
+  || fail "bash reload checksum pair matches standalone helpers"
+ok "bash reload checksum pair matches standalone helpers"
+
 # A failed project checksum must not suppress a real settings-file change:
 # the two inputs gate independently, as with a failed settings checksum.
 failed_project=$reload_tmp/failed-project
@@ -479,7 +504,16 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   cd "$2/project"
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
-  __lmline_project_cksum() { return 1; }
+  # Fail only project hashing, after priming the settings checksum.
+  project_marker=$2/project/.lmline.bash
+  hash_input=$3/hash-input
+  cksum() {
+    command cat >"$hash_input" || return 1
+    if command grep -qF -- "$project_marker" "$hash_input"; then
+      return 1
+    fi
+    command cksum <"$hash_input"
+  }
   [[ $LMLINE_PROGRESS == 1 ]] || exit 71
   printf "%s\n" \
     "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=9" \

@@ -136,19 +136,19 @@ __lmline_prepare_hash_environment() {
   __lmline_check_no_function_transport || return 1
 }
 
-__lmline_settings_cksum() (
-  __lmline_prepare_hash_environment || return 1
+# Body helpers assume the prepared hash boundary; callers establish it once
+# in their own subshell.
+__lmline_settings_cksum_body() {
   cksum
-)
+}
 
 # Hash the project files the last load actually applied. The recorded gate
 # comes first so a shell that did not apply project files never discovers them,
 # even when a project file itself turned consent off after being loaded.
-__lmline_project_cksum() (
-  __lmline_prepare_hash_environment || exit 1
+__lmline_project_cksum_body() {
   if [[ "${__LMLINE_PROJECT_FILES_APPLIED:-0}" != 1 ]]; then
     printf 'no-project-config\n'
-    exit 0
+    return 0
   fi
   local root='' file
   local -a files=()
@@ -159,7 +159,7 @@ __lmline_project_cksum() (
   [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
   if (( ${#files[@]} == 0 )); then
     printf 'no-project-file\n'
-    exit 0
+    return 0
   fi
   {
     for file in "${files[@]}"; do
@@ -167,6 +167,33 @@ __lmline_project_cksum() (
       command cat -- "$file"
     done
   } | cksum
+}
+
+# Public standalone helpers keep their original interface for init.bash
+# priming, load completion and tests; each prepares the boundary once.
+__lmline_settings_cksum() (
+  __lmline_prepare_hash_environment || return 1
+  __lmline_settings_cksum_body
+)
+
+__lmline_project_cksum() (
+  __lmline_prepare_hash_environment || exit 1
+  __lmline_project_cksum_body
+)
+
+# One boundary for both reload checksums, emitted as "settings<TAB>project".
+# A missing settings file leaves the first field empty (the reload helper maps
+# that to no-settings-file); a failed project hash leaves the second field
+# empty without hiding a genuine settings change.
+__lmline_reload_cksums() (
+  local settings_file=${1-} settings_sum='' project_sum=''
+  __lmline_prepare_hash_environment || exit 1
+  if [[ -f "$settings_file" ]]; then
+    settings_sum=$(__lmline_settings_cksum_body <"$settings_file") || exit 1
+    [[ -n "$settings_sum" ]] || exit 1
+  fi
+  project_sum=$(__lmline_project_cksum_body 2>/dev/null) || project_sum=
+  printf '%s\t%s\n' "$settings_sum" "$project_sum"
 )
 
 __lmline_quote_single() {
@@ -474,16 +501,17 @@ __lmline_load_all_config() {
 # must come from the caller because LMLINE_CONFIG_DIR is not exported by the
 # shell integrations.
 __lmline_reload_settings_if_changed() {
-  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file sum project_sum
+  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file pair sum project_sum
   file=$config_dir/settings.bash
+  pair=$(__lmline_reload_cksums "$file" 2>/dev/null) || pair=
+  sum=${pair%%$'\t'*}
+  project_sum=${pair#*$'\t'}
   if [[ -f "$file" ]]; then
-    sum=$(__lmline_settings_cksum <"$file" 2>/dev/null) || sum=
     [[ -n "$sum" ]] || return 0
   else
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
-  project_sum=$(__lmline_project_cksum 2>/dev/null) || project_sum=
   if [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" &&
         ( -z "$project_sum" || "$project_sum" == "${__LMLINE_PROJECT_CKSUM-}" ) &&
         "$PWD" == "${__LMLINE_CONFIG_PWD-}" ]]; then
