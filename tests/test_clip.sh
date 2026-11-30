@@ -3948,6 +3948,57 @@ for case_index in "${!escaped_space_auth_fixtures[@]}"; do
     "${escaped_space_auth_secrets[$case_index]}" "${escaped_space_auth_tails[$case_index]}"
 done
 
+# Whole credential words stay complete across escapes, adjacent pieces,
+# substitutions and brackets, while the next real argument and shell tail
+# survive byte-for-byte.
+boundary_fixtures=(
+  'Authorization: Bearer AAA\ BBB\;CCC\ DDD; echo KEEP1'
+  'Authorization: Bearer CREDX\ MORE"TAILE"; echo KEEP2'
+  "Authorization: Bearer CREDX\ MORE'STAILY'; echo KEEP3"
+  'Authorization: Bearer CREDX\ A$(echo LEAKSUB)TAIL; echo KEEP4'
+  'Authorization: Bearer CREDX\ A`echo LEAKBT`; echo KEEP5'
+  'Authorization: my_scheme CREDX\ MORE; echo KEEP6'
+  'curl -uuser:"ATT1"\ "ATTSUF1" https://x; echo KEEP7'
+  'curl -uuser:"ATT2"]"ATTSUF2" https://x; echo KEEP8'
+  'curl -uuser:"ATT3"$(printf ATTSUF3) https://x; echo KEEP9'
+  'curl -u"user:ATT4\"ATTSUF4"; echo KEEP10'
+  "curl -u'user:ATT5\"ATTSUF5'; echo KEEP11"
+  '(curl --user=user:"ATT6"]"ATTSUF6"); echo KEEP12'
+  'curl -u user:$(echo $(echo NESTLEAK)) https://x; echo KEEP13'
+)
+boundary_expected=(
+  'Authorization: Bearer ***REDACTED***; echo KEEP1'
+  'Authorization: Bearer ***REDACTED***; echo KEEP2'
+  'Authorization: Bearer ***REDACTED***; echo KEEP3'
+  'Authorization: Bearer ***REDACTED***; echo KEEP4'
+  'Authorization: Bearer ***REDACTED***; echo KEEP5'
+  'Authorization: ***REDACTED***; echo KEEP6'
+  'curl -uuser:***REDACTED*** https://x; echo KEEP7'
+  'curl -uuser:***REDACTED*** https://x; echo KEEP8'
+  'curl -uuser:***REDACTED*** https://x; echo KEEP9'
+  'curl -u"user:***REDACTED***"; echo KEEP10'
+  "curl -u'user:***REDACTED***'; echo KEEP11"
+  '(curl --user=user:***REDACTED***); echo KEEP12'
+  'curl -u user:***REDACTED*** https://x; echo KEEP13'
+)
+boundary_secrets=(
+  'CCC\ DDD' TAILE STAILY LEAKSUB LEAKBT 'CREDX\ MORE' ATTSUF1 ATTSUF2
+  ATTSUF3 ATTSUF4 ATTSUF5 ATTSUF6 NESTLEAK
+)
+boundary_tails=(
+  'echo KEEP1' 'echo KEEP2' 'echo KEEP3' 'echo KEEP4' 'echo KEEP5'
+  'echo KEEP6' 'echo KEEP7' 'echo KEEP8' 'echo KEEP9' 'echo KEEP10'
+  'echo KEEP11' 'echo KEEP12' 'echo KEEP13'
+)
+for case_index in "${!boundary_fixtures[@]}"; do
+  fixture=${boundary_fixtures[$case_index]}
+  expected=${boundary_expected[$case_index]}
+  printf '%s\n' "$fixture" | bash -n || fail "credential boundary $case_index fixture is not valid shell: $fixture"
+  expect_exact "credential boundary $case_index" "$fixture" "$expected"
+  expect_idempotent_shell "credential boundary $case_index" "$fixture" \
+    "${boundary_secrets[$case_index]}" "${boundary_tails[$case_index]}"
+done
+
 # Generic quote-terminated values must not consume a following argument or header.
 over_fixtures=(
   'curl -H "Authorization: Foo: SYNTHA1" "PAYLOADA1"; echo TAILA1'

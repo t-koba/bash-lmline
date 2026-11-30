@@ -362,8 +362,25 @@ __lmline_redact_clip_text() {
   # A canonical marker after a glued scheme separator stays in place so a
   # second pass does not strip the scheme from an already masked value.
   auth_plain_header_prefix="(^|[[:space:]();,&|<>])(Authorization[[:space:]]*:[[:space:]]*)"
-  auth_escaped_chunk="[^\\\\\"'[:space:];,&|<>(){}]+"
-  auth_escaped_value="(${auth_escaped_chunk}|\\\\ )*\\\\ (${auth_escaped_chunk}|\\\\ )*"
+  # One credential-word model shared by Authorization and user-flag rules:
+  # backslash escapes, adjacent quoted pieces, $(...)/${...}, backticks,
+  # brackets and ordinary word bytes. It stops only at an unescaped blank or
+  # shell separator so the next real argument and shell tail survive.
+  cred_atom=$(cat <<'LMELINE_CRED_ATOM_EOF'
+(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]"'\\;,&|<>`(){}])
+LMELINE_CRED_ATOM_EOF
+  )
+  cred_word="(${cred_atom}+)"
+  cred_atom_sq=$(cat <<'LMELINE_CRED_ATOM_SQ_EOF'
+(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]'\\;,&|<>`(){}])
+LMELINE_CRED_ATOM_SQ_EOF
+  )
+  cred_word_sq="(${cred_atom_sq}+)"
+  cred_atom_dq=$(cat <<'LMELINE_CRED_ATOM_DQ_EOF'
+(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]"\\;,&|<>`(){}])
+LMELINE_CRED_ATOM_DQ_EOF
+  )
+  cred_word_dq="(${cred_atom_dq}+)"
   auth_scheme="(${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_dq="(\"${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_sq="('${auth_scheme_token}+[[:space:]]+)"
@@ -477,11 +494,12 @@ __lmline_redact_clip_text() {
   # whitespace or shell separator ends the word so the following argument
   # and command tail survive byte-identically. Fail closed: never leave
   # credential text behind to keep output pretty.
-  local u_spaced_word_rule u_equals_adj_rule u_equals_single_rule
-  u_spaced_word_rule=$(cat <<'LMELINE_U_SPACED_EOF'
-s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]"':;,|&<>=]+):(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@/gI
+  local u_spaced_rule
+  u_spaced_rule=$(cat <<'LMELINE_U_SPACED_EOF'
+s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]"':;,|&<>=]+):__CRED_WORD__/\1\2\3:@@LMLINE_REDACTED@@/gI
 LMELINE_U_SPACED_EOF
   )
+  u_spaced_rule=${u_spaced_rule%%__CRED_WORD__*}${cred_word}${u_spaced_rule#*__CRED_WORD__}
   u_equals_adj_rule=$(cat <<'LMELINE_U_EQUALS_EOF'
 s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]"':;,|&<>=]+):(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*/\1\2\3:@@LMLINE_REDACTED@@/gI
 LMELINE_U_EQUALS_EOF
@@ -490,20 +508,39 @@ LMELINE_U_EQUALS_EOF
 s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]"':;,|&<>=]+):(\\.|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|[^[:space:]"'\\;,&|<>`(){}])*/\1\2@@LMLINE_REDACTED@@/gI
 LMELINE_U_EQUALS_SINGLE_EOF
   )
+  local u_attached_rule u_attached_dq_rule u_attached_sq_rule
+  u_attached_rule=$(cat <<'LMELINE_U_ATTACHED_EOF'
+s/(^|[^[:alnum:]_-])(-u)([^[:space:]"':;,|&<>=]+):__CRED_WORD__/\1\2\3:@@LMLINE_REDACTED@@/gI
+LMELINE_U_ATTACHED_EOF
+  )
+  u_attached_dq_rule=$(cat <<'LMELINE_U_ATTACHED_DQ_EOF'
+s/(^|[^[:alnum:]_-])(-u)(")([^[:space:]"':;,|&<>=]+):__CRED_WORD_DQ__"/\1\2\3\4:@@LMLINE_REDACTED@@"/gI
+LMELINE_U_ATTACHED_DQ_EOF
+  )
+  u_attached_sq_rule=$(cat <<'LMELINE_U_ATTACHED_SQ_EOF'
+s/(^|[^[:alnum:]_-])(-u)(')([^[:space:]"':;,|&<>=]+):__CRED_WORD_SQ__'/\1\2\3\4:@@LMLINE_REDACTED@@'/gI
+LMELINE_U_ATTACHED_SQ_EOF
+  )
+  u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
+  u_attached_dq_rule=${u_attached_dq_rule%%__CRED_WORD_DQ__*}${cred_word_dq}${u_attached_dq_rule#*__CRED_WORD_DQ__}
+  u_attached_sq_rule=${u_attached_sq_rule%%__CRED_WORD_SQ__*}${cred_word_sq}${u_attached_sq_rule#*__CRED_WORD_SQ__}
   (
     set -o pipefail 2>/dev/null || true
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
-    -e "$u_spaced_word_rule" \
+    -e "$u_spaced_rule" \
     -e "$u_equals_adj_rule" \
     -e "$u_equals_single_rule" \
+    -e "$u_attached_rule" \
+    -e "$u_attached_dq_rule" \
+    -e "$u_attached_sq_rule" \
     -e "s/(Authorization: [^[:space:]]*'[^']*'[^[:space:]]*\")([^\"]*)\\\\\"/\1\2./Ig" \
     -e "s/(\"Authorization: )([^\"]*\\\\\")([^\"]*)\"'[^']*'/\1@@LMLINE_REDACTED@@\"/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)'(([^'\\\\]|\\\\.)*)'/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)[[:space:]]*${auth_marker}/!s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)/\\1\\2${auth_scheme_bare_canonical}:/Ig" \
-    -e "s/${auth_plain_header_prefix}(${auth_scheme_name})([[:space:]]+)${auth_escaped_value}/\\1\\2\\3\\5***REDACTED***/Ig" \
-    -e "s/${auth_plain_header_prefix}${auth_scheme_token}+[[:space:]]+${auth_escaped_value}/\\1Authorization: ***REDACTED***/Ig" \
-    -e "s/${auth_plain_header_prefix}(${auth_scheme_token}+)([:=]+)${auth_escaped_value}/\\1\\2\\3\\4***REDACTED***/Ig" \
+    -e "s/${auth_plain_header_prefix}(${auth_scheme_name})([[:space:]]+)${cred_atom}*\\\\ ${cred_atom}*/\\1\\2\\3\\5***REDACTED***/Ig" \
+    -e "s/${auth_plain_header_prefix}${auth_scheme_token}+[[:space:]]+${cred_atom}*\\\\ ${cred_atom}*/\\1Authorization: ***REDACTED***/Ig" \
+    -e "s/${auth_plain_header_prefix}(${auth_scheme_token}+)([:=]+)${cred_atom}*\\\\ ${cred_atom}*/\\1\\2\\3\\4***REDACTED***/Ig" \
     -e "s/${auth_header_start}[[:space:]:=]*[:=][[:space:]:=]*([^[:space:]\"';,|&<>]+)/\\1Authorization: ***REDACTED***/Ig" \
     -e "s/(^|[[:space:]])(-u=|--u=|--user=)([[:space:]]+|[^[:space:]\"':;,|&<>/]+[[:space:]]+)[^[:space:]\"':;,|&<>/]+:[^[:space:]\"';,&|<>/]+/\1\2***REDACTED***/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(realm)=/\1\2\3${realm_value_token}\4@@/Ig" \
