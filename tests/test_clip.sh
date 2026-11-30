@@ -3935,17 +3935,23 @@ quoted_arg_fixtures=(
   'curl -u"alice:S3cr3t" "https://api.example.invalid/v1/items"; echo DONE1'
   "curl -u'alice:S3cr3t' 'https://api.example.invalid/v1/items'; echo DONE2"
   "curl -u'user:' 'NEXTARG009'; echo TAIL009"
+  'curl -u"alice:S3cr3t"$(printf GLUEDDQ) "https://x"; echo DONE3'
+  "curl -u'alice:S3cr3t'\${GLUEDSQ} 'https://x'; echo DONE4"
   'curl -u"user:ATT4\"ATTSUF4" "NEXTARG010"; echo TAIL010'
 )
 quoted_arg_expected=(
   'curl -u"alice:***REDACTED***" "https://api.example.invalid/v1/items"; echo DONE1'
   "curl -u'alice:***REDACTED***' 'https://api.example.invalid/v1/items'; echo DONE2"
   "curl -u'user:***REDACTED***' 'NEXTARG009'; echo TAIL009"
+  'curl -u"alice:***REDACTED***" "https://x"; echo DONE3'
+  "curl -u'alice:***REDACTED***' 'https://x'; echo DONE4"
   'curl -u"user:***REDACTED***" "NEXTARG010"; echo TAIL010'
 )
-quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD ATTSUF4)
+quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD ATTSUF4 GLUEDDQ GLUEDSQ)
 quoted_arg_tails=(
-  'echo DONE1' 'echo DONE2' "'NEXTARG009'; echo TAIL009" '"NEXTARG010"; echo TAIL010'
+  'echo DONE1' 'echo DONE2' "'NEXTARG009'; echo TAIL009"
+  '"https://x"; echo DONE3' "'https://x'; echo DONE4"
+  '"NEXTARG010"; echo TAIL010'
 )
 for case_index in "${!quoted_arg_fixtures[@]}"; do
   fixture=${quoted_arg_fixtures[$case_index]}

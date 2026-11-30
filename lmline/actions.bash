@@ -371,16 +371,6 @@ __lmline_redact_clip_text() {
 LMELINE_CRED_ATOM_EOF
   )
   cred_word="(${cred_atom}+)"
-  cred_atom_sq=$(cat <<'LMELINE_CRED_ATOM_SQ_EOF'
-(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]'\\;,&|<>`(){}])
-LMELINE_CRED_ATOM_SQ_EOF
-  )
-  cred_word_sq="(${cred_atom_sq}+)"
-  cred_atom_dq=$(cat <<'LMELINE_CRED_ATOM_DQ_EOF'
-(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]"\\;,&|<>`(){}])
-LMELINE_CRED_ATOM_DQ_EOF
-  )
-  cred_word_dq="(${cred_atom_dq}+)"
   auth_scheme="(${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_dq="(\"${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_sq="('${auth_scheme_token}+[[:space:]]+)"
@@ -513,9 +503,21 @@ LMELINE_U_EQUALS_SINGLE_EOF
 s/(^|[^[:alnum:]_-])(-u)([^[:space:]"':;,|&<>=]+):__CRED_WORD__/\1\2\3:@@LMLINE_REDACTED@@/gI
 LMELINE_U_ATTACHED_EOF
   )
-  # An attached quoted credential ends at its own closing quote. A following
-  # quoted argument starts a new shell word, so the value pattern must not be
-  # allowed to bridge the blank and pair that opening quote with this one.
+  # A glued continuation after a quoted attached credential is still one
+  # shell word, so its substitutions and adjacent pieces belong to the secret
+  # and must be masked. An unescaped blank ends that word: the trailing atom
+  # must start immediately after the credential's own closing quote.
+  u_attached_dq_glued_rule=$(cat <<'LMELINE_U_ATTACHED_DQ_GLUED_EOF'
+s/(^|[^[:alnum:]_-])(-u")([^":]+):(([^"\\]|\\.)*)"(\$\([^)]*\)|\$\{[^}]*\}|`[^`]*`|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@"/gI
+LMELINE_U_ATTACHED_DQ_GLUED_EOF
+  )
+  u_attached_sq_glued_rule=$(cat <<'LMELINE_U_ATTACHED_SQ_GLUED_EOF'
+s/(^|[^[:alnum:]_-])(-u')([^':]+):(([^'\\]|\\.)*)'(\$\([^)]*\)|\$\{[^}]*\}|`[^`]*`|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@'/gI
+LMELINE_U_ATTACHED_SQ_GLUED_EOF
+  )
+  # A quoted attached credential with no glued continuation ends at its own
+  # closing quote. A following quoted argument starts a new shell word and
+  # must survive byte-identically.
   u_attached_dq_rule=$(cat <<'LMELINE_U_ATTACHED_DQ_EOF'
 s/(^|[^[:alnum:]_-])(-u)(")([^[:space:]"':;,|&<>=]+):(([^"\\]|\\.)*)"/\1\2\3\4:@@LMLINE_REDACTED@@"/gI
 LMELINE_U_ATTACHED_DQ_EOF
@@ -532,6 +534,8 @@ LMELINE_U_ATTACHED_SQ_EOF
     -e "$u_equals_adj_rule" \
     -e "$u_equals_single_rule" \
     -e "$u_attached_rule" \
+    -e "$u_attached_dq_glued_rule" \
+    -e "$u_attached_sq_glued_rule" \
     -e "$u_attached_dq_rule" \
     -e "$u_attached_sq_rule" \
     -e "s/(Authorization: [^[:space:]]*'[^']*'[^[:space:]]*\")([^\"]*)\\\\\"/\1\2./Ig" \
