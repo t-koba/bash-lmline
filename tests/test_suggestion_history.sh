@@ -177,6 +177,7 @@ concurrent_retryable=0
 check_concurrent_records() {
   local shell=$1 history_dir=$2 out_prefix=$3 config_dir=$4
   local pad2=${5:-$padding} pad3=${6:-$padding} dd_sleep=${7:-0}
+  local strip_final_lf=${8:-0}
   local flags=(-f -e -i)
   [[ $shell != bash ]] || flags=(--norc -e -i)
   mkdir -m 700 "$history_dir"
@@ -205,6 +206,14 @@ check_concurrent_records() {
   # Artifact evidence is terminal even when a writer also exited nonzero. A
   # later clean trial cannot repair a partial record that already reached the
   # real history file.
+  if ((strip_final_lf)) && [[ -f $history_dir/suggestions.log ]]; then
+    local stripped_bytes
+    stripped_bytes=$(wc -c <"$history_dir/suggestions.log")
+    dd if="$history_dir/suggestions.log" of="$history_dir/stripped.log" \
+      bs=1 count=$((stripped_bytes - 1)) 2>/dev/null ||
+      { concurrent_failure="$shell could not strip the final LF"; return 1; }
+    mv -f "$history_dir/stripped.log" "$history_dir/suggestions.log"
+  fi
   local append_calls
   if [[ -f $history_dir/dd-calls ]]; then
     # BSD wc pads its count; compare numerically, not as text.
@@ -283,6 +292,17 @@ check_concurrent_records() {
     concurrent_retryable=0
     return 1
   fi
+  # Every writer field must be physically terminated. A final field without
+  # its LF still parses as a sixth line, so the record shapes alone cannot
+  # distinguish a torn append from a healthy one.
+  local newlines
+  newlines=$(wc -l <"$history_dir/suggestions.log")
+  if ((newlines != 18)); then
+    concurrent_failure="$shell suggestion log has an unterminated final field"
+    concurrent_diagnostic="log lines: $newlines"
+    concurrent_retryable=0
+    return 1
+  fi
   if ((setup_failure)); then
     concurrent_retryable=1
     return 1
@@ -324,6 +344,15 @@ for shell in bash zsh; do
   fi
   run_concurrent_check 'suggestion history' "$shell" history '' config
   ok "$shell suggestion history keeps concurrent records intact"
+  concurrent_failure=
+  concurrent_diagnostic=
+  if check_concurrent_records "$shell" "$tmp/no-lf-$shell" "$tmp/no-lf-$shell" \
+    "$tmp/no-lf-$shell-config" "$padding" "$padding" 0 1; then
+    fail "$shell writer gate accepted a final field without its LF"
+  fi
+  [[ $concurrent_failure == *unterminated* ]] ||
+    fail "$shell writer gate did not name the missing terminator"
+  ok "$shell writer gate rejects a final field without its LF"
 done
 
 # A short contender must not vanish behind a large live append just because its
@@ -841,9 +870,27 @@ for entry in {1..200}; do
   printf 'id=id-%04d\ntimestamp=2026-01-01T00:00:00Z\ncwd=/work\nmode=generate\noriginal=original-%d\ncandidate=candidate-%04d\n' \
     "$entry" "$entry" "$entry" >>"$large_show_log"
 done
-printf 'id=id-0201\nmode=fix\n' >>"$large_show_log"
-large_show=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$large_show_dir" \
-  "$repo_dir/lmline/lmline" history show) || fail "history show failed with 200 records"
+# The final fragment is deliberately larger than the first window, so seven
+# whole records cannot fit in 8,192 bytes and the reader must widen once.
+{
+  printf 'id=id-0201\nmode=fix'
+  printf 'X%.0s' {1..9010}
+  printf '\n'
+} >>"$large_show_log"
+large_tail_dir=$tmp/history-show-tail
+mkdir -p "$large_tail_dir/bin"
+real_tail=$(command -v tail)
+cat >"$large_tail_dir/bin/tail" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$large_tail_dir/calls"
+"$real_tail" "\$@"
+EOF
+chmod +x "$large_tail_dir/bin/tail"
+large_show=$(PATH="$large_tail_dir/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$large_show_dir" "$repo_dir/lmline/lmline" history show) \
+  || fail "history show failed with 200 records"
+grep -Fxq -- '-c 32768 suggestions' <(sed "s|$large_show_dir/suggestions.log|suggestions|" "$large_tail_dir/calls") \
+  || fail "history show did not widen its suffix window"
 [[ $(grep -c '^id=' <<<"$large_show") == 7 ]] ||
   fail "history show returned the wrong number of records from a large log"
 [[ $(head -n 1 <<<"$large_show") == 'id=id-0194' ]] ||
