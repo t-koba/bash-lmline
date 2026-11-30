@@ -1120,6 +1120,35 @@ for shell in bash zsh; do
     fail "$shell did not record after a late-pid lock"
   ok "$shell keeps a late-pid suggestion lock"
 
+  # A reclamation that removes this process's claim before the append must
+  # retry the claim, not report success with no record at all.
+  lost_claim_dir=$tmp/lost-claim-$shell
+  mkdir -m 700 "$lost_claim_dir"
+  rm -f "$tmp/wc-shim-stripped-$shell"
+  real_wc=$(command -v wc)
+  mkdir -p "$tmp/wc-shim-$shell"
+  cat >"$tmp/wc-shim-$shell/wc" <<EOF
+#!/bin/sh
+if [ "\$1" = -c ] && [ \$# -eq 1 ] && [ ! -e "$tmp/wc-shim-stripped-$shell" ]; then
+  : >"$tmp/wc-shim-stripped-$shell"
+  rm -f "$lost_claim_dir"/.suggestions.lock/claim.* 2>/dev/null
+fi
+exec "$real_wc" "\$@"
+EOF
+  chmod +x "$tmp/wc-shim-$shell/wc"
+  lost_recorder=__lmline_record_suggestion
+  [[ $shell != zsh ]] || lost_recorder=__lmline_zsh_record_suggestion
+  LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/wc-shim-$shell:$tmp/private-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-lost-$shell" LMLINE_HISTORY_DIR="$lost_claim_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$1"; "$2" generate original LOSTCLAIM' _ \
+    "$repo_dir/lmline/init.$shell" "$lost_recorder" >"$tmp/lost-claim-$shell.out" 2>&1 || {
+    cat "$tmp/lost-claim-$shell.out" >&2
+    fail "$shell recorder failed after its claim was displaced"
+  }
+  grep -q '^candidate=LOSTCLAIM$' "$lost_claim_dir/suggestions.log" ||
+    fail "$shell recorder lost its record after the claim was displaced"
+  ok "$shell retries a displaced append instead of reporting silent success"
+
   # A restrictive umask must leave the lock directory writable by its owner.
   umask_dir="$tmp/umask-lock-$shell"
   mkdir -m 700 "$umask_dir"

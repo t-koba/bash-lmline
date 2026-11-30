@@ -1158,7 +1158,7 @@ __lmline_zsh_history_log_ready() {
 __lmline_zsh_record_suggestion() {
   # Only an exact 0 disables recording; empty and other values keep it on.
   [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
-  local mode=$1 original=$2 candidate=$3 id timestamp record bytes
+  local mode=$1 original=$2 candidate=$3 id timestamp record bytes claim_retries=${4:-0} claim_created=0
   id=$(date -u +%Y%m%d%H%M%S 2>/dev/null || print '0')-$$
   timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || print 'unknown')
   __LMLINE_ZSH_LAST_SUGGESTION_ID=$id
@@ -1184,7 +1184,9 @@ candidate=${(q)candidate}"
       command chmod 700 "$lock_dir" 2>/dev/null || true
       # Publish the private claim before the pid, so an empty pid can never
       # make a live owner look stale to a contender.
-      { printf '%s\n' "$$" >"$lock_dir/claim.$$"; } 2>/dev/null || true
+      if { printf '%s\n' "$$" >"$lock_dir/claim.$$"; } 2>/dev/null; then
+        claim_created=1
+      fi
       { printf '%s\n' "$$" >"$lock_dir/pid"; } 2>/dev/null || true
       # A killed reclamation may leave a renamed lock; it never blocks mkdir.
       command rm -rf "$lock_dir".stale.*(N) 2>/dev/null || true
@@ -1267,7 +1269,15 @@ candidate=${(q)candidate}"
   ((live_wait < live_wait_limit)) || return 1
   # A stalled creator can be displaced before its pid is visible. The private
   # claim proves the active lock is still ours even if pid reads transiently empty.
-  [[ -e "$lock_dir/claim.$$" ]] || return 0
+  if [[ ! -e "$lock_dir/claim.$$" ]]; then
+    if (( ! claim_created )); then return 0; fi
+    if (( claim_retries < 2 )); then
+      sleep 0.025 2>/dev/null || true
+      __lmline_zsh_record_suggestion "$mode" "$original" "$candidate" "$((claim_retries + 1))"
+      return
+    fi
+    return 2
+  fi
   local wc_status=0 dd_status=0
   bytes=$(command wc -c 2>/dev/null <<<"$record") || wc_status=$?
   if (( wc_status != 0 )); then
@@ -1277,14 +1287,23 @@ candidate=${(q)candidate}"
     fi
     return 2
   fi
-  [[ -e "$lock_dir/claim.$$" ]] || return 0
+  if [[ ! -e "$lock_dir/claim.$$" ]]; then
+    if (( ! claim_created )); then return 0; fi
+    if (( claim_retries < 2 )); then
+      sleep 0.025 2>/dev/null || true
+      __lmline_zsh_record_suggestion "$mode" "$original" "$candidate" "$((claim_retries + 1))"
+      return
+    fi
+    return 2
+  fi
   command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || dd_status=$?
   if [[ -e "$lock_dir/claim.$$" ]]; then
     command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
     command rmdir "$lock_dir" 2>/dev/null || true
+    (( dd_status == 0 )) || return 2
+    return 0
   fi
-  (( dd_status == 0 )) || return 2
-  return 0
+  return 2
 }
 
 # Applies the candidate at the given index using the engine's risk/flag
