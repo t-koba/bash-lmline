@@ -3942,6 +3942,8 @@ quoted_arg_fixtures=(
   "curl -u'admin:p4ss'\${VAULT:-\${TOKEN}} https://x; echo DONE10"
   'curl -u"alice:S3cr3t"$(echo $(printf INNERLEAK))$(printf SECONDLEAK) https://x; echo DONE11'
   'curl -u"alice:S3cr3t"\ ESCAPE https://x; echo DONE12'
+  'curl -u"alice:S3cr3t"$(echo "a(b)SECPAREN") "https://x"; echo DONE13'
+  "curl -u'alice:S3cr3t'\$(echo \"a(b)SECPAREN2\") 'https://x'; echo DONE14"
 )
 quoted_arg_expected=(
   'curl -u"alice:***REDACTED***" "https://api.example.invalid/v1/items"; echo DONE1'
@@ -3954,13 +3956,16 @@ quoted_arg_expected=(
   "curl -u'admin:***REDACTED***' https://x; echo DONE10"
   'curl -u"alice:***REDACTED***" https://x; echo DONE11'
   'curl -u"alice:***REDACTED***" https://x; echo DONE12'
+  'curl -u"alice:***REDACTED***" "https://x"; echo DONE13'
+  "curl -u'alice:***REDACTED***' 'https://x'; echo DONE14"
 )
-quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD GLUEDDQ GLUEDSQ ATTSUF4 SECRETIN TOKEN SECONDLEAK ESCAPE)
+quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD GLUEDDQ GLUEDSQ ATTSUF4 SECRETIN TOKEN SECONDLEAK ESCAPE SECPAREN SECPAREN2)
 quoted_arg_tails=(
   'echo DONE1' 'echo DONE2' "'NEXTARG009'; echo TAIL009"
   '"https://x"; echo DONE3' "'https://x'; echo DONE4"
   '"NEXTARG010"; echo TAIL010' '"https://x"; echo DONE9'
   'https://x; echo DONE10' 'https://x; echo DONE11' 'https://x; echo DONE12'
+  '"https://x"; echo DONE13' "'https://x'; echo DONE14"
 )
 for case_index in "${!quoted_arg_fixtures[@]}"; do
   fixture=${quoted_arg_fixtures[$case_index]}
