@@ -2396,16 +2396,41 @@ if (
 fi
 ok 'absence checker rejects grep errors'
 
+if (
+  calls=0
+  grep() {
+    calls=$((calls + 1))
+    if (( calls == 2 )); then return 2; fi
+    command grep "$@"
+  }
+  expect_idempotent_shell 'forced idempotent grep error' \
+    'Authorization: Bearer SYNTHCTL2; echo KEEPCtl2' 'SYNTHCTL2' 'KEEPCtl2' 2>/dev/null
+); then
+  fail 'idempotent absence checker accepted a grep error'
+fi
+ok 'idempotent absence checker rejects grep errors'
+
+
 # A masked glued -u value must survive a second pass: a grouping operator
 # after it is shell syntax, not part of the password.
 expect_idempotent_shell() {
-  local label=$1 fixture=$2 secret=$3 tail=$4 once twice
+  local label=$1 fixture=$2 secret=$3 tail=$4 once twice status
   once=$(redact_clip_line "$fixture") || fail "$label: first redaction failed"
   twice=$(redact_clip_line "$once") || fail "$label: second redaction failed"
   [[ $twice == "$once" ]] || fail "$label: second pass changed $once to $twice"
   grep -Fq '***REDACTED***' <<<"$once" || fail "$label: credential was not masked: $once"
-  grep -Fq "$secret" <<<"$once" && fail "$label: leaked the credential"
-  grep -Fq "$secret" <<<"$twice" && fail "$label: leaked the credential on second pass"
+  if clip_secret_absent "$secret" "$once"; then
+    fail "$label: leaked the credential"
+  else
+    status=$?
+  fi
+  (( status == 1 )) || fail "$label: secret check failed with status $status"
+  if clip_secret_absent "$secret" "$twice"; then
+    fail "$label: leaked the credential on second pass"
+  else
+    status=$?
+  fi
+  (( status == 1 )) || fail "$label: second-pass secret check failed with status $status"
   grep -Fq "$tail" <<<"$once" || fail "$label: lost the command tail"
   grep -Fq "$tail" <<<"$twice" || fail "$label: lost the command tail on second pass"
   bash -n <<<"$once" || fail "$label: first output is not valid shell: $once"
