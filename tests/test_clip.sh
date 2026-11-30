@@ -2627,6 +2627,32 @@ expect_exact 'nested redis credential inside double quotes is masked' "$nested_r
   "sshpass -p ***REDACTED*** ssh host \"redis-cli -a ***REDACTED***\"; echo KEEPDQ"
 expect_exact 'nested redis credential after openssl operand is masked' "$nested_redis_openssl" \
   "openssl enc -k ***REDACTED*** input.txt redis-cli -a ***REDACTED***; echo KEEPO"
+# A credential value is one shell word even when quoted pieces are glued to a
+# plain prefix. The whole value masks; the next argument stays byte-identical.
+printf -v cred_glued_lf 'sshpass -p %s\\"%s"\\\n"%s" ssh host' \
+  CRED_A CRED_B CRED_C
+expect_exact 'credential flag masks a glued double-quoted tail' \
+  'docker login -u user -p CRED_A"CRED_B" --password-stdin' \
+  'docker login -u user -p ***REDACTED*** --password-stdin'
+expect_exact 'credential flag masks a glued single-quoted tail' \
+  "docker login -p CRED_A'CRED_B' https://example.test" \
+  'docker login -p ***REDACTED*** https://example.test'
+expect_exact 'sshpass masks a glued quoted tail' \
+  'sshpass -p CRED_A"CRED_B" ssh host' \
+  'sshpass -p ***REDACTED*** ssh host'
+expect_exact 'sshpass masks glued pieces across a continuation' \
+  "$cred_glued_lf" \
+  'sshpass -p ***REDACTED*** ssh host'
+for cred_glued_case in \
+  'docker login -u user -p CRED_A"CRED_B" --password-stdin' \
+  "docker login -p CRED_A'CRED_B' https://example.test" \
+  'sshpass -p CRED_A"CRED_B" ssh host' \
+  "$cred_glued_lf"; do
+  cred_glued_out=$(redact_clip_line "$cred_glued_case") || fail "glued credential redaction failed: $cred_glued_case"
+  printf '%s\n' "$cred_glued_out" | bash -n || fail "glued credential output is not valid shell: $cred_glued_out"
+  cred_glued_twice=$(redact_clip_line "$cred_glued_out") || fail "glued credential second pass failed: $cred_glued_out"
+  [[ "$cred_glued_twice" == "$cred_glued_out" ]] || fail "glued credential second pass changed $cred_glued_out to $cred_glued_twice"
+done
 # A command name used as a data operand must not end the outer credential
 # scan. Secrets are assembled so no provider-token literal enters the tree.
 operand_word='SYNTH'

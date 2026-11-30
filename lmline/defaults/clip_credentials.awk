@@ -30,7 +30,21 @@
       if (substr(s, i + 1, 1) != "\\" || substr(s, i + 2, 1) != q) return 0
       return (q != sq || substr(s, i + 3, 1) == sq)
     }
-    function parse_word(s, i,    c, n, q, begin, open, mark, last, closed, prev) {
+    # A quoted piece can be part of a credential value when it opens before
+    # the enclosing quote bound: `SECRET"tail"` is one shell word. The bound
+    # keeps a credential inside a quoted command from swallowing that command's
+    # closing quote and the text after it.
+    function quote_closes_before(s, i, q, bound,    j, c) {
+      j = i + 1
+      while (j < bound) {
+        c = substr(s, j, 1)
+        if (c == "\\") { j += 2; continue }
+        if (c == q) return 1
+        j++
+      }
+      return 0
+    }
+    function parse_word(s, i, glued, bound,    c, n, q, begin, open, mark, last, closed, prev) {
       word_text = ""
       seg_count = 0
       n = length(s)
@@ -41,7 +55,10 @@
           if (seg_count > 0) {
             prev = seg_count
             q = (c == "$" ? "$" sq : c)
-            if (!seg_close[prev] && !seg_colon[prev] && !quote_continues(s, i, q)) break
+            if (glued && i >= bound) break
+            if (!seg_close[prev] && !seg_colon[prev] && !quote_continues(s, i, q)) {
+              if (!glued || seg_end[prev] != i || !quote_closes_before(s, i, q, bound)) break
+            }
           }
           open = (c == "$" ? 2 : 1)
           q = (c == "$" ? "$" sq : c)
@@ -211,7 +228,7 @@
       }
       if (j <= scan_n && !is_sep(substr(scan_s, j, 1)) &&
           (mask || substr(scan_s, j, 1) != "-")) {
-        parse_word(scan_s, j)
+        parse_word(scan_s, j, 1, split_k > 0 ? split_k - 1 : scan_n + 1)
         # Every segment of this word is part of the value; the last one ends
         # the span before any separator or next shell word.
         value_text = substr(scan_s, j, seg_end[seg_count] - j)
