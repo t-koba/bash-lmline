@@ -109,7 +109,7 @@ printf x >>"$LMLINE_HISTORY_DIR/dd-calls" || exit 1
 : >"$LMLINE_HISTORY_DIR/start-peers" || exit 1
 [ -z "${LMLINE_TEST_DD_SLEEP-}" ] || sleep "$LMLINE_TEST_DD_SLEEP"
 attempt=0
-while [ ! -e "$LMLINE_HISTORY_DIR/done-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/done-3" ]; do
+while [ ! -e "$LMLINE_HISTORY_DIR/entered-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/entered-3" ]; do
   attempt=$((attempt + 1))
   [ "$attempt" -lt 800 ] || exit 1
   sleep 0.025
@@ -153,19 +153,15 @@ if [[ $writer != 1 ]]; then
   await start-peers
   # Writer 1's fake dd waits for the peers while it holds the lock.
   [[ -d "$LMLINE_HISTORY_DIR/.suggestions.lock" ]] || exit 1
-  # Signal before recording: writer 1 cannot release the lock until peers do.
+  # Signal before recording: writer 1 cannot release the lock until both
+  # peers are about to enter the real recorder, so they genuinely contend for
+  # the replacement lock instead of being serialized by the fixture.
   : >"$LMLINE_HISTORY_DIR/done-$writer"
-  # Once writer 1 releases the lock, writers 2 and 3 must not race each other
-  # for it: a contender that is displaced between claiming the lock and its
-  # append can split a record. Hand the lock from writer 2 to writer 3 only
-  # after writer 2's append has finished.
-  [[ $writer != 3 ]] || await finished-2
+  : >"$LMLINE_HISTORY_DIR/entered-$writer"
 fi
 "$record_suggestion" generate "original $writer-$padding" "candidate $writer-$padding"
 if [[ $writer == 1 ]]; then
   : >"$LMLINE_HISTORY_DIR/done-$writer"
-elif [[ $writer == 2 ]]; then
-  : >"$LMLINE_HISTORY_DIR/finished-2"
 fi
 WRITER
 
