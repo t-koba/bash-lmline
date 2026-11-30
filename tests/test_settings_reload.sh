@@ -379,6 +379,64 @@ if command -v zsh >/dev/null 2>&1; then
   ' _ "$repo_dir" || fail "Zsh widgets reload settings once before routing"
 fi
 
+# Widget entry points must refresh file settings even when routing is stubbed:
+# a long-lived shell otherwise keeps the startup value for fix/explain/clip.
+# Each case owns a fresh config directory, so no earlier checksum can be reused.
+for bash_widget in fix explain clip; do
+  widget_cfg=$reload_tmp/widget-bash-$bash_widget
+  mkdir -p "$widget_cfg"
+  printf '%s\n' 'export LMLINE_PROGRESS=1' >"$widget_cfg/settings.bash"
+  LMLINE_CONFIG_DIR="$widget_cfg" bash --norc -e -i -c '
+    cd "$2" || exit 1
+    source "$1/lmline/init.bash"
+    __lmline_run_internal_job() { return 3; }
+    __lmline_print_explanation() { return 0; }
+    __lmline_print_clip() { return 0; }
+    [[ $LMLINE_PROGRESS == 1 ]] || exit 11
+    printf "%s\n" "export LMLINE_PROGRESS=9" >"$2/settings.bash"
+    READLINE_LINE="echo hi"
+    READLINE_POINT=${#READLINE_LINE}
+    case "$3" in
+      fix) __lmline_fix_widget ;;
+      explain) __lmline_explain_widget ;;
+      clip) __lmline_clip_widget ;;
+    esac >/dev/null 2>&1
+    [[ $LMLINE_PROGRESS == 9 ]] || exit 12
+  ' _ "$repo_dir" "$widget_cfg" "$bash_widget" >/dev/null 2>&1 \
+    || fail "bash $bash_widget widget ignores edited settings"
+done
+ok "bash fix, explain and clip widgets reload settings on entry"
+
+if command -v zsh >/dev/null 2>&1; then
+  for zsh_widget in explain clip; do
+    for zsh_stream in 0 1; do
+      widget_cfg=$reload_tmp/widget-zsh-$zsh_widget-$zsh_stream
+      mkdir -p "$widget_cfg"
+      printf '%s\n' 'export LMLINE_PROGRESS=1' >"$widget_cfg/settings.bash"
+      LMLINE_CONFIG_DIR="$widget_cfg" zsh -fic '
+        cd "$2" || exit 1
+        source "$1/lmline/init.zsh" || exit 1
+        typeset -gi BRIDGE_CALLS=0
+        __lmline_zsh_run_bridge() { BRIDGE_CALLS=$((BRIDGE_CALLS + 1)); __LMLINE_ZSH_BRIDGE_OUTPUT=""; return 0; }
+        __lmline_zsh_bridge() { BRIDGE_CALLS=$((BRIDGE_CALLS + 1)); return 0; }
+        LMLINE_STREAM=$3
+        BUFFER="echo hi"
+        CURSOR=${#BUFFER}
+        [[ $LMLINE_PROGRESS == 1 ]] || exit 11
+        printf "%s\n" "export LMLINE_PROGRESS=9" >"$2/settings.bash"
+        case "$4" in
+          explain) lmline-zsh-explain-widget ;;
+          clip) lmline-zsh-clip-widget ;;
+        esac >/dev/null 2>&1
+        [[ $BRIDGE_CALLS == 1 ]] || exit 12
+        [[ $LMLINE_PROGRESS == 9 ]] || exit 13
+      ' _ "$repo_dir" "$widget_cfg" "$zsh_stream" "$zsh_widget" >/dev/null 2>&1 \
+        || fail "zsh $zsh_widget widget ignores edited settings (stream=$zsh_stream)"
+    done
+  done
+  ok "zsh explain and clip widgets reload settings on entry"
+fi
+
 ok "settings reload drops obsolete values"
 
 # A long-lived shell must re-evaluate project files when it leaves one project

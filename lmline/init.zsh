@@ -1444,6 +1444,7 @@ __lmline_zsh_stream_enabled() {
 }
 
 lmline-zsh-explain-widget() {
+  __lmline_zsh_reload_settings_if_changed
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
     __lmline_zsh_bridge explain "" "$BUFFER" "$CURSOR" >&2
@@ -1457,6 +1458,7 @@ lmline-zsh-explain-widget() {
 }
 
 lmline-zsh-clip-widget() {
+  __lmline_zsh_reload_settings_if_changed
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
     __lmline_zsh_bridge clip "" "" "$CURSOR" >&2

@@ -1025,6 +1025,7 @@ __lmline_rewrite_widget() {
 }
 
 __lmline_fix_widget() {
+  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   local original=$READLINE_LINE tmp engine_output engine_status
   [[ -n "$original" ]] || {
     __lmline_hint final "${LMLINE_PS0}no command to fix"
@@ -1073,12 +1074,14 @@ __lmline_prev_widget() {
 }
 
 __lmline_explain_widget() {
+  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   local target
   target=${READLINE_LINE:-${__LMLINE_CANDIDATES[$__LMLINE_INDEX]-}}
   __lmline_print_explanation "$LMLINE_ENGINE" bash "$target" "${#target}" "$LMLINE_PS0" >&2 || return 0
 }
 
 __lmline_clip_widget() {
+  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __lmline_print_clip "$LMLINE_ENGINE" bash "" "$LMLINE_PS0" >&2 || return 0
 }
 
