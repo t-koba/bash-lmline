@@ -531,6 +531,37 @@ LMELINE_U_ATTACHED_SQ_EOF
   u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
   u_attached_dq_glued_rule=${u_attached_dq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_dq_glued_rule#*__CRED_WORD__}
   u_attached_sq_glued_rule=${u_attached_sq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_sq_glued_rule#*__CRED_WORD__}
+  # Standalone literal markers are unowned paste bytes. Shield them before
+  # the credential rules with an awk scan whose right boundary is not
+  # consumed, so adjacent markers separated by one blank all survive.
+  clip_marker_awk=$(cat <<'LMELINE_CLIP_MARKER_AWK_EOF'
+{
+  line = $0
+  out = ""
+  pos = 1
+  red = "@@LMLINE_REDACTED@@"
+  auth = "==LMLINE_AUTH_VALUE=="
+  while (pos <= length(line)) {
+    left = pos == 1 || substr(line, pos - 1, 1) ~ /[[:space:]]/
+    if (left && substr(line, pos, length(red)) == red &&
+        (pos + length(red) > length(line) || substr(line, pos + length(red), 1) !~ /[[:alnum:]_]/)) {
+      out = out red_token
+      pos += length(red)
+      continue
+    }
+    if (left && substr(line, pos, length(auth)) == auth &&
+        (pos + length(auth) > length(line) || substr(line, pos + length(auth), 1) !~ /[[:alnum:]_]/)) {
+      out = out auth_token
+      pos += length(auth)
+      continue
+    }
+    out = out substr(line, pos, 1)
+    pos++
+  }
+  print out
+}
+LMELINE_CLIP_MARKER_AWK_EOF
+  )
   # POSIX ERE cannot balance arbitrary nesting. For an attached quoted -u
   # credential followed directly by $(...) or ${...}, mask the whole balanced
   # substitution run with a dedicated awk pass so no closer or later glued
@@ -648,7 +679,7 @@ LMELINE_CLIP_ATTACHED_AWK_EOF
   )
   (
     set -o pipefail 2>/dev/null || true
-    sed -E -e "s/(^|[[:space:]])@@LMLINE_REDACTED@@([^[:alnum:]_]|$)/\1${literal_redacted_token}\2/g" -e "s/(^|[[:space:]])==LMLINE_AUTH_VALUE==([^[:alnum:]_]|$)/\1${literal_auth_token}\2/g" | \
+    awk -v red_token="${literal_redacted_token}" -v auth_token="${literal_auth_token}" "$clip_marker_awk" | \
     awk "$clip_attached_awk" | \
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
     -e "$u_spaced_rule" \

@@ -4853,11 +4853,31 @@ expect_exact 'literal redact marker in pasted text' \
 expect_exact 'literal auth value marker in pasted text' \
   'echo LITERAL ==LMLINE_AUTH_VALUE==; curl -u user:SECRET456 https://x' \
   'echo LITERAL ==LMLINE_AUTH_VALUE==; curl -u user:***REDACTED*** https://x'
+expect_exact 'adjacent literal redact markers' \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@' \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@'
+expect_exact 'three adjacent literal redact markers' \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@' \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@'
+expect_exact 'adjacent literal auth value markers' \
+  'echo ==LMLINE_AUTH_VALUE== ==LMLINE_AUTH_VALUE==' \
+  'echo ==LMLINE_AUTH_VALUE== ==LMLINE_AUTH_VALUE=='
+expect_exact 'mixed adjacent literal markers' \
+  'echo @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE== @@LMLINE_REDACTED@@' \
+  'echo @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE== @@LMLINE_REDACTED@@'
 for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
   marker_fixture="echo LITERAL ${preserved_marker}; curl -u user:***REDACTED*** https://x"
   marker_second=$(redact_clip_line "$marker_fixture") || fail "literal marker second pass failed"
   [[ $marker_second == "$marker_fixture" ]] || fail "literal marker second pass changed bytes: $marker_second"
   printf '%s\n' "$marker_second" | bash -n || fail "literal marker second pass is not valid shell: $marker_second"
+done
+for marker_fixture in \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@' \
+  'echo ==LMLINE_AUTH_VALUE== ==LMLINE_AUTH_VALUE==' \
+  'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@'; do
+  marker_second=$(redact_clip_line "$marker_fixture") || fail "adjacent literal marker second pass failed"
+  [[ $marker_second == "$marker_fixture" ]] || fail "adjacent literal marker second pass changed bytes: $marker_second"
+  printf '%s\n' "$marker_second" | bash -n || fail "adjacent literal marker second pass is not valid shell: $marker_second"
 done
 ok "literal redaction markers in pasted text"
 
