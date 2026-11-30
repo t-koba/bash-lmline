@@ -3645,6 +3645,35 @@ for case_index in "${!spaced_mixed_fixtures[@]}"; do
     "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_secrets[$case_index]}" \
     "${spaced_mixed_tails[$case_index]}"
 done
+# A whole shell word after a spaced user flag masks escaped characters,
+# adjacent quoted pieces, brackets and command substitutions as one
+# credential, while the following argument and shell tail stay byte-identical.
+# Each shape checks exact output, secret absence, tail presence, shell validity
+# and idempotence.
+whole_word_fixtures=(
+  "curl -u user:\"SYNTHW1A\"\\ \"SYNTHW1B\" https://x; echo KEEPW1"
+  "curl -u user:\"SYNTHW2A\"\\;'SYNTHW2B' https://x; echo KEEPW2"
+  "curl -u user:\"SYNTHW3A\"\$(echo SYNTHW3B) https://x; echo KEEPW3"
+  'curl -u user:"SYNTHW4A"]"SYNTHW4B" https://x; echo KEEPW4'
+)
+whole_word_expected=(
+  'curl -u user:***REDACTED*** https://x; echo KEEPW1'
+  'curl -u user:***REDACTED*** https://x; echo KEEPW2'
+  'curl -u user:***REDACTED*** https://x; echo KEEPW3'
+  'curl -u user:***REDACTED*** https://x; echo KEEPW4'
+)
+whole_word_secrets=(SYNTHW1 SYNTHW2 SYNTHW3 SYNTHW4)
+whole_word_tails=(KEEPW1 KEEPW2 KEEPW3 KEEPW4)
+for case_index in "${!whole_word_fixtures[@]}"; do
+  expect_exact "whole word -u password $case_index" \
+    "${whole_word_fixtures[$case_index]}" "${whole_word_expected[$case_index]}"
+  expect_masked "whole word -u leak $case_index" \
+    "${whole_word_fixtures[$case_index]}" "${whole_word_secrets[$case_index]}" \
+    "${whole_word_tails[$case_index]}"
+  expect_idempotent_shell "whole word -u idempotent $case_index" \
+    "${whole_word_fixtures[$case_index]}" "${whole_word_secrets[$case_index]}" \
+    "${whole_word_tails[$case_index]}"
+done
 expect_exact 'spaced user flag with separate quoted word stays intact' \
   'curl -u user "secretWORD" https://x; echo KEEPW1' \
   'curl -u user "secretWORD" https://x; echo KEEPW1'

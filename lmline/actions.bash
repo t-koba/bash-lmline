@@ -471,9 +471,31 @@ __lmline_redact_clip_text() {
   # piece, including across a shell line continuation. Normalize those quote
   # boundaries before the general rules so the whole value masks and the
   # following header stays outside the credential.
+  # A spaced or equals user flag with a glued user: prefix owns the whole
+  # shell word: escaped characters, adjacent quoted pieces, brackets and
+  # $(...)/${...} groups stay credential data, while the next real unescaped
+  # whitespace or shell separator ends the word so the following argument
+  # and command tail survive byte-identically. Fail closed: never leave
+  # credential text behind to keep output pretty.
+  local u_spaced_word_rule u_equals_adj_rule u_equals_single_rule
+  u_spaced_word_rule=$(cat <<'LMELINE_U_SPACED_EOF'
+s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]"':;,|&<>=]+):(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@/gI
+LMELINE_U_SPACED_EOF
+  )
+  u_equals_adj_rule=$(cat <<'LMELINE_U_EQUALS_EOF'
+s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]"':;,|&<>=]+):(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|[^[:space:]"'\\;,&|<>`(){}])*/\1\2\3:@@LMLINE_REDACTED@@/gI
+LMELINE_U_EQUALS_EOF
+  )
+  u_equals_single_rule=$(cat <<'LMELINE_U_EQUALS_SINGLE_EOF'
+s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]"':;,|&<>=]+):(\\.|[^[:space:]"'\\;,&|<>`(){}])*("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`)(\\.|[^[:space:]"'\\;,&|<>`(){}])*/\1\2@@LMLINE_REDACTED@@/gI
+LMELINE_U_EQUALS_SINGLE_EOF
+  )
   (
     set -o pipefail 2>/dev/null || true
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
+    -e "$u_spaced_word_rule" \
+    -e "$u_equals_adj_rule" \
+    -e "$u_equals_single_rule" \
     -e "s/(Authorization: [^[:space:]]*'[^']*'[^[:space:]]*\")([^\"]*)\\\\\"/\1\2./Ig" \
     -e "s/(\"Authorization: )([^\"]*\\\\\")([^\"]*)\"'[^']*'/\1@@LMLINE_REDACTED@@\"/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
@@ -508,10 +530,6 @@ __lmline_redact_clip_text() {
     -e "/@@LMLINE_REDACTED@@/!s/(^|[[:space:]])(-u=|--u=|--user=)(\\\\*)\"([^\"\\\\']*)(\\\\*)\"/\1\2\3\"@@LMLINE_REDACTED@@\5\"/Ig" \
     -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]\"':;,|&]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)/\1\2\3:@@LMLINE_REDACTED@@/Ig" \
     -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([\"'])([^[:space:]\"':]+):([^\"']+)([\"'])/\1\2\3\4:@@LMLINE_REDACTED@@\6/Ig" \
-    -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]\"':;,|&<>=]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))*)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
-    -e "s/(^|[[:space:]])(-u[[:space:]]+|--u[[:space:]]+|--user[[:space:]]+)([^[:space:]\"':;,|&<>=]+):(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))+)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
-    -e "s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]\"':;,|&<>=]+):([^[:space:]\"';,&|<>\\\\]|\\\\.)*([^[:space:]\"';,&|<>)}\\\\]|\\\\.)(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))*)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
-    -e "s/(^|[[:space:]])(-u=|--u=|--user=)([^[:space:]\"':;,|&<>=]+):(((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*')([^][:space:];,&|<>\"')}]*))+)/\\1\\2\\3:@@LMLINE_REDACTED@@/Ig" \
     -e ':lmline_quote_sep_protect' \
     -e 's%(^|[[:space:]=:,({;|&#)])"(([^"\\]|\\.)*[A-Za-z][A-Za-z0-9+.-]*://([^[:space:]|&#)\\";,]+|[^[:space:]|&#)\\";,?]*[?]([^[:space:]|&#)\\";,]|[;,][^/[:space:]\\"]*=)+));//(([^\\"\\]|\\.)*)"%\1"\2@@LMLINE_QUOTED_SEMI@@\6"%g' \
     -e 's%(^|[[:space:]=:,({;|&#)])"(([^"\\]|\\.)*[A-Za-z][A-Za-z0-9+.-]*://([^[:space:]|&#)\\";,]+|[^[:space:]|&#)\\";,?]*[?]([^[:space:]|&#)\\";,]|[;,][^/[:space:]\\"]*=)+)),//(([^\\"\\]|\\.)*)"%\1"\2@@LMLINE_QUOTED_COMMA@@\6"%g' \
