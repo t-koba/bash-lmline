@@ -663,7 +663,8 @@ __lmline_history_log_ready() {
 __lmline_record_suggestion() {
   # Only an exact 0 disables recording; empty and other values keep it on.
   [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
-  local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes claim_retries=${4:-0}
+  # BASHPID tracks the actual process; $$ stays the parent shell PID in subshells.
+  local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes claim_retries=${4:-0} writer_pid=${BASHPID:-$$}
   # Bash 4.2+ printf %T avoids two external date processes. Keep the normal
   # command path when either utility is overridden by a shell function.
   if builtin declare -F date >/dev/null 2>&1 || builtin declare -F printf >/dev/null 2>&1; then
@@ -680,7 +681,7 @@ __lmline_record_suggestion() {
       *) TZ=UTC0 printf -v timestamp '%(%Y-%m-%dT%H:%M:%SZ)T' -1 ;;
     esac
   fi
-  __LMLINE_LAST_SUGGESTION_ID=$date_id-$$
+  __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid
   builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q' \
     "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate"
   __lmline_history_dir_ready || return 0
@@ -707,15 +708,15 @@ __lmline_record_suggestion() {
     if [[ ! -e "$lock_dir" ]]; then
       reservation_dir=
       for ((reservation_attempt = 0; reservation_attempt < 8; reservation_attempt++)); do
-        reservation_dir="$LMLINE_HISTORY_DIR/.suggestions.lock.claim.$$.$RANDOM.$reservation_attempt"
+        reservation_dir="$LMLINE_HISTORY_DIR/.suggestions.lock.claim.$writer_pid.$RANDOM.$reservation_attempt"
         if (umask 000; command mkdir -m 700 "$reservation_dir" 2>/dev/null); then break; fi
         reservation_dir=
       done
       [[ -n $reservation_dir ]] || return 2
       # The private reservation exists before the lock becomes visible.
       if (umask 000; command mkdir -m 700 "$lock_dir" 2>/dev/null); then
-        { printf '%s\n' "$$" >"$lock_dir/claim.$$"; } 2>/dev/null || true
-        { printf '%s\n' "$$" >"$lock_dir/pid"; } 2>/dev/null || true
+        { printf '%s\n' "$writer_pid" >"$lock_dir/claim.$writer_pid"; } 2>/dev/null || true
+        { printf '%s\n' "$writer_pid" >"$lock_dir/pid"; } 2>/dev/null || true
         command rm -rf "$lock_dir".stale.* 2>/dev/null || true
         break
       fi
@@ -733,7 +734,7 @@ __lmline_record_suggestion() {
         fi
         ;;
       *)
-        if [[ $owner == "$$" ]]; then
+        if [[ $owner == "$writer_pid" ]]; then
           : # An own pid left behind is stale.
         elif kill -0 "$owner" 2>/dev/null; then
           sleep 0.025 2>/dev/null || true
@@ -755,7 +756,7 @@ __lmline_record_suggestion() {
     for claim_file in "$lock_dir"/claim.[0-9]*; do
       [[ -e $claim_file ]] || continue
       claim_pid=${claim_file##*.}
-      if [[ $claim_pid != "$$" ]] && kill -0 "$claim_pid" 2>/dev/null; then
+      if [[ $claim_pid != "$writer_pid" ]] && kill -0 "$claim_pid" 2>/dev/null; then
         live_claim=1
         break
       fi
@@ -785,9 +786,9 @@ __lmline_record_suggestion() {
       continue
     fi
     # Stale: one atomic rename decides the winner; losers retry.
-    stale_dir="$lock_dir.stale.$$"
+    stale_dir="$lock_dir.stale.$writer_pid"
     if [[ ! -e "$stale_dir" ]]; then
-      command mv "$lock_dir" "$lock_dir.stale.$$" 2>/dev/null || {
+      command mv "$lock_dir" "$lock_dir.stale.$writer_pid" 2>/dev/null || {
         sleep 0.025 2>/dev/null || true
         continue
       }
@@ -800,7 +801,7 @@ __lmline_record_suggestion() {
     case $current in
       ''|*[!0-9]*|0*) command rm -rf "$stale_dir" 2>/dev/null || true ;;
       *)
-        if [[ $current == "$$" ]]; then
+        if [[ $current == "$writer_pid" ]]; then
           command rm -rf "$stale_dir" 2>/dev/null || true
         elif kill -0 "$current" 2>/dev/null; then
           # A live owner appeared; restore it when the active path is free.
@@ -818,7 +819,7 @@ __lmline_record_suggestion() {
   ((live_wait < live_wait_limit)) || return 1
   # The reservation protects setup; the in-lock claim confirms this writer
   # owns the canonical lock before it appends.
-  if [[ ! -e "$lock_dir/claim.$$" ]]; then
+  if [[ ! -e "$lock_dir/claim.$writer_pid" ]]; then
     command rmdir "$reservation_dir" 2>/dev/null || true
     reservation_dir=
     if (( claim_retries < 2 )); then
@@ -831,14 +832,14 @@ __lmline_record_suggestion() {
   local wc_status=0 dd_status=0
   bytes=$(command wc -c 2>/dev/null <<<"$record") || wc_status=$?
   if (( wc_status != 0 )); then
-    if [[ -e "$lock_dir/claim.$$" ]]; then
-      command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
+    if [[ -e "$lock_dir/claim.$writer_pid" ]]; then
+      command rm -f "$lock_dir/pid" "$lock_dir/claim.$writer_pid" 2>/dev/null || true
       command rmdir "$lock_dir" 2>/dev/null || true
     fi
     command rmdir "$reservation_dir" 2>/dev/null || true
     return 2
   fi
-  if [[ ! -e "$lock_dir/claim.$$" ]]; then
+  if [[ ! -e "$lock_dir/claim.$writer_pid" ]]; then
     command rmdir "$reservation_dir" 2>/dev/null || true
     reservation_dir=
     if (( claim_retries < 2 )); then
@@ -849,8 +850,8 @@ __lmline_record_suggestion() {
     return 2
   fi
   command dd "obs=$((bytes))" >>"$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null <<<"$record" || dd_status=$?
-  if [[ -e "$lock_dir/claim.$$" ]]; then
-    command rm -f "$lock_dir/pid" "$lock_dir/claim.$$" 2>/dev/null || true
+  if [[ -e "$lock_dir/claim.$writer_pid" ]]; then
+    command rm -f "$lock_dir/pid" "$lock_dir/claim.$writer_pid" 2>/dev/null || true
     command rmdir "$lock_dir" 2>/dev/null || true
     command rmdir "$reservation_dir" 2>/dev/null || true
     (( dd_status == 0 )) || return 2

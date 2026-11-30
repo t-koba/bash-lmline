@@ -458,6 +458,67 @@ else
   __lmline_zsh_record_suggestion generate original-successor candidate-successor
 fi
 QUICK_WRITER
+mkdir -p "$tmp/orphan-bin"
+cat >"$tmp/orphan-bin/mkdir" <<'ORPHAN_MKDIR'
+#!/usr/bin/env bash
+"$LMLINE_TEST_MKDIR" "$@" || exit $?
+case $* in
+  */.suggestions.lock)
+    : >"$LMLINE_HISTORY_DIR/orphan-created" || exit 1
+    for ((i = 0; i < 1200; i++)); do
+      [[ -e "$LMLINE_HISTORY_DIR/orphan-release" ]] && exit 0
+      sleep 0.025
+    done
+    exit 0
+    ;;
+esac
+ORPHAN_MKDIR
+chmod +x "$tmp/orphan-bin/mkdir"
+cat >"$tmp/orphan-writer" <<'ORPHAN_WRITER'
+source "$1/lmline/init.$2"
+orphan_pid=
+orphan_cleanup() {
+  : >"$LMLINE_HISTORY_DIR/orphan-release"
+  if [[ -n ${orphan_pid:-} ]]; then
+    kill -KILL "$orphan_pid" 2>/dev/null || true
+    wait "$orphan_pid" 2>/dev/null || true
+  fi
+}
+trap orphan_cleanup EXIT
+(
+  export PATH="$3:$PATH" LMLINE_TEST_MKDIR="$4"
+  if [[ $2 == bash ]]; then
+    __lmline_record_suggestion generate orphan candidate-orphan
+  else
+    __lmline_zsh_record_suggestion generate orphan candidate-orphan
+  fi
+) &
+orphan_pid=$!
+printf '%s\n' "$orphan_pid" >"$LMLINE_HISTORY_DIR/orphan-pid"
+for ((i = 0; i < 400; i++)); do
+  [[ -e "$LMLINE_HISTORY_DIR/orphan-created" ]] && break
+  sleep 0.025
+done
+[[ -e "$LMLINE_HISTORY_DIR/orphan-created" ]] || exit 10
+orphan_reservation=$(command find "$LMLINE_HISTORY_DIR" -type d \
+  -name ".suggestions.lock.claim.$orphan_pid.*" -print | command head -n 1)
+[[ -n $orphan_reservation ]] || {
+  printf 'history reservation did not identify the live child process %s\n' "$orphan_pid" >&2
+  exit 11
+}
+kill -0 "$orphan_pid" 2>/dev/null || exit 12
+kill -KILL "$orphan_pid" 2>/dev/null || exit 13
+: >"$LMLINE_HISTORY_DIR/orphan-release"
+wait "$orphan_pid" 2>/dev/null || true
+orphan_pid=
+trap - EXIT
+sleep 0.1
+if [[ $2 == bash ]]; then
+  __lmline_record_suggestion generate parent candidate-parent
+else
+  __lmline_zsh_record_suggestion generate parent candidate-parent
+fi
+ORPHAN_WRITER
 
 # Privacy helpers must establish the mode before the append. The fake dd
 # checks the log mode at append time, so a record can only appear if the
@@ -1204,19 +1265,27 @@ EOF
     [[ ! -e $claim_reservation ]] || fail "$shell delayed lock race left a setup reservation"
   done
   ok "$shell preserves both records when lock claim publication is delayed"
-  stale_reservation="$claim_race_dir/.suggestions.lock.claim.$leftover_dead.1.0"
-  mkdir -m 700 "$stale_reservation"
-  LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/private-bin:$PATH" \
-    LMLINE_CONFIG_DIR="$tmp/config-stale-claim-$shell" \
-    LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
-    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
-    "$tmp/private-writer" "$repo_dir" "$shell" \
-    >"$tmp/stale-claim-$shell.out" 2>"$tmp/stale-claim-$shell.err" || {
-    cat "$tmp/stale-claim-$shell.err" >&2
-    fail "$shell writer failed with a dead setup reservation"
+
+  orphan_dir="$tmp/orphan-lock-$shell"
+  mkdir -m 700 "$orphan_dir"
+  LMLINE_CONFIG_DIR="$tmp/config-orphan-$shell" LMLINE_HISTORY_DIR="$orphan_dir" \
+    LMLINE_BIND_KEYS=0 "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
+    "$tmp/orphan-writer" "$repo_dir" "$shell" "$tmp/orphan-bin" "$(type -P mkdir)" \
+    >"$tmp/orphan-$shell.out" 2>"$tmp/orphan-$shell.err" || {
+    cat "$tmp/orphan-$shell.err" >&2
+    fail "$shell failed to recover a killed subshell writer's reservation"
   }
-  [[ ! -e $stale_reservation ]] || fail "$shell left a dead setup reservation behind"
-  ok "$shell reaps dead setup reservations"
+  grep -q '^candidate=candidate-parent$' "$orphan_dir/suggestions.log" ||
+    fail "$shell did not append after reclaiming an orphaned subshell lock"
+  if grep -q '^candidate=candidate-orphan$' "$orphan_dir/suggestions.log"; then
+    fail "$shell orphan writer appended after being killed"
+  fi
+  [[ ! -e "$orphan_dir/.suggestions.lock" ]] ||
+    fail "$shell left an orphaned subshell lock behind"
+  for orphan_reservation in "$orphan_dir"/.suggestions.lock.claim.*; do
+    [[ ! -e $orphan_reservation ]] || fail "$shell left an orphaned reservation behind"
+  done
+  ok "$shell reclaims a killed subshell writer's reservation"
 
   live_dir="$tmp/live-lock-$shell"
   mkdir -m 700 "$live_dir"
