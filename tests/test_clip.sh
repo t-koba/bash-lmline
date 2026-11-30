@@ -3610,6 +3610,45 @@ for case_index in "${!glued_mixed_fixtures[@]}"; do
   expect_exact "idempotent mixed glued -u password $case_index" "${glued_mixed_expected[$case_index]}" \
     "${glued_mixed_expected[$case_index]}"
 done
+# Spaced user flags mask a glued user:password even when the password
+# continues in adjacent quoted pieces, while keeping the username, following
+# argument and shell tail byte-identical.
+spaced_mixed_fixtures=(
+  "curl -u user:\"SYNTHSPM1\"'b' https://x; echo KEEPSPM1"
+  'curl -u user:"SYNTHSPM2""tail" https://x; echo KEEPSPM2'
+  "curl -u user:'SYNTHSPM3'\"tail\" https://x; echo KEEPSPM3"
+  "curl -u user:plain\"SYNTHSPM4\"'b' https://x; echo KEEPSPM4"
+  "curl --user user:\"SYNTHSPM5\"'b' https://x; echo KEEPSPM5"
+  "curl --user=user:\"SYNTHSPM6\"'b' https://x; echo KEEPSPM6"
+  "curl --u=user:\"SYNTHSPM7\"'b' https://x; echo KEEPSPM7"
+  "curl -u=user:plain\"SYNTHSPM8\"'b' https://x; echo KEEPSPM8"
+)
+spaced_mixed_expected=(
+  'curl -u user:***REDACTED*** https://x; echo KEEPSPM1'
+  'curl -u user:***REDACTED*** https://x; echo KEEPSPM2'
+  'curl -u user:***REDACTED*** https://x; echo KEEPSPM3'
+  'curl -u user:***REDACTED*** https://x; echo KEEPSPM4'
+  'curl --user user:***REDACTED*** https://x; echo KEEPSPM5'
+  'curl --user=user:***REDACTED*** https://x; echo KEEPSPM6'
+  'curl --u=user:***REDACTED*** https://x; echo KEEPSPM7'
+  'curl -u=user:***REDACTED*** https://x; echo KEEPSPM8'
+)
+spaced_mixed_secrets=(SYNTHSPM1 SYNTHSPM2 SYNTHSPM3 SYNTHSPM4 SYNTHSPM5 SYNTHSPM6 SYNTHSPM7 SYNTHSPM8)
+spaced_mixed_tails=(KEEPSPM1 KEEPSPM2 KEEPSPM3 KEEPSPM4 KEEPSPM5 KEEPSPM6 KEEPSPM7 KEEPSPM8)
+for case_index in "${!spaced_mixed_fixtures[@]}"; do
+  expect_exact "spaced mixed -u password $case_index" \
+    "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_expected[$case_index]}"
+  expect_masked "spaced mixed -u leak $case_index" \
+    "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_secrets[$case_index]}" \
+    "${spaced_mixed_tails[$case_index]}"
+  expect_idempotent_shell "spaced mixed -u idempotent $case_index" \
+    "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_secrets[$case_index]}" \
+    "${spaced_mixed_tails[$case_index]}"
+done
+expect_exact 'spaced user flag with separate quoted word stays intact' \
+  'curl -u user "secretWORD" https://x; echo KEEPW1' \
+  'curl -u user "secretWORD" https://x; echo KEEPW1'
+
 # A quote-first glued equals-flag value is one credential: mask it whole while
 # keeping the flag, one quote pair, separators and the command tail.
 quote_first_fixtures=(

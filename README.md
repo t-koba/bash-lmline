@@ -1023,6 +1023,7 @@ Authorization: <scheme> <value> headers, custom token schemes excluding `*` and 
 Authorization: <scheme><sep> <value> headers, custom token schemes excluding `*` and quote delimiters with `:` or `=` before spaces, quoted or unquoted (case-insensitive; shell separators after the closing quote are kept)
 Command-line auth flags `-u`/`--user` with `user:password`, glued `-uuser:password` (quoted or unquoted), `-u=SECRET`/`--user=SECRET`, and `--password` values (quoted or unquoted); usernames, quote characters and glued `;`, `,`, `&` and `|` operators are kept; unquoted glued redirects are preserved and quoted or escaped angle brackets stay masked; unrelated `-p` flags, `--url` and numeric `--user=1000` are left alone
 Attached `-pPASSWORD` and `-p"PASSWORD"` values used by database clients are masked; standalone `-p` and spaced `-p` arguments are preserved.
+Spaced `-u`/`--u`/`--user` and `=`-form user flags mask a glued `user:password` value that continues in adjacent quoted pieces, keeping the username, following argument and command tail
 A configured command credential flag whose value starts as a plain run and continues with adjacent quoted pieces is masked as one value, including escaped quotes and line continuations; following arguments are preserved.
 Glued Authorization scheme values followed by a separate word are masked while that word and the command tail survive
 Quoted Authorization headers with spaced or glued values are masked without consuming a following quoted argument
