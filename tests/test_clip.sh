@@ -2822,6 +2822,24 @@ for auth_more_case in "$auth_third_case" "$auth_space_case"; do
   auth_more_twice=$(redact_clip_line "$auth_more_out") || fail "authorization tail second pass failed: $auth_more_out"
   [[ "$auth_more_twice" == "$auth_more_out" ]] || fail "authorization tail second pass changed $auth_more_out to $auth_more_twice"
 done
+# The continuation rule must stop at the shell word boundary: an escaped quote
+# in a later, independent argument is ordinary text and stays byte-identical.
+printf -v auth_header_case 'curl -H "Authorization: %s\\"%s"\x27%s\x27 -H "X: a\\"%s" https://example.test' \
+  "$auth_next_value" first second b
+printf -v auth_public_case 'curl -H "Authorization: %s\\"%s"\x27%s\x27 "public a\\"%s" https://example.test' \
+  "$auth_next_value" first second b
+expect_exact 'mixed Authorization value preserves a later escaped header' \
+  "$auth_header_case" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: a\"b" https://example.test'
+expect_exact 'mixed Authorization value preserves a later public word' \
+  "$auth_public_case" \
+  'curl -H "Authorization: ***REDACTED***" "public a\"b" https://example.test'
+for auth_preserve_case in "$auth_header_case" "$auth_public_case"; do
+  auth_preserve_out=$(redact_clip_line "$auth_preserve_case") || fail "authorization preservation redaction failed: $auth_preserve_case"
+  printf '%s\n' "$auth_preserve_out" | bash -n || fail "authorization preservation output is not valid shell: $auth_preserve_out"
+  auth_preserve_twice=$(redact_clip_line "$auth_preserve_out") || fail "authorization preservation second pass failed: $auth_preserve_out"
+  [[ "$auth_preserve_twice" == "$auth_preserve_out" ]] || fail "authorization preservation second pass changed $auth_preserve_out to $auth_preserve_twice"
+done
 # Direct credential flags with adjacent quoted segments mask together. Each
 # secret is assembled from parts so no contiguous literal enters the tree;
 # the tail stays scannable and the redacted line stays valid shell.

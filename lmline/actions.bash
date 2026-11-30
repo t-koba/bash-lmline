@@ -466,7 +466,7 @@ __lmline_redact_clip_text() {
   (
     set -o pipefail 2>/dev/null || true
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
-    -e "s/(Authorization: [^[:space:]]*'[^']*'[^\"]*\")([^\"]*)\\\\\"/\1\2./Ig" \
+    -e "s/(Authorization: [^[:space:]]*'[^']*'[^[:space:]]*\")([^\"]*)\\\\\"/\1\2./Ig" \
     -e "s/(\"Authorization: )([^\"]*\\\\\")([^\"]*)\"'[^']*'/\1@@LMLINE_REDACTED@@\"/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)'(([^'\\\\]|\\\\.)*)'/\\1\\2@@LMLINE_REDACTED@@/Ig" \
