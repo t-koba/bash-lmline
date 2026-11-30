@@ -2803,6 +2803,25 @@ for auth_next_case in "$auth_continuation_case" "$auth_reversed_case"; do
   auth_next_twice=$(redact_clip_line "$auth_next_out") || fail "authorization continuation second pass failed: $auth_next_out"
   [[ "$auth_next_twice" == "$auth_next_out" ]] || fail "authorization continuation second pass changed $auth_next_out to $auth_next_twice"
 done
+# A third adjacent piece and whitespace inside a continued piece are still
+# part of the Authorization value. The whole word masks as one credential and
+# the following header stays verbatim.
+printf -v auth_third_case 'curl -H "Authorization: %s\\"%s"\x27%s\x27"%s" -H "X: keep" https://example.test' \
+  "$auth_next_value" first second third
+printf -v auth_space_case 'curl -H "Authorization: %s"\x27%s\x27\\\n"%s a\\"%s" -H "X: keep" https://example.test' \
+  "$auth_next_value" plain last part
+expect_exact 'third adjacent Authorization piece masks with the value' \
+  "$auth_third_case" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+expect_exact 'continued Authorization piece with internal space keeps header' \
+  "$auth_space_case" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+for auth_more_case in "$auth_third_case" "$auth_space_case"; do
+  auth_more_out=$(redact_clip_line "$auth_more_case") || fail "authorization tail redaction failed: $auth_more_case"
+  printf '%s\n' "$auth_more_out" | bash -n || fail "authorization tail output is not valid shell: $auth_more_out"
+  auth_more_twice=$(redact_clip_line "$auth_more_out") || fail "authorization tail second pass failed: $auth_more_out"
+  [[ "$auth_more_twice" == "$auth_more_out" ]] || fail "authorization tail second pass changed $auth_more_out to $auth_more_twice"
+done
 # Direct credential flags with adjacent quoted segments mask together. Each
 # secret is assembled from parts so no contiguous literal enters the tree;
 # the tail stays scannable and the redacted line stays valid shell.
