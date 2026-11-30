@@ -367,7 +367,7 @@ __lmline_redact_clip_text() {
   # brackets and ordinary word bytes. It stops only at an unescaped blank or
   # shell separator so the next real argument and shell tail survive.
   cred_atom=$(cat <<'LMELINE_CRED_ATOM_EOF'
-(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]"'\\;,&|<>`(){}])
+(\\.|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\$\(("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\(([^()]|\\.)*\)|[^)])*\)|\$\{("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\\.|\{([^{}]|\\.)*\}|[^}])*\}|`([^`\\]|\\.)*`|\\[[^]]*\\]|\\[|\\]|[^[:space:]"'\\;,&|<>`(){}])
 LMELINE_CRED_ATOM_EOF
   )
   cred_word="(${cred_atom}+)"
@@ -508,11 +508,11 @@ LMELINE_U_ATTACHED_EOF
   # and must be masked. An unescaped blank ends that word: the trailing atom
   # must start immediately after the credential's own closing quote.
   u_attached_dq_glued_rule=$(cat <<'LMELINE_U_ATTACHED_DQ_GLUED_EOF'
-s/(^|[^[:alnum:]_-])(-u")([^":]+):(([^"\\]|\\.)*)"(\$\([^)]*\)|\$\{[^}]*\}|`[^`]*`|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@"/gI
+s/(^|[^[:alnum:]_-])(-u")([^":]+):(([^"\\]|\\.)*)"(__CRED_WORD__)/\1\2\3:@@LMLINE_REDACTED@@"/gI
 LMELINE_U_ATTACHED_DQ_GLUED_EOF
   )
   u_attached_sq_glued_rule=$(cat <<'LMELINE_U_ATTACHED_SQ_GLUED_EOF'
-s/(^|[^[:alnum:]_-])(-u')([^':]+):(([^'\\]|\\.)*)'(\$\([^)]*\)|\$\{[^}]*\}|`[^`]*`|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|[^[:space:]"'\\;,&|<>`(){}])+/\1\2\3:@@LMLINE_REDACTED@@'/gI
+s/(^|[^[:alnum:]_-])(-u')([^':]+):(([^'\\]|\\.)*)'(__CRED_WORD__)/\1\2\3:@@LMLINE_REDACTED@@'/gI
 LMELINE_U_ATTACHED_SQ_GLUED_EOF
   )
   # A quoted attached credential with no glued continuation ends at its own
@@ -527,6 +527,8 @@ s/(^|[^[:alnum:]_-])(-u)(')([^[:space:]"':;,|&<>=]+):(([^'\\]|\\.)*)'/\1\2\3\4:@
 LMELINE_U_ATTACHED_SQ_EOF
   )
   u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
+  u_attached_dq_glued_rule=${u_attached_dq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_dq_glued_rule#*__CRED_WORD__}
+  u_attached_sq_glued_rule=${u_attached_sq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_sq_glued_rule#*__CRED_WORD__}
   (
     set -o pipefail 2>/dev/null || true
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
