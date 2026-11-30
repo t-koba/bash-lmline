@@ -2781,6 +2781,28 @@ for mixed_auth_case in "$mixed_auth_double" "$mixed_auth_single" "$mixed_auth_sp
   mixed_auth_twice=$(redact_clip_line "$mixed_auth_out") || fail "mixed authorization second pass failed: $mixed_auth_out"
   [[ "$mixed_auth_twice" == "$mixed_auth_out" ]] || fail "mixed authorization second pass changed $mixed_auth_out to $mixed_auth_twice"
 done
+# A shell line continuation or an escaped quote in an earlier piece stays
+# inside the Authorization value. The adjacent tail masks and the next header
+# remains verbatim; the value is assembled so no contiguous literal enters the tree.
+auth_next_head='AUTH'
+auth_next_tail='CONT'
+auth_next_value="${auth_next_head}${auth_next_tail}"
+printf -v auth_continuation_case 'curl -H "Authorization: %s"\x27%s\x27\\\n"%s\\"%s" -H "X: keep" https://example.test' \
+  "$auth_next_value" plain last part
+printf -v auth_reversed_case 'curl -H "Authorization: %s\\"%s"\x27%s\x27 -H "X: keep" https://example.test' \
+  "$auth_next_value" last plain
+expect_exact 'line continuation keeps mixed Authorization header' \
+  "$auth_continuation_case" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+expect_exact 'escaped first piece masks its single-quoted tail' \
+  "$auth_reversed_case" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+for auth_next_case in "$auth_continuation_case" "$auth_reversed_case"; do
+  auth_next_out=$(redact_clip_line "$auth_next_case") || fail "authorization continuation redaction failed: $auth_next_case"
+  printf '%s\n' "$auth_next_out" | bash -n || fail "authorization continuation output is not valid shell: $auth_next_out"
+  auth_next_twice=$(redact_clip_line "$auth_next_out") || fail "authorization continuation second pass failed: $auth_next_out"
+  [[ "$auth_next_twice" == "$auth_next_out" ]] || fail "authorization continuation second pass changed $auth_next_out to $auth_next_twice"
+done
 # Direct credential flags with adjacent quoted segments mask together. Each
 # secret is assembled from parts so no contiguous literal enters the tree;
 # the tail stays scannable and the redacted line stays valid shell.
