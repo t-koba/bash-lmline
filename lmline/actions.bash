@@ -250,6 +250,8 @@ __lmline_redact_clip_text() {
   local realm_shield_prefix=${1-}
   local realm_value_token="@@LMLINE_REALM_VALUE_${RANDOM}_${RANDOM}_${__LMLINE_REALM_SHIELD_SEQ:-0}_"
   local quoted_value_token="@@LMLINE_QUOTED_VALUE_${RANDOM}_${RANDOM}_"
+  local literal_redacted_token="##LMLINE_LITERAL_REDACTED_${RANDOM}_${RANDOM}_$$##"
+  local literal_auth_token="##LMLINE_LITERAL_AUTH_${RANDOM}_${RANDOM}_$$##"
   local encoded_mask cont_token cont_token_lf cont_token_cr cont_token_protect
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   local credential_arguments_file credential_arguments_spec clip_continuations_file
@@ -531,6 +533,7 @@ LMELINE_U_ATTACHED_SQ_EOF
   u_attached_sq_glued_rule=${u_attached_sq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_sq_glued_rule#*__CRED_WORD__}
   (
     set -o pipefail 2>/dev/null || true
+    sed -E -e "s/(^|[[:space:]])@@LMLINE_REDACTED@@([^[:alnum:]_]|$)/\1${literal_redacted_token}\2/g" -e "s/(^|[[:space:]])==LMLINE_AUTH_VALUE==([^[:alnum:]_]|$)/\1${literal_auth_token}\2/g" | \
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
     -e "$u_spaced_rule" \
     -e "$u_equals_adj_rule" \
@@ -774,7 +777,9 @@ LMELINE_U_ATTACHED_SQ_EOF
     -e "s/([&;,])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*[:=]+)([[:space:]&;,]|$)/\1\2:***REDACTED***\6/Ig" \
     -e "s/([?][^[:space:]&;,]*)([&;,])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*[:=]+)([\"'])/\1\2\3:***REDACTED***\7/Ig" \
     -e "s/${encoded_mask}/***REDACTED***/Ig" \
-    -e "s/@@LMLINE_REDACTED@@/***REDACTED***/Ig" | awk -f "$clip_provider_file" | awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
+    -e "s/@@LMLINE_REDACTED@@/***REDACTED***/Ig" \
+    -e "s/${literal_redacted_token}/@@LMLINE_REDACTED@@/g" \
+    -e "s/${literal_auth_token}/==LMLINE_AUTH_VALUE==/g" | awk -f "$clip_provider_file" | awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
     BEGIN {
       bs = sprintf("%c", 92)
       cr = sprintf("%c", 13)

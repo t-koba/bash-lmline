@@ -4833,6 +4833,22 @@ done
 ok "token collision protection"
 
 
+# Literal redaction-marker text supplied by the user is unowned bytes:
+# it survives while a real credential on the same line still masks.
+expect_exact 'literal redact marker in pasted text' \
+  'echo LITERAL @@LMLINE_REDACTED@@; curl -u user:SECRET123 https://x' \
+  'echo LITERAL @@LMLINE_REDACTED@@; curl -u user:***REDACTED*** https://x'
+expect_exact 'literal auth value marker in pasted text' \
+  'echo LITERAL ==LMLINE_AUTH_VALUE==; curl -u user:SECRET456 https://x' \
+  'echo LITERAL ==LMLINE_AUTH_VALUE==; curl -u user:***REDACTED*** https://x'
+for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
+  marker_fixture="echo LITERAL ${preserved_marker}; curl -u user:***REDACTED*** https://x"
+  marker_second=$(redact_clip_line "$marker_fixture") || fail "literal marker second pass failed"
+  [[ $marker_second == "$marker_fixture" ]] || fail "literal marker second pass changed bytes: $marker_second"
+  printf '%s\n' "$marker_second" | bash -n || fail "literal marker second pass is not valid shell: $marker_second"
+done
+ok "literal redaction markers in pasted text"
+
 # A pasted realm shield marker is plain text, not a stage token: a different
 # prefix and the current call prefix both keep their marker and command tail.
 expect_exact 'pasted realm shield with different prefix' \
