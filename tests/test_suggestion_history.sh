@@ -933,7 +933,8 @@ exec_history_writer() {
 
 await_file() {
   local file=$1 attempt
-  for ((attempt=0; attempt<400; ++attempt)); do
+  # File-backed fixture startup can be slow on shared CI runners.
+  for ((attempt=0; attempt<1200; ++attempt)); do
     [[ ! -e $file ]] || return 0
     sleep 0.025
   done
@@ -974,7 +975,7 @@ chmod +x "$tmp/paused-bin/dd" "$tmp/append-fail-bin/dd"
 printf '%s\n' 'die "Fcntl unavailable in fixture";' >"$tmp/no-fcntl/Fcntl.pm"
 
 check_orphaned_append() (
-  local shell=$1 dir=$tmp/orphaned-$1 caller= locker= real_dd
+  local shell=$1 dir=$tmp/orphaned-$1 caller='' locker='' real_dd
   trap 'if [[ -n $caller ]]; then kill -KILL "$caller" 2>/dev/null || true; wait "$caller" 2>/dev/null || true; fi' EXIT
   mkdir -m 700 "$dir"
   real_dd=$(type -P dd)
@@ -1004,7 +1005,7 @@ check_orphaned_append() (
 )
 
 check_timeout_and_holder_death() (
-  local shell=$1 dir=$tmp/timeout-$1 holder= branch=normal
+  local shell=$1 dir=$tmp/timeout-$1 holder='' branch=normal
   [[ $shell != bash ]] || branch=rewrite
   trap 'if [[ -n $holder ]]; then kill -KILL "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; fi' EXIT
   mkdir -m 700 "$dir"
@@ -1014,7 +1015,8 @@ check_timeout_and_holder_death() (
     flock($log, LOCK_EX | LOCK_NB) or exit 2;
     open(my $ready, ">", $ARGV[1]) or exit 2;
     close($ready) or exit 2;
-    sleep 120;
+    # The test kills this holder; keep it alive through slow CI setup.
+    sleep 3600 while 1;
   ' -- "$dir/suggestions.log" "$dir/ready" &
   holder=$!
   await_file "$dir/ready" || fail "$shell timeout fixture could not lock the log"
