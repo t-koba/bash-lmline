@@ -3886,6 +3886,37 @@ expect_exact 'ATTACHU control substitution without colon' \
   'curl -u$(echo NOCOLON) https://x; echo KEEPNOCOLON' \
   'curl -u$(echo NOCOLON) https://x; echo KEEPNOCOLON'
 
+# An '=' inside the username is credential data, not a word boundary. The
+# glued masker must still consume the whole substitution or backtick word.
+eq_user_fixtures=(
+  'curl -u alice=foo:$(echo LEAKSEC1) https://x; echo T1'
+  'curl -u a=b=c:SECRET$(echo X) https://x; echo T2'
+  'curl --user alice=foo:`echo LEAKSEC2` https://x; echo T3'
+  'curl -u=alice=foo:$(printf LEAKSEC4) https://x; echo T4'
+  'curl -u alice=foo:$(echo $(echo NESTLEAK)) https://x; echo T5'
+  'curl --user a=b:PRE$(echo LEAKSEC5) https://x; echo T6'
+)
+eq_user_expected=(
+  'curl -u alice=foo:***REDACTED*** https://x; echo T1'
+  'curl -u a=b=c:***REDACTED*** https://x; echo T2'
+  'curl --user alice=foo:***REDACTED*** https://x; echo T3'
+  'curl -u=alice=foo:***REDACTED*** https://x; echo T4'
+  'curl -u alice=foo:***REDACTED*** https://x; echo T5'
+  'curl --user a=b:***REDACTED*** https://x; echo T6'
+)
+eq_user_secrets=(LEAKSEC1 SECRET LEAKSEC2 LEAKSEC4 NESTLEAK LEAKSEC5)
+eq_user_tails=('echo T1' 'echo T2' 'echo T3' 'echo T4' 'echo T5' 'echo T6')
+for case_index in "${!eq_user_fixtures[@]}"; do
+  label="EQUSER$((case_index + 1))"
+  expect_exact "$label exact" \
+    "${eq_user_fixtures[$case_index]}" "${eq_user_expected[$case_index]}"
+  expect_exact "$label second pass" \
+    "${eq_user_expected[$case_index]}" "${eq_user_expected[$case_index]}"
+  expect_idempotent_shell "$label shell" \
+    "${eq_user_fixtures[$case_index]}" \
+    "${eq_user_secrets[$case_index]}" "${eq_user_tails[$case_index]}"
+done
+
 # Attached password flags mask the value and keep the following word and tail.
 p_fixtures=('mysql -uadmin -pSYNTHP941; echo KEEPP941' 'mysql -p"SYNTHP945" https://x; echo KEEPP945')
 p_secrets=(SYNTHP941 SYNTHP945)

@@ -701,7 +701,7 @@ function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user) {
   j = start
   while (j <= length(s)) {
     c = substr(s, j, 1)
-    if (c == ":" || c == "=" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
+    if (c == ":" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
     j++
   }
   if (j > length(s) || substr(s, j, 1) != ":") return 0
