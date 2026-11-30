@@ -790,8 +790,11 @@ original=original-0001
 candidate=candidate-0001
 '
 fragment='id=id-0002
+timestamp=2026-01-02T00:00:00Z
+cwd=/work
 mode=fix
-'
+original=original-0002
+candidate=candidate-0002'
 make_reader_shim() {
   local tool=$1 real_tool=$2 payload=$3 script=$4
   cat >"$script" <<EOF
