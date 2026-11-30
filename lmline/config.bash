@@ -473,8 +473,12 @@ __lmline_load_all_config() {
   __lmline_load_export_file "$config_dir/settings.bash"
   __lmline_reconcile_config_load
   __LMLINE_PROJECT_FILES_APPLIED=0
+  __LMLINE_PROJECT_CKSUM=
   if [[ "${LMLINE_PROJECT_CONFIG:-0}" == 1 ]]; then
     __LMLINE_PROJECT_FILES_APPLIED=1
+    # Hash the bytes about to be applied, not a later read of the files: an
+    # atomic save between load and hash must stay detectable on the next call.
+    __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
     if command -v git >/dev/null 2>&1 && root=$(git rev-parse --show-toplevel 2>/dev/null); then
       if [[ -f "$root/.lmline.bash" ]]; then
         __lmline_load_export_file "$root/.lmline.bash"
@@ -484,12 +488,13 @@ __lmline_load_all_config() {
       __lmline_load_export_file "$PWD/.lmline.bash"
     fi
     __lmline_reconcile_config_load
+  else
+    __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
   fi
   # Record the directory whose project files were just applied. The reload
   # helper compares it so a cd into another project forces re-evaluation
   # even when the user settings file is unchanged.
   __LMLINE_CONFIG_PWD=$PWD
-  __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
   return 0
 }
 

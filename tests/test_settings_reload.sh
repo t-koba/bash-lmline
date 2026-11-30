@@ -520,6 +520,57 @@ else
   ok "bash reload re-evaluates edited project files"
 fi
 
+# The project checksum must be taken before the bytes are applied. An atomic
+# save between load and hash otherwise records the replacement's checksum next
+# to the old settings, and the next widget never reloads them.
+project_order=$reload_tmp/project-order
+mkdir -p "$project_order/config" "$project_order/project"
+printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$project_order/config/settings.bash"
+printf '%s\n' 'export LMLINE_SPINNER=0' >"$project_order/project/.lmline.bash"
+LMLINE_CONFIG_DIR="$project_order/config" bash --norc -c '
+  set -euo pipefail
+  source "$1/lmline/config.bash"
+  cd "$2/project"
+  trace="$2/trace"
+  orig_load=$(declare -f __lmline_load_export_file | sed '1s/__lmline_load_export_file/orig_load_export_file/')
+  eval "$orig_load"
+  __lmline_load_export_file() {
+    printf "load:%s\n" "$1" >>"$trace"
+    orig_load_export_file "$1"
+  }
+  __lmline_project_cksum() {
+    printf "hash\n" >>"$trace"
+    printf "project-sum\n"
+  }
+  __lmline_load_all_config
+  hash_line=$(grep -n '^hash$' "$trace" | cut -d: -f1)
+  project_line=$(grep -n 'load:.*/project/.lmline.bash$' "$trace" | cut -d: -f1)
+  [[ -n "$hash_line" && -n "$project_line" && "$hash_line" -lt "$project_line" ]]
+' _ "$repo_dir" "$project_order" || fail 'bash hashes project files before applying them'
+ok 'bash hashes project files before applying them'
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$project_order/config" zsh -fic '
+    source "$1/lmline/init.zsh" || exit 1
+    cd "$2/project" || exit 1
+    trace="$2/zsh-trace"
+    : >"$trace"
+    bash() {
+      local arg
+      for arg in "$@"; do
+        if [[ "$arg" == *__lmline_load_all_config* ]]; then
+          printf "%s\n" "${__LMLINE_ZSH_PROJECT_CKSUM-}" >>"$trace"
+          return 1
+        fi
+      done
+      command bash "$@"
+    }
+    __lmline_zsh_load_all_config || true
+    [[ -s "$trace" && -n $(head -n 1 "$trace") ]]
+  ' _ "$repo_dir" "$project_order" >/dev/null 2>&1 \
+    || fail 'zsh hashes project files before starting the bridge'
+  ok 'zsh hashes project files before starting the bridge'
+fi
+
 # One prepared boundary serves both reload checksums: its tab-separated pair
 # must equal the standalone helper outputs, and the project gate still holds.
 combined=$reload_tmp/combined
