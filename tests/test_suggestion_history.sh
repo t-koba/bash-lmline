@@ -12,16 +12,19 @@ trap cleanup EXIT
 cat >"$tmp/lock-holder.pl" <<'LOCK_HOLDER'
 use Fcntl qw(:flock);
 
+my ($log_path, $ready_path, $pid_path, $parent) = @ARGV;
+exit 2 unless defined($parent) && $parent =~ /\A[1-9][0-9]*\z/ && getppid() == $parent;
 umask 0077;
-open(my $log, "+<", $ARGV[0]) or exit 2;
+open(my $log, "+<", $log_path) or exit 2;
 flock($log, LOCK_EX | LOCK_NB) or exit 2;
-open(my $pid, ">", $ARGV[2]) or exit 2;
+open(my $pid, ">", $pid_path) or exit 2;
 print {$pid} "$$\n" or exit 2;
 close($pid) or exit 2;
-open(my $ready, ">", $ARGV[1]) or exit 2;
+exit 2 unless getppid() == $parent;
+open(my $ready, ">", $ready_path) or exit 2;
 close($ready) or exit 2;
-# Exit promptly if the test parent is killed; bound lifetime if it stays stuck.
-my $parent = getppid();
+# The expected parent is supplied before readiness; exit promptly on its death.
+# Bound lifetime as a fallback if the parent remains stuck.
 for (1 .. 1200) {
   last if getppid() != $parent;
   select undef, undef, undef, 0.25;
@@ -1024,12 +1027,13 @@ check_orphaned_append() (
 )
 
 check_timeout_and_holder_death() (
-  local shell=$1 dir=$tmp/timeout-$1 holder='' branch=normal
+  local shell=$1 dir=$tmp/timeout-$1 holder='' holder_parent branch=normal
   [[ $shell != bash ]] || branch=rewrite
   trap 'if [[ -n $holder ]]; then kill -KILL "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; fi' EXIT
   mkdir -m 700 "$dir"
   (umask 077; : >"$dir/suggestions.log")
-  perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" &
+  holder_parent=$BASHPID
+  perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" "$holder_parent" &
   holder=$!
   await_file "$dir/ready" || fail "$shell timeout fixture could not lock the log"
   (exec_history_writer "$shell" "$dir" "$branch" TIMEOUTSECRET "$dir/widget.out") ||
@@ -1055,15 +1059,20 @@ check_holder_parent_death() (
   mkdir -m 700 "$dir"
   (umask 077; : >"$dir/suggestions.log")
   (
-    perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" &
+    holder_parent=$BASHPID
+    perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" "$holder_parent" &
     wait
   ) &
   parent=$!
   await_file "$dir/ready" || fail "parent-death fixture could not lock the log"
   holder=$(<"$dir/holder.pid")
+  # Force the SIGSTOP-after-readiness race: the holder must already know its
+  # expected parent before the parent dies, then release the lock on resume.
+  kill -STOP "$holder" || fail "could not stop the lock holder after readiness"
   kill -KILL "$parent" || fail "could not terminate the lock holder parent"
   wait "$parent" 2>/dev/null || true
   parent=''
+  kill -CONT "$holder" || fail "could not resume the lock holder after parent death"
   for ((attempt = 0; attempt < 80; ++attempt)); do
     perl -MFcntl=:flock -e '
       open(my $log, "+<", $ARGV[0]) or exit 2;
