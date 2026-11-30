@@ -694,9 +694,9 @@ __lmline_record_suggestion() {
   # to this waiter's record size. Report either expired budget as a failure.
   local attempt_limit=160 live_wait_limit=1200
   for ((attempt = 0; attempt < attempt_limit; attempt++)); do
-    if command mkdir "$lock_dir" 2>/dev/null; then
-      # A restrictive umask must not make the new lock unwritable.
-      command chmod 700 "$lock_dir" 2>/dev/null || true
+    # Create the private lock with its final owner-only mode before it becomes
+    # visible; the scoped umask also defeats a restrictive caller umask.
+    if (umask 000; command mkdir -m 700 "$lock_dir" 2>/dev/null); then
       # Publish the private claim before the pid, so an empty pid can never
       # make a live owner look stale to a contender.
       if { printf '%s\n' "$$" >"$lock_dir/claim.$$"; } 2>/dev/null; then
@@ -710,8 +710,9 @@ __lmline_record_suggestion() {
     owner=$(command cat "$lock_dir/pid" 2>/dev/null) || owner=
     case $owner in
       ''|*[!0-9]*|0*)
-        # A fresh lock has no pid yet; give the owner a short grace to write it.
-        if ((attempt < 20)); then
+        # mkdir is visible before the creator can publish its claim. Allow
+        # bounded setup time before treating an empty lock as stale.
+        if ((attempt < 80)); then
           sleep 0.025 2>/dev/null || true
           continue
         fi

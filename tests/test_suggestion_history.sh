@@ -5,10 +5,6 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-suggestion-history.XXXXXX")
 cleanup() {
-  # The pid-open fixture sets umask 0777, leaving mode-000 lock directories
-  # that macOS cannot unlink. Restore access from the top down so cleanup can
-  # descend into them, rather than discovering them after traversal has failed.
-  chmod -R u+rwx "$tmp" 2>/dev/null || :
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -440,6 +436,10 @@ cat >"$tmp/delayed-bin/mkdir" <<'DELAYED_MKDIR'
 case $* in
   */.suggestions.lock)
     : >"$LMLINE_HISTORY_DIR/created" || exit 1
+    if [[ -n ${LMLINE_TEST_MKDIR_DELAY:-} ]]; then
+      sleep "$LMLINE_TEST_MKDIR_DELAY"
+      exit $?
+    fi
     for ((i = 0; i < 400; i++)); do
       [[ -e "$LMLINE_HISTORY_DIR/release" ]] && exit 0
       sleep 0.025
@@ -523,16 +523,6 @@ else
 fi
 ORIGINAL_WRITER
 
-# A failing chmod and a restrictive umask make the lock pid output open fail.
-mkdir -p "$tmp/no-chmod-bin"
-cat >"$tmp/no-chmod-bin/chmod" <<'NO_CHMOD'
-#!/bin/sh
-case " $* " in
-  *"$FAKE_CHMOD_LOCK"*) exit 1 ;;
-esac
-exec "$LMLINE_TEST_CHMOD" "$@"
-NO_CHMOD
-chmod +x "$tmp/no-chmod-bin/chmod"
 # A transiently unreadable pid must not look like a lost lock to the writer.
 mkdir -p "$tmp/empty-pid-bin"
 cat >"$tmp/empty-pid-bin/cat" <<'EMPTY_PID_CAT'
@@ -555,15 +545,6 @@ printf '%s\n' "$owner" >"$1/claim.$owner"
 wait "$owner"
 EXPIRING_OWNER
 chmod +x "$tmp/expiring-owner"
-cat >"$tmp/pid-open-writer" <<'PID_OPEN_WRITER'
-source "$1/lmline/init.$2"
-umask 0777
-if [[ $2 == bash ]]; then
-  __lmline_record_suggestion generate pid-open pid-open
-else
-  __lmline_zsh_record_suggestion generate pid-open pid-open
-fi
-PID_OPEN_WRITER
 
 private_mode() {
   stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
@@ -1173,26 +1154,6 @@ EOF
     fail "$shell left a lock under a restrictive umask"
   ok "$shell records under a restrictive umask"
 
-  # A failed pid output open must stay quiet and must not append a record.
-  closed_dir="$tmp/pid-open-$shell"
-  mkdir -m 700 "$closed_dir"
-  : >"$closed_dir/suggestions.log"
-  /bin/chmod 600 "$closed_dir/suggestions.log"
-  FAKE_CHMOD_LOCK="$closed_dir/.suggestions.lock" LMLINE_TEST_CHMOD=$(type -P chmod) \
-    LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/no-chmod-bin:$PATH" \
-    LMLINE_CONFIG_DIR="$tmp/config-pid-open-$shell" LMLINE_HISTORY_DIR="$closed_dir" LMLINE_BIND_KEYS=0 \
-    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/pid-open-writer" "$repo_dir" "$shell" \
-    >"$tmp/pid-open-$shell.out" 2>"$tmp/pid-open-$shell.err" || fail "$shell pid-open writer failed"
-  if grep -q 'suggestions\.lock\|/pid\|permission denied' "$tmp/pid-open-$shell.err" 2>/dev/null; then
-    cat "$tmp/pid-open-$shell.err" >&2
-    fail "$shell printed a failed pid output-open diagnostic"
-  fi
-  [[ ! -e "$closed_dir/.suggestions.lock/pid" ]] ||
-    fail "$shell published a pid after a failed output open"
-  ! grep -q '^candidate=' "$closed_dir/suggestions.log" 2>/dev/null ||
-    fail "$shell appended after a failed pid output open"
-  ok "$shell keeps failed pid output opens quiet"
-
   # An empty pid read after acquiring the lock must not discard the record.
   claim_dir=$tmp/claim-$shell
   mkdir -m 700 "$claim_dir"
@@ -1232,6 +1193,41 @@ EOF
   [[ ! -e "$delay_dir/.suggestions.lock" ]] ||
     fail "$shell left a lock after the delayed-creator race"
   ok "$shell keeps a stalled creator from appending after displacement"
+
+  # If mkdir has succeeded but its caller is delayed before publishing the
+  # claim, a contender must allow that owner to finish setup instead of
+  # reclaiming the same pathname and silently dropping the first record.
+  claim_race_dir="$tmp/claim-race-$shell"
+  mkdir -m 700 "$claim_race_dir"
+  LMLINE_TEST_MKDIR_DELAY=0.75 LMLINE_TEST_MKDIR=$(type -P mkdir) \
+    PATH="$tmp/delayed-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-claim-race-$shell" \
+    LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
+    "$tmp/delayed-writer" "$repo_dir" "$shell" \
+    >"$tmp/claim-race-owner-$shell.out" 2>"$tmp/claim-race-owner-$shell.err" &
+  claim_race_owner=$!
+  for ((i = 0; i < 200; i++)); do
+    [[ -e "$claim_race_dir/created" ]] && break
+    sleep 0.025
+  done
+  [[ -e "$claim_race_dir/created" ]] || fail "$shell delayed claimant never created the lock"
+  LMLINE_CONFIG_DIR="$tmp/config-claim-race-successor-$shell" \
+    LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
+    "$tmp/quick-writer" "$repo_dir" "$shell" \
+    >"$tmp/claim-race-successor-$shell.out" 2>"$tmp/claim-race-successor-$shell.err" ||
+    fail "$shell contender failed while the lock creator was delayed"
+  wait "$claim_race_owner" || fail "$shell delayed lock creator failed"
+  grep -q '^candidate=candidate-delayed$' "$claim_race_dir/suggestions.log" ||
+    fail "$shell dropped the delayed creator's record"
+  grep -q '^candidate=candidate-successor$' "$claim_race_dir/suggestions.log" ||
+    fail "$shell dropped the successor's record"
+  claim_race_lines=$(wc -l <"$claim_race_dir/suggestions.log")
+  ((claim_race_lines == 12)) || fail "$shell delayed lock race did not leave two complete records"
+  [[ ! -e "$claim_race_dir/.suggestions.lock" ]] ||
+    fail "$shell delayed lock race left the lock behind"
+  ok "$shell preserves both records when lock claim publication is delayed"
 
   live_dir="$tmp/live-lock-$shell"
   mkdir -m 700 "$live_dir"
