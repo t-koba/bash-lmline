@@ -3998,6 +3998,13 @@ for case_index in "${!quoted_arg_fixtures[@]}"; do
     "${quoted_arg_secrets[$case_index]}" "${quoted_arg_tails[$case_index]}"
 done
 
+expect_exact 'user-agent is not a user flag' \
+  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2' \
+  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2'
+expect_exact 'user flag without a credential is untouched' \
+  'echo -u "no-colon"$(printf KEEP5) https://x; echo KEEP5' \
+  'echo -u "no-colon"$(printf KEEP5) https://x; echo KEEP5'
+
 # An escaped space is credential data in an unquoted Authorization value, not
 # the end of the value: the scheme spelling, separator and shell tail survive.
 escaped_space_auth_fixtures=(
