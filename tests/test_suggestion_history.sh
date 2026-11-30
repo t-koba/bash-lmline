@@ -9,6 +9,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
+cat >"$tmp/lock-holder.pl" <<'LOCK_HOLDER'
+use Fcntl qw(:flock);
+
+umask 0077;
+open(my $log, "+<", $ARGV[0]) or exit 2;
+flock($log, LOCK_EX | LOCK_NB) or exit 2;
+open(my $pid, ">", $ARGV[2]) or exit 2;
+print {$pid} "$$\n" or exit 2;
+close($pid) or exit 2;
+open(my $ready, ">", $ARGV[1]) or exit 2;
+close($ready) or exit 2;
+# Exit promptly if the test parent is killed; bound lifetime if it stays stuck.
+my $parent = getppid();
+for (1 .. 1200) {
+  last if getppid() != $parent;
+  select undef, undef, undef, 0.25;
+}
+LOCK_HOLDER
+
 # A complete record has six fields in a fixed order; only those fields are
 # eligible for the history readers.
 append_history_record() {
@@ -1010,14 +1029,7 @@ check_timeout_and_holder_death() (
   trap 'if [[ -n $holder ]]; then kill -KILL "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; fi' EXIT
   mkdir -m 700 "$dir"
   (umask 077; : >"$dir/suggestions.log")
-  perl -MFcntl=:flock -e '
-    open(my $log, "+<", $ARGV[0]) or exit 2;
-    flock($log, LOCK_EX | LOCK_NB) or exit 2;
-    open(my $ready, ">", $ARGV[1]) or exit 2;
-    close($ready) or exit 2;
-    # The test kills this holder; keep it alive through slow CI setup.
-    sleep 3600 while 1;
-  ' -- "$dir/suggestions.log" "$dir/ready" &
+  perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" &
   holder=$!
   await_file "$dir/ready" || fail "$shell timeout fixture could not lock the log"
   (exec_history_writer "$shell" "$dir" "$branch" TIMEOUTSECRET "$dir/widget.out") ||
@@ -1035,6 +1047,41 @@ check_timeout_and_holder_death() (
     fail "$shell lost the record after the kernel lock holder died"
   ok "$shell can append after the kernel lock holder dies"
 )
+
+check_holder_parent_death() (
+  local dir=$tmp/holder-parent-death parent='' holder='' probe=0 released=0 attempt
+  trap 'if [[ -n $holder ]]; then kill -KILL "$holder" 2>/dev/null || true; fi
+        if [[ -n $parent ]]; then kill -KILL "$parent" 2>/dev/null || true; wait "$parent" 2>/dev/null || true; fi' EXIT
+  mkdir -m 700 "$dir"
+  (umask 077; : >"$dir/suggestions.log")
+  (
+    perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" &
+    wait
+  ) &
+  parent=$!
+  await_file "$dir/ready" || fail "parent-death fixture could not lock the log"
+  holder=$(<"$dir/holder.pid")
+  kill -KILL "$parent" || fail "could not terminate the lock holder parent"
+  wait "$parent" 2>/dev/null || true
+  parent=''
+  for ((attempt = 0; attempt < 80; ++attempt)); do
+    perl -MFcntl=:flock -e '
+      open(my $log, "+<", $ARGV[0]) or exit 2;
+      exit 0 if flock($log, LOCK_EX | LOCK_NB);
+      exit(($!{EWOULDBLOCK} || $!{EAGAIN}) ? 1 : 2);
+    ' -- "$dir/suggestions.log" && {
+      released=1
+      holder=''
+      break
+    }
+    probe=$?
+    ((probe == 1)) || fail "lock probe failed after killing the holder parent"
+    sleep 0.025
+  done
+  ((released)) || fail "orphaned lock holder retained the log after parent death"
+  ok "history lock holder exits when its parent dies"
+)
+check_holder_parent_death
 
 for shell in bash zsh; do
   command -v "$shell" >/dev/null || continue
