@@ -566,7 +566,7 @@ for shell in bash zsh; do
   canary="$tmp/private-canary-$shell"
   printf 'canary-only\n' >"$canary"
   ln -s "$canary" "$history_dir/suggestions.log"
-  private_record "$shell" "$history_dir" 1 2
+  private_record "$shell" "$history_dir" 1 0
   [[ -L "$history_dir/suggestions.log" ]] || fail "$shell replaced a suggestion log symlink"
   [[ $(readlink "$history_dir/suggestions.log") == "$canary" ]] ||
     fail "$shell changed a suggestion log symlink target"
@@ -578,7 +578,7 @@ for shell in bash zsh; do
   target="$tmp/private-history-target-$shell"
   mkdir -m 700 "$target"
   ln -s "$target" "$history_dir"
-  private_record "$shell" "$history_dir" 1 2
+  private_record "$shell" "$history_dir" 1 0
   [[ -L "$history_dir" ]] || fail "$shell replaced a history directory symlink"
   [[ $(readlink "$history_dir") == "$target" ]] || fail "$shell changed a history directory symlink target"
   [[ ! -e "$target/suggestions.log" ]] || fail "$shell wrote a record into a symlinked history directory"
@@ -589,7 +589,7 @@ for shell in bash zsh; do
   # normalized path must be refused exactly like the plain one.
   target_mode=$(private_mode "$target") || fail "cannot read symlink target mode"
   for slashes in / ///; do
-    private_record "$shell" "$history_dir$slashes" 1 2
+    private_record "$shell" "$history_dir$slashes" 1 0
     [[ -L "$history_dir" ]] || fail "$shell replaced a history directory symlink with trailing slashes"
     [[ $(readlink "$history_dir") == "$target" ]] || fail "$shell changed a history directory symlink target with trailing slashes"
     [[ ! -e "$target/suggestions.log" ]] || fail "$shell wrote a record into a symlinked history directory with trailing slashes"
@@ -602,7 +602,7 @@ for shell in bash zsh; do
   # every such spelling must be refused without touching the target.
   target_mode=$(private_mode "$target") || fail "cannot read symlink target mode"
   for dot_form in "$history_dir/." "$history_dir/./" "$history_dir/../${target##*/}"; do
-    private_record "$shell" "$dot_form" 1 2
+    private_record "$shell" "$dot_form" 1 0
     [[ -L "$history_dir" ]] || fail "$shell replaced a history directory symlink with a dot component"
     [[ $(readlink "$history_dir") == "$target" ]] || fail "$shell changed a history directory symlink target with a dot component"
     [[ ! -e "$target/suggestions.log" ]] || fail "$shell wrote a record into a symlinked history directory with a dot component"
@@ -622,7 +622,7 @@ for shell in bash zsh; do
     continue
   fi
   history_dir="$parent/no-write/history"
-  private_record "$shell" "$history_dir" 1 2
+  private_record "$shell" "$history_dir" 1 0
   [[ ! -e "$history_dir/suggestions.log" ]] || fail "$shell recorded into an unwritable parent"
   ok "$shell writes no record when the history directory cannot be established"
 done

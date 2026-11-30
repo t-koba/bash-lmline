@@ -1175,8 +1175,9 @@ cwd=${(q)PWD}
 mode=${(q)mode}
 original=${(q)original}
 candidate=${(q)candidate}"
-  __lmline_zsh_history_dir_ready || return 2
-  __lmline_zsh_history_log_ready || return 2
+  # Invalid or unprivate history paths remain a best-effort skip.
+  __lmline_zsh_history_dir_ready || return 0
+  __lmline_zsh_history_log_ready || return 0
   bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
   # Lock and append through the same open file description. Keep its fd
   # across exec so an append child still holds the lock if its parents die.

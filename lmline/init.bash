@@ -684,8 +684,9 @@ __lmline_record_suggestion() {
   __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid
   builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q' \
     "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate"
-  __lmline_history_dir_ready || return 2
-  __lmline_history_log_ready || return 2
+  # Invalid or unprivate history paths remain a best-effort skip.
+  __lmline_history_dir_ready || return 0
+  __lmline_history_log_ready || return 0
   bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
   # Lock and append through the same open file description. Keep its fd
   # across exec so an append child still holds the lock if its parents die.
