@@ -2396,21 +2396,6 @@ if (
 fi
 ok 'absence checker rejects grep errors'
 
-if (
-  calls=0
-  grep() {
-    calls=$((calls + 1))
-    if (( calls == 2 )); then return 2; fi
-    command grep "$@"
-  }
-  expect_idempotent_shell 'forced idempotent grep error' \
-    'Authorization: Bearer SYNTHCTL2; echo KEEPCtl2' 'SYNTHCTL2' 'KEEPCtl2' 2>/dev/null
-); then
-  fail 'idempotent absence checker accepted a grep error'
-fi
-ok 'idempotent absence checker rejects grep errors'
-
-
 # A masked glued -u value must survive a second pass: a grouping operator
 # after it is shell syntax, not part of the password.
 expect_idempotent_shell() {
@@ -2436,6 +2421,25 @@ expect_idempotent_shell() {
   bash -n <<<"$once" || fail "$label: first output is not valid shell: $once"
   bash -n <<<"$twice" || fail "$label: second output is not valid shell: $twice"
 }
+
+# A forced operational grep error must be rejected on both passes without
+# printing clipboard content. Run this only after the checker exists, so a
+# missing function cannot turn the control into a silent pass.
+declare -F expect_idempotent_shell >/dev/null ||
+  fail 'idempotent absence checker is not defined'
+if (
+  calls=0
+  grep() {
+    calls=$((calls + 1))
+    if (( calls == 2 )); then return 2; fi
+    command grep "$@"
+  }
+  expect_idempotent_shell 'forced idempotent grep error' \
+    'Authorization: Bearer SYNTHCTL2; echo KEEPCtl2' 'SYNTHCTL2' 'KEEPCtl2' 2>/dev/null
+); then
+  fail 'idempotent absence checker accepted a grep error'
+fi
+ok 'idempotent absence checker rejects grep errors'
 
 # A credential key wrapped in shell quotes keeps its closing quote and its
 # command tail; a known scheme inside the quoted value is masked with it.
