@@ -2754,6 +2754,33 @@ for adjacent_case in "$adjacent_docker_glued" "$adjacent_docker_bare" "$adjacent
   adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed: $adjacent_out"
   [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed $adjacent_out to $adjacent_twice"
 done
+# A mixed adjacent Authorization word can hold an escaped quote in its later
+# double-quoted piece. The whole value masks while the next header and URL stay
+# verbatim; secrets are assembled so no contiguous literal enters the tree.
+mixed_auth_head='AUTH'
+mixed_auth_tail='BC'
+mixed_auth_value="${mixed_auth_head}${mixed_auth_tail}"
+mixed_auth_plain='plain'
+mixed_auth_escaped='last'
+mixed_auth_tail_part='part'
+mixed_auth_double="curl -H \"Authorization: ${mixed_auth_value}\"'${mixed_auth_plain}'\"${mixed_auth_escaped}\\\"${mixed_auth_tail_part}\" -H \"X: keep\" https://example.test"
+mixed_auth_single="curl -H 'Authorization: ${mixed_auth_value}''${mixed_auth_plain}'\"${mixed_auth_escaped}\\\"${mixed_auth_tail_part}\" -H \"X: keep\" https://example.test"
+mixed_auth_spaced="curl -H \"Authorization: ${mixed_auth_value}\"\"pa\\\"inside space\"\"pb tailFixture\" -H \"X: keep\" https://example.test"
+expect_exact 'mixed Authorization quotes keep the following header' \
+  "$mixed_auth_double" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+expect_exact 'single-quoted mixed Authorization quotes keep the following header' \
+  "$mixed_auth_single" \
+  "curl -H 'Authorization: ***REDACTED***' -H \"X: keep\" https://example.test"
+expect_exact 'spaced mixed Authorization tail keeps the following header' \
+  "$mixed_auth_spaced" \
+  'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
+for mixed_auth_case in "$mixed_auth_double" "$mixed_auth_single" "$mixed_auth_spaced"; do
+  mixed_auth_out=$(redact_clip_line "$mixed_auth_case") || fail "mixed authorization redaction failed: $mixed_auth_case"
+  printf '%s\n' "$mixed_auth_out" | bash -n || fail "mixed authorization output is not valid shell: $mixed_auth_out"
+  mixed_auth_twice=$(redact_clip_line "$mixed_auth_out") || fail "mixed authorization second pass failed: $mixed_auth_out"
+  [[ "$mixed_auth_twice" == "$mixed_auth_out" ]] || fail "mixed authorization second pass changed $mixed_auth_out to $mixed_auth_twice"
+done
 # Direct credential flags with adjacent quoted segments mask together. Each
 # secret is assembled from parts so no contiguous literal enters the tree;
 # the tail stays scannable and the redacted line stays valid shell.
