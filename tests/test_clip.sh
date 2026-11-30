@@ -3879,6 +3879,46 @@ for case_index in "${!token_fixtures[@]}"; do
   expect_exact "custom token $case_index" "${token_fixtures[$case_index]}" "${token_expected[$case_index]}"
 done
 
+# An escaped space is credential data in an unquoted Authorization value, not
+# the end of the value: the scheme spelling, separator and shell tail survive.
+escaped_space_auth_fixtures=(
+  'Authorization: Bearer CRED1\ SPACE; echo KEEP1'
+  'Authorization: Bearer=CRED2a\ CRED2b; echo KEEP2'
+  'Authorization: Bearer:CRED3a\ CRED3b; echo KEEP3'
+  'Authorization: my_scheme=CRED4a\ CRED4b; echo KEEP4'
+  'Authorization: my_scheme:CRED5a\ CRED5b; echo KEEP5'
+  'Authorization: my_scheme CRED6a\ CRED6b; echo KEEP6'
+  'Authorization: Bearer CRED7a\ CRED7b|Authorization: 2scheme:CRED7c\ CRED7d; echo KEEP7'
+  'Authorization: Bearer "CRED8a\ CRED8b"; echo KEEP8'
+)
+escaped_space_auth_expected=(
+  'Authorization: Bearer ***REDACTED***; echo KEEP1'
+  'Authorization: Bearer=***REDACTED***; echo KEEP2'
+  'Authorization: Bearer:***REDACTED***; echo KEEP3'
+  'Authorization: my_scheme=***REDACTED***; echo KEEP4'
+  'Authorization: my_scheme:***REDACTED***; echo KEEP5'
+  'Authorization: ***REDACTED***; echo KEEP6'
+  'Authorization: Bearer ***REDACTED***|Authorization: 2scheme:***REDACTED***; echo KEEP7'
+  'Authorization: Bearer "***REDACTED***"; echo KEEP8'
+)
+escaped_space_auth_secrets=(
+  'CRED1\ SPACE' 'CRED2a\ CRED2b' 'CRED3a\ CRED3b'
+  'CRED4a\ CRED4b' 'CRED5a\ CRED5b' 'CRED6a\ CRED6b' 'CRED7d' 'CRED8a\ CRED8b'
+)
+escaped_space_auth_tails=(
+  'echo KEEP1' 'echo KEEP2' 'echo KEEP3' 'echo KEEP4' 'echo KEEP5'
+  'echo KEEP6' 'echo KEEP7' 'echo KEEP8'
+)
+for case_index in "${!escaped_space_auth_fixtures[@]}"; do
+  fixture=${escaped_space_auth_fixtures[$case_index]}
+  expected=${escaped_space_auth_expected[$case_index]}
+  printf '%s\n' "$fixture" | bash -n || fail "escaped-space auth $case_index fixture is not valid shell: $fixture"
+  printf '%s\n' "$expected" | bash -n || fail "escaped-space auth $case_index expected is not valid shell: $expected"
+  expect_exact "escaped-space auth $case_index" "$fixture" "$expected"
+  expect_idempotent_shell "escaped-space auth $case_index" "$fixture" \
+    "${escaped_space_auth_secrets[$case_index]}" "${escaped_space_auth_tails[$case_index]}"
+done
+
 # Generic quote-terminated values must not consume a following argument or header.
 over_fixtures=(
   'curl -H "Authorization: Foo: SYNTHA1" "PAYLOADA1"; echo TAILA1'

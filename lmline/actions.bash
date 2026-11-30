@@ -356,6 +356,14 @@ __lmline_redact_clip_text() {
   auth_prefix_bare="(^|[^A-Za-z0-9_\"'])(Authorization[[:space:]]*:[[:space:]]*)"
   auth_header_start="(^|[[:space:]();,&|\"'<>])Authorization[[:space:]]*:"
   auth_scheme_any="(${auth_scheme_token}+)"
+  # A backslash-space is one shell word, not a value boundary. Only unquoted
+  # Authorization values containing one are handled here, leaving quoted
+  # headers, URL parameters and plain values to the existing rules.
+  # A canonical marker after a glued scheme separator stays in place so a
+  # second pass does not strip the scheme from an already masked value.
+  auth_plain_header_prefix="(^|[[:space:]();,&|<>])(Authorization[[:space:]]*:[[:space:]]*)"
+  auth_escaped_chunk="[^\\\\\"'[:space:];,&|<>(){}]+"
+  auth_escaped_value="(${auth_escaped_chunk}|\\\\ )*\\\\ (${auth_escaped_chunk}|\\\\ )*"
   auth_scheme="(${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_dq="(\"${auth_scheme_token}+[[:space:]]+)"
   auth_scheme_sq="('${auth_scheme_token}+[[:space:]]+)"
@@ -471,6 +479,9 @@ __lmline_redact_clip_text() {
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)[\"'](([^\"\\\\]|\\\\.)*)[\"']/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]*[:=]+[[:space:]]*|[[:space:]]+)'(([^'\\\\]|\\\\.)*)'/\\1\\2@@LMLINE_REDACTED@@/Ig" \
     -e "/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)[[:space:]]*${auth_marker}/!s/${auth_prefix_bare}${auth_scheme_bare}([[:space:]]+|[:=]+)/\\1\\2${auth_scheme_bare_canonical}:/Ig" \
+    -e "s/${auth_plain_header_prefix}(${auth_scheme_name})([[:space:]]+)${auth_escaped_value}/\\1\\2\\3\\5***REDACTED***/Ig" \
+    -e "s/${auth_plain_header_prefix}${auth_scheme_token}+[[:space:]]+${auth_escaped_value}/\\1Authorization: ***REDACTED***/Ig" \
+    -e "s/${auth_plain_header_prefix}(${auth_scheme_token}+)([:=]+)${auth_escaped_value}/\\1\\2\\3\\4***REDACTED***/Ig" \
     -e "s/${auth_header_start}[[:space:]:=]*[:=][[:space:]:=]*([^[:space:]\"';,|&<>]+)/\\1Authorization: ***REDACTED***/Ig" \
     -e "s/(^|[[:space:]])(-u=|--u=|--user=)([[:space:]]+|[^[:space:]\"':;,|&<>/]+[[:space:]]+)[^[:space:]\"':;,|&<>/]+:[^[:space:]\"';,&|<>/]+/\1\2***REDACTED***/Ig" \
     -e "s/([?])(Authorization)([[:space:]]*[:=]+[[:space:]]*)(realm)=/\1\2\3${realm_value_token}\4@@/Ig" \
@@ -571,7 +582,7 @@ __lmline_redact_clip_text() {
     -e "s/${auth_prefix}(${auth_scheme_token}+)([:=]+)([^\"'=[:space:];,&|][^\"'[:space:];,&|]*)([[:space:]]+)([\"'])/\\1==LMLINE_AUTH_VALUE==\\5\\6/Ig" \
     -e "/Authorization[[:space:]]*:[[:space:]]*(\*\*\*REDACTED\*\*\*|@@LMLINE_REDACTED@@)/!s/${auth_prefix}(\*[^[:space:]\"'=;,|&<>]+)([[:space:]]+)([\"'])/\\1==LMLINE_AUTH_VALUE==\\3\\4/Ig" \
     -e "/Authorization[[:space:]]*:[[:space:]]*(\*\*\*REDACTED\*\*\*|@@LMLINE_REDACTED@@)/!s/${auth_prefix}([^\"'=[:space:];,&|][^\"'[:space:];,&|]*)([[:space:]]+)([\"'])/\\1@@LMLINE_REDACTED@@\\3\\4/Ig" \
-    -e "s/${auth_prefix}([^\"'=[:space:];,&|<>][^\"'[:space:];,&|<>]*)([[:space:]]*([>][>]|[<][<]|[|][|]|&&|[,;|&<>]))/\\1;@LMLINE_SEP@\\3/Ig" \
+    -e "/Authorization[[:space:]]*:[[:space:]]*${auth_scheme_token}+[[:space:]]*[:=]+[[:space:]]*${auth_marker}/!s/${auth_prefix}([^\"'=[:space:];,&|<>][^\"'[:space:];,&|<>]*)([[:space:]]*([>][>]|[<][<]|[|][|]|&&|[,;|&<>]))/\\1;@LMLINE_SEP@\\3/Ig" \
     -e "s/${auth_prefix}==LMLINE_AUTH_SCHEME==${auth_scheme}([^\"'=[:space:];,&|<>][^\"'[:space:];,&|<>]*)([[:space:]]*)([>][>]|[<][<]|[|][|]|&&|[,;|&<>])/\1==LMLINE_AUTH_SCHEME==\2;@LMLINE_SEP@\4\5/Ig" \
     -e "s/${auth_prefix}([^\"'=[:space:];,&|<>][^\"'[:space:];,&|<>]*)([[:space:]]+[0-9]+[[:space:]]*([>][>]|[<][<]|[<>]))/\\1;@LMLINE_SEP@\\3/Ig" \
     -e "s/${auth_prefix}==LMLINE_AUTH_SCHEME==${auth_scheme}([^\"'=[:space:];,&|<>][^\"'[:space:];,&|<>]*)([[:space:]]+[0-9]+[[:space:]]*)([>][>]|[<][<]|[<>])/\1==LMLINE_AUTH_SCHEME==\2;@LMLINE_SEP@\4\5/Ig" \
