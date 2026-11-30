@@ -95,6 +95,16 @@ Interactive integration:
 bash 4.2+ with Readline bind -x, or zsh with ZLE
 ```
 
+Suggestion history recording:
+
+```text
+Perl 5 with core Fcntl support for flock and O_NOFOLLOW
+```
+
+If Perl or the required lock support is unavailable, lmline still inserts the
+selected command but cannot save its history record. Set
+`LMLINE_RECORD_SUGGESTIONS=0` to disable recording explicitly.
+
 Bundled engine:
 
 ```text
