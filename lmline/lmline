@@ -1764,13 +1764,12 @@ case "$cmd" in
     if __lmline_path_has_traversal_after_component "$log_dir" || [[ -L "$log_dir" ]]; then
       suggestions=
     fi
-    # The writer terminates every field with a newline; an unterminated last
-    # field is still a fragment even when all six markers are present.
-    drop_last=0
-    if [[ -n $suggestions && -f $suggestions && ! -L $suggestions && -s $suggestions ]]; then
-      last_byte=$(command tail -c 1 "$suggestions" | command od -An -tu1)
-      [[ ${last_byte//[[:space:]]/} == 10 ]] || drop_last=1
-    fi
+    # Termination is decided from the same bytes handed to the validator:
+    # each reader appends a sentinel after its own tail/cat output, and the
+    # validator accepts its last field only when an empty line precedes that
+    # sentinel. A concurrent append between two reads can no longer authorize
+    # a fragment that arrived after the first read.
+    history_sentinel=__LMLINE_RECORD_STREAM_END__
     # Both readers use the same six-field record validator: shift a six-line
     # window and accept it only when every field marker is in its place.
     # Fragments at either end of the log are ignored. show keeps the seven
@@ -1800,13 +1799,16 @@ case "$cmd" in
           total++
         }
       }
+      $0 == sentinel { terminated = blank; next }
+      $0 == "" { blank = 1; next }
       {
+        blank = 0
         if (have && shift(pending)) use()
         pending = $0
         have = 1
       }
       END {
-        if (have && !drop_last && shift(pending)) use()
+        if (have && terminated && shift(pending)) use()
         if (reader_mode == "show") {
           first = total > 7 ? total - 7 : 0
           for (n = first; n < total; n++) {
@@ -1842,8 +1844,8 @@ case "$cmd" in
           # start of the log, so a large log costs no full-file scan.
           suffix_bytes=8192
           while :; do
-            shown=$(command tail -c "$suffix_bytes" "$suggestions" |
-              awk -v reader_mode=show -v drop_last="$drop_last" "$history_record_awk")
+            shown=$({ command tail -c "$suffix_bytes" "$suggestions"; printf '\n%s\n' "$history_sentinel"; } |
+              awk -v reader_mode=show -v sentinel="$history_sentinel" "$history_record_awk")
             complete=$(printf '%s\n' "$shown" | command grep -c '^id=') || :
             read_bytes=$(command tail -c "$suffix_bytes" "$suggestions" | command wc -c)
             if [[ $complete -ge 7 || $read_bytes -lt $suffix_bytes ]]; then
@@ -1857,7 +1859,8 @@ case "$cmd" in
       tendencies)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history tendencies; exit 0; }
         if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          awk -v reader_mode=tendencies -v drop_last="$drop_last" "$history_record_awk" <"$suggestions"
+          { command cat -- "$suggestions"; printf '\n%s\n' "$history_sentinel"; } |
+            awk -v reader_mode=tendencies -v sentinel="$history_sentinel" "$history_record_awk"
         fi
         ;;
       *) usage; exit 2 ;;

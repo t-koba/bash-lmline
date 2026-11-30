@@ -748,6 +748,88 @@ if grep -Fxq 'timestamp=2026-01-11T00:00:00Z' <<<"$show_records"; then
 fi
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 
+# An append that lands after a reader's first byte read must not be authorized
+# by the earlier terminating LF: both readers must judge termination from the
+# same bytes they parse. The shim wraps the real tail/cat and appends once.
+reader_race=$tmp/history-reader-race
+mkdir -p -m 700 "$reader_race/log" "$reader_race/bin"
+complete_record='id=id-0001
+timestamp=2026-01-01T00:00:00Z
+cwd=/work
+mode=generate
+original=original-0001
+candidate=candidate-0001
+'
+fragment='id=id-0002
+mode=fix
+'
+make_reader_shim() {
+  local tool=$1 real_tool=$2 payload=$3 script=$4
+  cat >"$script" <<EOF
+#!/bin/sh
+"$real_tool" "\$@"
+for arg in "\$@"; do
+  case \$arg in
+    */suggestions.log)
+      marker=\${arg%/*}/race-appended
+      if [ ! -e "\$marker" ]; then
+        : >"\$marker"
+        printf '%s' '$payload' >>"\$arg"
+      fi
+      ;;
+  esac
+done
+EOF
+  chmod +x "$script"
+}
+for tool in tail cat; do
+  make_reader_shim "$tool" "$(command -v "$tool")" "$fragment" "$reader_race/bin/$tool"
+done
+printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
+race_show=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history show) \
+  || fail "history show failed during an ordered append"
+[[ $(grep -c '^id=' <<<"$race_show") == 1 ]] ||
+  fail "history show accepted a fragment appended after its first read"
+grep -Fxq 'id=id-0001' <<<"$race_show" ||
+  fail "history show lost the complete record during an ordered append"
+rm -f "$reader_race/log/race-appended"
+printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
+race_tendencies=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history tendencies) \
+  || fail "history tendencies failed during an ordered append"
+[[ ${race_tendencies%%$'\n'*} == total=1 ]] ||
+  fail "history tendencies counted a fragment appended after its first read"
+ok "history readers reject a fragment appended during the read"
+
+# The same ordering with complete appended records must include both records.
+rm -f "$reader_race/log/race-appended"
+printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
+full_append='id=id-0002
+timestamp=2026-01-02T00:00:00Z
+cwd=/work
+mode=fix
+original=original-0002
+candidate=candidate-0002
+'
+for tool in tail cat; do
+  make_reader_shim "$tool" "$(command -v "$tool")" "$fragment" "$reader_race/bin/$tool"
+done
+printf '%s%s' "$complete_record" "$full_append" >"$reader_race/log/suggestions.log"
+control_show=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history show) \
+  || fail "history show failed with a complete ordered append"
+[[ $(grep -c '^id=' <<<"$control_show") == 2 ]] ||
+  fail "history show rejected a complete record appended during the read"
+rm -f "$reader_race/log/race-appended"
+printf '%s%s' "$complete_record" "$full_append" >"$reader_race/log/suggestions.log"
+control_tendencies=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
+  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history tendencies) \
+  || fail "history tendencies failed with a complete ordered append"
+[[ ${control_tendencies%%$'\n'*} == total=2 ]] ||
+  fail "history tendencies rejected a complete record appended during the read"
+ok "history readers accept a complete record appended during the read"
+
 # A log larger than the initial suffix must widen the scan until it holds the
 # seven newest whole records, without exposing the older ones.
 large_show_dir="$tmp/history-show-large"
