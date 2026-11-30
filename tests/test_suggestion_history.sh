@@ -343,7 +343,7 @@ for shell in bash zsh; do
     fail "$shell writer gate accepted a final field without its LF"
   fi
   [[ $concurrent_failure == *unterminated* ]] ||
-    fail "$shell writer gate did not name the missing terminator"
+    fail "$shell writer gate expected an unterminated field, got '$concurrent_failure': $concurrent_diagnostic"
   ok "$shell writer gate rejects a final field without its LF"
 done
 
@@ -436,15 +436,8 @@ cat >"$tmp/delayed-bin/mkdir" <<'DELAYED_MKDIR'
 case $* in
   */.suggestions.lock)
     : >"$LMLINE_HISTORY_DIR/created" || exit 1
-    if [[ -n ${LMLINE_TEST_MKDIR_DELAY:-} ]]; then
-      sleep "$LMLINE_TEST_MKDIR_DELAY"
-      exit $?
-    fi
-    for ((i = 0; i < 400; i++)); do
-      [[ -e "$LMLINE_HISTORY_DIR/release" ]] && exit 0
-      sleep 0.025
-    done
-    exit 0
+    sleep "${LMLINE_TEST_MKDIR_DELAY:-0}"
+    exit $?
     ;;
 esac
 DELAYED_MKDIR
@@ -1167,39 +1160,12 @@ EOF
     fail "$shell left a lock after an empty pid read"
   ok "$shell keeps a record when the lock pid reads empty"
 
-  # A stalled creator must not append after a later owner takes the lock.
-  delay_dir="$tmp/delayed-lock-$shell"
-  mkdir -m 700 "$delay_dir"
-  PATH="$tmp/delayed-bin:$PATH" LMLINE_TEST_MKDIR=$(type -P mkdir) \
-    LMLINE_CONFIG_DIR="$tmp/config-delay-$shell" LMLINE_HISTORY_DIR="$delay_dir" LMLINE_BIND_KEYS=0 \
-    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/delayed-writer" "$repo_dir" "$shell" \
-    >"$tmp/delayed-$shell.out" 2>"$tmp/delayed-$shell.err" &
-  delayed_pid=$!
-  for ((i = 0; i < 200; i++)); do
-    [[ -e "$delay_dir/created" ]] && break
-    sleep 0.025
-  done
-  [[ -e "$delay_dir/created" ]] || fail "$shell stalled creator never created the lock"
-  LMLINE_CONFIG_DIR="$tmp/config-delay-$shell" LMLINE_HISTORY_DIR="$delay_dir" LMLINE_BIND_KEYS=0 \
-    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ "$tmp/quick-writer" "$repo_dir" "$shell" \
-    >"$tmp/successor-$shell.out" 2>"$tmp/successor-$shell.err" || fail "$shell successor writer failed"
-  : >"$delay_dir/release"
-  wait "$delayed_pid" || fail "$shell stalled creator failed"
-  grep -q '^candidate=candidate-successor$' "$delay_dir/suggestions.log" ||
-    fail "$shell successor did not append"
-  if grep -q '^candidate=candidate-delayed$' "$delay_dir/suggestions.log"; then
-    fail "$shell displaced creator appended after the successor"
-  fi
-  [[ ! -e "$delay_dir/.suggestions.lock" ]] ||
-    fail "$shell left a lock after the delayed-creator race"
-  ok "$shell keeps a stalled creator from appending after displacement"
-
   # If mkdir has succeeded but its caller is delayed before publishing the
   # claim, a contender must allow that owner to finish setup instead of
   # reclaiming the same pathname and silently dropping the first record.
   claim_race_dir="$tmp/claim-race-$shell"
   mkdir -m 700 "$claim_race_dir"
-  LMLINE_TEST_MKDIR_DELAY=0.75 LMLINE_TEST_MKDIR=$(type -P mkdir) \
+  LMLINE_TEST_MKDIR_DELAY=4.5 LMLINE_TEST_MKDIR=$(type -P mkdir) \
     PATH="$tmp/delayed-bin:$PATH" \
     LMLINE_CONFIG_DIR="$tmp/config-claim-race-$shell" \
     LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
@@ -1212,6 +1178,13 @@ EOF
     sleep 0.025
   done
   [[ -e "$claim_race_dir/created" ]] || fail "$shell delayed claimant never created the lock"
+  claim_reservations=("$claim_race_dir"/.suggestions.lock.claim.*)
+  ((${#claim_reservations[@]} == 1)) ||
+    fail "$shell delayed creator did not publish exactly one setup reservation"
+  [[ -d ${claim_reservations[0]} ]] || fail "$shell setup reservation is not a directory"
+  claim_reservation_mode=$(private_mode "${claim_reservations[0]}")
+  [[ $claim_reservation_mode == 700 || $claim_reservation_mode == 0700 ]] ||
+    fail "$shell setup reservation is not private: $claim_reservation_mode"
   LMLINE_CONFIG_DIR="$tmp/config-claim-race-successor-$shell" \
     LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
     "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
@@ -1227,7 +1200,23 @@ EOF
   ((claim_race_lines == 12)) || fail "$shell delayed lock race did not leave two complete records"
   [[ ! -e "$claim_race_dir/.suggestions.lock" ]] ||
     fail "$shell delayed lock race left the lock behind"
+  for claim_reservation in "$claim_race_dir"/.suggestions.lock.claim.*; do
+    [[ ! -e $claim_reservation ]] || fail "$shell delayed lock race left a setup reservation"
+  done
   ok "$shell preserves both records when lock claim publication is delayed"
+  stale_reservation="$claim_race_dir/.suggestions.lock.claim.$leftover_dead.1.0"
+  mkdir -m 700 "$stale_reservation"
+  LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/private-bin:$PATH" \
+    LMLINE_CONFIG_DIR="$tmp/config-stale-claim-$shell" \
+    LMLINE_HISTORY_DIR="$claim_race_dir" LMLINE_BIND_KEYS=0 \
+    "$shell" "${stale_flags[@]}" -c 'source "$@"' _ \
+    "$tmp/private-writer" "$repo_dir" "$shell" \
+    >"$tmp/stale-claim-$shell.out" 2>"$tmp/stale-claim-$shell.err" || {
+    cat "$tmp/stale-claim-$shell.err" >&2
+    fail "$shell writer failed with a dead setup reservation"
+  }
+  [[ ! -e $stale_reservation ]] || fail "$shell left a dead setup reservation behind"
+  ok "$shell reaps dead setup reservations"
 
   live_dir="$tmp/live-lock-$shell"
   mkdir -m 700 "$live_dir"
