@@ -3953,6 +3953,9 @@ quoted_arg_fixtures=(
   'curl -u"alice:S3cr3t"$(echo "a)bSECPAREN3") "https://x"; echo DONE20'
   'curl -u "alice:S3cr3t"$(echo $(echo $(echo SPACEDEEP))) "https://x"; echo DONE21'
   'curl -u=alice:S3cr3t$(echo $(echo $(echo EQUALDEEP))) "https://x"; echo DONE22'
+  'curl -u"alice:S3cr3t"$(printf LEAK)`echo; echo SECONDLEAK` https://x; echo DONE23'
+  'curl -u"alice:S3cr3t"$(printf LEAK)`echo|echo SECONDLEAK` https://x; echo DONE24'
+  'curl -u"alice:S3cr3t"${V:-$(echo { SECONDLEAK)} https://x; echo DONE25'
 )
 quoted_arg_expected=(
   'curl -u"alice:***REDACTED***" "https://api.example.invalid/v1/items"; echo DONE1'
@@ -3976,8 +3979,11 @@ quoted_arg_expected=(
   'curl -u"alice:***REDACTED***" "https://x"; echo DONE20'
   'curl -u "alice:***REDACTED***" "https://x"; echo DONE21'
   'curl -u=alice:***REDACTED*** "https://x"; echo DONE22'
+  'curl -u"alice:***REDACTED***" https://x; echo DONE23'
+  'curl -u"alice:***REDACTED***" https://x; echo DONE24'
+  'curl -u"alice:***REDACTED***" https://x; echo DONE25'
 )
-quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD GLUEDDQ GLUEDSQ ATTSUF4 SECRETIN TOKEN SECONDLEAK ESCAPE SECPAREN SECPAREN2 SECONDLEAK TOKEN2 SECONDLEAK2 SECRETVAL DEEPSECRET SECRETNEST SECPAREN3 SPACEDEEP EQUALDEEP)
+quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD GLUEDDQ GLUEDSQ ATTSUF4 SECRETIN TOKEN SECONDLEAK ESCAPE SECPAREN SECPAREN2 SECONDLEAK TOKEN2 SECONDLEAK2 SECRETVAL DEEPSECRET SECRETNEST SECPAREN3 SPACEDEEP EQUALDEEP LEAK SECONDLEAK SECONDLEAK)
 quoted_arg_tails=(
   'echo DONE1' 'echo DONE2' "'NEXTARG009'; echo TAIL009"
   '"https://x"; echo DONE3' "'https://x'; echo DONE4"
@@ -3987,6 +3993,7 @@ quoted_arg_tails=(
   'https://x; echo DONE15' 'https://x; echo DONE16' 'https://x; echo DONE17'
   '"https://x"; echo DONE18' '"https://x"; echo DONE18' '"https://x"; echo DONE19'
   '"https://x"; echo DONE20' '"https://x"; echo DONE21' '"https://x"; echo DONE22'
+  'https://x; echo DONE23' 'https://x; echo DONE24' 'https://x; echo DONE25'
 )
 for case_index in "${!quoted_arg_fixtures[@]}"; do
   fixture=${quoted_arg_fixtures[$case_index]}

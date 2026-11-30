@@ -567,7 +567,15 @@ LMELINE_CLIP_MARKER_AWK_EOF
   # balanced substitution run with a dedicated awk pass so no closer or later
   # glued secret survives outside the mask. Simpler forms stay on sed rules.
   clip_glued_awk=$(cat <<'LMELINE_CLIP_GLUED_AWK_EOF'
-function subst_end(s, p, open, closer,   i, c, q, depth) {
+function tick_end(s, p,   i, c) {
+  for (i = p + 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") { i++; continue }
+    if (c == "`") return i
+  }
+  return 0
+}
+function subst_end(s, p, open, closer,   i, c, n, e, q, depth) {
   depth = 1
   q = ""
   for (i = p + 1; i <= length(s); i++) {
@@ -579,6 +587,27 @@ function subst_end(s, p, open, closer,   i, c, q, depth) {
     }
     if (c == "\\") { i++; continue }
     if (c == "\"" || c == "'") { q = c; continue }
+    if (c == "`") {
+      e = tick_end(s, i)
+      if (!e) return 0
+      i = e
+      continue
+    }
+    if (c == "$" && i < length(s)) {
+      n = substr(s, i + 1, 1)
+      if (n == "(") {
+        e = subst_end(s, i + 1, "(", ")")
+        if (!e) return 0
+        i = e
+        continue
+      }
+      if (n == "{") {
+        e = subst_end(s, i + 1, "{", "}")
+        if (!e) return 0
+        i = e
+        continue
+      }
+    }
     if (c == open) depth++
     else if (c == closer) {
       depth--
@@ -591,17 +620,23 @@ function glued_end(s, p,   c, n, q, d, e) {
   while (p <= length(s)) {
     c = substr(s, p, 1)
     if (c == " " || c == "\t" || index(";,&|<>(){}", c)) break
+    if (c == "`") {
+      e = tick_end(s, p)
+      if (!e) return 0
+      p = e + 1
+      continue
+    }
     if (c == "$" && p < length(s)) {
       n = substr(s, p + 1, 1)
       if (n == "(") {
         e = subst_end(s, p + 1, "(", ")")
-        if (!e) return length(s) + 1
+        if (!e) return 0
         p = e + 1
         continue
       }
       if (n == "{") {
         e = subst_end(s, p + 1, "{", "}")
-        if (!e) return length(s) + 1
+        if (!e) return 0
         p = e + 1
         continue
       }
@@ -643,6 +678,7 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
     n = substr(s, k + 1, 2)
     if (n != "$(" && n != "${") return 0
     end = glued_end(s, k + 1)
+    if (!end) return 0
     mask_out = prefix q user ":@@LMLINE_REDACTED@@" q
     mask_end = end
     return 1
@@ -667,6 +703,7 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
   n = substr(s, k, 2)
   if (n != "$(" && n != "${") return 0
   end = glued_end(s, k)
+  if (!end) return 0
   mask_out = prefix user ":@@LMLINE_REDACTED@@"
   mask_end = end
   return 1
