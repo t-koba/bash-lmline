@@ -253,6 +253,7 @@ __lmline_redact_clip_text() {
   local literal_redacted_token="##LMLINE_LITERAL_REDACTED_${RANDOM}_${RANDOM}_$$##"
   local literal_auth_token="##LMLINE_LITERAL_AUTH_${RANDOM}_${RANDOM}_$$##"
   local encoded_mask cont_token cont_token_lf cont_token_cr cont_token_protect
+  local clip_marker_awk clip_marker_restore_awk
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   local credential_arguments_file credential_arguments_spec clip_continuations_file
   local clip_credentials_file clip_provider_file
@@ -531,36 +532,126 @@ LMELINE_U_ATTACHED_SQ_EOF
   u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
   u_attached_dq_glued_rule=${u_attached_dq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_dq_glued_rule#*__CRED_WORD__}
   u_attached_sq_glued_rule=${u_attached_sq_glued_rule%%__CRED_WORD__*}${cred_word}${u_attached_sq_glued_rule#*__CRED_WORD__}
-  # Standalone literal markers are unowned paste bytes. Shield them before
-  # the credential rules with an awk scan whose right boundary is not
-  # consumed, so adjacent markers separated by one blank all survive.
+  # Exact marker spellings can occur anywhere in pasted text. Case variants
+  # are reserved internal-marker lookalikes outside quotes, so preserve them
+  # only when quoting on the same line makes their literal intent explicit.
+  # Encode case in the temporary token so restoration never normalizes bytes.
   clip_marker_awk=$(cat <<'LMELINE_CLIP_MARKER_AWK_EOF'
+function case_bits(value,   i, c, bits) {
+  bits = ""
+  for (i = 1; i <= length(value); i++) {
+    c = substr(value, i, 1)
+    if (c ~ /[A-Z]/) bits = bits "1"
+    else if (c ~ /[a-z]/) bits = bits "0"
+  }
+  return bits
+}
+BEGIN {
+  red = "@@LMLINE_REDACTED@@"
+  auth = "==LMLINE_AUTH_VALUE=="
+  red_lower = tolower(red)
+  auth_lower = tolower(auth)
+}
 {
   line = $0
   out = ""
   pos = 1
-  red = "@@LMLINE_REDACTED@@"
-  auth = "==LMLINE_AUTH_VALUE=="
+  quote = ""
+  escape = 0
   while (pos <= length(line)) {
-    left = pos == 1 || substr(line, pos - 1, 1) ~ /[[:space:]]/
-    if (left && substr(line, pos, length(red)) == red &&
-        (pos + length(red) > length(line) || substr(line, pos + length(red), 1) !~ /[[:alnum:]_]/)) {
-      out = out red_token
+    value = substr(line, pos, length(red))
+    if (length(value) == length(red) && tolower(value) == red_lower &&
+        (value == red || quote != "")) {
+      out = out red_token case_bits(value) "Q"
       pos += length(red)
       continue
     }
-    if (left && substr(line, pos, length(auth)) == auth &&
-        (pos + length(auth) > length(line) || substr(line, pos + length(auth), 1) !~ /[[:alnum:]_]/)) {
-      out = out auth_token
+    value = substr(line, pos, length(auth))
+    if (length(value) == length(auth) && tolower(value) == auth_lower &&
+        (value == auth || quote != "")) {
+      out = out auth_token case_bits(value) "Q"
       pos += length(auth)
       continue
+    }
+    c = substr(line, pos, 1)
+    out = out c
+    if (escape) {
+      escape = 0
+    } else if (quote == "single") {
+      if (c == "'") quote = ""
+    } else if (quote == "double") {
+      if (c == "\\") escape = 1
+      else if (c == "\"") quote = ""
+    } else if (c == "\\") {
+      escape = 1
+    } else if (c == "\"") {
+      quote = "double"
+    } else if (c == "'") {
+      quote = "single"
+    }
+    pos++
+  }
+  print out
+}
+LMELINE_CLIP_MARKER_AWK_EOF
+  )
+  clip_marker_restore_awk=$(cat <<'LMELINE_CLIP_MARKER_RESTORE_AWK_EOF'
+function letter_count(value,   i, c, count) {
+  count = 0
+  for (i = 1; i <= length(value); i++) {
+    c = substr(value, i, 1)
+    if (c ~ /[A-Za-z]/) count++
+  }
+  return count
+}
+function restore_marker(line, pos, token, marker,   count, bits, i, j, c, out) {
+  count = letter_count(marker)
+  bits = substr(line, pos + length(token), count)
+  if (length(bits) != count || bits !~ /^[01]+$/ ||
+      substr(line, pos + length(token) + count, 1) != "Q") return ""
+  out = ""
+  j = 0
+  for (i = 1; i <= length(marker); i++) {
+    c = substr(marker, i, 1)
+    if (c ~ /[A-Za-z]/) {
+      j++
+      if (substr(bits, j, 1) == "0") c = tolower(c)
+    }
+    out = out c
+  }
+  return out
+}
+BEGIN {
+  red = "@@LMLINE_REDACTED@@"
+  auth = "==LMLINE_AUTH_VALUE=="
+}
+{
+  line = $0
+  out = ""
+  pos = 1
+  while (pos <= length(line)) {
+    if (substr(line, pos, length(red_token)) == red_token) {
+      value = restore_marker(line, pos, red_token, red)
+      if (value != "") {
+        out = out value
+        pos += length(red_token) + letter_count(red) + 1
+        continue
+      }
+    }
+    if (substr(line, pos, length(auth_token)) == auth_token) {
+      value = restore_marker(line, pos, auth_token, auth)
+      if (value != "") {
+        out = out value
+        pos += length(auth_token) + letter_count(auth) + 1
+        continue
+      }
     }
     out = out substr(line, pos, 1)
     pos++
   }
   print out
 }
-LMELINE_CLIP_MARKER_AWK_EOF
+LMELINE_CLIP_MARKER_RESTORE_AWK_EOF
   )
   # POSIX ERE cannot balance arbitrary nesting. For a user flag whose
   # credential word is followed directly by $(...) or ${...}, mask the whole
@@ -1041,8 +1132,10 @@ LMELINE_CLIP_GLUED_AWK_EOF
     -e "s/([?][^[:space:]&;,]*)([&;,])(Authorization)([[:space:]]*[:=][[:space:]]*)([-A-Za-z0-9._~%+]+[[:space:]])?([^[:space:]&;,=\"']*[:=]+)([\"'])/\1\2\3:***REDACTED***\7/Ig" \
     -e "s/${encoded_mask}/***REDACTED***/Ig" \
     -e "s/@@LMLINE_REDACTED@@/***REDACTED***/Ig" \
-    -e "s/${literal_redacted_token}/@@LMLINE_REDACTED@@/g" \
-    -e "s/${literal_auth_token}/==LMLINE_AUTH_VALUE==/g" | awk -f "$clip_provider_file" | awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
+    | awk -f "$clip_provider_file" | \
+    awk -v red_token="$literal_redacted_token" -v auth_token="$literal_auth_token" \
+      "$clip_marker_restore_awk" | \
+    awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v shield_protect="$cont_token_protect" -v raw_token="$cont_token" '
     BEGIN {
       bs = sprintf("%c", 92)
       cr = sprintf("%c", 13)

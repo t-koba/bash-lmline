@@ -4992,8 +4992,8 @@ done
 ok "token collision protection"
 
 
-# Literal redaction-marker text supplied by the user is unowned bytes:
-# it survives while a real credential on the same line still masks.
+# Exact marker spellings and case variants explicitly quoted as shell text
+# are user-owned bytes; real credentials on the same line still mask.
 expect_exact 'literal redact marker in pasted text' \
   'echo LITERAL @@LMLINE_REDACTED@@; curl -u user:SECRET123 https://x' \
   'echo LITERAL @@LMLINE_REDACTED@@; curl -u user:***REDACTED*** https://x'
@@ -5012,6 +5012,33 @@ expect_exact 'adjacent literal auth value markers' \
 expect_exact 'mixed adjacent literal markers' \
   'echo @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE== @@LMLINE_REDACTED@@' \
   'echo @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE== @@LMLINE_REDACTED@@'
+literal_marker_case_fixtures=(
+  'echo "@@LMLINE_REDACTED@@" "==LMLINE_AUTH_VALUE=="'
+  'echo "pre@@LMLINE_REDACTED@@post" "pre==LMLINE_AUTH_VALUE==post"'
+  'echo "@@lmline_redacted@@" "==lmline_auth_value=="'
+  "echo '@@lmline_redacted@@' '==lmline_auth_value=='"
+  'echo "pre@@LmLiNe_ReDaCtEd@@post" "pre==LmLiNe_AuTh_VaLuE==post"'
+  'echo "before \"quoted\" @@lmline_redacted@@ after"'
+)
+for marker_fixture in "${literal_marker_case_fixtures[@]}"; do
+  marker_actual=$(redact_clip_line "$marker_fixture") || fail "literal marker variant redaction failed"
+  [[ $marker_actual == "$marker_fixture" ]] ||
+    fail "literal marker variant changed bytes: $marker_actual"
+  marker_second=$(redact_clip_line "$marker_actual") || fail "literal marker variant second pass failed"
+  [[ $marker_second == "$marker_fixture" ]] ||
+    fail "literal marker variant second pass changed bytes: $marker_second"
+  printf '%s\n' "$marker_second" | bash -n ||
+    fail "literal marker variant is not valid shell: $marker_second"
+done
+expect_exact 'embedded redact marker in user credential is masked' \
+  'curl -u user:prefix@@LMLINE_REDACTED@@suffix https://x' \
+  'curl -u user:***REDACTED*** https://x'
+expect_exact 'embedded auth marker in user credential is masked' \
+  'curl -u user:prefix==LMLINE_AUTH_VALUE==suffix https://x' \
+  'curl -u user:***REDACTED*** https://x'
+expect_exact 'unquoted case-variant marker stays reserved' \
+  'echo @@lmline_redacted@@ ==lmline_auth_value==' \
+  'echo ***REDACTED*** ***REDACTED***'
 for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
   marker_fixture="echo LITERAL ${preserved_marker}; curl -u user:***REDACTED*** https://x"
   marker_second=$(redact_clip_line "$marker_fixture") || fail "literal marker second pass failed"
