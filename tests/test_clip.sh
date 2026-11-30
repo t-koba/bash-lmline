@@ -3929,6 +3929,34 @@ for case_index in "${!token_fixtures[@]}"; do
   expect_exact "custom token $case_index" "${token_fixtures[$case_index]}" "${token_expected[$case_index]}"
 done
 
+# An attached quoted credential ends at its own closing quote. The next
+# quoted argument is a new shell word and must survive byte-identically.
+quoted_arg_fixtures=(
+  'curl -u"alice:S3cr3t" "https://api.example.invalid/v1/items"; echo DONE1'
+  "curl -u'alice:S3cr3t' 'https://api.example.invalid/v1/items'; echo DONE2"
+  "curl -u'user:' 'NEXTARG009'; echo TAIL009"
+  'curl -u"user:ATT4\"ATTSUF4" "NEXTARG010"; echo TAIL010'
+)
+quoted_arg_expected=(
+  'curl -u"alice:***REDACTED***" "https://api.example.invalid/v1/items"; echo DONE1'
+  "curl -u'alice:***REDACTED***' 'https://api.example.invalid/v1/items'; echo DONE2"
+  "curl -u'user:***REDACTED***' 'NEXTARG009'; echo TAIL009"
+  'curl -u"user:***REDACTED***" "NEXTARG010"; echo TAIL010'
+)
+quoted_arg_secrets=(S3cr3t S3cr3t NO_EMPTY_PASSWORD ATTSUF4)
+quoted_arg_tails=(
+  'echo DONE1' 'echo DONE2' "'NEXTARG009'; echo TAIL009" '"NEXTARG010"; echo TAIL010'
+)
+for case_index in "${!quoted_arg_fixtures[@]}"; do
+  fixture=${quoted_arg_fixtures[$case_index]}
+  expected=${quoted_arg_expected[$case_index]}
+  printf '%s\n' "$fixture" | bash -n || fail "quoted-argument $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n || fail "quoted-argument $case_index expected is not valid shell"
+  expect_exact "quoted-argument $case_index" "$fixture" "$expected"
+  expect_idempotent_shell "quoted-argument $case_index" "$fixture" \
+    "${quoted_arg_secrets[$case_index]}" "${quoted_arg_tails[$case_index]}"
+done
+
 # An escaped space is credential data in an unquoted Authorization value, not
 # the end of the value: the scheme spelling, separator and shell tail survive.
 escaped_space_auth_fixtures=(

@@ -513,17 +513,18 @@ LMELINE_U_EQUALS_SINGLE_EOF
 s/(^|[^[:alnum:]_-])(-u)([^[:space:]"':;,|&<>=]+):__CRED_WORD__/\1\2\3:@@LMLINE_REDACTED@@/gI
 LMELINE_U_ATTACHED_EOF
   )
+  # An attached quoted credential ends at its own closing quote. A following
+  # quoted argument starts a new shell word, so the value pattern must not be
+  # allowed to bridge the blank and pair that opening quote with this one.
   u_attached_dq_rule=$(cat <<'LMELINE_U_ATTACHED_DQ_EOF'
-s/(^|[^[:alnum:]_-])(-u)(")([^[:space:]"':;,|&<>=]+):__CRED_WORD_DQ__"/\1\2\3\4:@@LMLINE_REDACTED@@"/gI
+s/(^|[^[:alnum:]_-])(-u)(")([^[:space:]"':;,|&<>=]+):(([^"\\]|\\.)*)"/\1\2\3\4:@@LMLINE_REDACTED@@"/gI
 LMELINE_U_ATTACHED_DQ_EOF
   )
   u_attached_sq_rule=$(cat <<'LMELINE_U_ATTACHED_SQ_EOF'
-s/(^|[^[:alnum:]_-])(-u)(')([^[:space:]"':;,|&<>=]+):__CRED_WORD_SQ__'/\1\2\3\4:@@LMLINE_REDACTED@@'/gI
+s/(^|[^[:alnum:]_-])(-u)(')([^[:space:]"':;,|&<>=]+):(([^'\\]|\\.)*)'/\1\2\3\4:@@LMLINE_REDACTED@@'/gI
 LMELINE_U_ATTACHED_SQ_EOF
   )
   u_attached_rule=${u_attached_rule%%__CRED_WORD__*}${cred_word}${u_attached_rule#*__CRED_WORD__}
-  u_attached_dq_rule=${u_attached_dq_rule%%__CRED_WORD_DQ__*}${cred_word_dq}${u_attached_dq_rule#*__CRED_WORD_DQ__}
-  u_attached_sq_rule=${u_attached_sq_rule%%__CRED_WORD_SQ__*}${cred_word_sq}${u_attached_sq_rule#*__CRED_WORD_SQ__}
   (
     set -o pipefail 2>/dev/null || true
     awk -v shield_lf="$cont_token_lf" -v shield_cr="$cont_token_cr" -v raw_token="$cont_token" -v shield_protect="$cont_token_protect" -f "$clip_continuations_file" | awk -v credential_spec="$credential_arguments_spec" -f "$clip_credentials_file" | sed -E \
