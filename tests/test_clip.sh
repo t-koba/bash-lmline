@@ -2629,7 +2629,7 @@ expect_exact 'nested redis credential after openssl operand is masked' "$nested_
   "openssl enc -k ***REDACTED*** input.txt redis-cli -a ***REDACTED***; echo KEEPO"
 # A credential value is one shell word even when quoted pieces are glued to a
 # plain prefix. The whole value masks; the next argument stays byte-identical.
-printf -v cred_glued_lf 'sshpass -p %s\\"%s"\\\n"%s" ssh host' \
+printf -v cred_glued_lf 'sshpass -p %s\\"%s"\\\n%s" ssh host' \
   CRED_A CRED_B CRED_C
 expect_exact 'credential flag masks a glued double-quoted tail' \
   'docker login -u user -p CRED_A"CRED_B" --password-stdin' \
@@ -2652,6 +2652,27 @@ for cred_glued_case in \
   printf '%s\n' "$cred_glued_out" | bash -n || fail "glued credential output is not valid shell: $cred_glued_out"
   cred_glued_twice=$(redact_clip_line "$cred_glued_out") || fail "glued credential second pass failed: $cred_glued_out"
   [[ "$cred_glued_twice" == "$cred_glued_out" ]] || fail "glued credential second pass changed $cred_glued_out to $cred_glued_twice"
+done
+# A credential inside a quoted command must not absorb the command's closing
+# quote or the separate words after it, even when its own value has an escaped
+# quote. The output must remain valid shell.
+expect_exact 'nested credential preserves a following quoted word' \
+  'docker login "sudo redis-cli -a CRED_D" "PAYLOAD"; echo KEEPQ' \
+  'docker login "sudo redis-cli -a ***REDACTED***" "PAYLOAD"; echo KEEPQ'
+expect_exact 'nested credential with escaped quote preserves its tail' \
+  'docker login "sudo redis-cli -a CRED_D\"ESC" "PAYLOAD"; echo KEEP' \
+  'docker login "sudo redis-cli -a ***REDACTED***" "PAYLOAD"; echo KEEP'
+expect_exact 'two nested credentials preserve words between and after them' \
+  'docker login "sudo redis-cli -a FIRST" x "redis-cli -a SECOND" "PAYLOAD"; echo KEEP' \
+  'docker login "sudo redis-cli -a ***REDACTED***" x "redis-cli -a ***REDACTED***" "PAYLOAD"; echo KEEP'
+for cred_nested_case in \
+  'docker login "sudo redis-cli -a CRED_D" "PAYLOAD"; echo KEEPQ' \
+  'docker login "sudo redis-cli -a CRED_D\"ESC" "PAYLOAD"; echo KEEP' \
+  'docker login "sudo redis-cli -a FIRST" x "redis-cli -a SECOND" "PAYLOAD"; echo KEEP'; do
+  cred_nested_out=$(redact_clip_line "$cred_nested_case") || fail "nested credential redaction failed: $cred_nested_case"
+  printf '%s\n' "$cred_nested_out" | bash -n || fail "nested credential output is not valid shell: $cred_nested_out"
+  cred_nested_twice=$(redact_clip_line "$cred_nested_out") || fail "nested credential second pass failed: $cred_nested_out"
+  [[ "$cred_nested_twice" == "$cred_nested_out" ]] || fail "nested credential second pass changed $cred_nested_out to $cred_nested_twice"
 done
 # A command name used as a data operand must not end the outer credential
 # scan. Secrets are assembled so no provider-token literal enters the tree.

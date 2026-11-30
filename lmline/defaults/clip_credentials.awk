@@ -93,10 +93,20 @@
           c = substr(s, i, 1)
           if (c ~ /[[:space:]]/ || is_sep(c) || c == "\"" || c == sq ||
               (c == "$" && substr(s, i + 1, 1) == sq)) break
+          # An escaped quote inside a plain run is one credential byte pair,
+          # not the end of the value. Keep the pair and resume the run.
+          if (c == "\\" && i < n) {
+            if (i > begin) add_seg(substr(s, begin, i - begin), begin, i, 0, 0)
+            add_seg(substr(s, i, 2), i, i + 2, 0, 0)
+            i += 2
+            begin = i
+            last = ""
+            continue
+          }
           last = c
           i++
         }
-        add_seg(substr(s, begin, i - begin), begin, i, (last == ":"), 0)
+        if (i > begin) add_seg(substr(s, begin, i - begin), begin, i, (last == ":"), 0)
       }
       word_end = i
     }
@@ -220,7 +230,7 @@
     }
     # Consume one following word, keeping whitespace and separators byte-exact.
     # A preserved flag does not swallow the next flag as its value.
-    function append_value(mask, from,    j, value_text) {
+    function append_value(mask, from, kbound,    j, value_text) {
       value_out = ""; value_end = from
       j = from
       while (j <= scan_n && substr(scan_s, j, 1) ~ /[[:space:]]/) {
@@ -228,7 +238,7 @@
       }
       if (j <= scan_n && !is_sep(substr(scan_s, j, 1)) &&
           (mask || substr(scan_s, j, 1) != "-")) {
-        parse_word(scan_s, j, 1, split_k > 0 ? split_k - 1 : scan_n + 1)
+        parse_word(scan_s, j, 1, kbound)
         # Every segment of this word is part of the value; the last one ends
         # the span before any separator or next shell word.
         value_text = substr(scan_s, j, seg_end[seg_count] - j)
@@ -322,7 +332,7 @@
         # Bare operands (a registry, a key name, a filename) are copied, not
         # treated as the end of the command. Later arguments still get scanned.
         if (substr(w, 1, 1) != "-" && has_flag(rule_pos[cur_rule], tolower(w))) {
-          append_value(1, k)
+          append_value(1, k, split_k > 0 ? split_k - 1 : scan_n + 1)
           out = out w value_out
           i = value_end
           continue
@@ -348,7 +358,7 @@
               i = k
               continue
             }
-            append_value(matched_kind == "cred", k)
+            append_value(matched_kind == "cred", k, split_k > 0 ? split_k - 1 : scan_n + 1)
             out = out stub value_out
                         i = value_end
             continue
@@ -377,7 +387,7 @@
                 i = k
                 break
               }
-              append_value(matched_kind == "cred", k)
+              append_value(matched_kind == "cred", k, split_k > 0 ? split_k - 1 : scan_n + 1)
               out = out value_out
                             i = value_end
               break
