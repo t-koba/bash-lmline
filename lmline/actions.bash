@@ -676,7 +676,7 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
     }
     if (k > length(s)) return 0
     n = substr(s, k + 1, 2)
-    if (n != "$(" && n != "${") return 0
+    if (n != "$(" && n != "${" && substr(s, k + 1, 1) != "`") return 0
     end = glued_end(s, k + 1)
     if (!end) return 0
     mask_out = prefix q user ":@@LMLINE_REDACTED@@" q
@@ -696,12 +696,12 @@ function emit_masked(s, start, q, prefix,   j, k, c, n, end, user) {
     n = substr(s, k, 2)
     if (n == "$(" || n == "${") break
     c = substr(s, k, 1)
-    if (c ~ /[[:space:]]/ || index("'\"\\;,&|<>`(){}", c)) break
+    if (c == "`" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>(){}", c)) break
     k++
   }
   if (k > length(s)) return 0
   n = substr(s, k, 2)
-  if (n != "$(" && n != "${") return 0
+  if (n != "$(" && n != "${" && substr(s, k, 1) != "`") return 0
   end = glued_end(s, k)
   if (!end) return 0
   mask_out = prefix user ":@@LMLINE_REDACTED@@"
