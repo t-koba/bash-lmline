@@ -777,7 +777,8 @@ ok "history show prints seven whole records from a ten-entry log with a truncate
 # by the earlier terminating LF: both readers must judge termination from the
 # same bytes they parse. The shim wraps the real tail/cat and appends once.
 reader_race=$tmp/history-reader-race
-mkdir -p -m 700 "$reader_race/log" "$reader_race/bin"
+mkdir -p "$reader_race/log" "$reader_race/bin"
+chmod 700 "$reader_race/log" "$reader_race/bin"
 complete_record='id=id-0001
 timestamp=2026-01-01T00:00:00Z
 cwd=/work
