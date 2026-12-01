@@ -1130,7 +1130,8 @@ assert_fixture 'case 220' present -Fxq -- 'url=https://x/?Authorization:realm="e
 assert_fixture 'case 221' present -Fxq 'Note LMLINE_REALM_EQ_SENTINEL is only a temporary marker.'
 assert_fixture 'case 222' present -Fxq 'Note @@LMLINE_REALM_SHIELD_FOO@@ stays intact.'
 assert_fixture 'case 223' present -Fxq -- 'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
-assert_fixture 'case 224' present -Fxq -- 'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED'
+# Case 224's escaped URL tail is still part of Authorization and must be masked.
+assert_fixture 'case 224' present -Fxq -- 'curl "https://x/?Authorization:***REDACTED***"; echo KEEPPASTEDSHIELDGLUED'
 assert_fixture 'case 225' present -Fxq '?Authorization:REALM="example.com"; echo KEEPREALMCASE'
 assert_fixture 'case 226' present -Fxq -- 'url=https://x/?Authorization:realm="example.com"; echo KEEPCOLONEQREALM'
 assert_fixture 'case 227' present -Fxq -- 'url=https://x/?a=1&Authorization:***REDACTED***; echo KEEPURLAMP1'
@@ -5104,14 +5105,27 @@ for marker_fixture in \
 done
 ok "literal redaction markers in pasted text"
 
-# A pasted realm shield marker is plain text, not a stage token: a different
-# prefix and the current call prefix both keep their marker and command tail.
+# A standalone marker stays literal, while any value suffix is part of the
+# Authorization credential and must not survive the marker-shaped prefix.
+expect_stable_redaction 'pasted realm shield cannot hide an Authorization suffix' \
+  'Authorization: @@LMLINE_REALM_SHIELD_FOO@@SYNTHMARKERTAIL42; echo KEEPMARKERSUFFIX' \
+  'Authorization: ***REDACTED***; echo KEEPMARKERSUFFIX'
+expect_stable_redaction 'pasted realm shield cannot hide a URL Authorization suffix' \
+  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@SYNTHURLTAIL42"; echo KEEPMARKERURL' \
+  'curl "https://x/?Authorization:***REDACTED***"; echo KEEPMARKERURL'
+expect_stable_redaction 'pasted realm shield cannot hide a comma Authorization suffix' \
+  'Authorization: @@LMLINE_REALM_SHIELD_FOO@@,SYNTHMARKERCOMMA42; echo KEEPMARKERCOMMA' \
+  'Authorization: ***REDACTED***; echo KEEPMARKERCOMMA'
+expect_stable_redaction 'pasted realm shield cannot hide a spaced Authorization suffix' \
+  'Authorization: @@LMLINE_REALM_SHIELD_FOO@@ SYNTHMARKERSPACE42; echo KEEPMARKERSPACE' \
+  'Authorization: ***REDACTED***; echo KEEPMARKERSPACE'
 expect_exact 'pasted realm shield with different prefix' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD' \
   'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
-expect_exact 'pasted realm shield with different prefix and glued tail' \
-  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED' \
-  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED'
+# The marker closes the Authorization value before the independent shell argument.
+expect_exact 'pasted realm shield with separate shell tail' \
+  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED' \
+  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED'
 same_prefix='@@LMLINE_REALM_SHIELD_99_99_'
 same_prefix_fixture="curl \"https://x/?Authorization:${same_prefix}FOO@@\" ; echo KEEPSAMEPREFIX"
 same_prefix_actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_fixture") || fail "same-prefix shield redaction failed"

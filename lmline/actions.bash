@@ -559,6 +559,18 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 function auth_word_boundary(ch) {
   return ch == "" || ch ~ /[[:space:];,&|<>(){}]/
 }
+# Shield-shaped clipboard text is literal only when it terminates the auth value.
+function auth_realm_shield_boundary(s, p, q, q_escape, shell_in_s, shell_in_d, url_query,   ch) {
+  ch = substr(s, p, 1)
+  if (ch == "" || (q != "" && ch == q) ||
+      (q_escape && q != "" && ch == "\\" && substr(s, p + 1, 1) == q) ||
+      (shell_in_s && ch == sq) || (shell_in_d && ch == "\"")) return 1
+  if (url_query && (ch == "&" || ch == "#")) return 1
+  if (!shell_in_s && !shell_in_d &&
+      (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" ||
+       ch == "(" || ch == ")" || ch == "\n" || ch == "\r")) return 1
+  return 0
+}
 function auth_marker_end(s, p, q, q_escape, shell_in_s, shell_in_d,   nextc, outer_quote) {
   if (substr(s, p, 14) != "***REDACTED***") return 0
   nextc = substr(s, p + 14, 1)
@@ -1312,7 +1324,7 @@ function auth_url_encoded_mask(s, p, end, prefix, shell_in_s, shell_in_d,   resu
   if (end > segment) result = result "***REDACTED***"
   return result
 }
-function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, userinfo, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, query_auth, outer_quote, line_boundary, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote) {
+function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, userinfo, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, realm_next, query_auth, outer_quote, line_boundary, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote) {
   hit_remove_prefix = 0
   if (tolow(substr(s, pos, 13)) != "authorization") return 0
   if (pos > 1) {
@@ -1384,9 +1396,22 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     while (realm_end <= length(s) && substr(s, realm_end, 1) ~ /[A-Za-z0-9_]/) realm_end++
     if (realm_end > val_start + 22 && substr(s, realm_end, 2) == "@@") {
       realm_end += 2
-      hit_text = prefix substr(s, val_start, realm_end - val_start)
-      hit_end = realm_end
-      return 1
+      realm_after = realm_end
+      ch = substr(s, realm_after, 1)
+      if (ch == " " || ch == "\\t") realm_after = skip_spaces(s, realm_after)
+      if (auth_realm_shield_boundary(s, realm_after, q, q_escape, shell_in_s, shell_in_d, url_query)) {
+        hit_text = prefix substr(s, val_start, realm_end - val_start)
+        hit_end = realm_end
+        return 1
+      }
+      if (!url_query) {
+        if (realm_after > realm_end && realm_after <= length(s))
+          val_end = auth_unquoted_value_end(s, realm_after, shell_in_s, shell_in_d, 1)
+        else val_end = auth_unquoted_value_end(s, val_start, shell_in_s, shell_in_d, 1)
+        hit_text = prefix "***REDACTED***"
+        hit_end = val_end > realm_after ? val_end : length(s) + 1
+        return 1
+      }
     }
   }
   marker_end = auth_marker_end(s, val_start, q, q_escape, shell_in_s, shell_in_d)
