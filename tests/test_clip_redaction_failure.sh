@@ -30,73 +30,55 @@ printf '%s\n' 'unexpected engine call'
 EOF
 chmod +x "$cfg_tmp/engine"
 
-real_sed=$(command -v sed)
-cat >"$cfg_tmp/bin/sed" <<EOF
+real_awk=$(command -v awk)
+cat >"$cfg_tmp/bin/awk" <<'EOF'
 #!/usr/bin/env bash
-payload=\$(cat)
-if [[ "\$payload" == *REDACTIONFAILNONEMPTY* ]]; then
-  printf '%s\n' "\$payload"
-  exit 42
-fi
-if [[ "\$payload" == *REDACTIONFAILEMPTY* ]]; then
-  exit 42
-fi
-printf '%s' "\$payload" | '$real_sed' "\$@"
+for arg; do
+  # Match the actual clipboard span classifier, not the policy file reader
+  # or a tool the pipeline no longer runs.
+  if [[ $arg == *'function redact_spans('* ]]; then
+    : >"${LMLINE_TEST_CLASSIFIER_CALLED:?}"
+    if [[ ${LMLINE_TEST_FAILURE:?} == nonemptyfail ]]; then
+      printf '%s\n' 'REDACTIONFAILNONEMPTY=unredacted-line'
+    fi
+    exit 42
+  fi
+done
+exec "${LMLINE_TEST_REAL_AWK:?}" "$@"
 EOF
-chmod +x "$cfg_tmp/bin/sed"
+chmod +x "$cfg_tmp/bin/awk"
+export PATH="$cfg_tmp/bin:$PATH" LMLINE_TEST_REAL_AWK="$real_awk"
+export LMLINE_CONFIG_DIR="$cfg_tmp/config"
 
 for provider in nonemptyfail emptyfail; do
   called="$cfg_tmp/engine-called-$provider"
-  if PATH="$cfg_tmp/bin:$PATH" \
-     LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+  classifier="$cfg_tmp/classifier-called-$provider"
+  if LMLINE_TEST_FAILURE="$provider" \
+     LMLINE_TEST_CLASSIFIER_CALLED="$classifier" \
      LMLINE_ENGINE="$cfg_tmp/engine" \
      LMLINE_TEST_ENGINE_CALLED="$called" \
      "$repo_dir/lmline/lmline" clip --provider "$provider" 'explain' >"$cfg_tmp/out-$provider" 2>&1; then
     fail "clip accepted failed redaction filter: $provider"
   fi
-  [[ ! -e "$called" ]] || fail "engine invoked after failed redaction: $provider"
-  if grep -Fq 'REDACTIONFAIL' "$cfg_tmp/out-$provider"; then
-    fail "failed redaction output reached the prompt: $provider"
-  fi
+  [[ -e $classifier ]] || fail "classifier not exercised: $provider"
+  [[ ! -e $called ]] || fail "engine invoked after failed redaction: $provider"
+  grep_status=0
+  grep -Eq 'REDACTIONFAIL|Clipboard redacted bytes' "$cfg_tmp/out-$provider" >/dev/null 2>&1 || grep_status=$?
+  (( grep_status == 1 )) || fail "redaction failure output check: $provider"
 done
 
-# A failure in an earlier awk stage must abort too, not only a failing final
-# sed. The pipeline reports only its last stage unless the redactor enables
-# pipefail itself, so pin an invalid credentials AWK in a private defaults
-# directory and verify that no prompt and no engine call follow.
-bad_defaults="$cfg_tmp/bad-defaults"
-mkdir -p "$bad_defaults"
-cp "$repo_dir"/lmline/defaults/* "$bad_defaults/" || fail "cannot copy defaults"
-printf 'BEGIN { this is not awk\n' >"$bad_defaults/clip_credentials.awk"
-called="$cfg_tmp/engine-called-awk-stage"
-if LMLINE_DEFAULTS_DIR="$bad_defaults" \
-   LMLINE_CONFIG_DIR="$cfg_tmp/config" \
-   LMLINE_ENGINE="$cfg_tmp/engine" \
-   LMLINE_TEST_ENGINE_CALLED="$called" \
-   "$repo_dir/lmline/lmline" clip --provider nonemptyfail 'explain' \
-   >"$cfg_tmp/out-awk-stage" 2>&1; then
-  fail "clip accepted a failed credentials AWK stage"
-fi
-[[ ! -e "$called" ]] || fail "engine invoked after failed credentials AWK"
-if grep -Fq 'REDACTIONFAIL' "$cfg_tmp/out-awk-stage"; then
-  fail "failed AWK stage output reached the prompt"
-fi
-if grep -Fq 'Clipboard redacted bytes' "$cfg_tmp/out-awk-stage"; then
-  fail "prompt built after failed credentials AWK"
-fi
+# Check the prompt builder itself with the caller's default pipefail setting.
+# A failed classifier may emit bytes, but the builder must emit no prompt.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  classifier="$cfg_tmp/classifier-called-$shell"
+  if LMLINE_TEST_FAILURE=nonemptyfail LMLINE_TEST_CLASSIFIER_CALLED="$classifier" LMLINE_BIND_KEYS=0 \
+     "$shell" -f -c 'source "$1/lmline/actions.bash"; __lmline_prepare_clip_input explain REDACTIONFAILNONEMPTY test "@@LMLINE_REALM_SHIELD_TEST@@"' \
+     _ "$repo_dir" >"$cfg_tmp/prompt-$shell" 2>"$cfg_tmp/err-$shell"; then
+    fail "$shell accepted a failed redaction classifier"
+  fi
+  [[ -e $classifier ]] || fail "$shell classifier not exercised"
+  [[ ! -s $cfg_tmp/prompt-$shell ]] || fail "$shell emitted a prompt after failed redaction"
+done
 
-# The sourced actions must fail closed in zsh too, where pipefail is not on by
-# default and the caller may not enable it.
-if command -v zsh >/dev/null 2>&1; then
-  zsh_prompt=$(
-    LMLINE_DEFAULTS_DIR="$bad_defaults" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BIND_KEYS=0 \
-      zsh -f -c 'source "$1/lmline/actions.bash"; __lmline_prepare_clip_input explain REDACTIONFAILNONEMPTY test 65536 "@@LMLINE_REALM_SHIELD_TEST@@"' \
-      _ "$repo_dir" 2>&1
-  ) && zsh_status=0 || zsh_status=$?
-  (( zsh_status != 0 )) || fail "zsh accepted a failed credentials AWK stage"
-  [[ $zsh_prompt != *'Clipboard redacted bytes'* ]] ||
-    fail "zsh built a prompt after a failed credentials AWK stage"
-  ok "zsh redaction stage failure stops before prompt"
-fi
-
-printf 'ok - clip redaction failure stops before engine\n'
+ok 'clip redaction failure stops before prompt and engine'

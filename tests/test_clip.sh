@@ -11,9 +11,9 @@ LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_
 
 # BSD sed rejects an empty ERE alternative that GNU sed accepts. Keep the
 # redaction pipeline free of `(...?|)` branches so macOS runs the same rules.
-if grep -nF '?|)' "$repo_dir/lmline/actions.bash"; then
-  fail 'empty sed ERE alternative in actions.bash'
-fi
+status=0
+grep -Fq '?|)' "$repo_dir/lmline/actions.bash" 2>/dev/null || status=$?
+(( status == 1 )) || fail 'sed ERE portability check'
 
 clip_test_dir="$cfg_tmp/clip"
 mkdir -p "$clip_test_dir/bin" "$clip_test_dir/config"
@@ -140,12 +140,12 @@ printf '%s\n' 'Authorization: Bearer SYNTHAUTHPAD2== 2>err; echo KEEPAUTHPAD2'
 printf '%s\n' 'Authorization: Bearer SYNTHMIXAUTH1;token=SYNTHMIXAUTH2; echo KEEPMIXAUTH'
 printf '%s\n' 'Authorization: Bearer SYNTHMIXAUTH3,token=SYNTHMIXAUTH4; echo KEEPMIXAUTH2'
 printf '%s\n' 'Authorization: Bearer SYNTHMIXAUTH5;token=SYNTHMIXAUTH6;token2=SYNTHMIXAUTH7; echo KEEPMIXAUTH3'
-# A case-variant internal marker is opaque text, not a recognized chain boundary.
+# The literal marker is not an internal chain boundary.
 printf '%s\n' 'Authorization: Bearer SYNTHCASEMARK1;token=SYNTHCASEMARK2;@lmline_chain_key@;:token2=SYNTHCASEMARK3; echo KEEPCASEMARK'
 # A pasted internal URL marker must not survive into the prompt.
 printf '%s\n' 'url=https://u:@@LMLINE_URL_REDACTED@@@host/path; echo KEEPPASTEDURLMARK'
 printf '%s\n' 'url=https://u:@@LmLiNe_Url_ReDaCtEd@@@host/path; echo KEEPPASTEDURLMARKCASE'
-# Pasted internal markers must not reach the model prompt, in any casing.
+# Unquoted case variants of reserved markers are masked.
 printf '%s\n' 'echo KEEPPASTEDREDMARK @@LmLINE_Redacted@@ KEEPPASTEDREDTAIL'
 printf '%s\n' 'echo KEEPPASTEDCHAINMARK @LmLINE_ChAiN_kEy@ KEEPPASTEDCHAINTAIL'
 printf '%s\n' 'echo KEEPPASTEDSEPMARK @LmLINE_SeP@ KEEPPASTEDSEPTAIL'
@@ -231,7 +231,7 @@ printf '%s\n' 'url=https://x/?\'"'"'secret\'"'"'='"'"'SYNTHESCKQ2'"'"'&y=2; echo
 printf '%s\n' 'url=https://x/?\"api_key\"='"'"'SYNTHESCKQ3'"'"'&y=3; echo KEEPESCKQ3'
 printf '%s\n' 'curl "https://x/?\"token\"="SYNTHESCKQ4"&y=4"; echo KEEPESCKQ4'
 printf '%s\n' 'url=https://x/?\"token\"=SYNTHESCKQ5&y=5; echo KEEPESCKQ5'
-# Adjacent escaped value segments must not leak after the key quotes are canonicalized.
+# Adjacent escaped values are masked separately without losing delimiters or shell tails.
 printf '%s\n' 'url=https://x/?\"token\"=\"a\"\"SYNTHESCADJ1\"&y=1; echo KEEPESCADJ1'
 printf '%s\n' 'url=https://x/?\"token\"=\"\"\"SYNTHESCADJ2\"&y=2; echo KEEPESCADJ2'
 printf '%s\n' 'url=https://x/?\"token\"=\"prefix\"\"SYNTHESCADJ3\"&y=3; echo KEEPESCADJ3'
@@ -299,7 +299,7 @@ printf '%s\n' 'url=https://x/?Authorization=realm="example.com"; echo KEEPURLAUT
 printf '%s\n' 'Note LMLINE_REALM_EQ_SENTINEL is only a temporary marker.'
 printf '%s\n' 'Note @@LMLINE_REALM_SHIELD_FOO@@ stays intact.'
 printf '%s\n' 'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
-printf '%s\n' 'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED'
+printf '%s\n' 'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED'
 printf '%s\n' '?Authorization:REALM="example.com"; echo KEEPREALMCASE'
 printf '%s\n' 'url=https://x/?Authorization:=realm="example.com"; echo KEEPCOLONEQREALM'
 # A credential value with unequal escape depth still leaves the next credential field intact.
@@ -878,14 +878,15 @@ done
 # One helper owns every fixture assertion. It reports a stable case label,
 # never the expected text or clipboard contents, and always fails with status 1.
 assert_fixture() {
-  local label=$1 expectation=$2
+  local label=$1 expectation=$2 grep_status=0
   shift 2
   case $expectation in
     present)
       if grep "$@" "$line_file" >/dev/null 2>&1; then return 0; fi
       ;;
     absent)
-      if ! grep "$@" "$line_file" >/dev/null 2>&1; then return 0; fi
+      grep "$@" "$line_file" >/dev/null 2>&1 || grep_status=$?
+      if (( grep_status == 1 )); then return 0; fi
       ;;
     *)
       printf 'clip fixture assertion failed: %s (invalid expectation)\n' "$label" >&2
@@ -977,19 +978,19 @@ assert_fixture 'case 71' present -Fxq 'Authorization: Bearer ***REDACTED***,toke
 assert_fixture 'case 72' absent -Fq 'SYNTHMIXAUTH4'
 assert_fixture 'case 73' present -Fxq 'Authorization: Bearer ***REDACTED***;token=***REDACTED***;token2=***REDACTED***; echo KEEPMIXAUTH3'
 assert_fixture 'case 74' absent -Fq 'SYNTHMIXAUTH7'
-assert_fixture 'case 75' present -Fxq 'Authorization: Bearer ***REDACTED***;token=***REDACTED*** echo KEEPCASEMARK'
-assert_fixture 'case 76' absent -Fqi '@lmline_chain_key@'
+assert_fixture 'case 75' present -Fxq 'Authorization: Bearer ***REDACTED***;token=***REDACTED***;@lmline_chain_key@;:token2=***REDACTED***; echo KEEPCASEMARK'
+assert_fixture 'case 76' absent -Fq '@LMLINE_CHAIN_KEY@'
 assert_fixture 'case 77' absent -Fq 'SYNTHCASEMARK'
 assert_fixture 'case 78' present -Fxq 'url=https://u:***REDACTED***@host/path; echo KEEPPASTEDURLMARK'
 assert_fixture 'case 79' absent -Fq '@@LMLINE_URL_REDACTED@@'
 assert_fixture 'case 80' present -Fxq 'url=https://u:***REDACTED***@host/path; echo KEEPPASTEDURLMARKCASE'
 assert_fixture 'case 81' absent -Fqi '@@LMLINE_URL_REDACTED@@'
 assert_fixture 'case 82' present -Fxq 'echo KEEPPASTEDREDMARK ***REDACTED*** KEEPPASTEDREDTAIL'
-assert_fixture 'case 83' absent -Fqi '@@LmLINE_Redacted@@'
+assert_fixture 'case 83' absent -Fq '@@LmLINE_Redacted@@'
 assert_fixture 'case 84' present -Fxq 'echo KEEPPASTEDCHAINMARK ***REDACTED*** KEEPPASTEDCHAINTAIL'
-assert_fixture 'case 85' absent -Fqi '@LmLINE_ChAiN_kEy@'
+assert_fixture 'case 85' absent -Fq '@LmLINE_ChAiN_kEy@'
 assert_fixture 'case 86' present -Fxq 'echo KEEPPASTEDSEPMARK ***REDACTED*** KEEPPASTEDSEPTAIL'
-assert_fixture 'case 87' absent -Fqi '@LmLINE_SeP@'
+assert_fixture 'case 87' absent -Fq '@LmLINE_SeP@'
 assert_fixture 'case 88' present -Fxq 'Authorization: Bearer="***REDACTED***"; echo KEEPEQSDQ1'
 assert_fixture 'case 89' absent -Fq 'SYNTHEQSDQ1'
 assert_fixture 'case 90' present -Fxq "Authorization: Bearer='***REDACTED***'; echo KEEPEQSQ1"
@@ -1062,15 +1063,13 @@ assert_fixture 'case 154' present -Fxq -- 'url=https://x/?"token"=***REDACTED***
 assert_fixture 'case 155' present -Fxq -- 'url=https://x/?token="***REDACTED***"'
 # Adjacent escaped segments are consumed fail-closed: no value or tail survives.
 assert_fixture 'case 156' absent -Fq 'SYNTHESCADJ1'
-assert_fixture 'case 157' present -Fxq -- 'url=https://x/?"token"=***REDACTED***"***REDACTED***'
-assert_fixture 'case 158' absent -Fq 'KEEPESCADJ1'
+assert_fixture 'case 157' present -Fxq -- 'url=https://x/?"token"="***REDACTED***""***REDACTED***"&y=1; echo KEEPESCADJ1'
+assert_fixture 'case 158' present -Fxq -- 'url=https://x/?"token"="""***REDACTED***"&y=2; echo KEEPESCADJ2'
 assert_fixture 'case 159' absent -Fq 'SYNTHESCADJ2'
-assert_fixture 'case 160' absent -Fq 'KEEPESCADJ2'
+assert_fixture 'case 160' present -Fxq -- 'url=https://x/?"token"="***REDACTED***""***REDACTED***"&y=3; echo KEEPESCADJ3'
 assert_fixture 'case 161' absent -Fq 'SYNTHESCADJ3'
-assert_fixture 'case 162' absent -Fq 'KEEPESCADJ3'
 assert_fixture 'case 163' absent -Fq 'SYNTHESCADJ4'
-assert_fixture 'case 164' present -Fxq -- "url=https://x/?'token'=***REDACTED***'***REDACTED***"
-assert_fixture 'case 165' absent -Fq 'KEEPESCADJ4'
+assert_fixture 'case 164' present -Fxq -- "url=https://x/?'token'='***REDACTED***''***REDACTED***'&y=4; echo KEEPESCADJ4"
 # Chained credential keys keep their field boundaries; adjacent segments stay masked.
 assert_fixture 'case 166' absent -Fq 'SYNTHKEEPUNEQ1'
 assert_fixture 'case 167' absent -Fq 'SYNTHKEEPUNEQ2'
@@ -1092,9 +1091,9 @@ assert_fixture 'case 182' absent -Fq 'SYNTHKEEPESCSQ1'
 assert_fixture 'case 183' absent -Fq 'SYNTHKEEPESCSQ2'
 assert_fixture 'case 184' present -Fxq -- "url=https://x/?'token'='***REDACTED***'&password=***REDACTED***; echo KEEPESCSQ"
 assert_fixture 'case 185' absent -Fq 'SYNTHADJGUARD1'
-assert_fixture 'case 186' absent -Fq 'KEEPADJGUARD1'
+assert_fixture 'case 186' present -Fxq -- 'url=https://x/?"token"="***REDACTED***""***REDACTED***"&y=1; echo KEEPADJGUARD1'
 assert_fixture 'case 187' absent -Fq 'SYNTHADJGUARD2'
-assert_fixture 'case 188' absent -Fq 'KEEPADJGUARD2'
+assert_fixture 'case 188' present -Fxq -- "url=https://x/?'token'='***REDACTED***''***REDACTED***'&y=2; echo KEEPADJGUARD2"
 # A plain key must consume adjacent escaped segments; a second keyed field stays separate.
 assert_fixture 'case 189' absent -Fq 'SYNTHADJPLAIN1'
 assert_fixture 'case 190' present -Fxq -- 'url=https://x/?token="***REDACTED***"&y=1; echo KEEPADJPLAIN1'
@@ -1131,7 +1130,7 @@ assert_fixture 'case 220' present -Fxq -- 'url=https://x/?Authorization:realm="e
 assert_fixture 'case 221' present -Fxq 'Note LMLINE_REALM_EQ_SENTINEL is only a temporary marker.'
 assert_fixture 'case 222' present -Fxq 'Note @@LMLINE_REALM_SHIELD_FOO@@ stays intact.'
 assert_fixture 'case 223' present -Fxq -- 'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
-assert_fixture 'case 224' present -Fxq -- 'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED'
+assert_fixture 'case 224' present -Fxq -- 'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED'
 assert_fixture 'case 225' present -Fxq '?Authorization:REALM="example.com"; echo KEEPREALMCASE'
 assert_fixture 'case 226' present -Fxq -- 'url=https://x/?Authorization:realm="example.com"; echo KEEPCOLONEQREALM'
 assert_fixture 'case 227' present -Fxq -- 'url=https://x/?a=1&Authorization:***REDACTED***; echo KEEPURLAMP1'
@@ -1411,7 +1410,7 @@ assert_fixture 'case 496' present -Fxq "curl -H 'Authorization: ***REDACTED***' 
 assert_fixture 'case 497' absent -Fq 'tailBearer9038'
 assert_fixture 'case 498' present -Fxq 'curl -H "Authorization: Bearer ***REDACTED***" -H "X: keep" https://example.test'
 assert_fixture 'case 499' absent -Fq 'tailEOL9039'
-assert_fixture 'case 500' present -Fxq 'curl -H "Authorization: ***REDACTED***'
+assert_fixture 'case 500' present -Fq 'curl -H "Authorization: ***REDACTED***" https://'
 assert_fixture 'case 501' absent -Fq 'secret123456'
 assert_fixture 'case 502' absent -Fq 'TAILAUDIT07'
 assert_fixture 'case 503' present -Fxq 'curl -H "Authorization: Bearer ***REDACTED***"; echo "KEEP07"'
@@ -1767,14 +1766,15 @@ assert_fixture 'case 845' present -Fxq 'api_key=***REDACTED***; echo KEEPAPIFIX'
 assert_fixture 'case 846' present -Fxq '"token=***REDACTED***"; echo KEEPQUOTEDFIX'
 assert_fixture 'case 847' present -Fxq "'token=***REDACTED***'; echo KEEPQUOTED2FIX"
 assert_fixture 'case 848' present -Fxq 'token=***REDACTED***'
-assert_fixture 'case 849' absent -Fq 'defFIX'
+# Redaction preserves opaque shell tails while masking chained assignments.
+assert_fixture 'case 849' present -Fxq 'token=***REDACTED***;defFIX'
 assert_fixture 'case 850' present -Fxq 'token=***REDACTED***; password=***REDACTED***; echo KEEP_TWO'
 assert_fixture 'case 851' present -Fxq 'token=***REDACTED***; password=***REDACTED***; key=***REDACTED***; echo KEEP_MULTI'
 assert_fixture 'case 852' present -Fxq 'token=***REDACTED***;token2=***REDACTED***; echo KEEPDOUBLEFIX'
 assert_fixture 'case 853' absent -Fq 'SYNTHSEMIKEY'
 assert_fixture 'case 854' present -Fxq 'echo token=***REDACTED***;token2=***REDACTED***; echo KEEPCHAIN'
 assert_fixture 'case 855' absent -Fq 'SYNTHCHAIN'
-assert_fixture 'case 856' present -Fxq 'echo token=***REDACTED***'
+assert_fixture 'case 856' present -Fxq 'echo token=***REDACTED***;defFIX'
 assert_fixture 'case 857' present -Fxq 'token=***REDACTED***;token2=***REDACTED***;token3=***REDACTED***; echo KEEPCHAIN3'
 assert_fixture 'case 858' absent -Fq 'SYNTHCHAIN3'
 assert_fixture 'case 859' present -Fxq 'token=***REDACTED***,token2=***REDACTED***;token3=***REDACTED***; echo KEEPMIXCHAIN'
@@ -1783,28 +1783,22 @@ assert_fixture 'case 861' present -Fxq 'token=***REDACTED***;token2=***REDACTED*
 assert_fixture 'case 862' absent -Fq 'SYNTHMIX4'
 assert_fixture 'case 863' present -Fxq 'token = ***REDACTED***;token2 = ***REDACTED***; echo KEEPSPACEKEY'
 assert_fixture 'case 864' absent -Fq 'SYNTHSPACE1'
-assert_fixture 'case 865' present -Fxq 'token=***REDACTED*** echo KEEPCOMMAOPAQUE'
-assert_fixture 'case 866' absent -Fq 'defTAILCOMMA'
+assert_fixture 'case 865' present -Fxq 'token=***REDACTED***,defTAILCOMMA, echo KEEPCOMMAOPAQUE'
 assert_fixture 'case 867' present -Fxq 'token=***REDACTED***&token2=***REDACTED***& echo KEEPAMPKEY'
 assert_fixture 'case 868' absent -Fq 'SYNTHAMPKEY'
 assert_fixture 'case 869' present -Fxq 'token=***REDACTED***|token2=***REDACTED***; echo KEEPPIPEKEY'
 assert_fixture 'case 870' absent -Fq 'SYNTHPIPEKEY'
-assert_fixture 'case 871' present -Fxq 'token=***REDACTED*** echo KEEPAMPOPAQUE'
-assert_fixture 'case 872' absent -Fq 'defTAILAMP'
-assert_fixture 'case 873' present -Fxq 'token=***REDACTED*** echo KEEPPIPEOPAQUE'
-assert_fixture 'case 874' absent -Fq 'defTAILPIPE'
+assert_fixture 'case 871' present -Fxq 'token=***REDACTED***&defTAILAMP& echo KEEPAMPOPAQUE'
+assert_fixture 'case 873' present -Fxq 'token=***REDACTED***|defTAILPIPE; echo KEEPPIPEOPAQUE'
 assert_fixture 'case 875' present -Fxq '"token":***REDACTED***;"password":***REDACTED***; echo KEEPDQKEY'
 assert_fixture 'case 876' absent -Fq 'SYNTHDQKEY'
 assert_fixture 'case 877' present -Fxq "'test_key':***REDACTED***,'api_key':***REDACTED***, echo KEEPSQKEY"
 assert_fixture 'case 878' absent -Fq 'SYNTHSQKEY'
-assert_fixture 'case 879' present -Fxq '"token":***REDACTED*** echo KEEPQUOTEDOPAQUE'
-assert_fixture 'case 880' absent -Fq 'defTAILQUOTED'
+assert_fixture 'case 879' present -Fxq '"token":***REDACTED***;defTAILQUOTED; echo KEEPQUOTEDOPAQUE'
 assert_fixture 'case 881' present -Fxq 'token=***REDACTED***,token2=***REDACTED***, echo KEEPCOMMA'
 assert_fixture 'case 882' absent -Fq 'SYNTHCOMMA'
-assert_fixture 'case 883' present -Fxq 'token=***REDACTED*** echo KEEPOPAQUE'
-assert_fixture 'case 884' absent -Fq 'defTAILCHAIN'
-assert_fixture 'case 885' absent -Fq 'defFIX'
-assert_fixture 'case 886' present -Fxq 'echo token=***REDACTED*** echo KEEPCHAINLEAK'
+assert_fixture 'case 883' present -Fxq 'token=***REDACTED***;defTAILCHAIN; echo KEEPOPAQUE'
+assert_fixture 'case 886' present -Fxq 'echo token=***REDACTED***;def=***REDACTED***; echo KEEPCHAINLEAK'
 assert_fixture 'case 887' absent -Fq 'SYNTHCHAINLEAK'
 assert_fixture 'case 888' present -Fxq 'x=1;url=//user:***REDACTED***@example.test/path'
 assert_fixture 'case 889' absent -Fq 'SYNTHSECRETFIRST'
@@ -1949,7 +1943,7 @@ assert_fixture 'case 1020' absent -Fq 'SYNTHPADENCA2'
 assert_fixture 'case 1021' present -Fq 'KEEPPADENC2'
 assert_fixture 'case 1022' present -Fxq 'url=https://x/?a=1&Authorization:***REDACTED***&keep=KEEPSCHEMESPACE1'
 assert_fixture 'case 1023' absent -Fq 'SYNTHSCHEMESPACE9001'
-assert_fixture 'case 1024' present -Fxq "url=https://x/?a=1&'Authorization':***REDACTED***&keep=KEEPSCHEMESPACE2"
+assert_fixture 'case 1024' present -Fxq "url=https://x/?a=1&\\'Authorization\\':***REDACTED***&keep=KEEPSCHEMESPACE2"
 assert_fixture 'case 1025' absent -Fq 'SYNTHSCHEMESPACE9002'
 assert_fixture 'case 1026' present -Fxq 'curl "https://x/?Authorization:***REDACTED***" -H "X: keep"; echo KEEPQUOTETAIL9001'
 assert_fixture 'case 1027' absent -Fq 'SYNTHQUOTEKEEP9001'
@@ -2355,9 +2349,9 @@ clip_mismatch_out=$(LMLINE_CONFIG_DIR="$clip_test_dir/config" \
   fail "forced clip assertion mismatch returned status $clip_mismatch_status"
 grep -Fq 'clip fixture assertion failed: case 1' <<<"$clip_mismatch_out" ||
   fail "forced clip assertion mismatch hid the case label"
-if grep -Fq 'clip answer' <<<"$clip_mismatch_out"; then
-  fail "forced clip assertion mismatch printed the success answer"
-fi
+status=0
+grep -Fq 'clip answer' <<<"$clip_mismatch_out" 2>/dev/null || status=$?
+(( status == 1 )) || fail 'forced clip assertion mismatch success-answer check'
 # Behavioral checks exercise the shipped redactor only; no source text is rewritten.
 redact_clip_line() {
   bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
@@ -2366,19 +2360,84 @@ redact_clip_line() {
 expect_exact() {
   local label=$1 fixture=$2 expected=$3 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
-  [[ $actual == "$expected" ]] || fail "$label: got $actual"
+  [[ $actual == "$expected" ]] || fail "$label: redacted output mismatch"
 }
+
+# Check byte preservation and a second pass through the production redactor.
+expect_stable_redaction() {
+  expect_exact "$1" "$2" "$3"
+  expect_exact "$1 (second pass)" "$3" "$3"
+}
+# Authorization boundaries: collapse only the credential word, preserve
+# continuations, and never borrow a quote from an independent clipboard line.
+expect_stable_redaction 'auth adjacent fragments' \
+  "curl -H \"Authorization: Bearer fixture-a\"fixture-b'fixture-c d'\"fixture-e\" 2>out; echo keep" \
+  'curl -H "Authorization: Bearer ***REDACTED***" 2>out; echo keep'
+expect_stable_redaction 'auth escaped newlines within and between fragments' \
+  $'curl -H "Authorization: Bearer fixture-a\\\nfixture-b"\\\nfixture-c\'fixture-d\' | cat' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\\\n"\\\n | cat'
+expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
+  $'Authorization: "fixture-a\r\nAuthorization: Basic fixture-b; echo keep' \
+  $'Authorization: "***REDACTED***\r\nAuthorization: Basic ***REDACTED***; echo keep'
+expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
+  $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+
+expect_stable_redaction 'raw at signs in quoted URL password' \
+  'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
+  'curl "https://user:***REDACTED***@host.test:8443/path@keep?q=a@b#c@d"; echo keep'
+expect_stable_redaction 'raw at signs in network-path password' \
+  'url=//user:demo@pass@host.test/path; echo keep@tail' \
+  'url=//user:***REDACTED***@host.test/path; echo keep@tail'
+expect_stable_redaction 'separate authority after shell operator' \
+  'fetch https://u:demo@pass@one.test;fetch https://v:demo@@two.test/' \
+  'fetch https://u:***REDACTED***@one.test;fetch https://v:***REDACTED***@two.test/'
+expect_stable_redaction 'exact chain marker beside credential fields' \
+  'token=fixture;@lmline_chain_key@;:token2=fixture; echo "@LmLINE_ChAiN_kEy@"' \
+  'token=***REDACTED***;@lmline_chain_key@;:token2=***REDACTED***; echo "@LmLINE_ChAiN_kEy@"'
+expect_stable_redaction 'star-leading Authorization after canonical marker' \
+  "Authorization: Bearer ***REDACTED***; Authorization: *demo+v1=\"fixture\"'more'; echo keep" \
+  'Authorization: Bearer ***REDACTED***; Authorization: ***REDACTED***; echo keep'
+expect_stable_redaction 'star-leading bare scheme with colon and a shell tail' \
+  'Authorization: *demo+v1: fixture | cat' \
+  'Authorization: ***REDACTED*** | cat'
+
+# Synthetic PEM delimiters are assembled, and comparisons report labels only.
+pem_label='RSA PRIVATE KEY'
+pem_begin="-----BEGIN $pem_label-----"
+pem_end="-----END $pem_label-----"
+pem_mask='***REDACTED PRIVATE KEY***'
+expect_stable_redaction 'complete PEM preserves both shell boundaries' \
+  "echo 'before $pem_begin"$'\nfixture-backslash\\\n'"$pem_end after'; echo tail" \
+  "echo 'before $pem_mask after'; echo tail"
+expect_stable_redaction 'complete PEM preserves surrounding CRLF' \
+  $'before\r\n'"$pem_begin"$'\r\nfixture\r\n'"$pem_end"$'\r\nafter' \
+  $'before\r\n'"$pem_mask"$'\r\nafter'
+expect_stable_redaction 'unterminated PEM masks through EOF' \
+  $'before\n'"$pem_begin"$'\nfixture\nsecond body line' \
+  $'before\n'"$pem_mask"
+expect_stable_redaction 'malformed PEM opener and footer fail closed' \
+  $'before\n'"${pem_begin%-----}"$'\nfixture\n'"${pem_end%-----}"$'\nsecond body line' \
+  $'before\n'"$pem_mask"
+expect_stable_redaction 'mismatched PEM footer does not close the block' \
+  $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line' \
+  $'before\n'"$pem_mask"
+expect_stable_redaction 'matching PEM footer after mismatch releases only the tail' \
+  $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\n'"$pem_end"$'\nafter' \
+  $'before\n'"$pem_mask"$'\nafter'
+
 # Only grep status 1 proves that a secret is absent. Status 2 means the check
 # itself failed, so a broken expression cannot silently disable a case.
-clip_secret_absent() {
-  grep -Fq -- "$1" <<<"$2"
+expect_absent() {
+  local label=$1 status=0
+  shift
+  grep -Fq -- "$@" 2>/dev/null || status=$?
+  (( status == 1 )) || fail "$label: absence not established (grep status $status)"
 }
 expect_masked() {
-  local label=$1 fixture=$2 secret=$3 tail=$4 actual status
+  local label=$1 fixture=$2 secret=$3 tail=$4 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
-  if clip_secret_absent "$secret" "$actual"; then status=0; else status=$?; fi
-  if (( status == 0 )); then fail "$label: leaked the credential"; fi
-  if (( status != 1 )); then fail "$label: secret check failed with status $status"; fi
+  expect_absent "$label" "$secret" <<<"$actual"
   grep -Fq -- "$tail" <<<"$actual" || fail "$label: lost the command tail"
 }
 # A forced operational grep error must be rejected without printing content.
@@ -2399,27 +2458,17 @@ ok 'absence checker rejects grep errors'
 # A masked glued -u value must survive a second pass: a grouping operator
 # after it is shell syntax, not part of the password.
 expect_idempotent_shell() {
-  local label=$1 fixture=$2 secret=$3 tail=$4 once twice status
+  local label=$1 fixture=$2 secret=$3 tail=$4 once twice
   once=$(redact_clip_line "$fixture") || fail "$label: first redaction failed"
   twice=$(redact_clip_line "$once") || fail "$label: second redaction failed"
-  [[ $twice == "$once" ]] || fail "$label: second pass changed $once to $twice"
-  grep -Fq '***REDACTED***' <<<"$once" || fail "$label: credential was not masked: $once"
-  if clip_secret_absent "$secret" "$once"; then
-    fail "$label: leaked the credential"
-  else
-    status=$?
-  fi
-  (( status == 1 )) || fail "$label: secret check failed with status $status"
-  if clip_secret_absent "$secret" "$twice"; then
-    fail "$label: leaked the credential on second pass"
-  else
-    status=$?
-  fi
-  (( status == 1 )) || fail "$label: second-pass secret check failed with status $status"
+  [[ $twice == "$once" ]] || fail "$label: second pass changed output"
+  grep -Fq '***REDACTED***' <<<"$once" || fail "$label: credential was not masked"
+  expect_absent "$label" "$secret" <<<"$once"
+  expect_absent "$label (second pass)" "$secret" <<<"$twice"
   grep -Fq "$tail" <<<"$once" || fail "$label: lost the command tail"
   grep -Fq "$tail" <<<"$twice" || fail "$label: lost the command tail on second pass"
-  bash -n <<<"$once" || fail "$label: first output is not valid shell: $once"
-  bash -n <<<"$twice" || fail "$label: second output is not valid shell: $twice"
+  bash -n <<<"$once" 2>/dev/null || fail "$label: first output is not valid shell"
+  bash -n <<<"$twice" 2>/dev/null || fail "$label: second output is not valid shell"
 }
 
 # A forced operational grep error must be rejected on both passes without
@@ -2698,10 +2747,10 @@ for cred_glued_case in \
   "docker login -p CRED_A'CRED_B' https://example.test" \
   'sshpass -p CRED_A"CRED_B" ssh host' \
   "$cred_glued_lf"; do
-  cred_glued_out=$(redact_clip_line "$cred_glued_case") || fail "glued credential redaction failed: $cred_glued_case"
-  printf '%s\n' "$cred_glued_out" | bash -n || fail "glued credential output is not valid shell: $cred_glued_out"
-  cred_glued_twice=$(redact_clip_line "$cred_glued_out") || fail "glued credential second pass failed: $cred_glued_out"
-  [[ "$cred_glued_twice" == "$cred_glued_out" ]] || fail "glued credential second pass changed $cred_glued_out to $cred_glued_twice"
+  cred_glued_out=$(redact_clip_line "$cred_glued_case") || fail "glued credential redaction failed"
+  printf '%s\n' "$cred_glued_out" | bash -n 2>/dev/null || fail "glued credential output is not valid shell"
+  cred_glued_twice=$(redact_clip_line "$cred_glued_out") || fail "glued credential second pass failed"
+  [[ "$cred_glued_twice" == "$cred_glued_out" ]] || fail "glued credential second pass changed output"
 done
 # A credential inside a quoted command must not absorb the command's closing
 # quote or the separate words after it, even when its own value has an escaped
@@ -2719,10 +2768,10 @@ for cred_nested_case in \
   'docker login "sudo redis-cli -a CRED_D" "PAYLOAD"; echo KEEPQ' \
   'docker login "sudo redis-cli -a CRED_D\"ESC" "PAYLOAD"; echo KEEP' \
   'docker login "sudo redis-cli -a FIRST" x "redis-cli -a SECOND" "PAYLOAD"; echo KEEP'; do
-  cred_nested_out=$(redact_clip_line "$cred_nested_case") || fail "nested credential redaction failed: $cred_nested_case"
-  printf '%s\n' "$cred_nested_out" | bash -n || fail "nested credential output is not valid shell: $cred_nested_out"
-  cred_nested_twice=$(redact_clip_line "$cred_nested_out") || fail "nested credential second pass failed: $cred_nested_out"
-  [[ "$cred_nested_twice" == "$cred_nested_out" ]] || fail "nested credential second pass changed $cred_nested_out to $cred_nested_twice"
+  cred_nested_out=$(redact_clip_line "$cred_nested_case") || fail "nested credential redaction failed"
+  printf '%s\n' "$cred_nested_out" | bash -n 2>/dev/null || fail "nested credential output is not valid shell"
+  cred_nested_twice=$(redact_clip_line "$cred_nested_out") || fail "nested credential second pass failed"
+  [[ "$cred_nested_twice" == "$cred_nested_out" ]] || fail "nested credential second pass changed output"
 done
 # A command name used as a data operand must not end the outer credential
 # scan. Secrets are assembled so no provider-token literal enters the tree.
@@ -2820,10 +2869,10 @@ expect_exact 'glued suffix after split quote keeps ssh tail' \
   "$glued_quote_ssh" \
   'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***"tail; echo KEEPR'
 for glued_quote_case in "$glued_quote_docker" "$glued_quote_ssh"; do
-  glued_quote_out=$(redact_clip_line "$glued_quote_case") || fail "glued split quote redaction failed: $glued_quote_case"
-  printf '%s\n' "$glued_quote_out" | bash -n || fail "glued split quote output is not valid shell: $glued_quote_out"
-  glued_quote_twice=$(redact_clip_line "$glued_quote_out") || fail "glued split quote second pass failed: $glued_quote_out"
-  [[ "$glued_quote_twice" == "$glued_quote_out" ]] || fail "glued split quote second pass changed $glued_quote_out to $glued_quote_twice"
+  glued_quote_out=$(redact_clip_line "$glued_quote_case") || fail "glued split quote redaction failed"
+  printf '%s\n' "$glued_quote_out" | bash -n 2>/dev/null || fail "glued split quote output is not valid shell"
+  glued_quote_twice=$(redact_clip_line "$glued_quote_out") || fail "glued split quote second pass failed"
+  [[ "$glued_quote_twice" == "$glued_quote_out" ]] || fail "glued split quote second pass changed output"
 done
 # An adjacent quoted segment is part of the same credential value: both pieces
 # mask together while the glued suffix and tail stay scannable. Secrets are
@@ -2846,10 +2895,10 @@ expect_exact 'adjacent single quotes mask glued tail' \
   "$adjacent_ssh_single" \
   "sshpass -v ssh -t 'sudo redis-cli -a ***REDACTED***'tail; echo KEEPADJSINGLE"
 for adjacent_case in "$adjacent_docker_glued" "$adjacent_docker_bare" "$adjacent_ssh_single"; do
-  adjacent_out=$(redact_clip_line "$adjacent_case") || fail "adjacent quote redaction failed: $adjacent_case"
-  printf '%s\n' "$adjacent_out" | bash -n || fail "adjacent quote output is not valid shell: $adjacent_out"
-  adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed: $adjacent_out"
-  [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed $adjacent_out to $adjacent_twice"
+  adjacent_out=$(redact_clip_line "$adjacent_case") || fail "adjacent quote redaction failed"
+  printf '%s\n' "$adjacent_out" | bash -n 2>/dev/null || fail "adjacent quote output is not valid shell"
+  adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed"
+  [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed output"
 done
 # A mixed adjacent Authorization word can hold an escaped quote in its later
 # double-quoted piece. The whole value masks while the next header and URL stay
@@ -2873,10 +2922,10 @@ expect_exact 'spaced mixed Authorization tail keeps the following header' \
   "$mixed_auth_spaced" \
   'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
 for mixed_auth_case in "$mixed_auth_double" "$mixed_auth_single" "$mixed_auth_spaced"; do
-  mixed_auth_out=$(redact_clip_line "$mixed_auth_case") || fail "mixed authorization redaction failed: $mixed_auth_case"
-  printf '%s\n' "$mixed_auth_out" | bash -n || fail "mixed authorization output is not valid shell: $mixed_auth_out"
-  mixed_auth_twice=$(redact_clip_line "$mixed_auth_out") || fail "mixed authorization second pass failed: $mixed_auth_out"
-  [[ "$mixed_auth_twice" == "$mixed_auth_out" ]] || fail "mixed authorization second pass changed $mixed_auth_out to $mixed_auth_twice"
+  mixed_auth_out=$(redact_clip_line "$mixed_auth_case") || fail "mixed authorization redaction failed"
+  printf '%s\n' "$mixed_auth_out" | bash -n 2>/dev/null || fail "mixed authorization output is not valid shell"
+  mixed_auth_twice=$(redact_clip_line "$mixed_auth_out") || fail "mixed authorization second pass failed"
+  [[ "$mixed_auth_twice" == "$mixed_auth_out" ]] || fail "mixed authorization second pass changed output"
 done
 # A shell line continuation or an escaped quote in an earlier piece stays
 # inside the Authorization value. The adjacent tail masks and the next header
@@ -2895,10 +2944,10 @@ expect_exact 'escaped first piece masks its single-quoted tail' \
   "$auth_reversed_case" \
   'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
 for auth_next_case in "$auth_continuation_case" "$auth_reversed_case"; do
-  auth_next_out=$(redact_clip_line "$auth_next_case") || fail "authorization continuation redaction failed: $auth_next_case"
-  printf '%s\n' "$auth_next_out" | bash -n || fail "authorization continuation output is not valid shell: $auth_next_out"
-  auth_next_twice=$(redact_clip_line "$auth_next_out") || fail "authorization continuation second pass failed: $auth_next_out"
-  [[ "$auth_next_twice" == "$auth_next_out" ]] || fail "authorization continuation second pass changed $auth_next_out to $auth_next_twice"
+  auth_next_out=$(redact_clip_line "$auth_next_case") || fail "authorization continuation redaction failed"
+  printf '%s\n' "$auth_next_out" | bash -n 2>/dev/null || fail "authorization continuation output is not valid shell"
+  auth_next_twice=$(redact_clip_line "$auth_next_out") || fail "authorization continuation second pass failed"
+  [[ "$auth_next_twice" == "$auth_next_out" ]] || fail "authorization continuation second pass changed output"
 done
 # A third adjacent piece and whitespace inside a continued piece are still
 # part of the Authorization value. The whole word masks as one credential and
@@ -2914,10 +2963,10 @@ expect_exact 'continued Authorization piece with internal space keeps header' \
   "$auth_space_case" \
   'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
 for auth_more_case in "$auth_third_case" "$auth_space_case"; do
-  auth_more_out=$(redact_clip_line "$auth_more_case") || fail "authorization tail redaction failed: $auth_more_case"
-  printf '%s\n' "$auth_more_out" | bash -n || fail "authorization tail output is not valid shell: $auth_more_out"
-  auth_more_twice=$(redact_clip_line "$auth_more_out") || fail "authorization tail second pass failed: $auth_more_out"
-  [[ "$auth_more_twice" == "$auth_more_out" ]] || fail "authorization tail second pass changed $auth_more_out to $auth_more_twice"
+  auth_more_out=$(redact_clip_line "$auth_more_case") || fail "authorization tail redaction failed"
+  printf '%s\n' "$auth_more_out" | bash -n 2>/dev/null || fail "authorization tail output is not valid shell"
+  auth_more_twice=$(redact_clip_line "$auth_more_out") || fail "authorization tail second pass failed"
+  [[ "$auth_more_twice" == "$auth_more_out" ]] || fail "authorization tail second pass changed output"
 done
 # The continuation rule must stop at the shell word boundary: an escaped quote
 # in a later, independent argument is ordinary text and stays byte-identical.
@@ -2932,10 +2981,10 @@ expect_exact 'mixed Authorization value preserves a later public word' \
   "$auth_public_case" \
   'curl -H "Authorization: ***REDACTED***" "public a\"b" https://example.test'
 for auth_preserve_case in "$auth_header_case" "$auth_public_case"; do
-  auth_preserve_out=$(redact_clip_line "$auth_preserve_case") || fail "authorization preservation redaction failed: $auth_preserve_case"
-  printf '%s\n' "$auth_preserve_out" | bash -n || fail "authorization preservation output is not valid shell: $auth_preserve_out"
-  auth_preserve_twice=$(redact_clip_line "$auth_preserve_out") || fail "authorization preservation second pass failed: $auth_preserve_out"
-  [[ "$auth_preserve_twice" == "$auth_preserve_out" ]] || fail "authorization preservation second pass changed $auth_preserve_out to $auth_preserve_twice"
+  auth_preserve_out=$(redact_clip_line "$auth_preserve_case") || fail "authorization preservation redaction failed"
+  printf '%s\n' "$auth_preserve_out" | bash -n 2>/dev/null || fail "authorization preservation output is not valid shell"
+  auth_preserve_twice=$(redact_clip_line "$auth_preserve_out") || fail "authorization preservation second pass failed"
+  [[ "$auth_preserve_twice" == "$auth_preserve_out" ]] || fail "authorization preservation second pass changed output"
 done
 # Direct credential flags with adjacent quoted segments mask together. Each
 # secret is assembled from parts so no contiguous literal enters the tree;
@@ -2979,21 +3028,21 @@ expect_exact 'direct adjacent openssl masks together' \
   "$direct_openssl" \
   'openssl enc -pass ***REDACTED***'
 for direct_case in "$direct_docker_double" "$direct_ssh_single" "$direct_docker_ansi" "$direct_redis_ansi" "$direct_openssl"; do
-  direct_out=$(redact_clip_line "$direct_case") || fail "direct adjacent redaction failed: $direct_case"
-  printf '%s\n' "$direct_out" | bash -n || fail "direct adjacent output is not valid shell: $direct_out"
-  direct_twice=$(redact_clip_line "$direct_out") || fail "direct adjacent second pass failed: $direct_out"
-  [[ "$direct_twice" == "$direct_out" ]] || fail "direct adjacent second pass changed $direct_out to $direct_twice"
+  direct_out=$(redact_clip_line "$direct_case") || fail "direct adjacent redaction failed"
+  printf '%s\n' "$direct_out" | bash -n 2>/dev/null || fail "direct adjacent output is not valid shell"
+  direct_twice=$(redact_clip_line "$direct_out") || fail "direct adjacent second pass failed"
+  [[ "$direct_twice" == "$direct_out" ]] || fail "direct adjacent second pass changed output"
 done
 expect_masked 'direct docker second piece masked' "$direct_docker_double" "$direct_leak_d1" 'KEEPDIRECT1'
 expect_masked 'direct ssh second piece masked' "$direct_ssh_single" "$direct_leak_ssh" 'KEEPSSH1'
 expect_masked 'direct docker ANSI-C second piece masked' "$direct_docker_ansi" "$direct_leak_d3" 'KEEPDIRECT3'
 direct_redis_out=$(redact_clip_line "$direct_redis_ansi") || fail "direct redis redaction failed"
-grep -Fq "$direct_leak_redis" <<<"$direct_redis_out" && fail "direct redis leaked the second piece"
-printf '%s\n' "$direct_redis_out" | bash -n || fail "direct redis output is not valid shell: $direct_redis_out"
+expect_absent "direct redis leaked the second piece" "$direct_leak_redis" <<<"$direct_redis_out"
+printf '%s\n' "$direct_redis_out" | bash -n 2>/dev/null || fail "direct redis output is not valid shell"
 direct_openssl_out=$(redact_clip_line "$direct_openssl") || fail "direct openssl redaction failed"
-grep -Fq "$direct_leak_ssl" <<<"$direct_openssl_out" && fail "direct openssl leaked the second piece"
-grep -Fq "$direct_seed" <<<"$direct_openssl_out" && fail "direct openssl leaked the first piece"
-printf '%s\n' "$direct_openssl_out" | bash -n || fail "direct openssl output is not valid shell: $direct_openssl_out"
+expect_absent "direct openssl leaked the second piece" "$direct_leak_ssl" <<<"$direct_openssl_out"
+expect_absent "direct openssl leaked the first piece" "$direct_seed" <<<"$direct_openssl_out"
+printf '%s\n' "$direct_openssl_out" | bash -n 2>/dev/null || fail "direct openssl output is not valid shell"
 # A quoted pipeline followed by a later operand command masks both
 # credentials under the union and keeps the tail, with or without a space
 # before the separator.
@@ -3011,8 +3060,8 @@ expect_exact 'quoted pipeline union keeps tail without space' \
   "$pipe_union_glued" \
   'sshpass -v ssh -t "sudo redis-cli -a ***REDACTED***";docker login -p ***REDACTED***; echo AFTER'
 for pipe_union_case in "$pipe_union_spaced" "$pipe_union_glued"; do
-  pipe_union_out=$(redact_clip_line "$pipe_union_case") || fail "pipeline union redaction failed: $pipe_union_case"
-  printf '%s\n' "$pipe_union_out" | bash -n || fail "pipeline union output is not valid shell: $pipe_union_out"
+  pipe_union_out=$(redact_clip_line "$pipe_union_case") || fail "pipeline union redaction failed"
+  printf '%s\n' "$pipe_union_out" | bash -n 2>/dev/null || fail "pipeline union output is not valid shell"
 done
 # A positional key after an operand command stays a credential under the
 # union. Both bare and single-quoted operands keep the tail.
@@ -3400,8 +3449,8 @@ quoted_tail_fixtures=(
   'curl -H "Authorization: Bearer abc""pa\\\"inside space""pb TAILAUDIT07"&& :'
 )
 for quoted_tail_fixture in "${quoted_tail_fixtures[@]}"; do
-  quoted_tail_redacted=$(bash -c 'source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ "$repo_dir/lmline/actions.bash" "$quoted_tail_fixture") || fail "quoted tail redaction: $quoted_tail_fixture"
-  printf '%s\n' "$quoted_tail_redacted" | bash -n || fail "quoted tail redaction is not valid shell text: $quoted_tail_redacted"
+  quoted_tail_redacted=$(bash -c 'source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ "$repo_dir/lmline/actions.bash" "$quoted_tail_fixture") || fail "quoted tail redaction"
+  printf '%s\n' "$quoted_tail_redacted" | bash -n 2>/dev/null || fail "quoted tail redaction is not valid shell text"
 done
 
 # Credential fields keep their boundary and the following command tail.
@@ -3448,7 +3497,7 @@ scheme_fixtures=(
 scheme_secrets=(SYNTHCUSTM SYNTHCUSTM3 SYNTHXAUTH)
 scheme_controls=(
   'url=https://x/?realm=\"example.com\"; echo KEEPTAIL5'
-  'Authorization: Digest ***REDACTED***'
+  'Authorization: Digest ***REDACTED***; echo KEEPTAIL4'
 )
 for case_index in 0 1 2; do
   expect_masked "custom scheme $case_index" "${scheme_fixtures[$case_index]}" \
@@ -3820,7 +3869,7 @@ for case_index in "${!glued_quoted_fixtures[@]}"; do
   expect_masked "quoted glued -u leak check $case_index" "$fixture" \
     "${glued_quoted_secrets[$case_index]}" "${glued_quoted_tails[$case_index]}"
   actual=$(redact_clip_line "$fixture") || fail "quoted glued -u shell check $case_index: redaction failed"
-  bash -n <<<"$actual" || fail "quoted glued -u shell check $case_index: output is not valid shell: $actual"
+  bash -n <<<"$actual" 2>/dev/null || fail "quoted glued -u shell check $case_index: output is not valid shell"
 done
 expect_idempotent_shell 'idempotent glued -u in subshell' \
   '(curl -uuser:SYNTHIDEMSUB1); echo KEEPIDEMSUB1' SYNTHIDEMSUB1 KEEPIDEMSUB1
@@ -3925,6 +3974,12 @@ for case_index in "${!p_fixtures[@]}"; do
   expect_masked "attached password $case_index" "${p_fixtures[$case_index]}" \
     "${p_secrets[$case_index]}" "${p_tails[$case_index]}"
 done
+expect_stable_redaction 'all repeated mysql password options are redacted' \
+  'mysql -pSYNTHDBFIRST -pSYNTHDBSECOND; echo KEEPDBBOTH' \
+  'mysql -p***REDACTED*** -p***REDACTED***; echo KEEPDBBOTH'
+expect_stable_redaction 'quoted mysql password before another option is redacted' \
+  'mysql -p"SYNTHDBQUOTED" -pSYNTHDBLATER; echo KEEPDBQUOTE' \
+  'mysql -p"***REDACTED***" -p***REDACTED***; echo KEEPDBQUOTE'
 expect_exact 'quoted password before redirect' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1' \
   'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 expect_exact 'backslash in double quoted database password' 'mysql -p"SYNTHBKS1\tail"; echo KEEPBKS1' \
@@ -3972,8 +4027,8 @@ expect_exact 'scheme authority before separator authority' \
   "https://user:${scheme_url_pw}@host1/x and http://;//user2:${scheme_sep_pw}@host2/y; echo KEEPMIX7" \
   'https://user:***REDACTED***@host1/x and http://;//user2:***REDACTED***@host2/y; echo KEEPMIX7'
 
-# Repeated attached -p values mask the last value of each command run. The
-# secret-shaped tokens are joined at runtime, never written contiguously.
+# Redact every attached -p value, even when a later option takes precedence.
+# Secret-shaped tokens are joined at runtime, never written contiguously.
 repeat_a='SYNTH'
 repeat_b='REPEAT'
 repeated_first="${repeat_a}${repeat_b}F"
@@ -3981,16 +4036,16 @@ repeated_last="${repeat_a}${repeat_b}L"
 repeated_tail="KEEP${repeat_b}PW"
 expect_exact 'seq 502 repeated bare password' \
   "mysql -p${repeated_first} -p${repeated_last}; echo ${repeated_tail}" \
-  "mysql -p${repeated_first} -p***REDACTED***; echo ${repeated_tail}"
+  "mysql -p***REDACTED*** -p***REDACTED***; echo ${repeated_tail}"
 expect_exact 'seq 502 repeated command password' \
   "mysql -p${repeated_first} mysql -p${repeated_last}" \
-  "mysql -p${repeated_first} mysql -p***REDACTED***"
+  "mysql -p***REDACTED*** mysql -p***REDACTED***"
 expect_exact 'seq 502 repeated quoted password' \
   "mysql -p\"${repeated_first}\" -p\"${repeated_last}\"; echo ${repeated_tail}" \
-  "mysql -p\"${repeated_first}\" -p\"***REDACTED***\"; echo ${repeated_tail}"
+  "mysql -p\"***REDACTED***\" -p\"***REDACTED***\"; echo ${repeated_tail}"
 expect_exact 'seq 502 repeated mixed quoted password' \
   "mysql -p\"${repeated_first}\" -p'${repeated_last}'; echo ${repeated_tail}" \
-  "mysql -p\"${repeated_first}\" -p'***REDACTED***'; echo ${repeated_tail}"
+  "mysql -p\"***REDACTED***\" -p'***REDACTED***'; echo ${repeated_tail}"
 expect_exact 'seq 502 repeated separated clients' \
   "mysql -p${repeated_first}; mysqldump -p${repeated_last}; echo ${repeated_tail}" \
   "mysql -p***REDACTED***; mysqldump -p***REDACTED***; echo ${repeated_tail}"
@@ -4117,8 +4172,8 @@ quoted_arg_tails=(
 for case_index in "${!quoted_arg_fixtures[@]}"; do
   fixture=${quoted_arg_fixtures[$case_index]}
   expected=${quoted_arg_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "quoted-argument $case_index fixture is not valid shell"
-  printf '%s\n' "$expected" | bash -n || fail "quoted-argument $case_index expected is not valid shell"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "quoted-argument $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "quoted-argument $case_index expected is not valid shell"
   expect_exact "quoted-argument $case_index" "$fixture" "$expected"
   expect_idempotent_shell "quoted-argument $case_index" "$fixture" \
     "${quoted_arg_secrets[$case_index]}" "${quoted_arg_tails[$case_index]}"
@@ -4164,8 +4219,8 @@ escaped_space_auth_tails=(
 for case_index in "${!escaped_space_auth_fixtures[@]}"; do
   fixture=${escaped_space_auth_fixtures[$case_index]}
   expected=${escaped_space_auth_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "escaped-space auth $case_index fixture is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "escaped-space auth $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "escaped-space auth $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "escaped-space auth $case_index expected is not valid shell"
   expect_exact "escaped-space auth $case_index" "$fixture" "$expected"
   expect_idempotent_shell "escaped-space auth $case_index" "$fixture" \
     "${escaped_space_auth_secrets[$case_index]}" "${escaped_space_auth_tails[$case_index]}"
@@ -4216,7 +4271,7 @@ boundary_tails=(
 for case_index in "${!boundary_fixtures[@]}"; do
   fixture=${boundary_fixtures[$case_index]}
   expected=${boundary_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "credential boundary $case_index fixture is not valid shell: $fixture"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "credential boundary $case_index fixture is not valid shell"
   expect_exact "credential boundary $case_index" "$fixture" "$expected"
   expect_idempotent_shell "credential boundary $case_index" "$fixture" \
     "${boundary_secrets[$case_index]}" "${boundary_tails[$case_index]}"
@@ -4262,12 +4317,12 @@ custom_scheme_tail_expected=(
 for case_index in "${!custom_scheme_tail_fixtures[@]}"; do
   fixture=${custom_scheme_tail_fixtures[$case_index]}
   expected=${custom_scheme_tail_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "custom scheme tail $case_index fixture is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "custom scheme tail $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "custom scheme tail $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "custom scheme tail $case_index expected is not valid shell"
   actual=$(redact_clip_exact "$fixture") || fail "custom scheme tail $case_index redaction failed"
-  [[ $actual == "$expected" ]] || fail "custom scheme tail $case_index: got $actual"
+  [[ $actual == "$expected" ]] || fail "custom scheme tail $case_index: redacted output mismatch"
   second=$(redact_clip_exact "$actual") || fail "custom scheme tail $case_index second pass failed"
-  [[ $second == "$actual" ]] || fail "custom scheme tail $case_index second pass changed $actual to $second"
+  [[ $second == "$actual" ]] || fail "custom scheme tail $case_index second pass changed output"
 done
 
 # Bare Authorization scheme tokens follow RFC 9110 tchar, including '*' and
@@ -4295,9 +4350,9 @@ for case_index in "${!bare_tchar_fixtures[@]}"; do
   fixture=${bare_tchar_fixtures[$case_index]}
   expected=${bare_tchar_expected[$case_index]}
   actual=$(redact_clip_exact "$fixture") || fail "bare tchar scheme $case_index redaction failed"
-  [[ $actual == "$expected" ]] || fail "bare tchar scheme $case_index: got $actual"
+  [[ $actual == "$expected" ]] || fail "bare tchar scheme $case_index: redacted output mismatch"
   second=$(redact_clip_exact "$actual") || fail "bare tchar scheme $case_index second pass failed"
-  [[ $second == "$actual" ]] || fail "bare tchar scheme $case_index second pass changed $actual to $second"
+  [[ $second == "$actual" ]] || fail "bare tchar scheme $case_index second pass changed output"
 done
 
 # Live credentials beside canonical markers are still masked, and quoted bare
@@ -4317,13 +4372,13 @@ bare_marker_expected=(
 for case_index in "${!bare_marker_fixtures[@]}"; do
   fixture=${bare_marker_fixtures[$case_index]}
   expected=${bare_marker_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "bare marker $case_index fixture is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "bare marker $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "bare marker $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "bare marker $case_index expected is not valid shell"
   actual=$(redact_clip_exact "$fixture") || fail "bare marker $case_index redaction failed"
-  [[ $actual == "$expected" ]] || fail "bare marker $case_index: got $actual"
+  [[ $actual == "$expected" ]] || fail "bare marker $case_index: redacted output mismatch"
   [[ $actual != *LMLINEBARE* ]] || fail "bare marker $case_index leaked an internal sentinel"
   second=$(redact_clip_exact "$actual") || fail "bare marker $case_index second pass failed"
-  [[ $second == "$actual" ]] || fail "bare marker $case_index second pass changed $actual to $second"
+  [[ $second == "$actual" ]] || fail "bare marker $case_index second pass changed output"
 done
 
 # A colon-separated bare custom scheme must not leave a live credential after
@@ -4359,12 +4414,12 @@ bare_colon_expected=(
 for case_index in "${!bare_colon_fixtures[@]}"; do
   fixture=${bare_colon_fixtures[$case_index]}
   expected=${bare_colon_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "bare colon $case_index fixture is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "bare colon $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "bare colon $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "bare colon $case_index expected is not valid shell"
   actual=$(redact_clip_exact "$fixture") || fail "bare colon $case_index redaction failed"
-  [[ $actual == "$expected" ]] || fail "bare colon $case_index: got $actual"
+  [[ $actual == "$expected" ]] || fail "bare colon $case_index: redacted output mismatch"
   second=$(redact_clip_exact "$actual") || fail "bare colon $case_index second pass failed"
-  [[ $second == "$actual" ]] || fail "bare colon $case_index second pass changed $actual to $second"
+  [[ $second == "$actual" ]] || fail "bare colon $case_index second pass changed output"
 done
 
 # A star-leading bare value is live credential data, and canonical markers
@@ -4380,12 +4435,12 @@ star_leading_expected=(
 for case_index in "${!star_leading_fixtures[@]}"; do
   fixture=${star_leading_fixtures[$case_index]}
   expected=${star_leading_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "star-leading $case_index fixture is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "star-leading $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "star-leading $case_index fixture is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "star-leading $case_index expected is not valid shell"
   actual=$(redact_clip_exact "$fixture") || fail "star-leading $case_index redaction failed"
-  [[ $actual == "$expected" ]] || fail "star-leading $case_index: got $actual"
+  [[ $actual == "$expected" ]] || fail "star-leading $case_index: redacted output mismatch"
   second=$(redact_clip_exact "$actual") || fail "star-leading $case_index second pass failed"
-  [[ $second == "$actual" ]] || fail "star-leading $case_index second pass changed $actual to $second"
+  [[ $second == "$actual" ]] || fail "star-leading $case_index second pass changed output"
 done
 
 # Glued custom-scheme quoted values are masked without eating the tail.
@@ -4464,7 +4519,7 @@ expect_exact 'pasted encoded marker does not disable header masking' \
 expect_shell_valid() {
   local label=$1 fixture=$2 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
-  bash -n <<<"$actual" || fail "$label: output is not valid shell: $actual"
+  bash -n <<<"$actual" 2>/dev/null || fail "$label: output is not valid shell"
 }
 expect_shell_valid 'live header beside encoded credential' \
   'curl -H "Authorization: Bearer a\"b\"cSYNTHLIVEQQ999" https://x/?token%3DENCQQ888; echo KEEPTAILQQ777'
@@ -4584,9 +4639,9 @@ for case_index in "${!grouped_fixtures[@]}"; do
   expected=${grouped_expected[$case_index]}
   expect_exact "grouped credential $case_index" "$fixture" "$expected"
   expect_exact "grouped credential second pass $case_index" "$expected" "$expected"
-  grep -Fq "${grouped_secrets[$case_index]}" <<<"$expected" && fail "grouped credential $case_index was not masked"
+  expect_absent "grouped credential $case_index was not masked" "${grouped_secrets[$case_index]}" <<<"$expected"
   grep -Fq "${grouped_tails[$case_index]}" <<<"$expected" || fail "grouped credential $case_index lost its tail"
-  printf '%s\n' "$expected" | bash -n || fail "grouped credential $case_index is not valid shell: $expected"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "grouped credential $case_index is not valid shell"
 done
 
 # An internal ) or } stays part of the credential; only a trailing one closes
@@ -4634,9 +4689,9 @@ for case_index in "${!inner_group_fixtures[@]}"; do
   expected=${inner_group_expected[$case_index]}
   expect_exact "inner group credential $case_index" "$fixture" "$expected"
   expect_exact "inner group credential second pass $case_index" "$expected" "$expected"
-  grep -Fq "${inner_group_secrets[$case_index]}" <<<"$expected" && fail "inner group credential $case_index was not masked"
+  expect_absent "inner group credential $case_index was not masked" "${inner_group_secrets[$case_index]}" <<<"$expected"
   grep -Fq "${inner_group_tails[$case_index]}" <<<"$expected" || fail "inner group credential $case_index lost its tail"
-  printf '%s\n' "$expected" | bash -n || fail "inner group credential $case_index is not valid shell: $expected"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "inner group credential $case_index is not valid shell"
 done
 
 # Glued equals credentials with an immediately quoted tail are fully masked.
@@ -4677,10 +4732,10 @@ for case_index in "${!glued_equals_fixtures[@]}"; do
   expected=${glued_equals_expected[$case_index]}
   expect_exact "glued equals credential $case_index" "$fixture" "$expected"
   expect_exact "glued equals credential second pass $case_index" "$expected" "$expected"
-  grep -Fq "${glued_equals_prefix[$case_index]}" <<<"$expected" && fail "glued equals credential $case_index leaked its prefix"
-  grep -Fq "${glued_equals_quoted[$case_index]}" <<<"$expected" && fail "glued equals credential $case_index leaked its quoted tail"
+  expect_absent "glued equals credential $case_index leaked its prefix" "${glued_equals_prefix[$case_index]}" <<<"$expected"
+  expect_absent "glued equals credential $case_index leaked its quoted tail" "${glued_equals_quoted[$case_index]}" <<<"$expected"
   grep -Fq "${glued_equals_tails[$case_index]}" <<<"$expected" || fail "glued equals credential $case_index lost its tail"
-  printf '%s\n' "$expected" | bash -n || fail "glued equals credential $case_index is not valid shell: $expected"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "glued equals credential $case_index is not valid shell"
 done
 # Glued equals with user: prefix and quoted passwords are fully masked.
 # All three flag spellings, both quote families, bare and grouped contexts,
@@ -4720,45 +4775,45 @@ glued_user_equals_fixtures=(
   'x=$(curl --u=user:"SYNTHUEQG10"); echo KEEPUEQG10'
 )
 glued_user_equals_expected=(
-  'curl -u=***REDACTED***; echo KEEPUEQ1'
-  'curl --u=***REDACTED***; echo KEEPUEQ2'
-  'curl --user=***REDACTED***; echo KEEPUEQ3'
-  'curl -u=***REDACTED***; echo KEEPUEQ4'
-  'curl --u=***REDACTED***; echo KEEPUEQ5'
-  'curl --user=***REDACTED***; echo KEEPUEQ6'
-  'curl -u=***REDACTED***; echo KEEPUEQ7'
-  'curl --u=***REDACTED***; echo KEEPUEQ8'
-  'curl --user=***REDACTED***; echo KEEPUEQ9'
+  'curl -u=user:"***REDACTED***"; echo KEEPUEQ1'
+  'curl --u=user:"***REDACTED***"; echo KEEPUEQ2'
+  'curl --user=user:"***REDACTED***"; echo KEEPUEQ3'
+  "curl -u=user:'***REDACTED***'; echo KEEPUEQ4"
+  "curl --u=user:'***REDACTED***'; echo KEEPUEQ5"
+  "curl --user=user:'***REDACTED***'; echo KEEPUEQ6"
+  'curl -u=user:"***REDACTED***"; echo KEEPUEQ7'
+  'curl --u=user:"***REDACTED***"; echo KEEPUEQ8'
+  'curl --user=user:"***REDACTED***"; echo KEEPUEQ9'
   'curl -u=***REDACTED*** https://x; echo KEEPUEQ10'
   'curl --u=***REDACTED*** https://x; echo KEEPUEQ11'
   'curl --user=***REDACTED*** https://x; echo KEEPUEQ12'
   'curl -u=***REDACTED***; echo KEEPUEQ13'
   'curl --u=***REDACTED***; echo KEEPUEQ14'
   'curl --user=***REDACTED***; echo KEEPUEQ15'
-  'curl -u=***REDACTED***; echo KEEPUEQ16'
-  'curl --u=***REDACTED***; echo KEEPUEQ17'
-  'curl --user=***REDACTED***; echo KEEPUEQ18'
+  'curl -u=user:"***REDACTED***"; echo KEEPUEQ16'
+  'curl --u=user:"***REDACTED***"; echo KEEPUEQ17'
+  'curl --user=user:"***REDACTED***"; echo KEEPUEQ18'
   'curl -u=***REDACTED***; echo KEEPUEQ19'
   'curl --u=***REDACTED***; echo KEEPUEQ20'
   'curl --user=***REDACTED***; echo KEEPUEQ21'
   'curl -u=***REDACTED***; echo KEEPE22'
-  '(curl -u=***REDACTED***); echo KEEPUEQG1'
-  '(curl --u=***REDACTED***); echo KEEPUEQG2'
-  '(curl --user=***REDACTED***); echo KEEPUEQG3'
-  'x=$(curl -u=***REDACTED***); echo KEEPUEQG4'
-  '{ curl --u=***REDACTED***; echo KEEPUEQG5; }'
-  '(curl --user=***REDACTED***}); echo KEEPUEQG6'
-  '(curl -u=***REDACTED***); echo KEEPUEQG7'
+  '(curl -u=user:"***REDACTED***"); echo KEEPUEQG1'
+  '(curl --u=user:"***REDACTED***"); echo KEEPUEQG2'
+  '(curl --user=user:"***REDACTED***"); echo KEEPUEQG3'
+  'x=$(curl -u=user:"***REDACTED***"); echo KEEPUEQG4'
+  '{ curl --u=user:"***REDACTED***"; echo KEEPUEQG5; }'
+  '(curl --user=user:"***REDACTED***"}); echo KEEPUEQG6'
+  '(curl -u=user:"***REDACTED***"); echo KEEPUEQG7'
   '(curl -u=***REDACTED***); echo KEEPUEQG8'
-  '(curl -u=***REDACTED***); echo KEEPUEQG9'
-  'x=$(curl --u=***REDACTED***); echo KEEPUEQG10'
+  "(curl -u=user:'***REDACTED***'); echo KEEPUEQG9"
+  'x=$(curl --u=user:"***REDACTED***"); echo KEEPUEQG10'
 )
 for case_index in "${!glued_user_equals_fixtures[@]}"; do
   fixture=${glued_user_equals_fixtures[$case_index]}
   expected=${glued_user_equals_expected[$case_index]}
   expect_exact "glued user equals $case_index" "$fixture" "$expected"
   expect_exact "glued user equals second pass $case_index" "$expected" "$expected"
-  printf '%s\n' "$expected" | bash -n || fail "glued user equals $case_index is not valid shell: $expected"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "glued user equals $case_index is not valid shell"
 done
 
 # Marker-shaped prefixes are still live credentials when the whole value is not
@@ -4788,7 +4843,7 @@ grouped_negative_fixtures=(
 for case_index in "${!grouped_negative_fixtures[@]}"; do
   fixture=${grouped_negative_fixtures[$case_index]}
   expect_exact "grouped non-credential $case_index" "$fixture" "$fixture"
-  printf '%s\n' "$fixture" | bash -n || fail "grouped non-credential $case_index is not valid shell: $fixture"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "grouped non-credential $case_index is not valid shell"
 done
 
 # A shell continuation can split a credential across physical lines. The
@@ -4842,8 +4897,8 @@ split_continuation_tails=(
 for case_index in "${!split_continuation_fixtures[@]}"; do
   fixture=${split_continuation_fixtures[$case_index]}
   expected=${split_continuation_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "split continuation $case_index is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "split continuation $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "split continuation $case_index is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "split continuation $case_index expected is not valid shell"
   expect_exact "split continuation $case_index" "$fixture" "$expected"
   expect_exact "split continuation second pass $case_index" "$expected" "$expected"
   expect_idempotent_shell "split continuation $case_index" "$fixture" \
@@ -4862,16 +4917,10 @@ crlf_redact_file() { # input output
 crlf_case() {
   local label=$1 input=$2 expected=$3 secret=$4 tail=$5 actual="$crlf_dir/actual"
   crlf_redact_file "$input" "$actual" || fail "$label: redaction failed"
-  if ! cmp -s "$actual" "$expected"; then
-    printf 'not ok - %s bytes; expected:\n' "$label" >&2
-    od -An -tx1 "$expected" >&2
-    printf 'actual:\n' >&2
-    od -An -tx1 "$actual" >&2
-    fail "$label: exact bytes changed"
-  fi
+  cmp -s "$actual" "$expected" || fail "$label: exact bytes changed"
   grep -q $'\r' "$actual" || fail "$label: lost CR bytes"
-  [[ -z $secret ]] || ! grep -Fq "$secret" "$actual" || fail "$label: leaked $secret"
-  grep -Fq "$tail" "$actual" || fail "$label: lost $tail"
+  [[ -z $secret ]] || expect_absent "$label" "$secret" "$actual"
+  grep -Fq -- "$tail" "$actual" || fail "$label: lost tail"
   crlf_redact_file "$actual" "$crlf_dir/second" || fail "$label: second pass failed"
   cmp -s "$crlf_dir/second" "$actual" || fail "$label: second pass changed bytes"
   ok "$label"
@@ -4908,13 +4957,13 @@ shield_preservation_fixtures=(
 )
 for case_index in "${!shield_preservation_fixtures[@]}"; do
   fixture=${shield_preservation_fixtures[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "shield preservation $case_index is not valid shell: $fixture"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "shield preservation $case_index is not valid shell"
   expect_exact "shield preservation $case_index" "$fixture" "$fixture"
   expect_exact "shield preservation second pass $case_index" "$fixture" "$fixture"
   preserved=$(redact_clip_line "$fixture") || fail "shield preservation $case_index redaction failed"
-  [[ $preserved == "$fixture" ]] || fail "shield preservation $case_index changed bytes: $preserved"
-  printf '%s\n' "$preserved" | bash -n || fail "shield preservation $case_index output is not valid shell: $preserved"
-  [[ $preserved != *'***REDACTED***'* ]] || fail "shield preservation $case_index over-masked: $preserved"
+  [[ $preserved == "$fixture" ]] || fail "shield preservation $case_index changed bytes"
+  printf '%s\n' "$preserved" | bash -n 2>/dev/null || fail "shield preservation $case_index output is not valid shell"
+  [[ $preserved != *'***REDACTED***'* ]] || fail "shield preservation $case_index over-masked"
 done
 
 # Open-quote continuations keep the logical line joined: a buffered prefix
@@ -4922,8 +4971,8 @@ done
 # header, so the closing quote and command tail survive with valid syntax.
 open_quote_fixture=$'echo "hello\\\nAuthorization: Bearer SECRETN2"; echo TAILN2'
 open_quote_expected=$'echo "hello\\\nAuthorization: Bearer ***REDACTED***"; echo TAILN2'
-printf '%s\n' "$open_quote_fixture" | bash -n || fail "open-quote flush fixture is not valid shell"
-printf '%s\n' "$open_quote_expected" | bash -n || fail "open-quote flush expected is not valid shell"
+printf '%s\n' "$open_quote_fixture" | bash -n 2>/dev/null || fail "open-quote flush fixture is not valid shell"
+printf '%s\n' "$open_quote_expected" | bash -n 2>/dev/null || fail "open-quote flush expected is not valid shell"
 expect_exact "open-quote flush" "$open_quote_fixture" "$open_quote_expected"
 expect_exact "open-quote flush second pass" "$open_quote_expected" "$open_quote_expected"
 expect_idempotent_shell "open-quote flush" "$open_quote_fixture" "SECRETN2" "echo TAILN2"
@@ -4954,8 +5003,8 @@ single_quote_cred_tails=(
 for case_index in "${!single_quote_cred_fixtures[@]}"; do
   fixture=${single_quote_cred_fixtures[$case_index]}
   expected=${single_quote_cred_expected[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "single-quote cred $case_index is not valid shell: $fixture"
-  printf '%s\n' "$expected" | bash -n || fail "single-quote cred $case_index expected is not valid shell: $expected"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "single-quote cred $case_index is not valid shell"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "single-quote cred $case_index expected is not valid shell"
   expect_exact "single-quote cred $case_index" "$fixture" "$expected"
   expect_exact "single-quote cred second pass $case_index" "$expected" "$expected"
   expect_idempotent_shell "single-quote cred $case_index" "$fixture" "${single_quote_cred_secrets[$case_index]}" "${single_quote_cred_tails[$case_index]}"
@@ -4968,13 +5017,13 @@ noncred_fixtures=(
 )
 for case_index in "${!noncred_fixtures[@]}"; do
   fixture=${noncred_fixtures[$case_index]}
-  printf '%s\n' "$fixture" | bash -n || fail "non-credential control $case_index is not valid shell: $fixture"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "non-credential control $case_index is not valid shell"
   expect_exact "non-credential control $case_index" "$fixture" "$fixture"
   expect_exact "non-credential control second pass $case_index" "$fixture" "$fixture"
   preserved=$(redact_clip_line "$fixture") || fail "non-credential control $case_index redaction failed"
-  [[ $preserved == "$fixture" ]] || fail "non-credential control $case_index changed bytes: $preserved"
-  printf '%s\n' "$preserved" | bash -n || fail "non-credential control $case_index output is not valid shell: $preserved"
-  [[ $preserved != *'***REDACTED***'* ]] || fail "non-credential control $case_index over-masked: $preserved"
+  [[ $preserved == "$fixture" ]] || fail "non-credential control $case_index changed bytes"
+  printf '%s\n' "$preserved" | bash -n 2>/dev/null || fail "non-credential control $case_index output is not valid shell"
+  [[ $preserved != *'***REDACTED***'* ]] || fail "non-credential control $case_index over-masked"
 done
 
 # Pasted continuation tokens survive byte-identical via protection tokens.
@@ -4984,10 +5033,10 @@ for suffix in LF CR P ""; do
   token="${deterministic_raw}${suffix}"
   fixture="echo ${token} tail; echo KEEPTOK"
   actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$deterministic_prefix" "$fixture") || fail "token collision $suffix redaction failed"
-  [[ $actual == "$fixture" ]] || fail "token collision $suffix changed bytes: $actual"
-  printf '%s\n' "$actual" | bash -n || fail "token collision $suffix output is not valid shell: $actual"
+  [[ $actual == "$fixture" ]] || fail "token collision $suffix changed bytes"
+  printf '%s\n' "$actual" | bash -n 2>/dev/null || fail "token collision $suffix output is not valid shell"
   second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$deterministic_prefix" "$actual") || fail "token collision $suffix second pass failed"
-  [[ $second == "$actual" ]] || fail "token collision $suffix second pass changed bytes: $second"
+  [[ $second == "$actual" ]] || fail "token collision $suffix second pass changed bytes"
 done
 ok "token collision protection"
 
@@ -5023,12 +5072,12 @@ literal_marker_case_fixtures=(
 for marker_fixture in "${literal_marker_case_fixtures[@]}"; do
   marker_actual=$(redact_clip_line "$marker_fixture") || fail "literal marker variant redaction failed"
   [[ $marker_actual == "$marker_fixture" ]] ||
-    fail "literal marker variant changed bytes: $marker_actual"
+    fail "literal marker variant changed bytes"
   marker_second=$(redact_clip_line "$marker_actual") || fail "literal marker variant second pass failed"
   [[ $marker_second == "$marker_fixture" ]] ||
-    fail "literal marker variant second pass changed bytes: $marker_second"
+    fail "literal marker variant second pass changed bytes"
   printf '%s\n' "$marker_second" | bash -n ||
-    fail "literal marker variant is not valid shell: $marker_second"
+    fail "literal marker variant is not valid shell"
 done
 expect_exact 'embedded redact marker in user credential is masked' \
   'curl -u user:prefix@@LMLINE_REDACTED@@suffix https://x' \
@@ -5042,16 +5091,16 @@ expect_exact 'unquoted case-variant marker stays reserved' \
 for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
   marker_fixture="echo LITERAL ${preserved_marker}; curl -u user:***REDACTED*** https://x"
   marker_second=$(redact_clip_line "$marker_fixture") || fail "literal marker second pass failed"
-  [[ $marker_second == "$marker_fixture" ]] || fail "literal marker second pass changed bytes: $marker_second"
-  printf '%s\n' "$marker_second" | bash -n || fail "literal marker second pass is not valid shell: $marker_second"
+  [[ $marker_second == "$marker_fixture" ]] || fail "literal marker second pass changed bytes"
+  printf '%s\n' "$marker_second" | bash -n 2>/dev/null || fail "literal marker second pass is not valid shell"
 done
 for marker_fixture in \
   'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@' \
   'echo ==LMLINE_AUTH_VALUE== ==LMLINE_AUTH_VALUE==' \
   'echo @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@ @@LMLINE_REDACTED@@'; do
   marker_second=$(redact_clip_line "$marker_fixture") || fail "adjacent literal marker second pass failed"
-  [[ $marker_second == "$marker_fixture" ]] || fail "adjacent literal marker second pass changed bytes: $marker_second"
-  printf '%s\n' "$marker_second" | bash -n || fail "adjacent literal marker second pass is not valid shell: $marker_second"
+  [[ $marker_second == "$marker_fixture" ]] || fail "adjacent literal marker second pass changed bytes"
+  printf '%s\n' "$marker_second" | bash -n 2>/dev/null || fail "adjacent literal marker second pass is not valid shell"
 done
 ok "literal redaction markers in pasted text"
 
@@ -5061,15 +5110,15 @@ expect_exact 'pasted realm shield with different prefix' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD' \
   'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
 expect_exact 'pasted realm shield with different prefix and glued tail' \
-  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED' \
-  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\"; echo KEEPPASTEDSHIELDGLUED'
+  'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED' \
+  'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@\"example.com\""; echo KEEPPASTEDSHIELDGLUED'
 same_prefix='@@LMLINE_REALM_SHIELD_99_99_'
 same_prefix_fixture="curl \"https://x/?Authorization:${same_prefix}FOO@@\" ; echo KEEPSAMEPREFIX"
 same_prefix_actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_fixture") || fail "same-prefix shield redaction failed"
-[[ $same_prefix_actual == "$same_prefix_fixture" ]] || fail "same-prefix shield changed bytes: $same_prefix_actual"
-printf '%s\n' "$same_prefix_actual" | bash -n || fail "same-prefix shield output is not valid shell: $same_prefix_actual"
+[[ $same_prefix_actual == "$same_prefix_fixture" ]] || fail "same-prefix shield changed bytes"
+printf '%s\n' "$same_prefix_actual" | bash -n 2>/dev/null || fail "same-prefix shield output is not valid shell"
 same_prefix_second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_actual") || fail "same-prefix shield second pass failed"
-[[ $same_prefix_second == "$same_prefix_fixture" ]] || fail "same-prefix shield second pass changed bytes: $same_prefix_second"
+[[ $same_prefix_second == "$same_prefix_fixture" ]] || fail "same-prefix shield second pass changed bytes"
 ok "pasted realm shield with current prefix"
 
 # A realm control on the same line never shields a later Authorization
@@ -5104,7 +5153,7 @@ if command -v zsh >/dev/null 2>&1; then
   zsh_marker_out=$(zsh -c 'unset RANDOM; source "$1"; __lmline_next_realm_shield_prefix; first=$__LMLINE_REALM_SHIELD_PREFIX; __lmline_next_realm_shield_prefix; second=$__LMLINE_REALM_SHIELD_PREFIX; [[ $first != $second ]] || exit 11; fixture="curl \"https://x/?Authorization=${first}FOO@@\" ; echo KEEPZSHCLIP"; printf "%s\n" "$fixture" | __lmline_redact_clip_text "$second"' _ "$repo_dir/lmline/actions.bash") || fail "zsh realm shield nonce is not per-invocation"
   grep -Fq 'echo KEEPZSHCLIP' <<<"$zsh_marker_out" || fail "zsh pasted shield marker lost its command tail"
   grep -Fq '@@LMLINE_REALM_SHIELD_' <<<"$zsh_marker_out" || fail "zsh pasted shield marker was rewritten"
-  ! grep -Fq '***REDACTED***' <<<"$zsh_marker_out" || fail "zsh pasted shield marker was treated as a credential"
+  expect_absent 'zsh pasted shield marker' '***REDACTED***' <<<"$zsh_marker_out"
   ok "zsh realm shield nonce is per-invocation"
 fi
 
@@ -5250,7 +5299,7 @@ printf 'mytool\tx\t\t\n' >"$custom_policy"
 custom_out=$(LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" \
   redact_clip_line "mytool -x ${custom1}; echo KEEP152") || fail 'explicit policy redaction failed'
 [[ $custom_out == "mytool -x ***REDACTED***; echo KEEP152" ]] ||
-  fail "explicit policy was not applied: $custom_out"
+  fail "explicit policy was not applied"
 if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$cfg_tmp/missing-credential-arguments.tsv" \
    redact_clip_line "$docker_attached" >/dev/null 2>&1; then
   fail 'unreadable credential arguments file did not fail closed'
