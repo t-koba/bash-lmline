@@ -957,6 +957,41 @@ exec_history_writer() {
     "$shell" "$branch" "$marker" >"$output" 2>&1
 }
 
+# Refuse appends that would join a new record onto a torn legacy tail. The
+# selected candidate still applies when recording fails, and both readers keep
+# the last complete record while ignoring the fragment.
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null; then
+    continue
+  fi
+  history_dir="$tmp/unterminated-writer-$shell"
+  mkdir -m 700 "$history_dir" "$history_dir-config"
+  {
+    append_history_record "id-complete-$shell" generate
+    printf 'id=cut\ntimestamp=2026-01-04T00:00:00Z\ncwd=/work\nmode=fix\noriginal=cut\ncandidate=cut'
+  } >"$history_dir/suggestions.log"
+  chmod 600 "$history_dir/suggestions.log"
+  cp "$history_dir/suggestions.log" "$tmp/unterminated-before-$shell"
+  if (exec_history_writer "$shell" "$history_dir" record "append-check-$shell" "$tmp/unterminated-record-$shell.out"); then
+    fail "$shell appended after an unterminated history tail"
+  fi
+  cmp -s "$tmp/unterminated-before-$shell" "$history_dir/suggestions.log" ||
+    fail "$shell changed existing history after refusing an unterminated tail"
+  if ! (exec_history_writer "$shell" "$history_dir" generate "widget-check-$shell" "$tmp/unterminated-widget-$shell.out"); then
+    fail "$shell rejected candidate insertion after history append failure"
+  fi
+  cmp -s "$tmp/unterminated-before-$shell" "$history_dir/suggestions.log" ||
+    fail "$shell widget changed history after refusing an unterminated tail"
+  tail_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$history_dir" \
+    "$repo_dir/lmline/lmline" history tendencies) || fail "$shell tendencies reader failed on unterminated tail"
+  [[ $tail_tendencies == $'total=1\ngenerate=1' ]] || fail "$shell tendencies counted an unterminated tail"
+  tail_show=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$history_dir" \
+    "$repo_dir/lmline/lmline" history show) || fail "$shell history reader failed on unterminated tail"
+  [[ $tail_show == "$(append_history_record "id-complete-$shell" generate)" ]] ||
+    fail "$shell history reader displayed an unterminated tail"
+  ok "$shell refuses unterminated-tail append and preserves candidate insertion"
+done
+
 await_file() {
   local file=$1 attempt
   # File-backed fixture startup can be slow on shared CI runners.

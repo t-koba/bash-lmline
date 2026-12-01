@@ -1183,8 +1183,8 @@ candidate=${(q)candidate}"
   # Lock and append through the same open file description. Keep its fd
   # across exec so an append child still holds the lock if its parents die.
   command perl -e '
-    use Fcntl qw(:flock O_WRONLY O_APPEND O_NOFOLLOW O_NONBLOCK F_SETFD S_ISREG);
-    sysopen(my $log, $ARGV[0], O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK) or exit 2;
+    use Fcntl qw(:flock :seek O_RDWR O_APPEND O_NOFOLLOW O_NONBLOCK F_SETFD S_ISREG);
+    sysopen(my $log, $ARGV[0], O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK) or exit 2;
     my @st = stat($log);
     @st && S_ISREG($st[2]) && ($st[2] & 07777) == 0600 && $st[4] == $> or exit 2;
     fcntl($log, F_SETFD, 0) or exit 2;
@@ -1195,6 +1195,15 @@ candidate=${(q)candidate}"
       $!{EWOULDBLOCK} || $!{EAGAIN} or exit 2;
       exit 75 unless $remaining--;
       select undef, undef, undef, 0.025;
+    }
+
+    my $size = -s $log;
+    defined($size) or exit 2;
+    if ($size) {
+      seek($log, -1, SEEK_END) or exit 2;
+      my $last_byte = "";
+      sysread($log, $last_byte, 1) == 1 or exit 2;
+      $last_byte eq "\n" or exit 2;
     }
 
     open STDOUT, ">&", $log or exit 2;
