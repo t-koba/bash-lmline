@@ -383,7 +383,7 @@ previous_init() { : > init-hook; }
 zle -N zle-line-pre-redraw previous_redraw
 zle -N zle-line-finish previous_finish
 zle -N zle-line-init previous_init
-probe() { zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing}"; }
+probe() { zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing} count=${#__LMLINE_ZSH_CANDIDATES[@]};"; }
 original_tab() { LBUFFER+=T; }
 rebound_tab() { LBUFFER+=R; }
 switch_map() {
@@ -430,10 +430,11 @@ proc marker {index} {
     expect_required -exact "# REVIEW REQUIRED: touch high-executed\r\n# touch high-second-line"
   }
 }
-proc state {map buffer {cursor end}} {
+proc state {map buffer {cursor end} {count {}}} {
   if {$cursor eq "end"} {set cursor [string length [string map {\\n \n} $buffer]]}
   send -- "\035"
-  expect_required -exact "STATE $map $cursor \$'$buffer' zle-line-pre-redraw"
+  set suffix [expr {$count eq "" ? "" : " count=$count;"}]
+  expect_required -exact "STATE $map $cursor \$'$buffer' zle-line-pre-redraw$suffix"
 }
 proc records {expected} {
   set log config/history/suggestions.log
@@ -456,7 +457,7 @@ marker 1
 records 0
 if {[file exists copilot-accepted]} {error "preview reported Copilot acceptance"}
 send -- "\007"
-state main {echo original} 12
+state main {echo original} 12 0
 send -- "\t\007"
 state main {echo originaT?l} 14
 
@@ -465,7 +466,7 @@ foreach {key cursor buffer after_tab} {\002 12 {echo original} {echo originaTl} 
   send -- "\025echo original"
   preview
   send -- $key
-  state main $buffer $cursor
+  state main $buffer $cursor 0
   send -- "\t"
   state main $after_tab [expr {$cursor + 1}]
 }
@@ -520,27 +521,60 @@ send -- "# accept"
 preview
 send -- "\t"
 set accepted {touch preview-executed\necho preview-second-line}
-state main $accepted
+state main $accepted end 2
 records 2
 if {[file exists preview-executed]} {error "Tab executed the candidate"}
 send -- "\r"
 expect_required -exact "PREVIEW_READY\r\n"
 if {![file exists preview-executed]} {error "accepted candidate did not execute on Enter"}
 send -- "\030\016"
-state main {}
+state main {} end 0
 set deadline [expr {[clock milliseconds] + 3000}]
 while {(![file exists copilot-accepted] || ![file size copilot-accepted]) && [clock milliseconds] < $deadline} {after 10}
 set f [open copilot-accepted]
 if {[read $f] ne "pty-test\n"} {error "expected exactly one Copilot acceptance"}
 close $f
 
-# Replacing a cleanup hook makes the next offer use normal insertion.
+proc ordinary_cycle {low first_record} {
+  file delete preview-executed
+  set high {# REVIEW REQUIRED: touch high-executed\n# touch high-second-line}
+  send -- "# ordinary\030\007"
+  state main $low end 2
+  records $first_record
+  send -- "\030\016"
+  state main $high end 2
+  if {[file exists preview-executed]} {error "ordinary insertion executed before Enter"}
+  send -- "\r"
+  expect_required -exact "PREVIEW_READY\r\n"
+  send -- "\030\020"
+  state main $low end 2
+  send -- "\030\016"
+  state main $high end 2
+  send -- "\030\020"
+  state main $low end 2
+  foreach marker {preview-executed high-executed high-second-line} {
+    if {[file exists $marker]} {error "ordinary cycling executed $marker"}
+  }
+  send -- "\r"
+  expect_required -exact "PREVIEW_READY\r\n"
+  if {![file exists preview-executed]} {error "ordinary candidate did not execute on Enter"}
+}
+
+# After an accepted preview, disabling the option leaves the hooks installed.
+send -- "LMLINE_ZSH_PREVIEW=0\r"
+expect_required -exact "PREVIEW_READY\r\n"
+ordinary_cycle $accepted 3
+
+# After cancellation, replacing a cleanup hook makes offers use normal insertion.
+send -- "LMLINE_ZSH_PREVIEW=1\r"
+expect_required -exact "PREVIEW_READY\r\n"
+preview
+send -- "\007"
+state main {} end 0
 send -- "zle -N zle-line-pre-redraw previous_redraw\r"
 expect_required -exact "PREVIEW_READY\r\n"
-send -- "# fallback\030\007"
-state main $accepted
-records 3
-send -- "\025exit\r"
+ordinary_cycle $accepted 8
+send -- "exit\r"
 expect eof
 EXPECT
     if ! expect "$pty_tmp/preview/preview.exp" "$repo_dir" "$pty_tmp/preview" >"$pty_tmp/preview/transcript" 2>&1; then

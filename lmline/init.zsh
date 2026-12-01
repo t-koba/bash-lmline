@@ -467,6 +467,7 @@ __lmline_zsh_set_candidates() {
   # Zsh needs byte matching as well as the C locale; restore options on return.
   setopt localoptions nomultibyte
   local LC_ALL=C
+  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
   __LMLINE_ZSH_CANDIDATES=()
   __LMLINE_ZSH_RISKS=()
   __LMLINE_ZSH_REASONS=()
@@ -1299,6 +1300,8 @@ __lmline_zsh_preview_restore_key() {
   builtin bindkey "${(@Q)words[2,-1]}" 2>/dev/null || true
 }
 
+# Restore the UI only. Tab acceptance leaves the candidates preview-owned
+# until line cleanup.
 __lmline_zsh_preview_clear() {
   [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] || return 0
   __lmline_zsh_preview_restore_key '^I' __lmline_zsh_preview_accept "$__LMLINE_ZSH_PREVIEW_TAB"
@@ -1357,9 +1360,9 @@ __lmline_zsh_preview_message() {
   builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
 }
 
-# Run the previous hook with its original WIDGET. Unlike the standard hook
-# dispatcher, still perform our cleanup when the previous hook returns nonzero.
 __lmline_zsh_preview_drop_candidates() {
+  [[ ${__LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES-} == 1 ]] || return 0
+  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
   __LMLINE_ZSH_CANDIDATES=()
   __LMLINE_ZSH_RISKS=()
   __LMLINE_ZSH_REASONS=()
@@ -1373,6 +1376,8 @@ __lmline_zsh_preview_cancel() {
   __lmline_zsh_preview_drop_candidates
 }
 
+# Run the previous hook with its original WIDGET. Unlike the standard hook
+# dispatcher, still perform our cleanup when the previous hook returns nonzero.
 __lmline_zsh_preview_redraw() {
   local hook_status=0 buffer_changed=0 cursor_changed=0
   if (( ${+widgets[__lmline_zsh_before_preview_redraw]} )); then
@@ -1392,16 +1397,14 @@ __lmline_zsh_preview_redraw() {
 }
 
 __lmline_zsh_preview_finish() {
-  __lmline_zsh_preview_clear
-  __lmline_zsh_preview_drop_candidates
+  __lmline_zsh_preview_cancel
   if (( ${+widgets[__lmline_zsh_before_preview_finish]} )); then
     builtin zle __lmline_zsh_before_preview_finish -f nolast -N -- "$@"
   fi
 }
 
 __lmline_zsh_preview_init() {
-  __lmline_zsh_preview_clear
-  __lmline_zsh_preview_drop_candidates
+  __lmline_zsh_preview_cancel
   if (( ${+widgets[__lmline_zsh_before_preview_init]} )); then
     builtin zle __lmline_zsh_before_preview_init -f nolast -N -- "$@"
   fi
@@ -1447,14 +1450,15 @@ __lmline_zsh_preview_start() {
 __lmline_zsh_offer_index() {
   __LMLINE_ZSH_INDEX=$1
   if [[ ${LMLINE_ZSH_PREVIEW:-0} == 1 && -n ${KEYMAP-} ]] && builtin zle; then
-    if ! __lmline_zsh_preview_matches; then
-      __lmline_zsh_preview_clear
-      __lmline_zsh_preview_start 2>/dev/null && __lmline_zsh_preview_message 2>/dev/null && return 0
-    else
-      __lmline_zsh_preview_message 2>/dev/null && return 0
+    if __lmline_zsh_preview_matches || { __lmline_zsh_preview_clear; __lmline_zsh_preview_start 2>/dev/null; }; then
+      if __lmline_zsh_preview_message 2>/dev/null; then
+        typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+        return 0
+      fi
     fi
   fi
   __lmline_zsh_preview_clear
+  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
   __lmline_zsh_apply_index "$1"
 }
 
