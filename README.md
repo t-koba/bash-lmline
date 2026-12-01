@@ -693,8 +693,17 @@ Use generate (`Ctrl-x Ctrl-g`) when an existing prefix must remain byte-for-byte
 unchanged and only needs a suffix. Use rewrite (`Ctrl-x Ctrl-r`) when lmline may
 requote, restructure, or replace the whole command. For example, generate can
 complete `find . |`, while rewrite can replace a fragile file-processing loop
-with an equivalent pipeline. The first candidate is inserted immediately; use
-next/previous to compare the alternatives without executing any of them.
+with an equivalent pipeline. By default lmline inserts the first candidate
+immediately; use next/previous to compare alternatives without executing them.
+
+In interactive Zsh only, `lmline config set LMLINE_ZSH_PREVIEW 1` shows a
+plain-text preview below the prompt instead of inserting the candidate. Only
+`1` enables it. Next/previous change the preview; Tab inserts the chosen
+candidate, and Ctrl-G cancels. Only Tab acceptance records a preview; editing or moving the cursor also
+discards its candidate list. Switching keymaps dismisses the preview. Enter
+without Tab submits your original line. If ZLE cannot set up the preview, the
+normal immediate insertion and history behavior is used. Headless and
+screen-reader behavior has not been verified.
 
 The engine filters candidates before printing them:
 
@@ -1596,6 +1605,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_CANDIDATE_COUNT` | `3` | requested candidate count, clamped to 1..10 |
 | `LMLINE_ASYNC` | `0` | background generation |
 | `LMLINE_ASYNC_NOTIFY` | `0` | announce finished background generation at the next prompt |
+| `LMLINE_ZSH_PREVIEW` | `0` | preview candidates in Zsh before insertion (exact `1` enables) |
 | `LMLINE_BIND_KEYS` | `1` | bind keys when init file is sourced |
 | `LMLINE_KEY_GENERATE` | `\C-x\C-g` | generate key binding |
 | `LMLINE_KEY_REWRITE` | `\C-x\C-r` | rewrite key binding |

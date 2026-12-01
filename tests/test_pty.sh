@@ -357,6 +357,197 @@ EOF
   ! grep -E '\[rewrite\].*(bash.*\$|echo pty-slow)' <<<"$bash_spinner_norm" >/dev/null || bash_spinner_fail "rewrite text remained on the prompt line"
   ! grep -E 'explaining.*(bash.*\$|explained pty)' <<<"$bash_spinner_norm" >/dev/null || bash_spinner_fail "explanation text remained on the output line"
   if command -v zsh >/dev/null 2>&1; then
+    mkdir "$pty_tmp/preview"
+    cat >"$pty_tmp/preview/engine" <<'ENGINE'
+#!/usr/bin/env bash
+printf 'lmline-candidate: low\t-\tcopilot:pty-test\ttouch preview-executed\n'
+printf 'lmline-candidate: high\ttest risk\t-\ttouch high-executed\n'
+ENGINE
+    chmod +x "$pty_tmp/preview/engine"
+    cat >"$pty_tmp/preview/setup.zsh" <<'ZSH'
+export LMLINE_CONFIG_DIR=$PWD/config LMLINE_ENGINE=$PWD/engine LMLINE_ZSH_PREVIEW=1
+export LMLINE_ASYNC=0 LMLINE_SPINNER=0 LMLINE_RECORD_SUGGESTIONS=1
+bindkey -e
+source "$LMLINE_TEST_ROOT/lmline/init.zsh"
+# The engine protocol is single-line. Exercise multiline at the ZLE boundary.
+functions -c __lmline_zsh_set_candidates set_single_line_candidates
+__lmline_zsh_set_candidates() {
+  set_single_line_candidates "$1"
+  __LMLINE_ZSH_CANDIDATES[1]+=$'\necho preview-second-line'
+  __LMLINE_ZSH_CANDIDATES[2]+=$'\ntouch high-second-line'
+}
+node() { [[ $2 == accept ]] && print -r -- "$3" >> copilot-accepted; }
+previous_redraw() { redraw_hook=$WIDGET; return 1; }
+previous_finish() { [[ $BUFFER != 'echo ORIGINAL_RAN > original-entered' ]] || : > finish-hook; return 1; }
+previous_init() { : > init-hook; }
+zle -N zle-line-pre-redraw previous_redraw
+zle -N zle-line-finish previous_finish
+zle -N zle-line-init previous_init
+probe() { zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing}"; }
+original_tab() { LBUFFER+=T; }
+rebound_tab() { LBUFFER+=R; }
+switch_map() {
+  if [[ $KEYMAP == main ]]; then
+    bindkey -M main '^I' rebound_tab
+    zle -K alternate
+  else
+    zle -K main
+  fi
+}
+for w in probe original_tab rebound_tab switch_map; do zle -N "$w"; done
+bindkey '^]' probe
+bindkey '^T' switch_map
+bindkey '^I' original_tab
+bindkey -s '^G' '?'
+bindkey -N alternate main
+precmd() { print -r -- 'PREVIEW_READY'; }
+PS1='preview> '
+ZSH
+    cat >"$pty_tmp/preview/preview.exp" <<'EXPECT'
+set timeout 15
+lassign $argv root tmp
+source "$root/tests/pty-expect-helpers.exp"
+cd $tmp
+set env(TERM) xterm
+set env(LMLINE_TEST_ROOT) $root
+spawn zsh -f
+expect_required "% "
+send -- "source ./setup.zsh\r"
+expect_required -exact "PREVIEW_READY\r\n"
+proc preview {} {
+  send -- "\030\007"
+  marker 1
+}
+proc marker {index} {
+  if {$index == 1} {
+    expect_required -exact "\[lmline preview 1/2\] Tab accepts / Ctrl-G cancels\r\n"
+  } else {
+    expect_required -exact "\[lmline preview 2/2; high risk, accepted as a comment\] Tab accepts / Ctrl-G cancels\r\n"
+  }
+  if {$index == 1} {
+    expect_required -exact "touch preview-executed\r\necho preview-second-line"
+  } else {
+    expect_required -exact "# REVIEW REQUIRED: touch high-executed\r\n# touch high-second-line"
+  }
+}
+proc state {map buffer {cursor end}} {
+  if {$cursor eq "end"} {set cursor [string length [string map {\\n \n} $buffer]]}
+  send -- "\035"
+  expect_required -exact "STATE $map $cursor \$'$buffer' zle-line-pre-redraw"
+}
+proc records {expected} {
+  set log config/history/suggestions.log
+  set count 0
+  if {[file exists $log]} {
+    set f [open $log]
+    set count [regexp -all -line {^candidate=} [read $f]]
+    close $f
+  }
+  if {$count != $expected} {error "suggestion history: expected $expected records, found $count"}
+}
+send -- "echo original\002"
+preview
+state main {echo original} 12
+marker 1
+send -- "\030\016"
+marker 2
+send -- "\030\020"
+marker 1
+records 0
+if {[file exists copilot-accepted]} {error "preview reported Copilot acceptance"}
+send -- "\007"
+state main {echo original} 12
+send -- "\t\007"
+state main {echo originaT?l} 14
+
+# Cursor-only movement, edits, and keymap switches invalidate the preview.
+foreach {key cursor buffer after_tab} {\002 12 {echo original} {echo originaTl} X 14 {echo originalX} {echo originalXT}} {
+  send -- "\025echo original"
+  preview
+  send -- $key
+  state main $buffer $cursor
+  send -- "\t"
+  state main $after_tab [expr {$cursor + 1}]
+}
+send -- "\025echo original"
+preview
+send -- "\024"
+state alternate {echo original}
+send -- "\024\t\007"
+state main {echo originalR?}
+
+# Another lmline action clears the preview even if it has nothing to do.
+send -- "\025"
+preview
+send -- "\030\022"
+expect_required -exact "no command to rewrite"
+send -- "\t"
+state main {R}
+
+# Enter with an active preview executes the existing buffer, then restores keys.
+send -- "\025echo ORIGINAL_RAN > original-entered"
+preview
+send -- "\r"
+expect_required -exact "PREVIEW_READY\r\n"
+send -- "\t\007"
+state main {R?}
+records 0
+if {![file exists original-entered] || ![file exists finish-hook] || ![file exists init-hook] || [file exists preview-executed] || [file exists copilot-accepted]} {
+  error "unaccepted preview affected Enter, the previous hook, execution or Copilot"
+}
+
+# Aborting the line also restores the temporary bindings on the next prompt.
+send -- "\025# interrupt-preview"
+preview
+send -- "\003"
+expect_required -exact "PREVIEW_READY\r\n"
+send -- "\t\035"
+state main {R}
+records 0
+
+send -- "\025# high"
+preview
+send -- "\030\016"
+marker 2
+send -- "\t"
+state main {# REVIEW REQUIRED: touch high-executed\n# touch high-second-line}
+records 1
+send -- "\r"
+expect_required -exact "PREVIEW_READY\r\n"
+if {[file exists high-executed] || [file exists high-second-line]} {error "high-risk acceptance executed code"}
+
+send -- "# accept"
+preview
+send -- "\t"
+set accepted {touch preview-executed\necho preview-second-line}
+state main $accepted
+records 2
+if {[file exists preview-executed]} {error "Tab executed the candidate"}
+send -- "\r"
+expect_required -exact "PREVIEW_READY\r\n"
+if {![file exists preview-executed]} {error "accepted candidate did not execute on Enter"}
+send -- "\030\016"
+state main {}
+set deadline [expr {[clock milliseconds] + 3000}]
+while {(![file exists copilot-accepted] || ![file size copilot-accepted]) && [clock milliseconds] < $deadline} {after 10}
+set f [open copilot-accepted]
+if {[read $f] ne "pty-test\n"} {error "expected exactly one Copilot acceptance"}
+close $f
+
+# Replacing a cleanup hook makes the next offer use normal insertion.
+send -- "zle -N zle-line-pre-redraw previous_redraw\r"
+expect_required -exact "PREVIEW_READY\r\n"
+send -- "# fallback\030\007"
+state main $accepted
+records 3
+send -- "\025exit\r"
+expect eof
+EXPECT
+    if ! expect "$pty_tmp/preview/preview.exp" "$repo_dir" "$pty_tmp/preview" >"$pty_tmp/preview/transcript" 2>&1; then
+      cat "$pty_tmp/preview/transcript" >&2
+      fail "Zsh candidate preview PTY"
+    fi
+    ok "Zsh candidate preview PTY"
     zsh_async_marker=$pty_tmp/zsh-async-executed
     LMLINE_CONFIG_DIR=$pty_tmp/zsh-async-config "$repo_dir/lmline/lmline" config set LMLINE_ASYNC 1 >/dev/null
     cat >"$pty_tmp/engine-zsh-async" <<EOF

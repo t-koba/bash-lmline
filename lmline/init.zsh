@@ -325,6 +325,7 @@ typeset -g LMLINE_FIX_TIMEOUT=${LMLINE_FIX_TIMEOUT:-12}
 typeset -g LMLINE_FIX_MAX_OUTPUT=${LMLINE_FIX_MAX_OUTPUT:-12000}
 typeset -g LMLINE_FIX_ALLOW_MEDIUM=${LMLINE_FIX_ALLOW_MEDIUM:-0}
 typeset -g LMLINE_ASYNC=${LMLINE_ASYNC:-0}
+typeset -g LMLINE_ZSH_PREVIEW=${LMLINE_ZSH_PREVIEW:-0}
 typeset -g LMLINE_CANDIDATE_COUNT=${LMLINE_CANDIDATE_COUNT:-3}
 typeset -g LMLINE_REWRITE_BACKEND=${LMLINE_REWRITE_BACKEND:-engine}
 typeset -g LMLINE_GENERATE_BACKEND=${LMLINE_GENERATE_BACKEND:-engine}
@@ -1040,7 +1041,7 @@ __lmline_zsh_generate_async() {
       __lmline_zsh_read_meta "$async_file.status.err"
       __lmline_zsh_load_candidates_from_file "$async_file"
       __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=1
-      __lmline_zsh_apply_index 1
+      __lmline_zsh_offer_index 1
       __lmline_zsh_async_cleanup
       return 0
     fi
@@ -1216,6 +1217,7 @@ __lmline_zsh_apply_index() {
   local risk=${__LMLINE_ZSH_RISKS[$index]:-high}
   local reason=${__LMLINE_ZSH_REASONS[$index]:--}
   local flags=${__LMLINE_ZSH_FLAGS[$index]:--}
+  local REPLY
   local n=${#__LMLINE_ZSH_CANDIDATES[@]} pos=$index truncated=0
   (( n > 0 )) || { n=1; pos=1; }
   [[ -n "$candidate" ]] || return 1
@@ -1244,7 +1246,8 @@ __lmline_zsh_apply_index() {
   fi
   case "$risk" in
     high)
-      BUFFER="# REVIEW REQUIRED: $candidate"
+      __lmline_zsh_render_candidate "$candidate" high
+      BUFFER=$REPLY
       __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($reason)"
       ;;
     medium)
@@ -1284,6 +1287,177 @@ __lmline_zsh_apply_index() {
   return 0
 }
 
+# Pin the actual keymap with an alias: the user can relink `main` while the
+# preview is open. Only restore keys that still belong to this preview.
+__lmline_zsh_preview_restore_key() {
+  emulate -L zsh
+  local key=$1 widget=$2 saved=$3 map=__lmline_zsh_preview_map
+  local -a words
+  [[ -n "$saved" && $(builtin bindkey -M "$map" "$key" 2>/dev/null) == "\"$key\" $widget" ]] || return 0
+  # Replay bindkey's shell-quoted words without eval, including string macros.
+  words=(${(z)saved})
+  builtin bindkey "${(@Q)words[2,-1]}" 2>/dev/null || true
+}
+
+__lmline_zsh_preview_clear() {
+  [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] || return 0
+  __lmline_zsh_preview_restore_key '^I' __lmline_zsh_preview_accept "$__LMLINE_ZSH_PREVIEW_TAB"
+  __lmline_zsh_preview_restore_key '^G' __lmline_zsh_preview_cancel "$__LMLINE_ZSH_PREVIEW_CTRL_G"
+  builtin bindkey -D __lmline_zsh_preview_map 2>/dev/null || true
+  unset __LMLINE_ZSH_PREVIEW_KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER __LMLINE_ZSH_PREVIEW_CURSOR \
+    __LMLINE_ZSH_PREVIEW_TAB __LMLINE_ZSH_PREVIEW_CTRL_G
+  builtin zle -M -- '' 2>/dev/null || true
+}
+
+__lmline_zsh_preview_matches() {
+  [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && $KEYMAP == "$__LMLINE_ZSH_PREVIEW_KEYMAP" &&
+     $BUFFER == "$__LMLINE_ZSH_PREVIEW_BUFFER" && $CURSOR == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]]
+}
+
+__lmline_zsh_preview_accept() {
+  local index=$__LMLINE_ZSH_INDEX
+  if ! __lmline_zsh_preview_matches; then
+    __lmline_zsh_preview_clear
+    return 0
+  fi
+  __lmline_zsh_preview_clear
+  __lmline_zsh_apply_index "$index"
+}
+
+__lmline_zsh_render_candidate() {
+  local candidate=$1 risk=$2
+  if [[ "$risk" == high ]]; then
+    local comment_break=$'\n# '
+    candidate=${candidate//$'\r'/^M}
+    candidate="# REVIEW REQUIRED: ${candidate//$'\n'/$comment_break}"
+  fi
+  REPLY=$candidate
+}
+
+__lmline_zsh_preview_message() {
+  local REPLY
+  local index=$__LMLINE_ZSH_INDEX
+  local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}
+  local risk=${__LMLINE_ZSH_RISKS[$index]:-high} flags=${__LMLINE_ZSH_FLAGS[$index]:--}
+  local annotation=
+  [[ -n "$candidate" ]] || return 1
+  case "$risk" in
+    high) annotation='; high risk, accepted as a comment' ;;
+    medium) annotation='; medium risk, review before Enter' ;;
+  esac
+  __lmline_zsh_render_candidate "$candidate" "$risk"
+  candidate=$REPLY
+  if [[ ",$flags," == *,truncated,* || "$candidate" == '# TRUNCATED: '* ]]; then
+    annotation+='; candidate truncated'
+  fi
+  # Keep control characters visible rather than letting them rewrite the
+  # terminal message. The accepted command remains unchanged.
+  candidate=${candidate//$'\r'/^M}
+  candidate=${candidate//$'\t'/^I}
+  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
+}
+
+# Run the previous hook with its original WIDGET. Unlike the standard hook
+# dispatcher, still perform our cleanup when the previous hook returns nonzero.
+__lmline_zsh_preview_drop_candidates() {
+  __LMLINE_ZSH_CANDIDATES=()
+  __LMLINE_ZSH_RISKS=()
+  __LMLINE_ZSH_REASONS=()
+  __LMLINE_ZSH_FLAGS=()
+  __LMLINE_ZSH_INDEX=1
+  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+}
+
+__lmline_zsh_preview_cancel() {
+  __lmline_zsh_preview_clear
+  __lmline_zsh_preview_drop_candidates
+}
+
+__lmline_zsh_preview_redraw() {
+  local hook_status=0 buffer_changed=0 cursor_changed=0
+  if (( ${+widgets[__lmline_zsh_before_preview_redraw]} )); then
+    builtin zle __lmline_zsh_before_preview_redraw -f nolast -N -- "$@" || hook_status=$?
+  fi
+  if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]]; then
+    [[ "$BUFFER" == "$__LMLINE_ZSH_PREVIEW_BUFFER" ]] || buffer_changed=1
+    [[ "$CURSOR" == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]] || cursor_changed=1
+    if ! __lmline_zsh_preview_matches || ! __lmline_zsh_preview_message 2>/dev/null; then
+      __lmline_zsh_preview_clear
+      if (( buffer_changed || cursor_changed )); then
+        __lmline_zsh_preview_drop_candidates
+      fi
+    fi
+  fi
+  return $hook_status
+}
+
+__lmline_zsh_preview_finish() {
+  __lmline_zsh_preview_clear
+  __lmline_zsh_preview_drop_candidates
+  if (( ${+widgets[__lmline_zsh_before_preview_finish]} )); then
+    builtin zle __lmline_zsh_before_preview_finish -f nolast -N -- "$@"
+  fi
+}
+
+__lmline_zsh_preview_init() {
+  __lmline_zsh_preview_clear
+  __lmline_zsh_preview_drop_candidates
+  if (( ${+widgets[__lmline_zsh_before_preview_init]} )); then
+    builtin zle __lmline_zsh_before_preview_init -f nolast -N -- "$@"
+  fi
+}
+
+__lmline_zsh_preview_hooks() {
+  builtin zmodload zsh/zleparameter || return 1
+  if [[ ${__LMLINE_ZSH_PREVIEW_HOOKS-} != 1 ]]; then
+    local hook part widget saved
+    for hook part in zle-line-pre-redraw redraw zle-line-finish finish zle-line-init init; do
+      widget=__lmline_zsh_preview_$part
+      saved=__lmline_zsh_before_preview_$part
+      [[ ${widgets[$hook]-} != "user:$widget" ]] || continue
+      if (( ${+widgets[$hook]} )); then
+        (( ! ${+widgets[$saved]} )) && builtin zle -A "$hook" "$saved" || return 1
+      fi
+      builtin zle -N "$hook" "$widget" || return 1
+    done
+    builtin zle -N __lmline_zsh_preview_accept && builtin zle -N __lmline_zsh_preview_cancel || return 1
+    typeset -g __LMLINE_ZSH_PREVIEW_HOOKS=1
+  fi
+  # If another plugin replaced a hook, don't take it back or leave temporary
+  # key bindings in place without a cleanup hook.
+  [[ ${widgets[zle-line-pre-redraw]-} == user:__lmline_zsh_preview_redraw &&
+     ${widgets[zle-line-finish]-} == user:__lmline_zsh_preview_finish &&
+     ${widgets[zle-line-init]-} == user:__lmline_zsh_preview_init ]]
+}
+
+__lmline_zsh_preview_start() {
+  local map=__lmline_zsh_preview_map tab ctrl_g
+  __lmline_zsh_preview_hooks || return 1
+  ! builtin bindkey -l "$map" 2>/dev/null && builtin bindkey -A "$KEYMAP" "$map" || return 1
+  if ! tab=$(builtin bindkey -L -M "$map" '^I') || ! ctrl_g=$(builtin bindkey -L -M "$map" '^G'); then
+    builtin bindkey -D "$map"
+    return 1
+  fi
+  typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=$KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER \
+    __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR __LMLINE_ZSH_PREVIEW_TAB=$tab __LMLINE_ZSH_PREVIEW_CTRL_G=$ctrl_g
+  builtin bindkey -M "$map" '^I' __lmline_zsh_preview_accept &&
+    builtin bindkey -M "$map" '^G' __lmline_zsh_preview_cancel
+}
+
+__lmline_zsh_offer_index() {
+  __LMLINE_ZSH_INDEX=$1
+  if [[ ${LMLINE_ZSH_PREVIEW:-0} == 1 && -n ${KEYMAP-} ]] && builtin zle; then
+    if ! __lmline_zsh_preview_matches; then
+      __lmline_zsh_preview_clear
+      __lmline_zsh_preview_start 2>/dev/null && __lmline_zsh_preview_message 2>/dev/null && return 0
+    else
+      __lmline_zsh_preview_message 2>/dev/null && return 0
+    fi
+  fi
+  __lmline_zsh_preview_clear
+  __lmline_zsh_apply_index "$1"
+}
+
 __lmline_zsh_bridge_candidates() {
   local label=$1 action=$2 mode=$3 line=$4 point=$5 bridge_status output
   # Public widget entrypoints reload settings before routing; this inner helper
@@ -1307,10 +1481,11 @@ __lmline_zsh_bridge_candidates() {
     return 1
   fi
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=1
-  __lmline_zsh_apply_index 1
+  __lmline_zsh_offer_index 1
 }
 
 lmline-zsh-generate-widget() {
+  __lmline_zsh_preview_clear
   __lmline_zsh_reload_settings_if_changed
   local mode line point
   line=$BUFFER
@@ -1327,6 +1502,7 @@ lmline-zsh-generate-widget() {
 }
 
 lmline-zsh-rewrite-widget() {
+  __lmline_zsh_preview_clear
   local line=$BUFFER point=$CURSOR
   if [[ -z "${line//[[:space:]]/}" ]]; then
     __lmline_zsh_hint "${LMLINE_PS0}no command to rewrite"
@@ -1344,14 +1520,14 @@ lmline-zsh-next-widget() {
   (( ${#__LMLINE_ZSH_CANDIDATES[@]} )) || return 0
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
   __LMLINE_ZSH_INDEX=$(( (__LMLINE_ZSH_INDEX % ${#__LMLINE_ZSH_CANDIDATES[@]}) + 1 ))
-  __lmline_zsh_apply_index "$__LMLINE_ZSH_INDEX"
+  __lmline_zsh_offer_index "$__LMLINE_ZSH_INDEX"
 }
 
 lmline-zsh-prev-widget() {
   (( ${#__LMLINE_ZSH_CANDIDATES[@]} )) || return 0
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
   __LMLINE_ZSH_INDEX=$(( (__LMLINE_ZSH_INDEX + ${#__LMLINE_ZSH_CANDIDATES[@]} - 2) % ${#__LMLINE_ZSH_CANDIDATES[@]} + 1 ))
-  __lmline_zsh_apply_index "$__LMLINE_ZSH_INDEX"
+  __lmline_zsh_offer_index "$__LMLINE_ZSH_INDEX"
 }
 
 # Streaming display: run the bridge in the foreground so SSE chunks appear as
@@ -1364,6 +1540,7 @@ __lmline_zsh_stream_enabled() {
 }
 
 lmline-zsh-explain-widget() {
+  __lmline_zsh_preview_clear
   __lmline_zsh_reload_settings_if_changed
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
@@ -1378,6 +1555,7 @@ lmline-zsh-explain-widget() {
 }
 
 lmline-zsh-clip-widget() {
+  __lmline_zsh_preview_clear
   __lmline_zsh_reload_settings_if_changed
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
@@ -1392,6 +1570,7 @@ lmline-zsh-clip-widget() {
 }
 
 lmline-zsh-fix-widget() {
+  __lmline_zsh_preview_clear
   local line=$BUFFER point=$CURSOR
   if [[ -z "${line//[[:space:]]/}" ]]; then
     __lmline_zsh_hint "${LMLINE_PS0}no command to fix"
