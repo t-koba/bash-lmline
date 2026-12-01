@@ -944,12 +944,16 @@ HISTORY_WRITER
 
 # Use in a subshell (or in the background) so its PID is the caller shell's PID.
 exec_history_writer() {
-  local shell=$1 dir=$2 branch=$3 marker=$4 output=$5
+  local shell=$1 dir=$2 branch=$3 marker=$4 output=$5 path_prefix=${6-}
+  local -a child_env=(env)
   local flags=(-f -e -i)
+  if [[ -n $path_prefix ]]; then
+    child_env+=("PATH=$path_prefix:$PATH")
+  fi
   [[ $shell != bash ]] || flags=(--norc -e -i)
   export LMLINE_CONFIG_DIR="$dir-config" LMLINE_HISTORY_DIR="$dir" LMLINE_BIND_KEYS=0
   export LMLINE_RECORD_SUGGESTIONS=1 LMLINE_SPINNER=0 LMLINE_STATUS_MODE=inline
-  exec "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/history-writer" "$repo_dir" \
+  exec "${child_env[@]}" "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/history-writer" "$repo_dir" \
     "$shell" "$branch" "$marker" >"$output" 2>&1
 }
 
@@ -1111,11 +1115,11 @@ for shell in bash zsh; do
 
   # A dd exit status equal to the Perl timeout sentinel is still failure 2.
   status=0
-  (export PATH="$tmp/append-fail-bin:$PATH"; exec_history_writer "$shell" "$dir" record APPENDSECRET "$dir/direct.out") || status=$?
+  (exec_history_writer "$shell" "$dir" record APPENDSECRET "$dir/direct.out" "$tmp/append-fail-bin") || status=$?
   [[ $status == 2 ]] || fail "$shell failed append returned $status; expected 2"
   ! grep -Fq APPENDSECRET "$dir/direct.out" || fail "$shell leaked failed append data"
   for branch in rewrite normal; do
-    (export PATH="$tmp/append-fail-bin:$PATH"; exec_history_writer "$shell" "$dir" "$branch" APPENDSECRET "$dir/widget.out") ||
+    (exec_history_writer "$shell" "$dir" "$branch" APPENDSECRET "$dir/widget.out" "$tmp/append-fail-bin") ||
       fail "$shell $branch widget did not keep the inserted line after an append failure"
     check_history_notice "$dir/widget.out" 'history recording failed' APPENDSECRET "$shell $branch widget"
   done
