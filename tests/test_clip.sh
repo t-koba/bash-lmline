@@ -2390,6 +2390,12 @@ expect_stable_redaction 'raw at signs in quoted URL password' \
 expect_stable_redaction 'raw at signs in network-path password' \
   'url=//user:demo@pass@host.test/path; echo keep@tail' \
   'url=//user:***REDACTED***@host.test/path; echo keep@tail'
+expect_stable_redaction 'empty username with URL userinfo password' \
+  'url=https://:SYNTHEMPTYUSER42@host.test/path; echo keep' \
+  'url=https://:***REDACTED***@host.test/path; echo keep'
+expect_stable_redaction 'marker-shaped URL userinfo password with at signs' \
+  'url=https://u:@@LMLINE_REALM_SHIELD_FOO@@SYNTHUSERMARKER42@@@host.test/path; echo keep' \
+  'url=https://u:***REDACTED***@host.test/path; echo keep'
 expect_stable_redaction 'separate authority after shell operator' \
   'fetch https://u:demo@pass@one.test;fetch https://v:demo@@two.test/' \
   'fetch https://u:***REDACTED***@one.test;fetch https://v:***REDACTED***@two.test/'

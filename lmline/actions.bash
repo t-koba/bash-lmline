@@ -2094,13 +2094,8 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     hit_end = at + 1
     return 1
   }
+  # An empty username is valid userinfo; require a nonempty password instead.
   if (at <= colon + 1) return 0
-  userinfo = substr(s, start, colon - start)
-  if (length(userinfo) == 0) return 0
-  if (at - colon - 1 < 1) return 0
-  if (colon - start + (at - colon - 1) < userinfo_min) {
-    if (at - colon - 1 < 1) return 0
-  }
   hit_text = substr(s, pos, colon + 1 - pos)
   if (substr(s, pos, 2) == "//" && pos > 1 && substr(s, pos - 1, 1) == ";" &&
       index(substr(s, colon + 1, at - colon - 1), ":")) {
