@@ -2379,7 +2379,7 @@ expect_stable_redaction() {
 expect_redaction_failure() {
   local label=$1 fixture=$2 actual status=0
   actual=$(redact_clip_line "$fixture" 2>/dev/null) || status=$?
-  (( status != 0 )) || fail "$label: malformed PEM was accepted"
+  (( status != 0 )) || fail "$label: redaction unexpectedly succeeded"
   [[ -z $actual ]] || fail "$label: failed redaction emitted output"
   ok "$label"
 }
@@ -2790,6 +2790,47 @@ expect_exact 'nested redis credential inside double quotes is masked' "$nested_r
   "sshpass -p ***REDACTED*** ssh host \"redis-cli -a ***REDACTED***\"; echo KEEPDQ"
 expect_exact 'nested redis credential after openssl operand is masked' "$nested_redis_openssl" \
   "openssl enc -k ***REDACTED*** input.txt redis-cli -a ***REDACTED***; echo KEEPO"
+expect_exact 'kubectl separated token and equals password are masked' \
+  'kubectl --namespace demo --token SYNTH_TOKEN get pods --password="SYNTH PASS"SYNTH_TAIL; echo KEEP' \
+  'kubectl --namespace demo --token ***REDACTED*** get pods --password="***REDACTED***"; echo KEEP'
+expect_exact 'kubectl equals token and separated password are masked' \
+  'kubectl --token=SYNTH_TOKEN --context=demo --user user:SYNTH_AUTH get pods --password SYNTH_PASS | cat' \
+  'kubectl --token=***REDACTED*** --context=demo --user user:***REDACTED*** get pods --password ***REDACTED*** | cat'
+expect_exact 'kubectl without credential flags still masks generic credentials' \
+  'kubectl set env deployment/demo API_KEY=SYNTH_KEY; echo KEEP' \
+  'kubectl set env deployment/demo API_KEY=***REDACTED***; echo KEEP'
+expect_exact 'kubectl in a single-quoted command keeps the inner and outer tails' \
+  "sshpass -p SYNTH_OUTER ssh host 'kubectl --token SYNTH_TOKEN --password=SYNTH_PASS get pods; echo INNER'; echo OUTER" \
+  "sshpass -p ***REDACTED*** ssh host 'kubectl --token ***REDACTED*** --password=***REDACTED*** get pods; echo INNER'; echo OUTER"
+expect_exact 'kubectl in a double-quoted command keeps the following quoted word' \
+  'docker login "sudo kubectl --context demo --token=\"SYNTH TOKEN\" --password SYNTH_PASS" "PAYLOAD"; echo KEEP' \
+  'docker login "sudo kubectl --context demo --token=***REDACTED*** --password ***REDACTED***" "PAYLOAD"; echo KEEP'
+expect_exact 'kubectl in a shell argument masks a separated escaped-quoted value' \
+  'bash -c "kubectl --token \"SYNTH TOKEN\" get pods; echo INNER" "PAYLOAD"; echo KEEP' \
+  'bash -c "kubectl --token ***REDACTED*** get pods; echo INNER" "PAYLOAD"; echo KEEP'
+expect_redaction_failure 'unterminated escaped quote in a nested kubectl credential fails closed' \
+  'bash -c "kubectl --token \"SYNTH TOKEN"; echo KEEP'
+expect_exact 'kubectl token rule does not apply to other commands' \
+  'otherctl --token SYNTH_ARG; docker login "otherctl --token=SYNTH_ARG"; echo KEEP' \
+  'otherctl --token SYNTH_ARG; docker login "otherctl --token=SYNTH_ARG"; echo KEEP'
+expect_redaction_failure 'kubectl separated token with leading hyphen fails closed' \
+  'kubectl --token -SYNTHETIC_TOKEN get pods; echo KEEP'
+expect_redaction_failure 'kubectl separated password with leading hyphen fails closed' \
+  'kubectl --password -SYNTHETIC_PASS get pods; echo KEEP'
+expect_exact 'kubectl equals token with leading hyphen is masked' \
+  'kubectl --token=-SYNTHETIC_TOKEN get pods; echo KEEP' \
+  'kubectl --token=***REDACTED*** get pods; echo KEEP'
+expect_exact 'kubectl equals password with leading hyphen is masked' \
+  'kubectl --password=-SYNTHETIC_PASS get pods; echo KEEP' \
+  'kubectl --password=***REDACTED*** get pods; echo KEEP'
+expect_exact 'kubectl missing token preserves following password' \
+  'kubectl --token --password SYNTH_PASS; echo KEEP' \
+  'kubectl --token --password ***REDACTED***; echo KEEP'
+expect_exact 'kubectl missing password preserves following token' \
+  'kubectl --password --token SYNTH_TOKEN; echo KEEP' \
+  'kubectl --password --token ***REDACTED***; echo KEEP'
+expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
+  'otherctl --password --SYNTHETIC_PASS; echo KEEP'
 # A credential value is one shell word even when quoted pieces are glued to a
 # plain prefix. The whole value masks; the next argument stays byte-identical.
 printf -v cred_glued_lf 'sshpass -p %s\\"%s"\\\n%s" ssh host' \
@@ -5426,21 +5467,23 @@ expect_exact 'openssl key file stays intact' \
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.
 custom_policy="$cfg_tmp/credential_arguments.tsv"
-printf 'mytool\tx\t\t\n' >"$custom_policy"
-custom_out=$(LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" \
-  redact_clip_line "mytool -x ${custom1}; echo KEEP152") || fail 'explicit policy redaction failed'
-[[ $custom_out == "mytool -x ***REDACTED***; echo KEEP152" ]] ||
-  fail "explicit policy was not applied"
+printf 'clip-demo login\tx\t\t\nwrap-demo\tpasscode\t\t\n' >"$custom_policy"
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
+  "clip-demo login -x ${custom1}; echo KEEP152" \
+  'clip-demo login -x ***REDACTED***; echo KEEP152'
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'nested credential rules use only the explicit policy' \
+  'wrap-demo --passcode=SYNTH_OUTER "clip-demo login -x SYNTH_INNER" "kubectl --token SYNTH_ARG"; echo KEEP' \
+  'wrap-demo --passcode=***REDACTED*** "clip-demo login -x ***REDACTED***" "kubectl --token SYNTH_ARG"; echo KEEP'
 if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$cfg_tmp/missing-credential-arguments.tsv" \
    redact_clip_line "$docker_attached" >/dev/null 2>&1; then
   fail 'unreadable credential arguments file did not fail closed'
 fi
 invalid_policy="$cfg_tmp/invalid-credential-arguments.tsv"
-printf 'mytool\tx|y\t\t\n' >"$invalid_policy"
-if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$invalid_policy" \
-   redact_clip_line "$docker_attached" >/dev/null 2>&1; then
-  fail 'invalid credential arguments row did not fail closed'
-fi
+for invalid_row in $'mytool\tx|y' $'mytool\tx\t\t\tunknown'; do
+  printf '%s\n' "$invalid_row" >"$invalid_policy"
+  LMLINE_CREDENTIAL_ARGUMENTS_FILE="$invalid_policy" \
+    expect_redaction_failure 'invalid credential arguments row fails closed' "$docker_attached"
+done
 ok "command credential arguments"
 
 ok "clip cli"

@@ -263,11 +263,11 @@ __lmline_redact_clip_text() {
     }
     /^#/ || /^[[:space:]]*$/ { next }
     $1 == "" { next }
-    NF > 4 { exit 2 }
+    NF > 5 || ($5 != "" && $5 != "generic") { exit 2 }
     {
-      for (column = 1; column <= 4; column++)
+      for (column = 1; column <= 5; column++)
         if (invalid($column)) exit 2
-      printf "%s%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4
+      printf "%s%s:%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4, $5
     }
   ' "$credential_arguments_file") || {
     printf 'lmline: credential arguments file has an invalid row: %s\n' \
@@ -2522,20 +2522,24 @@ function try_user(s, pos,   prev) {
   prev = pos == 1 ? "" : substr(s, pos - 1, 1)
   return user_flag(s, pos, prev)
 }
-function credential_command_rule(s, pos,   r, clen, after, best, best_rule) {
+function credential_command_rule(s, pos, allow_equals,   r, clen, after, best, best_rule) {
   best = 0
   best_rule = 0
   for (r = 1; r <= rule_count; r++) {
     clen = length(rule_cmd[r])
     if (clen <= best || tolow(substr(s, pos, clen)) != rule_cmd[r]) continue
     after = substr(s, pos + clen, 1)
-    if (after == "" || after ~ /[[:space:];,&|()]/ ||
-        after == "\\" || after == "\"" || after == sq) {
+    if (after == "" || after == sq || (credential_argument_separator(after) && (allow_equals || after != "="))) {
       best = clen
       best_rule = r
     }
   }
   return best_rule
+}
+function contains_credential_command(s,   r) {
+  s = tolow(s)
+  for (r = 1; r <= rule_count; r++) if (index(s, rule_cmd[r])) return 1
+  return 0
 }
 function credential_segment_has_flag(s, pos, clen, end, rule,   i, j, e, c, flag, token, q, ansi) {
   i = pos + clen
@@ -2643,33 +2647,48 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
 function credential_argument_separator(c) {
   return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\""
 }
-function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule, clen, before, after, r, cols, n, cur_pos, cur_rule, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start) {
+function credential_rule_at(s, pos,   before) {
   if (pos > 1) {
     before = substr(s, pos - 1, 1)
-    if (before ~ /[A-Za-z0-9_.-]/ || before == "/") return 0
-    if (before == sq) {
-    } else if (credential_argument_separator(before)) {
-    } else if (before == ":") {
-    } else return 0
+    if (!credential_argument_separator(before) && before != sq && before != ":") return 0
   }
-  low = tolow(substr(s, pos, 30))
-  best = 0
-  best_rule = 0
-  for (r = 1; r <= rule_count; r++) {
-    clen = length(rule_cmd[r])
-    if (clen <= best) continue
-    if (tolow(substr(s, pos, clen)) != rule_cmd[r]) continue
-    after = substr(s, pos + clen, 1)
-    if (after == "" || credential_argument_separator(after) || after == sq) {
-      best = clen
-      best_rule = r
-    }
+  return credential_command_rule(s, pos, 1)
+}
+function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
+  # A separated "--" value is ambiguous with a long option: only a known
+  # credential or keep flag for this rule is treated as a missing value so
+  # the following flag stays protected; any other dash-led value fails
+  # closed so no clipboard text is sent unmasked (use the equals form).
+  if (substr(s, p, 2) == "--") {
+    e = p + 2
+    while (e <= length(s) && substr(s, e, 1) ~ /[A-Za-z0-9_-]/) e++
+    name = substr(s, p + 2, e - p - 2)
+    if (name == "") return 1
+    if (has_cred_flag(rule, name)) return 0
+    if (has_keep_flag(rule, name)) return 0
+    return 1
   }
-  if (best == 0) return 0
-  cur_pos = pos + best
-  cur_rule = best_rule
-  out_seg = substr(s, pos, best)
-  i = cur_pos
+  e = p + 1
+  while (e <= length(s) && substr(s, e, 1) ~ /[A-Za-z0-9]/) e++
+  name = substr(s, p + 1, e - p - 1)
+  if (name == "") return 1
+  if (has_cred_flag(rule, name)) return 0
+  if (has_keep_flag(rule, name)) return 0
+  return 1
+}
+function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double,   e) {
+  # A double-quoted command can contain an escaped pair enclosing one value.
+  if ((shell_in_d || nested_double) && substr(s, p, 2) == "\\\"") {
+    e = auth_escaped_quote_end(s, p, "\"", 2, 0, shell_in_d ? "\"" : "")
+    if (auth_escaped_closed && auth_escaped_close_len == 2) p = e + 2
+    else credential_invalid = 1
+  }
+  return credential_glued_end(s, p, shell_in_s, shell_in_d)
+}
+function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_double,   i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start) {
+  clen = length(rule_cmd[cur_rule])
+  out_seg = substr(s, pos, clen)
+  i = pos + clen
   n = length(s)
   orig_end = credential_segment_end(s, pos, shell_in_s, shell_in_d)
   saw_credential = 0
@@ -2691,7 +2710,7 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
         nested_len = length(rule_cmd[nested_rule])
         nested_end = credential_segment_end(s, i, shell_in_s, shell_in_d)
         if (credential_segment_has_flag(s, i, nested_len, nested_end, nested_rule)) {
-          nested_piece = redact_inner(substr(s, i, nested_end - i))
+          nested_piece = redact_spans(substr(s, i, nested_end - i), 0, 0, 0, nested_double)
           s = substr(s, 1, i - 1) nested_piece substr(s, nested_end)
           n = length(s)
           out_seg = out_seg substr(nested_piece, 1, nested_len)
@@ -2717,14 +2736,14 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
       }
       if (i > n) {
         inner = substr(s, qs + 1)
-        masked_inner = redact_inner(inner)
+        masked_inner = redact_spans(inner, 0, 0, 0, q == "\"")
         hit_text = out_seg q masked_inner
         hit_end = orig_end
         return 1
       }
       inner = substr(s, qs + 1, i - qs - 1)
-      if (index(tolow(inner), "docker login") > 0 || index(tolow(inner), "redis-cli") > 0 || index(tolow(inner), "openssl enc") > 0 || index(tolow(inner), "aws configure set") > 0 || index(tolow(inner), "sshpass") > 0) {
-        masked_inner = redact_inner(inner)
+      if (contains_credential_command(inner)) {
+        masked_inner = redact_spans(inner, 0, 0, 0, q == "\"")
         out_seg = out_seg q masked_inner q
         i++
         if (substr(masked_inner, length(masked_inner) - 13) == "***REDACTED***") i = adjacent_quote_tail_end(s, i, q)
@@ -2774,10 +2793,10 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
                 return 1
               }
               out_seg = out_seg substr(s, i, val_start - i) q "***REDACTED***" q
-              i = ee + 1
+              i = credential_glued_end(s, ee + 1, shell_in_s, shell_in_d)
               continue
             }
-            ve = credential_glued_end(s, val_start, shell_in_s, shell_in_d)
+            ve = credential_long_value_end(s, val_start, shell_in_s, shell_in_d, nested_double)
             if (!ve || ve <= val_start) {
               ve = val_start
               while (ve <= n && !is_credential_token_boundary(substr(s, ve, 1))) ve++
@@ -2809,6 +2828,10 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
             out_seg = out_seg substr(s, i, e - i)
             i = e
             while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) { out_seg = out_seg substr(s, i, 1); i++ }
+            if (i <= n && substr(s, i, 1) == "-" && credential_separated_dash_fails_closed(s, i, cur_rule)) {
+              credential_invalid = 1
+            }
+
             if (i <= n && substr(s, i, 1) != "-" && substr(s, i, 1) != ";" && substr(s, i, 1) != "&" && substr(s, i, 1) != "|" && substr(s, i, 1) != "\n") {
               if (substr(s, i, 1) == "\"" || substr(s, i, 1) == sq) {
                 q = substr(s, i, 1)
@@ -2838,7 +2861,7 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
                 if (ve && ve > i) i = ve
                 continue
               }
-              ve = credential_glued_end(s, i, shell_in_s, shell_in_d)
+              ve = credential_long_value_end(s, i, shell_in_s, shell_in_d, nested_double)
               if (ve && ve > i) {
                 out_seg = out_seg "***REDACTED***"
                 i = ve
@@ -2887,6 +2910,10 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
           out_seg = out_seg substr(s, i, e - i)
           i = e
           while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) { out_seg = out_seg substr(s, i, 1); i++ }
+          if (i <= n && substr(s, i, 1) == "-" && credential_separated_dash_fails_closed(s, i, cur_rule)) {
+            credential_invalid = 1
+          }
+
           if (i <= n && substr(s, i, 1) != "-" && substr(s, i, 1) != ";" && substr(s, i, 1) != "&" && substr(s, i, 1) != "|" && substr(s, i, 1) != "\n") {
             ve = ansi_quote_end(s, i)
             if (ve) {
@@ -2985,6 +3012,10 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
               } else {
                 ee = e
                 while (ee <= n && (substr(s, ee, 1) == " " || substr(s, ee, 1) == "\t")) ee++
+                if (ee <= n && substr(s, ee, 1) == "-" && credential_separated_dash_fails_closed(s, ee, cur_rule)) {
+                  credential_invalid = 1
+                }
+
                 if (ee <= n && substr(s, ee, 1) != "-" && substr(s, ee, 1) != ";" && substr(s, ee, 1) != "&" && substr(s, ee, 1) != "|") {
                   out_seg = out_seg substr(s, e, ee - e)
                   if (substr(s, ee, 1) == "\"" || substr(s, ee, 1) == sq) {
@@ -3129,13 +3160,7 @@ function pos_value_end(s, pos,   e, ch, q) {
   while (e <= length(s) && substr(s, e, 1) !~ /[[:space:];,&|()\n\r]/) e++
   return e
 }
-function redact_inner(inner,   saved_all, res) {
-  saved_all = all_inner
-  all_inner = inner
-  res = redact_spans(inner)
-  return res
-}
-function try_password_flag(s, pos,   prev, j, k, c, q, e) {
+function try_password_flag(s, pos, policy_rule,   prev, j, k, c, q, e) {
   if (pos > 1) {
     prev = substr(s, pos - 1, 1)
     if (prev != "" && prev !~ /[[:space:];,&|()]/) return 0
@@ -3145,6 +3170,10 @@ function try_password_flag(s, pos,   prev, j, k, c, q, e) {
   if (j <= length(s) && substr(s, j, 1) !~ /[[:space:]]/) return 0
   while (j <= length(s) && substr(s, j, 1) ~ /[[:space:]]/) j++
   if (j > length(s)) return 0
+  if (substr(s, j, 1) == "-") {
+    if (credential_separated_dash_fails_closed(s, j, policy_rule)) credential_invalid = 1
+    return 0
+  }
   if (substr(s, j, 1) == "\"" || substr(s, j, 1) == sq) {
     q = substr(s, j, 1)
     e = j + 1
@@ -3321,12 +3350,10 @@ function try_already(s, pos,   tmp) {
   }
   return 0
 }
-function redact_spans(s,   out, pos, n, c, prev, in_s, in_d, esc, ch) {
+function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,   out, pos, n, c, prev, esc, ch, rule) {
   out = ""
   pos = 1
   n = length(s)
-  in_s = 0
-  in_d = 0
   esc = 0
   while (pos <= n) {
     if (try_pem(s, pos)) {
@@ -3378,20 +3405,21 @@ function redact_spans(s,   out, pos, n, c, prev, in_s, in_d, esc, ch) {
       }
     }
     if (!esc && c == "-" && tolow(substr(s, pos, 10)) == "--password") {
-      if (try_password_flag(s, pos)) {
+      if (try_password_flag(s, pos, policy_rule)) {
         out = out hit_text
         pos = hit_end
         esc = 0
         continue
       }
     }
-    if (c == "m" || c == "M" || c == "d" || c == "D" || c == "s" || c == "S" || c == "r" || c == "R" || c == "o" || c == "O" || c == "a" || c == "A") {
-      if (try_cred_args(s, pos, in_s, in_d)) {
-        out = out hit_text
-        pos = hit_end
-        esc = 0
-        continue
-      }
+    if (!generic_only && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
+      redact_cred_args(s, pos, in_s, in_d, rule, nested_double)
+      pos = hit_end
+      # A rule can add masks without suppressing the generic classifiers.
+      if (rule_generic[rule]) out = out redact_spans(hit_text, 1, in_s, in_d, 0, rule)
+      else out = out hit_text
+      esc = 0
+      continue
     }
     if (!esc && (c == ":" || c == "/")) {
       if (try_url(s, pos, in_s, in_d)) {
@@ -3475,12 +3503,14 @@ BEGIN {
   for (r = 1; r <= nspec; r++) {
     if (rows[r] == "") continue
     nf = split(rows[r], cols, ":")
-    for (pad = nf + 1; pad <= 4; pad++) cols[pad] = ""
+    for (pad = nf + 1; pad <= 5; pad++) cols[pad] = ""
     rule_count++
     rule_cmd[rule_count] = tolow(cols[1])
+    rule_initial[substr(rule_cmd[rule_count], 1, 1)] = 1
     rule_cred[rule_count] = "," cols[2] ","
     rule_keep[rule_count] = "," cols[3] ","
     rule_pos[rule_count] = "," tolow(cols[4]) ","
+    rule_generic[rule_count] = (cols[5] == "generic")
     cred_n[rule_count] = split(cols[2], tmp, ",")
     for (j = 1; j <= cred_n[rule_count]; j++) cred_f[rule_count, j] = tmp[j]
     keep_n[rule_count] = split(cols[3], tmp, ",")
@@ -3497,11 +3527,11 @@ BEGIN {
 END {
   if (all == "") exit 0
   redacted = redact_spans(all)
-  if (pem_invalid) exit 1
+  if (pem_invalid || credential_invalid) exit 1
   printf "%s", redacted
 }
 LMLINE_CLIP_CLASSIFIER_EOF
-  )
+  ) || return 1
   awk -v credential_spec="$credential_arguments_spec" -v userinfo_min="$userinfo_min" "$classifier"
 }
 __lmline_prepare_clip_input() {

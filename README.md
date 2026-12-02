@@ -1077,16 +1077,22 @@ PEM private-key blocks (whole block redacted, body included)
 ```
 
 Command-specific argument redaction uses `LMLINE_CREDENTIAL_ARGUMENTS_FILE`,
-which defaults to the installed `credential_arguments.tsv`. Every non-comment
-TSV row has four columns:
+which defaults to the installed `credential_arguments.tsv`. The first four
+columns of a non-comment TSV row are:
 `command<TAB>credential_flags<TAB>value_flags<TAB>positional_keys`. The command
 is a whole phrase (for example `docker login`); `credential_flags` name values
 to mask, `value_flags` name values to preserve, and `positional_keys` name bare
 keys whose following argument is masked. Flag lists are comma-separated and
 cover short clusters or attached values (`-vpVALUE`), spaced values, and long
-options (`--password=VALUE` or `--password VALUE`). Set the variable to a
-readable TSV path to override the defaults; an unreadable explicit path fails
-closed so no pasted text is sent.
+options (`--password=VALUE` or `--password VALUE`). A separated value starting
+with `-` is ambiguous with an option: a following flag recognized as a
+credential or keep flag for the rule is treated as a missing value so the next
+flag stays protected, while any other dash-led separated value fails closed
+with no redacted output; use the equals form (for example
+`--token=-VALUE`) for values with leading hyphens. An optional fifth column
+set to `generic` also applies the general classifiers to the command, as the
+default `kubectl` rule does. Set the variable to a readable TSV path to override
+the defaults; an unreadable explicit path fails closed so no pasted text is sent.
 
 ```bash
 lmline clip --status
