@@ -520,8 +520,8 @@ else
   ok "bash reload re-evaluates edited project files"
 fi
 
-# Replace a project file atomically after a real reload reads the old bytes.
-# The next reload must detect the replacement and apply its new value.
+# Replace the project file atomically after its old bytes are loaded but before
+# each integration records its project checksum. The next reload must apply it.
 project_atomic=$reload_tmp/project-atomic
 for shell_name in bash zsh; do
   mkdir -p "$project_atomic/$shell_name/config" "$project_atomic/$shell_name/project"
@@ -529,8 +529,6 @@ for shell_name in bash zsh; do
     >"$project_atomic/$shell_name/config/settings.bash"
   printf '%s\n' 'export LMLINE_SPINNER=1' \
     >"$project_atomic/$shell_name/project/.lmline.bash"
-  printf '%s\n' 'export LMLINE_SPINNER=2' \
-    >"$project_atomic/$shell_name/project/.lmline.next"
 done
 LMLINE_CONFIG_DIR="$project_atomic/bash/config" bash --norc -c '
   set -euo pipefail
@@ -542,6 +540,7 @@ LMLINE_CONFIG_DIR="$project_atomic/bash/config" bash --norc -c '
   __LMLINE_CONFIG_PWD=$PWD
   project_file=$PWD/.lmline.bash
   replacement_file=$PWD/.lmline.next
+  printf "%s\n" "export LMLINE_SPINNER=2" >"$replacement_file"
   printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=1" >"$3/settings.bash"
   orig_load=$(declare -f __lmline_load_export_file | sed "1s/__lmline_load_export_file/orig_load_export_file/")
   eval "$orig_load"
@@ -549,40 +548,59 @@ LMLINE_CONFIG_DIR="$project_atomic/bash/config" bash --norc -c '
   __lmline_load_export_file() {
     local file=$1
     orig_load_export_file "$file" || return $?
-    if [[ "$file" == "$project_file" && $replacement_done == 0 ]]; then
-      command mv -f "$replacement_file" "$project_file"
+    if [[ "$file" == "$project_file" && -f "$replacement_file" ]]; then
+      command mv -f "$replacement_file" "$project_file" || return $?
       replacement_done=1
     fi
   }
   __lmline_reload_settings_if_changed "$3"
-  [[ $replacement_done == 1 && $LMLINE_SPINNER == 1 ]] || exit 61
+  [[ $replacement_done == 1 && ! -e "$replacement_file" && $LMLINE_SPINNER == 1 ]] || exit 61
   __lmline_reload_settings_if_changed "$3"
   [[ $LMLINE_SPINNER == 2 ]] || exit 62
 ' _ "$repo_dir" "$project_atomic/bash" "$project_atomic/bash/config" \
   || fail 'bash reload misses an atomic project replacement on the following reload'
 ok 'bash reload applies an atomic project replacement on the following reload'
 if command -v zsh >/dev/null 2>&1; then
+  # The Zsh loader uses a child Bash bridge; inject the atomic save after its
+  # project-file read and before its post-load reconciliation can return.
+  cat >"$project_atomic/zsh/atomic-save-hook.bash" <<'LMLINE_ATOMIC_SAVE_HOOK_EOF'
+__lmline_atomic_save_test_hook() {
+  local command=$BASH_COMMAND
+  trap - DEBUG
+  if [[ $command == *__lmline_load_export_file* && $command == *'/.lmline.bash'* ]]; then
+    LMTEST_PROJECT_READ=1
+  elif [[ ${LMTEST_PROJECT_READ:-0} == 1 && $command == __lmline_reconcile_config_load &&
+          -f ${LMTEST_REPLACEMENT_FILE:-} ]]; then
+    command mv -f "$LMTEST_REPLACEMENT_FILE" "$LMTEST_PROJECT_FILE" || return $?
+    LMTEST_PROJECT_READ=0
+  fi
+  trap '__lmline_atomic_save_test_hook' DEBUG
+}
+set -T
+trap '__lmline_atomic_save_test_hook' DEBUG
+LMLINE_ATOMIC_SAVE_HOOK_EOF
   LMLINE_CONFIG_DIR="$project_atomic/zsh/config" zsh -fic '
     cd "$2/project" || exit 1
     source "$1/lmline/init.zsh" || exit 1
     [[ $LMLINE_SPINNER == 1 ]] || exit 63
-    functions -c __lmline_zsh_load_all_config __lmline_zsh_load_all_config_original
     project_file="$PWD/.lmline.bash"
     replacement_file="$PWD/.lmline.next"
-    replacement_done=0
-    __lmline_zsh_load_all_config() {
-      __lmline_zsh_load_all_config_original "$@" || return $?
-      if (( replacement_done == 0 )); then
-        command mv -f "$replacement_file" "$project_file" || return $?
-        replacement_done=1
+    hook_file="$4/atomic-save-hook.bash"
+    printf "%s\n" "export LMLINE_SPINNER=2" >"$replacement_file"
+    printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=1" >"$3/settings.bash"
+    export LMTEST_PROJECT_FILE="$project_file" LMTEST_REPLACEMENT_FILE="$replacement_file"
+    bash() {
+      if [[ "$1" == -c ]]; then
+        BASH_ENV="$hook_file" command bash "$@"
+      else
+        command bash "$@"
       fi
     }
-    printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=1" >"$3/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
-    [[ $replacement_done == 1 && $LMLINE_SPINNER == 1 ]] || exit 64
+    [[ ! -e "$replacement_file" && $LMLINE_SPINNER == 1 ]] || exit 64
     __lmline_zsh_reload_settings_if_changed || exit 1
     [[ $LMLINE_SPINNER == 2 ]] || exit 65
-  ' _ "$repo_dir" "$project_atomic/zsh" "$project_atomic/zsh/config" >/dev/null 2>&1 \
+  ' _ "$repo_dir" "$project_atomic/zsh" "$project_atomic/zsh/config" "$project_atomic/zsh" >/dev/null 2>&1 \
     || fail 'zsh reload misses an atomic project replacement on the following reload'
   ok 'shell reloads apply atomic project replacements on the following reload'
 else
