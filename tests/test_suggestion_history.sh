@@ -487,6 +487,10 @@ private_mode() {
   stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
 }
 
+private_inode() {
+  stat -c %i "$1" 2>/dev/null || stat -f %i "$1" 2>/dev/null
+}
+
 private_record() {
   local shell=$1 history_dir=$2 record_suggestions=${3-1} expected_status=${4:-0} status=0
   local flags=(-f -e -i)
@@ -1072,6 +1076,8 @@ for shell in bash zsh; do
   ok "$shell widgets report append failures without exposing text"
 
   status=0
+  # This fixture intentionally changes Perl module search only in its child shell.
+  # shellcheck disable=SC2030,SC2031
   (export PERL5LIB="$tmp/no-fcntl${PERL5LIB:+:$PERL5LIB}"; exec_history_writer "$shell" "$dir" record LOCKSECRET "$dir/no-fcntl.out") || status=$?
   [[ $status == 2 && ! -s $dir/suggestions.log ]] || fail "$shell did not fail closed without Fcntl"
   ! grep -Fq LOCKSECRET "$dir/no-fcntl.out" || fail "$shell leaked data when Fcntl was unavailable"
@@ -1145,6 +1151,8 @@ my $fired;
 1;
 PERL
 
+# The compaction fault modules and mode limit belong only to this fixture subshell.
+# shellcheck disable=SC2030,SC2031
 check_compaction() (
   local shell=$1 dir="$tmp/compact-$1" caller='' compactor='' reader_show='' reader_tendencies=''
   local log=$dir/suggestions.log backup=$dir/.suggestions.log.backup
@@ -1157,7 +1165,7 @@ check_compaction() (
   append_history_record retain-03 rewrite >>"$dir/retain"
   { append_history_record retire-01 generate; cat "$dir/retain"; } >"$dir/before"
   cp "$dir/before" "$log"
-  inode=$(ls -di "$log" | awk '{print $1}')
+  inode=$(private_inode "$log")
   export LMLINE_HISTORY_MAX_BYTES=410
 
   # A failed final write must restore the original, without replacing the inode.
@@ -1185,14 +1193,17 @@ check_compaction() (
       history_cli "$dir" history "$mode" >"$dir/$mode.out" 2>"$dir/$mode.err" &
     if [[ $mode == show ]]; then reader_show=$!; else reader_tendencies=$!; fi
   done
-  await_file "$dir/show.wait" && await_file "$dir/tendencies.wait" ||
+  if ! await_file "$dir/show.wait" || ! await_file "$dir/tendencies.wait"; then
     fail "$shell history readers did not wait for the compactor's lock"
+  fi
   [[ ! -s $dir/show.out && ! -s $dir/tendencies.out ]] || fail "a reader exposed in-progress history"
   kill -KILL "$compactor"
   compactor=''
   if wait "$caller"; then fail "$shell reported saving after compactor death"; fi
   caller=''
-  wait "$reader_show" && wait "$reader_tendencies" || fail "history readers failed after compactor death"
+  if ! wait "$reader_show" || ! wait "$reader_tendencies"; then
+    fail "history readers failed after compactor death"
+  fi
   reader_show='' reader_tendencies=''
   cmp -s "$dir/show.out" "$dir/before" || fail "history show did not use the complete backup"
   [[ $(<"$dir/tendencies.out") == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
@@ -1202,11 +1213,12 @@ check_compaction() (
 
   (exec_history_writer "$shell" "$dir" record saved-004 "$dir/save.out") ||
     fail "$shell did not recover and compact on the next save"
-  [[ $(ls -di "$log" | awk '{print $1}') == "$inode" ]] || fail "$shell replaced the original inode"
+  [[ $(private_inode "$log") == "$inode" ]] || fail "$shell replaced the original inode"
   [[ ! -e $backup && $(wc -c <"$log") -le 410 ]] || fail "$shell failed backup cleanup or byte cap"
   [[ $(head -n 12 "$log") == "$(<"$dir/retain")" ]] || fail "$shell did not retain the newest old records"
-  [[ $(grep -c '^id=' "$log") == 3 ]] && grep -Fxq 'candidate=saved-004-candidate' "$log" ||
-    fail "$shell did not evict the oldest record and save the new one"
+  [[ $(grep -c '^id=' "$log") == 3 ]] || fail "$shell retained the wrong number of records"
+  grep -Fxq 'candidate=saved-004-candidate' "$log" ||
+    fail "$shell did not save the new candidate"
   [[ $(history_cli "$dir" history show) == "$(<"$log")" ]] || fail "history show omitted a retained record"
   [[ $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
     fail "history tendencies omitted a retained record"
