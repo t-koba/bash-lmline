@@ -1263,7 +1263,9 @@ check_compaction() (
   [[ -f $owner && ! $owner -ef $log ]] || fail "$shell did not replace the log inode"
   for kind in replaced legacy unsafe; do
     [[ $kind == replaced ]] || cp "$dir/before" "$backup"
-    printf 'incomplete' >"$log"
+    append_history_record "replacement-$kind" generate >"$dir/current-record"
+    cat "$dir/current-record" >"$log"
+    printf 'incomplete' >>"$log"
     if [[ $kind == unsafe ]]; then
       ln "$log" "$owner"
       chmod 644 "$backup"
@@ -1271,10 +1273,27 @@ check_compaction() (
     if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
       fail "$shell recovered a torn log from a $kind backup"
     fi
-    [[ $(<"$log") == incomplete ]] || fail "$shell changed the torn log with a $kind backup"
+    cat "$dir/current-record" >"$dir/expected-torn"
+    printf 'incomplete' >>"$dir/expected-torn"
+    cmp -s "$log" "$dir/expected-torn" ||
+      fail "$shell changed the torn replacement log with a $kind backup"
     for mode in show tendencies; do
-      history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1 || :
-      [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported a $kind backup"
+      if [[ $kind == unsafe ]]; then
+        if history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1; then
+          fail "history $mode accepted an unreadable owned backup"
+        fi
+        [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported an unsafe backup"
+      elif [[ $mode == show ]]; then
+        history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" ||
+          fail "history show failed on a replacement log with a detached backup"
+        [[ $(<"$dir/unsafe-reader.out") == "$(<"$dir/current-record")" ]] ||
+          fail "history show did not report only the replacement record"
+      else
+        history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" ||
+          fail "history tendencies failed on a replacement log with a detached backup"
+        [[ $(<"$dir/unsafe-reader.out") == $'total=1\ngenerate=1' ]] ||
+          fail "history tendencies counted a detached backup"
+      fi
     done
 
     if [[ $kind == unsafe ]]; then

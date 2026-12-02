@@ -91,12 +91,14 @@ sub last_byte {
     return $size ? read_at($file, $size - 1, 1) : '';
 }
 
-sub owns_backup {
+sub backup_owner_state {
     my ($log, $owner_path) = @_;
     my @owner = lstat($owner_path);
+    return 0 if !@owner && $!{ENOENT};
     return unless private_regular(@owner);
     my @log = stat($log);
-    return @log && $owner[0] == $log[0] && $owner[1] == $log[1];
+    return unless @log;
+    return $owner[0] == $log[0] && $owner[1] == $log[1] ? 1 : 0;
 }
 
 sub remove_files {
@@ -182,7 +184,7 @@ sub write_history {
     my $tail = last_byte($log, $size);
     return 2 unless defined $tail;
     if ($size && $tail ne "\n") {
-        return 76 unless owns_backup($log, $owner_path);
+        return 76 unless backup_owner_state($log, $owner_path);
         my $backup;
         ($backup, $size) = complete_backup($backup_path) or return 2;
         restore_log($log, $backup, $size) or return 2;
@@ -213,7 +215,7 @@ sub write_history {
     # its inode number from being reused if the log pathname is deleted.
     my $backup = private_file($backup_path, O_RDWR | O_CREAT | O_EXCL) or return 2;
     unless (copy_bytes($log, $backup, $size) && link($log_path, $owner_path) &&
-            owns_backup($log, $owner_path)) {
+            backup_owner_state($log, $owner_path)) {
         remove_files($backup_path, $owner_path);
         return 2;
     }
@@ -238,13 +240,17 @@ sub read_history {
     return 2 unless defined $tail;
     if ($size && $tail ne "\n") {
         if (lstat($backup_path)) {
-            # After an interrupted compaction, scan the last complete version.
-            # Keep $log open and locked even while reading the backup.
-            owns_backup($log, $owner_path) or return 2;
-            my ($backup, $backup_size) = complete_backup($backup_path) or return 2;
-            return report_history($mode, $backup, $backup_size);
+            # Use only a backup bound to this locked inode. A detached backup
+            # must not hide the complete prefix of a replacement log.
+            my $owned = backup_owner_state($log, $owner_path);
+            return 2 unless defined $owned;
+            if ($owned) {
+                my ($backup, $backup_size) = complete_backup($backup_path) or return 2;
+                return report_history($mode, $backup, $backup_size);
+            }
+        } else {
+            return 2 unless $!{ENOENT};
         }
-        return 2 unless $!{ENOENT};
     }
     return report_history($mode, $log, $size);
 }
