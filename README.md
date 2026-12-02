@@ -948,8 +948,9 @@ lmline current
 lmline chatgpt login|status|refresh|reauth|logout
 lmline complete commands|subcommands COMMAND|settings|setting-values KEY
 lmline complete endpoints [--raw]|models [--raw] [ENDPOINT]|clipboard-providers
-lmline history show
+lmline history show [--all]
 lmline history tendencies
+lmline history forget ID
 lmline risk COMMAND...
 lmline help [TOPIC...]
 lmline debug bindings
@@ -1335,10 +1336,22 @@ The trace directory must belong to you and stay private: lmline creates it with
 mode `0700` and writes no traces if it cannot make an existing directory private.
 
 Accepted suggestions are stored locally in `$LMLINE_HISTORY_DIR` (by default
-`~/.config/lmline/history/`) with an id, a UTC timestamp, the working directory,
-the mode, and the original and candidate fields. `lmline history show` prints
-the seven most recent complete entries. `lmline history tendencies` summarizes
-the modes of all complete records.
+`~/.config/lmline/history/`) with an ID, UTC timestamp, working directory,
+mode, original text, and candidate text. `lmline history show` prints the
+seven most recent complete entries; `lmline history show --all` prints every
+retained complete entry and its ID. `lmline history tendencies` summarizes
+the modes of complete records.
+
+Use `lmline history forget ID` with an ID shown by `history show` or
+`history show --all`. It removes a record only when the ID matches exactly one
+complete active record; missing or duplicate IDs fail without publishing a
+change. The operation is serialized with readers and writers, atomically
+publishes the filtered history, and preserves the other complete records. It
+does not apply save-time eviction during deletion; a later save still applies
+`LMLINE_HISTORY_MAX_BYTES`. Only the ID is passed to the command, never the
+saved command text. Removing a record from active history is not guaranteed
+physical erasure: filesystem snapshots, journals, backups, or storage media
+may retain old bytes.
 
 `LMLINE_HISTORY_MAX_BYTES` defaults to 4 MiB (4,194,304 bytes). Set it to a
 positive decimal integer; empty, invalid or zero values use the default. The
@@ -1350,35 +1363,42 @@ suggestion text in the notice.
 
 Records are packed into segments of up to 16 KiB; a larger record that fits
 under the cap gets a segment of its own. `history show` reads newest segments
-only until it finds seven complete records; `history tendencies` visits them
-all. A save appends at the tail or starts a new segment. Retention visits old
-segments only as needed and rewrites at most one retained segment to remove
-expired records from it. Once any upgrade is complete, saves do not enumerate
-the directory or rewrite a list of segments.
+only until it finds seven complete records; `history show --all`,
+`history tendencies`, and `history forget` scan the complete active range. A save
+appends at the tail or starts a new segment. Retention visits old segments
+only as needed and rewrites at most one retained segment to remove expired
+records from it. Forget rebuilds the retained record set and publishes it by
+replacing the root. Once any upgrade is complete, saves do not enumerate the
+directory or rewrite a list of segments.
 
 Readers and writers use the stable `.suggestions.log.lock`. A fixed-size
 `.suggestions.log.root` describes the live range of ordered segment IDs and
-the committed tail length. Replacing the root atomically publishes a save.
-Readers ignore uncommitted stages and tail bytes; writers clean up abandoned
-stages and retired segments, including after an interrupted save.
+the committed tail length. Replacing the root atomically publishes a save or
+forget operation; an empty root represents no active records. Readers ignore
+uncommitted stages and tail bytes; writers clean up abandoned stages and
+retired segments, including after an interrupted operation.
 
-Before a root exists, both history commands read committed records from a
-previous `.suggestions.log.index` if present. The first successful save
-publishes the newest records that fit alongside the new record, then retires
-the old index and segments. An invalid index is rejected, not bypassed.
+Before a root exists, history reads committed records from a previous
+`.suggestions.log.index` if present. A save migrates the newest records that
+fit alongside the new record; `history forget` migrates the complete active
+records without evicting unrelated entries. Both retire the old index and
+segments only after root publication. An invalid index is rejected, not
+bypassed.
 
-If there is no index, the first successful save migrates complete records
-from a legacy `suggestions.log`. For a torn legacy log, recovery uses only a
-complete backup bound to the original log inode; without one the save is
-refused. An empty, complete or replaced legacy log never uses a stale backup.
-The legacy log is emptied and its backup removed only after the root commits.
-Do not mix old and updated history writers in the same directory.
+If there is no index, history reads a legacy `suggestions.log`. For a torn
+legacy log, recovery uses only a complete backup bound to the original log
+inode; without one, saving or forgetting is refused. An empty, complete or
+replaced legacy log never uses a stale backup. After root publication, lmline
+empties the legacy log and removes its backup. Do not mix old and updated
+history writers in the same directory.
 
 Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
-An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, stop all
-shells and other processes using it, wait for in-flight operations to finish,
-and remove the entire configured history directory, including hidden files.
-See [Security](SECURITY.md) for file permissions and deletion details.
+An empty `LMLINE_HISTORY_DIR` uses the default path. To clear all history, stop
+all shells and other processes using the directory, wait for in-flight
+operations to finish, and remove the entire configured history directory,
+including hidden files. Per-entry forgetting is safe to run with other lmline
+processes because it uses the history lock. See [Security](SECURITY.md) for
+file permissions and deletion details.
 
 ## Advanced Settings
 

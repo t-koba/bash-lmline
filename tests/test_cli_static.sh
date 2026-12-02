@@ -58,6 +58,8 @@ model refresh -h
 model refresh --help
 history show -h
 history show --help
+history forget -h
+history forget --help
 debug trace -h
 debug trace --help
 payload generate -h

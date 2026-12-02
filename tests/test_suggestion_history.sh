@@ -52,6 +52,49 @@ tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/tendencies
 [[ $tendencies == $'total=2\nfix=1\ngenerate=1' ]] || fail "unexpected history tendencies"
 ok "history tendencies count only nonempty modes"
 
+mkdir "$tmp/forget-cli"
+{
+  for id in one two three four five six seven eight nine; do
+    append_history_record "$id" generate
+  done
+} >"$tmp/forget-cli/suggestions.log"
+{
+  for id in one two three four five six seven eight nine; do
+    append_history_record "$id" generate
+  done
+} >"$tmp/forget-cli/all-before"
+show_all=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history show --all) || fail "history show --all failed"
+[[ $show_all == "$(<"$tmp/forget-cli/all-before")" ]] || fail "history show --all omitted a retained entry"
+show_recent=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history show) || fail "history show failed in forget fixture"
+[[ $show_recent == "$(tail -n 42 "$tmp/forget-cli/all-before")" ]] || fail "history show changed its seven-entry default"
+forget_status=0
+LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history forget one 'candidate text' >"$tmp/forget-cli/arity.out" 2>"$tmp/forget-cli/arity.err" || forget_status=$?
+[[ $forget_status == 2 ]] || fail "history forget accepted extra command text"
+[[ $(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history show --all) == "$(<"$tmp/forget-cli/all-before")" ]] || \
+  fail "invalid forget arguments changed history"
+forget_out=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history forget one) || fail "history forget failed"
+[[ $forget_out == 'history entry forgotten' ]] || fail "history forget success output"
+{
+  for id in two three four five six seven eight nine; do
+    append_history_record "$id" generate
+  done
+} >"$tmp/forget-cli/all-after"
+show_all=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history show --all) || fail "history show --all failed after forget"
+[[ $show_all == "$(<"$tmp/forget-cli/all-after")" ]] || fail "history forget removed or reordered unrelated entries"
+forget_status=0
+LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$tmp/forget-cli" \
+  "$repo_dir/lmline/lmline" history forget one >"$tmp/forget-cli/stale.out" 2>"$tmp/forget-cli/stale.err" || forget_status=$?
+[[ $forget_status == 1 && ! -s $tmp/forget-cli/stale.out && \
+   $(<"$tmp/forget-cli/stale.err") == 'lmline: history ID was not found exactly once' ]] || \
+  fail "history forget did not report a safe stale-ID error"
+ok "history show --all exposes older IDs and the CLI forgets only the exact unique entry"
+
 mkdir "$tmp/history=sample"
 {
   append_history_record id-generate-1 generate
@@ -249,6 +292,16 @@ byte_count() {
 
 save_fixture() {
   history_perl write "$1" "$(byte_count <"$2")" "${3-}" <"$2"
+}
+
+assert_history_all() {
+  history_perl show-all "$1" | cmp -s "$2" - || fail "show-all did not match the $3 history"
+}
+
+assert_forget_status() {
+  local status=0
+  history_perl forget "$1" "$2" >"$1/forget.out" || status=$?
+  [[ $status == "$3" && ! -s $1/forget.out ]] || fail "unexpected forget result for $2 (status $status)"
 }
 
 # Independently inspect committed bytes, including histories larger than show.
@@ -1435,16 +1488,19 @@ check_history_scaling
 # An unsafe root or referenced segment must not silently fall back to old
 # history. Exercise no-follow, the private mode boundary and a short segment.
 check_unsafe_store() (
-  local dir=$tmp/unsafe-store file status
+  local dir=$tmp/unsafe-store file status mode
   mkdir -m 700 "$dir"
   sized_record private 4000 >"$dir/input"
   save_fixture "$dir" "$dir/input" || fail 'could not seed privacy fixture'
   append_history_record legacy generate >"$dir/suggestions.log"
   local -a files=("$dir/.suggestions.log.root" "$dir"/.suggestions.log.seg.*)
   refuse_store() {
-    status=0
-    history_cli "$dir" history show >"$dir/out" 2>"$dir/err" || status=$?
-    [[ $status == 2 && ! -s $dir/out && ! -s $dir/err ]] || fail 'unsafe store exposed history or fell back to legacy'
+    for mode in show show-all; do
+      status=0
+      history_perl "$mode" "$dir" >"$dir/out" 2>"$dir/err" || status=$?
+      [[ $status == 2 && ! -s $dir/out && ! -s $dir/err ]] || fail 'unsafe store exposed history or fell back to legacy'
+    done
+    assert_forget_status "$dir" private 2
     if save_fixture "$dir" "$dir/input"; then fail 'writer accepted unsafe committed state'; fi
     cmp "$dir/legacy" "$dir/suggestions.log" || fail 'writer modified the legacy fallback on an unsafe store'
   }
@@ -1460,9 +1516,19 @@ check_unsafe_store() (
     cmp "$dir/canary" "$dir/canary-before" || fail 'writer modified a symlink target'
     mv -f "$dir/canary" "$file"
   done
+  # Keep the committed byte count and final LF valid but break record framing.
+  cp "${files[0]}" "$dir/original-root"
+  LC_ALL=C sed 's/^mode=/oops=/' "${files[1]}" >"$dir/malformed"
+  cp "$dir/malformed" "${files[1]}"
+  status=0
+  history_perl show-all "$dir" >"$dir/out" || status=$?
+  [[ $status == 2 && ! -s $dir/out ]] || fail 'show-all accepted corrupt committed record framing'
+  assert_forget_status "$dir" private 2
+  cmp "$dir/original-root" "${files[0]}" && cmp "$dir/malformed" "${files[1]}" ||
+    fail 'forget altered a corrupt committed segment'
   : >"${files[1]}"
   refuse_store
-  ok 'unsafe or truncated root targets fail closed without revealing legacy data'
+  ok 'unsafe, malformed or truncated root targets fail closed without revealing legacy data'
 )
 check_unsafe_store
 
@@ -1588,3 +1654,177 @@ check_replaced_inode() (
 )
 check_replaced_inode show
 check_replaced_inode write
+
+check_forget_exact() (
+  local dir=$tmp/forget-exact stem=$tmp/forget-exact/.suggestions.log id lock_inode log_inode
+  local target='target.[x]'
+  mkdir -m 700 "$dir"
+  for id in evicted duplicate 03 target "$target" "${target}-more" 07 08 09 duplicate; do
+    sized_record "$id" 3000
+  done >"$dir/legacy"
+  head -c 27000 "$dir/legacy" >"$dir/before"
+  cp "$dir/before" "$dir/suggestions.log"
+  assert_history_all "$dir" "$dir/before" 'flat legacy'
+  tail -c 3000 "$dir/legacy" >"$dir/input"
+  save_fixture "$dir" "$dir/input" 27000 || fail 'could not seed retained records for forget'
+  tail -c 27000 "$dir/legacy" >"$dir/before"
+  assert_history_all "$dir" "$dir/before" 'nine-record retained'
+  lock_inode=$(private_inode "$stem.lock")
+  log_inode=$(private_inode "$dir/suggestions.log")
+  cp "$stem.root" "$dir/old-root"
+  for id in evicted duplicate 'target.'; do assert_forget_status "$dir" "$id" 1; done
+  cmp "$dir/old-root" "$stem.root" || fail 'stale or duplicate ID changed publication state'
+  assert_history_all "$dir" "$dir/before" 'unchanged after stale and duplicate IDs'
+
+  for id in duplicate 03 target "${target}-more" 07 08 09 duplicate; do sized_record "$id" 3000; done >"$dir/expected"
+  assert_forget_status "$dir" "$target" 0
+  assert_forget_status "$dir" "$target" 1
+  assert_history_all "$dir" "$dir/expected" 'exactly filtered'
+  cmp "$dir/expected" <(committed_history "$dir") || fail 'filtered segments changed retained record bytes'
+  [[ $(private_inode "$stem.lock") == "$lock_inode" && $(private_inode "$dir/suggestions.log") == "$log_inode" &&
+    ! -e $stem.seg.1 && ! -e $stem.seg.2 ]] || fail 'forget replaced a lock or left the retired segments'
+  for id in "$stem.root" "$stem.lock" "$stem".seg.*; do
+    [[ $(private_mode "$id") == 600 ]] || fail 'forget exposed history in a non-private file'
+  done
+  sized_record next 3000 >"$dir/input"
+  save_fixture "$dir" "$dir/input" 24000 || fail 'could not save after forget'
+  { tail -c 21000 "$dir/expected"; cat "$dir/input"; } >"$dir/after-append"
+  assert_history_all "$dir" "$dir/after-append" 'capped after a later save'
+  ok 'show-all includes every retained record; forget matches a unique ID literally without changing retention'
+)
+check_forget_exact
+
+check_forget_migration() (
+  local dir=$tmp/forget-legacy stem=$tmp/forget-legacy/.suggestions.log
+  mkdir -m 700 "$dir"
+  append_history_record keep fix >"$dir/expected"
+  cat "$dir/expected" >"$dir/suggestions.log"
+  printf 'id=fragment\ntimestamp=t\ncwd=/work\n\nmode=fix\noriginal=torn\ncandidate=torn\n' >>"$dir/suggestions.log"
+  assert_history_all "$dir" "$dir/expected" 'complete records in flat legacy'
+  assert_forget_status "$dir" fragment 1
+  [[ ! -e $stem.root ]] || fail 'an incomplete record caused a legacy migration'
+  { append_history_record remove generate; cat "$dir/expected"; } >"$stem.backup"
+  printf 'id=keep\ntimestamp=t\ncwd=/work\nmode=fix\noriginal=torn\ncandidate=torn' >"$dir/suggestions.log"
+  ln "$dir/suggestions.log" "$stem.backup.owner"
+  assert_history_all "$dir" "$stem.backup" 'owned legacy backup'
+  cp "$dir/suggestions.log" "$dir/torn"
+  assert_forget_status "$dir" 'unrecorded' 1
+  cmp "$dir/torn" "$dir/suggestions.log" || fail 'stale forget altered legacy recovery'
+  assert_forget_status "$dir" 'remove' 0
+  assert_history_all "$dir" "$dir/expected" 'migrated legacy'
+  [[ ! -s $dir/suggestions.log && ! -e $stem.backup && ! -e $stem.backup.owner ]] || fail 'forget left legacy recovery data'
+
+  dir=$tmp/forget-index stem=$tmp/forget-index/.suggestions.log
+  mkdir -m 700 "$dir"
+  sized_record oldest 9000 >"$stem.seg.9"
+  sized_record remove 9000 >"$stem.seg.4"
+  sized_record newest 9000 >"$stem.seg.1"
+  cat "$stem.seg.9" "$stem.seg.4" "$stem.seg.1" >"$dir/before"
+  cat "$stem.seg.9" "$stem.seg.1" >"$dir/expected"
+  sized_record remove 9000 >>"$stem.seg.1" # This duplicate is outside the committed prefix.
+  printf 'lmline-history-v1\n9 9000\n4 9000\n1 9000\n' >"$stem.index"
+  assert_history_all "$dir" "$dir/before" 'indexed prefix'
+  HISTORY_FAULT=rename with_history_fault assert_forget_status "$dir" 'remove' 2
+  [[ -s $stem.upgrade && ! -e $stem.root ]] || fail 'index rewrite did not leave a recoverable pre-commit plan'
+  assert_history_all "$dir" "$dir/before" 'indexed prefix after failed publication'
+  assert_forget_status "$dir" 'remove' 0
+  assert_history_all "$dir" "$dir/expected" 'migrated index order'
+  [[ ! -e $stem.upgrade && ! -e $stem.root.stage && ! -e $stem.index && ! -e $stem.seg.9 &&
+    ! -e $stem.seg.4 && ! -e $stem.seg.1 ]] || fail 'forget did not recover or retire indexed data'
+  ok 'forget migrates the owned flat backup and retries an indexed rewrite in committed order'
+)
+check_forget_migration
+
+check_forget_transaction() (
+  local dir=$tmp/forget-transaction stem=$tmp/forget-transaction/.suggestions.log
+  local deleter='' reader='' writer='' fault lock_inode
+  trap 'for pid in "$deleter" "$reader" "$writer"; do
+          [[ -z $pid ]] || { kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+        done' EXIT
+  mkdir -m 700 "$dir"
+  { sized_record keep-first 9000; sized_record remove 9000; } >"$dir/suggestions.log"
+  sized_record keep-last 9000 >"$dir/input"
+  save_fixture "$dir" "$dir/input" || fail 'could not seed a multi-segment forget transaction'
+  history_perl show-all "$dir" >"$dir/before" || fail 'could not read the seeded history'
+  { sized_record keep-first 9000; sized_record keep-last 9000; } >"$dir/filtered"
+  sized_record appended 500 >"$dir/input"
+  cat "$dir/filtered" "$dir/input" >"$dir/after-append"
+  lock_inode=$(private_inode "$stem.lock")
+  for fault in rename committed; do
+    HISTORY_FAULT=$fault HISTORY_READY="$dir/$fault" with_history_fault \
+      exec perl -- "$repo_dir/lmline/history.pl" forget "$dir" remove &
+    deleter=$!
+    await_file "$dir/$fault" || fail "forget did not reach the $fault barrier"
+    HISTORY_WAIT="$dir/$fault.reader" with_history_fault \
+      exec perl -- "$repo_dir/lmline/history.pl" show-all "$dir" >"$dir/read" &
+    reader=$!
+    await_file "$dir/$fault.reader" && [[ $(<"$dir/$fault.reader") == "$lock_inode" && ! -s $dir/read ]] ||
+      fail 'show-all did not wait on the forget lock'
+    if [[ $fault == committed ]]; then
+      HISTORY_WAIT="$dir/writer.wait" with_history_fault \
+        exec perl -- "$repo_dir/lmline/history.pl" write "$dir" 500 27000 <"$dir/input" &
+      writer=$!
+      await_file "$dir/writer.wait" && [[ $(<"$dir/writer.wait") == "$lock_inode" ]] ||
+        fail 'append did not wait on the forget lock'
+    fi
+    kill -KILL "$deleter"
+    wait "$deleter" 2>/dev/null && fail 'interrupted forget reported success'
+    deleter=''
+    wait "$reader" || fail 'concurrent show-all failed after forget interrupted'
+    reader=''
+    if [[ $fault == rename ]]; then
+      cmp "$dir/before" "$dir/read" || fail 'reader saw a pre-publication deletion'
+      [[ -s $stem.root.stage && -s $stem.seg.4 && -s $stem.seg.5 ]] || fail 'expected private uncommitted rewrite stages'
+    else
+      wait "$writer" || fail 'concurrent append failed after forget interrupted'
+      writer=''
+      cmp -s "$dir/filtered" "$dir/read" || cmp "$dir/after-append" "$dir/read" ||
+        fail 'reader saw deleted data or a partial append after publication'
+    fi
+  done
+  assert_history_all "$dir" "$dir/after-append" 'after concurrent forget and append'
+  [[ ! -e $stem.root.stage && ! -e $stem.seg.1 && ! -e $stem.seg.2 && ! -e $stem.seg.3 ]] ||
+    fail 'forget and append did not clean up interrupted stages'
+  ok 'pre-commit interruption leaves old history; post-commit readers and writers use only filtered history'
+)
+check_forget_transaction
+
+check_forget_last() (
+  local dir stem layout deleter=''
+  trap '[[ -z $deleter ]] || { kill -KILL "$deleter" 2>/dev/null || true; wait "$deleter" 2>/dev/null || true; }' EXIT
+  for layout in segment index; do
+    dir=$tmp/forget-last-$layout stem=$tmp/forget-last-$layout/.suggestions.log
+    mkdir -m 700 "$dir"
+    sized_record only 500 >"$dir/input"
+    # Nonempty fallback must never reappear, even before cleanup has run.
+    sized_record fallback 500 >"$dir/suggestions.log"
+    if [[ $layout == segment ]]; then
+      save_fixture "$dir" "$dir/input" 500 || fail 'could not seed a sole record'
+      sized_record fallback 500 >"$dir/suggestions.log"
+    else
+      cp "$dir/input" "$stem.seg.9"
+      printf 'lmline-history-v1\n9 500\n' >"$stem.index"
+    fi
+    HISTORY_FAULT=committed HISTORY_READY="$dir/published" with_history_fault \
+      exec perl -- "$repo_dir/lmline/history.pl" forget "$dir" only &
+    deleter=$!
+    await_file "$dir/published" || fail 'forget of final record did not publish an empty root'
+    kill -KILL "$deleter"
+    wait "$deleter" 2>/dev/null && fail 'interrupted final deletion reported success'
+    deleter=''
+    assert_history_all "$dir" /dev/null 'empty committed'
+    [[ $(history_perl tendencies "$dir") == total=0 ]] || fail 'tendencies ignored the committed empty history'
+    assert_forget_status "$dir" only 1
+    sized_record fresh 500 >"$dir/input"
+    if HISTORY_FAULT=rename with_history_fault save_fixture "$dir" "$dir/input" 500; then
+      fail 'append to empty history succeeded without publication'
+    fi
+    assert_history_all "$dir" /dev/null 'empty after interrupted append'
+    save_fixture "$dir" "$dir/input" 500 || fail 'could not reuse the empty store'
+    assert_history_all "$dir" "$dir/input" 'fresh after deletion'
+    [[ ! -s $dir/suggestions.log && ! -e $stem.index && ! -e $stem.upgrade && ! -e $stem.seg.9 &&
+      ! -e $stem.root.stage ]] || fail 'writer did not finish cleanup after the final deletion'
+  done
+  ok 'deleting the sole record commits an empty root across interruption and later saves'
+)
+check_forget_last

@@ -127,7 +127,6 @@ sub scan_records {
     my $drop = 1; # After the last LF there is either nothing or an incomplete line.
     my $line = sub {
         my ($line) = @_;
-        return 1 if $line eq '';
         if (index($line, $reverse[@record]) != 0) {
             @record = ();
             return 1 if index($line, $reverse[0]) != 0;
@@ -162,6 +161,7 @@ sub record_text { return join("\n", reverse @{$_[0]}) . "\n"; }
 
 # The root commits an inclusive range of IDs and the tail's visible length.
 # Only the current head may live outside that range's ordinary filenames.
+# An empty root has zero bytes and anchors cleanup at the former sole segment.
 sub root_text {
     my ($root) = @_;
     return $root_header . sprintf("%015d %015d %015d %015d %d\n",
@@ -177,8 +177,9 @@ sub read_root {
         $data =~ /\A\Q$root_header\E([0-9]{15}) ([0-9]{15}) ([0-9]{15}) ([0-9]{15}) ([012])\n\z/;
     return unless defined $slot;
     ($first, $last, $tail_bytes, $total) = map { 0 + $_ } ($first, $last, $tail_bytes, $total);
-    return unless $first && $first <= $last && $tail_bytes &&
-        $total >= $tail_bytes + $last - $first && ($first != $last || $total == $tail_bytes);
+    return unless $first && $first <= $last && ($tail_bytes ?
+        $total >= $tail_bytes + $last - $first && ($first != $last || $total == $tail_bytes) :
+        !$total && !$slot && $first == $last);
     return { first => $first, last => $last, tail_bytes => $tail_bytes, total => $total, slot => $slot };
 }
 
@@ -223,6 +224,16 @@ sub read_index {
     return \@entries;
 }
 
+sub scan_complete {
+    my ($file, $size, $visit, $more) = @_;
+    my $unread = $size;
+    return scan_records($file, $size, sub {
+        $unread -= 1 + length($_) for @{$_[0]};
+        $$more = $visit->($_[0]) if $$more;
+        return 1;
+    }) && $unread == 0;
+}
+
 sub scan_index {
     my ($stem, $index, $visit, $all) = @_;
     my $more = 1;
@@ -233,13 +244,7 @@ sub scan_index {
         return unless defined($actual) && fits($size, $actual);
         $size = 0 + $size;
         return unless (last_byte($file, $size) // '') eq "\n";
-        my $unread = $size;
-        my $complete = scan_records($file, $size, sub {
-            $unread -= 1 + length($_) for @{$_[0]};
-            $more = $visit->($_[0]) if $more;
-            return 1;
-        });
-        return unless $complete && $unread == 0;
+        scan_complete($file, $size, $visit, \$more) or return;
         last unless $all || $more;
     }
     return 1;
@@ -247,7 +252,7 @@ sub scan_index {
 
 sub in_range {
     my ($id, $root) = @_;
-    return fits($id, $format_max) && $id >= $root->{first} && $id <= $root->{last};
+    return $root->{total} && fits($id, $format_max) && $id >= $root->{first} && $id <= $root->{last};
 }
 
 # Only an indexed upgrade inventories the directory. Validate the namespace
@@ -295,7 +300,7 @@ sub finish_upgrade {
         my $ids = upgrade_ids($dir, $stem) or return;
         # A missing or unsafe replacement must not retire the old data.
         my @live = grep { in_range($_, $root) } @$ids;
-        return unless @live == $root->{last} - $root->{first} + 1;
+        return unless @live == ($root->{total} ? $root->{last} - $root->{first} + 1 : 0);
         my $total = 0;
         for my $id (@live) {
             my ($file, $size) = open_segment($stem, $root, $id, O_RDONLY);
@@ -316,7 +321,8 @@ sub finish_upgrade {
 # An alternate old head is cleaned separately and cannot hide a retired run.
 sub cleanup_stages {
     my ($stem, $root) = @_;
-    my $last = $root ? $root->{last} : 0;
+    # The empty root owns no segment, including the one at its anchor.
+    my $last = $root ? $root->{last} - ($root->{total} ? 0 : 1) : 0;
     my $high = $last;
     ++$high while $high < $format_max && (path_exists("$stem.seg." . ($high + 1)) // return);
     for (my $id = $high; $id > $last; --$id) {
@@ -385,30 +391,39 @@ sub migrate_history {
         push @kept, $text;
         return 1;
     }) or return;
+    unshift @kept, $new;
+    return stage_history($dir, $stem, undef, $index, \@kept, $total);
+}
+
+sub stage_history {
+    my ($dir, $stem, $root, $index, $kept, $total) = @_;
+    return if $total > $format_max;
     my @parts;
     my $pending = '';
-    unshift @kept, $new;
-    while (@kept) {
-        my $text = pop @kept;
+    while (@$kept) {
+        my $text = pop @$kept;
         if (length($pending) && length($pending) + length($text) > $target) {
             push @parts, $pending . $sealed;
             $pending = '';
         }
         $pending .= $text;
     }
-    push @parts, $pending;
+    push @parts, $pending if length $pending;
 
-    my $first = 1;
+    # Never overwrite a live file. An empty root can start at its anchor.
+    my $first = $root ? $root->{last} + ($root->{total} && $total ? 1 : 0) : 1;
     if ($index) {
         my $ids = upgrade_ids($dir, $stem) or return;
         recover_upgrade($stem, $index, $ids) or return;
         # Find a gap wide enough to keep the old files in place until commit.
-        for my $id (sort { $a <=> $b } grep { fits($_, $format_max) } @$ids) {
-            last if $id >= $first + @parts;
-            $first = $id + 1;
+        if (@parts) {
+            for my $id (sort { $a <=> $b } grep { fits($_, $format_max) } @$ids) {
+                last if $id >= $first + @parts;
+                $first = $id + 1;
+            }
         }
     }
-    my $last = $first + @parts - 1;
+    my $last = $first + (@parts ? $#parts : 0);
     return if $last > $format_max;
     my $next = { first => $first, last => $last, tail_bytes => length($pending), total => $total, slot => 0 };
     if ($index) {
@@ -484,9 +499,12 @@ sub save_history {
     my ($dir, $stem, $log, $log_path, $root, $index, $bytes, $limit) = @_;
     my ($tail, $size, $scan);
     if ($root) {
-        ($tail, $size) = open_segment($stem, $root, $root->{last}, O_RDWR);
-        return 2 unless $tail && finish_upgrade($dir, $stem, $root);
-        return 2 if (-s $tail) > $size && !truncate($tail, $size);
+        if ($root->{total}) {
+            ($tail, $size) = open_segment($stem, $root, $root->{last}, O_RDWR);
+            return 2 unless $tail;
+        }
+        finish_upgrade($dir, $stem, $root) or return 2;
+        return 2 if $tail && (-s $tail) > $size && !truncate($tail, $size);
     }
     if ($index) {
         $scan = sub { scan_index($stem, $index, $_[0], 1) };
@@ -501,8 +519,38 @@ sub save_history {
     return 2 unless $bytes <= $format_max && fits($bytes, $limit);
     my $new = read_bytes(\*STDIN, $bytes);
     return 2 unless defined($new) && $new =~ /\A$record_pattern\z/;
-    my $next = $root ? extend_history($stem, $root, $tail, $new, $limit) :
-                      migrate_history($dir, $stem, $index, $scan, $new, $limit);
+    my $next = $tail ? extend_history($stem, $root, $tail, $new, $limit) :
+               $root ? stage_history($dir, $stem, $root, undef, [$new], $bytes) :
+                       migrate_history($dir, $stem, $index, $scan, $new, $limit);
+    return publish_history($dir, $stem, $log, $log_path, $root, $index, $next);
+}
+
+sub forget_history {
+    my ($dir, $stem, $log, $log_path, $root, $index, $id, $scan) = @_;
+    my @kept;
+    my ($matches, $total) = (0, 0);
+    my $key = "id=$id";
+    $scan->(sub {
+        if ($_[0]->[-1] eq $key) {
+            ++$matches;
+        } else {
+            my $text = record_text($_[0]);
+            $total += length($text);
+            push @kept, $text;
+        }
+        return 1;
+    }) or return 2;
+    # A missing or ambiguous ID must not prepare or publish a change.
+    return 1 unless $matches == 1;
+    return 2 if $root && !finish_upgrade($dir, $stem, $root);
+    return 2 if !$index && !cleanup_stages($stem, $root);
+    # Do not reapply the write cap: forget removes only the requested record.
+    my $next = stage_history($dir, $stem, $root, $index, \@kept, $total);
+    return publish_history($dir, $stem, $log, $log_path, $root, $index, $next);
+}
+
+sub publish_history {
+    my ($dir, $stem, $log, $log_path, $root, $index, $next) = @_;
     return 2 unless $next;
     my $path = "$stem.root.stage";
     ($index || stage_file($path, root_text($next))) && (!$log || names_file($log_path, $log)) &&
@@ -510,10 +558,10 @@ sub save_history {
 
     # Only now may retired data or the flat log be removed. After a successful
     # rename, cleanup failures are retried by the next writer, not reported as
-    # a failed save of an already visible record.
+    # a failed mutation of already visible history.
     finish_upgrade($dir, $stem, $next) if $index;
     cleanup_stages($stem, $next) if $root &&
-        ($next->{first} != $root->{first} || $next->{slot} != $root->{slot});
+        (!$next->{total} || $next->{first} != $root->{first} || $next->{slot} != $root->{slot});
     discard_legacy($log, $log_path, $stem);
     return 0;
 }
@@ -522,16 +570,17 @@ sub report_history {
     my ($mode, $scan) = @_;
     my (@shown, %counts);
     my $total = 0;
+    my $show = $mode ne 'tendencies';
     $scan->(sub {
-        if ($mode eq 'show') {
+        if ($show) {
             push @shown, record_text($_[0]);
-            return @shown < 7;
+            return $mode eq 'show-all' || @shown < 7;
         }
         my $mode_name = substr($_[0]->[2], length('mode='));
         if (length $mode_name) { ++$counts{$mode_name}; ++$total; }
         return 1;
     }) or return 2;
-    if ($mode eq 'show') {
+    if ($show) {
         print reverse @shown;
     } else {
         print "total=$total\n", map { "$_=$counts{$_}\n" } sort keys %counts;
@@ -539,9 +588,33 @@ sub report_history {
     return 0;
 }
 
-my ($mode, $dir, $bytes, $setting) = @ARGV;
+sub scan_root {
+    my ($stem, $root, $visit, $all) = @_;
+    return 1 unless $root->{total};
+    my $more = 1;
+    my $total = 0;
+    for (my $id = $root->{last}; $id >= $root->{first}; --$id) {
+        my ($file, $size) = open_segment($stem, $root, $id, O_RDONLY);
+        return unless $file;
+        $total += $size;
+        return if $total > $root->{total};
+        if ($all) {
+            scan_complete($file, $size, $visit, \$more) or return;
+        } else {
+            scan_records($file, $size, sub { $more = $visit->($_[0]) }) or return;
+            return 1 if !$more && $id != $root->{first};
+        }
+    }
+    return $total == $root->{total};
+}
+
+my ($mode, $dir, $argument, $setting) = @ARGV;
+exit 2 unless defined($mode) && defined($dir);
 if ($mode eq 'limit') { print byte_limit($dir); exit 0; }
-my $writing = $mode eq 'write';
+exit 2 unless $mode =~ /\A(?:write|forget|show|show-all|tendencies)\z/;
+my $forget = $mode eq 'forget';
+exit 2 if $forget && @ARGV != 3;
+my $writing = $mode eq 'write' || $forget;
 my @st = lstat($dir);
 exit($writing ? 2 : 0) unless @st && S_ISDIR($st[2]) && ($st[2] & 07777) == 0700 && $st[4] == $>;
 umask 0077;
@@ -570,26 +643,20 @@ if (path_exists("$stem.root") // exit 2) {
 } else {
     exit 2 if path_exists("$stem.upgrade") // 1;
 }
-if ($writing) { exit save_history($dir, $stem, $log, $log_path, $root, $index, 0 + $bytes, byte_limit($setting)); }
-if ($index) { exit report_history($mode, sub { scan_index($stem, $index, $_[0]) }); }
-if (!$root) {
-    exit 0 unless $log;
-    my ($result, $source, $size) = legacy_source($log, $stem, 0);
-    exit $result if $result;
-    exit report_history($mode, sub { scan_records($source, $size, $_[0]) });
+if ($mode eq 'write') {
+    exit save_history($dir, $stem, $log, $log_path, $root, $index, 0 + $argument, byte_limit($setting));
 }
-exit report_history($mode, sub {
-    my ($visit) = @_;
-    my $more = 1;
-    my $total = 0;
-    for (my $id = $root->{last}; $id >= $root->{first}; --$id) {
-        my ($file, $size) = open_segment($stem, $root, $id, O_RDONLY);
-        return unless $file;
-        $total += $size;
-        return if $total > $root->{total};
-        scan_records($file, $size, sub { $more = $visit->($_[0]) }) or return;
-        return $total == $root->{total} if $id == $root->{first};
-        return 1 unless $more;
-    }
-    return;
-});
+my $all = $mode ne 'show';
+my $scan;
+if ($index) {
+    $scan = sub { scan_index($stem, $index, $_[0], $all) };
+} elsif ($root) {
+    $scan = sub { scan_root($stem, $root, $_[0], $all) };
+} else {
+    exit($forget ? 1 : 0) unless $log;
+    my ($result, $source, $size) = legacy_source($log, $stem, $forget);
+    exit $result if $result;
+    $scan = sub { scan_records($source, $size, $_[0]) };
+}
+exit forget_history($dir, $stem, $log, $log_path, $root, $index, $argument, $scan) if $forget;
+exit report_history($mode, $scan);

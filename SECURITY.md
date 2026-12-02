@@ -70,9 +70,19 @@ its lock file); use `LMLINE_CACHE_TTL=0` to prevent new cache access.
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 
 Local suggestion history records accepted command text, working directory, and
-time. `lmline history show` and `lmline history tendencies` read it. Set
-`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this does not
-delete existing history.
+time. `lmline history show` displays the seven most recent entries;
+`lmline history show --all` displays every retained entry, including IDs.
+`lmline history tendencies` summarizes modes. Use `lmline history forget ID`
+with a displayed ID to remove one uniquely matching active record. Missing or
+duplicate IDs fail without a change. The command passes only the ID, never the
+saved command text, and serializes with readers and writers under the history
+lock. Set `LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this
+does not delete existing history.
+
+Forgetting removes a record from active history but is not guaranteed physical
+secure erasure. Filesystem snapshots, journals, backups, or storage media may
+retain old bytes. To clear all history, stop processes using the directory and
+remove the entire directory as described below.
 
 The history directory must be real, non-symlink, user-owned and mode `0700`.
 The stable `.suggestions.log.lock`, the fixed-size `.suggestions.log.root`,
@@ -83,14 +93,16 @@ represents byte and segment counters through `999999999999999`; a larger
 `LMLINE_HISTORY_MAX_BYTES` value is invalid and uses the 4,194,304-byte default.
 Readers reject an unsafe root or any unsafe segment they need, without falling
 back to legacy data. `history show` does not check older segments it doesn't
-need; `history tendencies` checks the entire live range.
+need; `history show --all`, `history tendencies`, and `history forget` check the
+entire live range.
 
-Only the atomic root replacement makes a save visible. The root selects the
-live segment IDs and bounds the committed tail bytes; sealed older segments
-have an end marker. A writer stages a trimmed head in an inactive slot and
-removes retired files after publication. The next writer removes leftovers
-from an interrupted save and truncates uncommitted tail bytes. This protects
-against process interruption, not power loss.
+Only the atomic root replacement makes a save or forget operation visible. The
+root selects the live segment IDs and bounds the committed tail bytes; an empty
+root represents no active records. Sealed older segments have an end marker. A
+save may stage a trimmed head in an inactive slot; forgetting stages a filtered
+segment range. Retired files are removed after publication. The next writer
+removes leftovers from an interrupted operation and truncates uncommitted tail
+bytes. This protects against process interruption, not power loss.
 
 During migration, lmline also locks the legacy `suggestions.log` inode after
 the stable lock. It validates a previous segmented index and its committed
@@ -99,7 +111,7 @@ publication. A later writer retries interrupted retirement. For a torn flat
 log, a recovery backup is accepted only when the owner link identifies the
 same inode and the backup is private and complete. After root publication,
 lmline empties the legacy log in place and removes the backup and owner link;
-a later successful save finishes interrupted flat-log cleanup.
+a later successful history mutation finishes interrupted flat-log cleanup.
 
 To clear history, first stop all shells and other processes using the
 history directory and wait for in-flight operations to finish. Then remove

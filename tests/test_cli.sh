@@ -262,6 +262,8 @@ complete_config_subcommands=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lml
 grep -q '^describe$' <<<"$complete_config_subcommands" || fail "complete subcommands config describe"
 complete_sandbox_subcommands=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" complete subcommands sandbox)
 grep -q '^setup$' <<<"$complete_sandbox_subcommands" || fail "complete subcommands sandbox setup"
+complete_history_subcommands=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" complete subcommands history)
+grep -q '^forget$' <<<"$complete_history_subcommands" || fail "complete subcommands history forget"
 complete_settings=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" complete settings)
 grep -q '^LMLINE_MICROSANDBOX_COMMAND$' <<<"$complete_settings" || fail "complete settings microsandbox"
 grep -q '^LMLINE_API_FORMAT$' <<<"$complete_settings" || fail "complete settings api format"
@@ -317,6 +319,9 @@ LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" endpoint add --hel
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" model refresh --help | grep -q '^usage: lmline model refresh' || fail "model refresh help"
 history_show_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" history show --help) || fail "history show help command"
 grep -q '^usage: lmline history show' <<<"$history_show_help" || fail "history show help"
+grep -q '\[--all\]' <<<"$history_show_help" || fail "history show all help"
+history_forget_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" history forget --help) || fail "history forget help command"
+grep -q '^usage: lmline history forget ID' <<<"$history_forget_help" || fail "history forget help"
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" debug trace --help | grep -q '^usage: lmline debug trace' || fail "debug trace help"
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate --help | grep -q '^usage: lmline payload MODE' || fail "payload mode help"
 if LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" help definitely-not-a-lmline-topic >"$cfg_tmp/help-bad.out" 2>"$cfg_tmp/help-bad.err"; then
