@@ -216,6 +216,13 @@ END {
   return $ok;
 };
 
+*CORE::GLOBAL::unlink = sub {
+  my $ok = CORE::unlink(@_);
+  barrier() if $ok && ($ENV{HISTORY_FAULT} // '') eq 'retiring' &&
+    $_[0] =~ /\A(.*)\.seg\.[0-9]+\z/ && -e "$1.root";
+  return $ok;
+};
+
 *CORE::GLOBAL::flock = sub {
   my $locked = CORE::flock($_[0], $_[1]);
   if (!$locked && $ENV{HISTORY_WAIT} && !$waiting++) {
@@ -993,6 +1000,143 @@ sized_record() {
   printf -v padding '%*s' "$((size - ${#prefix} - 1))" ''
   printf '%s%s\n' "$prefix" "${padding// /x}"
 }
+
+check_index_upgrade() (
+  local dir=$tmp/index-upgrade stem=$tmp/index-upgrade/.suggestions.log
+  mkdir -m 700 "$dir"
+  : >"$dir/suggestions.log"
+  append_history_record indexed fix >"$dir/before"
+  cp "$dir/before" "$stem.seg.1"
+  printf 'lmline-history-v1\n1 %s\n' "$(wc -c <"$stem.seg.1")" >"$stem.index"
+  append_history_record unpublished rewrite >>"$stem.seg.1"
+  if ! cmp "$dir/before" <(history_cli "$dir" history show); then
+    fail 'history show did not use the committed prefix of the old index'
+  fi
+  if [[ $(history_cli "$dir" history tendencies) != $'total=1\nfix=1' || -e $stem.root ]]; then
+    fail 'history tendencies did not use the committed prefix of the old index'
+  fi
+  local lock_inode log_inode
+  lock_inode=$(private_inode "$stem.lock")
+  log_inode=$(private_inode "$dir/suggestions.log")
+  append_history_record first generate >"$dir/input"
+  save_fixture "$dir" "$dir/input" || fail 'could not upgrade indexed history'
+  cat "$dir/before" "$dir/input" >"$dir/expected"
+  if ! cmp "$dir/expected" <(committed_history "$dir"); then
+    fail 'indexed upgrade lost a committed record or included an uncommitted record'
+  fi
+  if [[ $(history_cli "$dir" history tendencies) != $'total=2\nfix=1\ngenerate=1' ]]; then
+    fail 'indexed upgrade lost a committed record or included an uncommitted record'
+  fi
+  [[ ! -e $stem.index && ! -e $stem.seg.1 && ! -e $stem.upgrade && ! -s $dir/suggestions.log &&
+     $(private_inode "$stem.lock") == "$lock_inode" && $(private_inode "$dir/suggestions.log") == "$log_inode" &&
+     $(private_mode "$stem.root") == 600 && $(private_mode "$stem.seg.2") == 600 ]] ||
+    fail 'indexed upgrade did not clean up privately without replacing the locks'
+  ok 'an empty legacy log reads and then upgrades the committed index without losing history'
+)
+check_index_upgrade
+
+check_index_upgrade_restart() (
+  local dir=$tmp/index-restart stem=$tmp/index-restart/.suggestions.log writer='' id fault remaining
+  trap '[[ -z $writer ]] || { kill -KILL "$writer" 2>/dev/null || true; wait "$writer" 2>/dev/null || true; }' EXIT
+  mkdir -m 700 "$dir"
+  : >"$dir/suggestions.log"
+  sized_record oldest 9000 >"$stem.seg.9"
+  { sized_record expired 6000; sized_record kept 6000; } >"$stem.seg.4"
+  sized_record latest 9000 >"$stem.seg.1"
+  sized_record orphan 9000 >"$stem.seg.300"
+  printf 'abandoned index publication' >"$stem.index.stage"
+  printf 'lmline-history-v1\n9 9000\n4 12000\n1 9000\n' >"$stem.index"
+  cat "$stem.seg.9" "$stem.seg.4" "$stem.seg.1" >"$dir/before"
+  sized_record staged 6000 >"$dir/input"
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  for fault in rename retiring; do
+    HISTORY_FAULT=$fault HISTORY_READY="$dir/$fault" perl "$repo_dir/lmline/history.pl" \
+      write "$dir" 6000 22000 <"$dir/input" &
+    writer=$!
+    await_file "$dir/$fault" || fail "could not pause indexed upgrade ($fault)"
+    if [[ $fault == rename ]]; then
+      if [[ -e $stem.root || ! -s $stem.root.stage || ! -s $stem.upgrade ||
+            ! -s $stem.seg.300 || ! -s $stem.index.stage ]]; then
+        fail 'indexed upgrade did not preserve its pre-publication stages'
+      fi
+      if ! cat "$stem.seg.9" "$stem.seg.4" "$stem.seg.1" | cmp -s "$dir/before" -; then
+        fail 'indexed upgrade changed old data before publication'
+      fi
+    else
+      remaining=0
+      for id in 9 4 1 300; do if [[ -e $stem.seg.$id ]]; then remaining=$((remaining + 1)); fi; done
+      [[ -s $stem.root && -s $stem.upgrade && -s $stem.index && $remaining -eq 3 ]] ||
+        fail 'interrupted retirement did not preserve enough metadata for retry'
+    fi
+    kill -KILL "$writer"
+    wait "$writer" 2>/dev/null && fail 'interrupted indexed writer reported success'
+    writer=''
+    if [[ $fault == rename ]]; then
+      cmp "$dir/before" <(history_cli "$dir" history show) || fail 'pre-commit indexed restart hid old records'
+      sized_record committed 6000 >"$dir/input"
+    fi
+  done
+  { sized_record kept 6000; sized_record latest 9000; cat "$dir/input"; } >"$dir/expected"
+  if ! cmp "$dir/expected" <(history_cli "$dir" history show); then
+    fail 'published root did not retain the newest suffix in index order'
+  fi
+  if ! cmp "$dir/expected" <(committed_history "$dir"); then
+    fail 'published root did not retain the newest suffix in index order'
+  fi
+  sized_record next 500 >"$dir/input"
+  save_fixture "$dir" "$dir/input" 22000 || fail 'could not append after interrupted index retirement'
+  cat "$dir/input" >>"$dir/expected"
+  cmp "$dir/expected" <(committed_history "$dir") || fail 'restarting index cleanup changed committed records'
+  for id in 9 4 1 300; do [[ ! -e $stem.seg.$id ]] || fail 'old segments survived retirement'; done
+  [[ ! -e $stem.index && ! -e $stem.index.stage && ! -e $stem.upgrade ]] || fail 'index retirement was not retried'
+  ok 'indexed upgrade retains a capped suffix in index order and restarts before publish or during retirement'
+)
+check_index_upgrade_restart
+
+check_invalid_index() (
+  local dir=$tmp/index-invalid stem=$tmp/index-invalid/.suggestions.log kind size
+  mkdir -m 700 "$dir"
+  append_history_record fallback generate >"$dir/suggestions.log"
+  append_history_record sample fix >"$dir/before"
+  size=$(wc -c <"$dir/before")
+  for kind in duplicate short malformed unsafe; do
+    cp "$dir/before" "$stem.seg.1"
+    printf 'lmline-history-v1\n1 %s\n' "$size" >"$stem.index"
+    case $kind in
+      duplicate) printf '1 %s\n' "$size" >>"$stem.index" ;;
+      short) printf 'lmline-history-v1\n1 %s\n' "$((size + 1))" >"$stem.index" ;;
+      malformed) printf 'bad framing\n' >>"$stem.seg.1"
+                 printf 'lmline-history-v1\n1 %s\n' "$(wc -c <"$stem.seg.1")" >"$stem.index" ;;
+      unsafe) rm "$stem.seg.1"; ln -s "$dir/before" "$stem.seg.1" ;;
+    esac
+    cp "$stem.index" "$dir/index"
+    cp "$stem.seg.1" "$dir/segment"
+    if ! history_cli "$dir" history show >"$dir/out" 2>"$dir/show.err"; then
+      : # Either a nonzero failure or empty fail-closed output is acceptable.
+    fi
+    if [[ -s $dir/out ]]; then
+      fail "history reader exposed data through an invalid old index ($kind)"
+    fi
+    if save_fixture "$dir" "$dir/before" "$size"; then
+      fail "writer accepted an invalid old index ($kind)"
+    fi
+    if [[ -e $stem.root || -e $stem.upgrade ]]; then
+      fail "invalid old index changed publication state ($kind)"
+    fi
+    if ! cmp "$dir/index" "$stem.index"; then
+      fail "invalid old index changed its manifest ($kind)"
+    fi
+    if ! cmp "$dir/segment" "$stem.seg.1"; then
+      fail "invalid old index changed its segment ($kind)"
+    fi
+    if [[ ! -s $dir/suggestions.log ]]; then
+      fail "invalid old index changed the legacy log ($kind)"
+    fi
+    rm "$stem.seg.1"
+  done
+  ok 'invalid old index or segment metadata fails closed even when no old record fits the cap'
+)
+check_invalid_index
 
 check_segment_transaction() (
   local dir=$tmp/segment-transaction writer='' reader_show='' reader_tendencies='' size i old_head

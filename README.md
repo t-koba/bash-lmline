@@ -1353,8 +1353,8 @@ under the cap gets a segment of its own. `history show` reads newest segments
 only until it finds seven complete records; `history tendencies` visits them
 all. A save appends at the tail or starts a new segment. Retention visits old
 segments only as needed and rewrites at most one retained segment to remove
-expired records from it. Saves do not enumerate the directory or rewrite a
-list of segments.
+expired records from it. Once any upgrade is complete, saves do not enumerate
+the directory or rewrite a list of segments.
 
 Readers and writers use the stable `.suggestions.log.lock`. A fixed-size
 `.suggestions.log.root` describes the live range of ordered segment IDs and
@@ -1362,12 +1362,17 @@ the committed tail length. Replacing the root atomically publishes a save.
 Readers ignore uncommitted stages and tail bytes; writers clean up abandoned
 stages and retired segments, including after an interrupted save.
 
-The first successful save migrates complete records from a legacy
-`suggestions.log`. For a torn legacy log, recovery uses only a complete backup
-bound to the original log inode; without one the save is refused. An empty,
-complete or replaced legacy log never uses a stale backup. The legacy log is
-emptied and its backup removed only after the root commits. Do not mix old
-and updated history writers in the same directory.
+Before a root exists, both history commands read committed records from a
+previous `.suggestions.log.index` if present. The first successful save
+publishes the newest records that fit alongside the new record, then retires
+the old index and segments. An invalid index is rejected, not bypassed.
+
+If there is no index, the first successful save migrates complete records
+from a legacy `suggestions.log`. For a torn legacy log, recovery uses only a
+complete backup bound to the original log inode; without one the save is
+refused. An empty, complete or replaced legacy log never uses a stale backup.
+The legacy log is emptied and its backup removed only after the root commits.
+Do not mix old and updated history writers in the same directory.
 
 Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
 An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, stop all

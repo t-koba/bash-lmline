@@ -77,7 +77,8 @@ delete existing history.
 The history directory must be real, non-symlink, user-owned and mode `0700`.
 The stable `.suggestions.log.lock`, the fixed-size `.suggestions.log.root`,
 its staging file, and the regular and alternate-head segment files must be
-user-owned, non-symlink regular files with mode `0600`. The root format
+user-owned, non-symlink regular files with mode `0600`. This also applies to
+the previous segmented index and the temporary upgrade marker. The root format
 represents byte and segment counters through `999999999999999`; a larger
 `LMLINE_HISTORY_MAX_BYTES` value is invalid and uses the 4,194,304-byte default.
 Readers reject an unsafe root or any unsafe segment they need, without falling
@@ -91,12 +92,14 @@ removes retired files after publication. The next writer removes leftovers
 from an interrupted save and truncates uncommitted tail bytes. This protects
 against process interruption, not power loss.
 
-For migration, lmline also locks the legacy `suggestions.log` inode after the
-stable lock. It accepts a recovery backup only for a torn log when the owner
-link identifies that same inode and the backup is private and complete. After
-root publication, lmline empties the legacy log in place and removes the
-backup and its owner link. A later successful save finishes legacy cleanup
-if interrupted.
+During migration, lmline also locks the legacy `suggestions.log` inode after
+the stable lock. It validates a previous segmented index and its committed
+prefixes before staging replacements and retires them only after root
+publication. A later writer retries interrupted retirement. For a torn flat
+log, a recovery backup is accepted only when the owner link identifies the
+same inode and the backup is private and complete. After root publication,
+lmline empties the legacy log in place and removes the backup and owner link;
+a later successful save finishes interrupted flat-log cleanup.
 
 To clear history, first stop all shells and other processes using the
 history directory and wait for in-flight operations to finish. Then remove
