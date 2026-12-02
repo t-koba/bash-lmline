@@ -3505,7 +3505,7 @@ EOF
 
 __lmline_print_clip() {
   local engine=$1 shell_name=$2 question=$3 prefix=$4
-  local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_status
+  local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_status raw_bytes nul_free_bytes
   __lmline_next_realm_shield_prefix
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
   __lmline_clipboard_read "$tmp/clipboard" || {
@@ -3513,7 +3513,9 @@ __lmline_print_clip() {
     return 1
   }
   # Bash command substitution discards NULs. Validate the raw bytes first.
-  if ! (set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | cmp -s "$tmp/clipboard" -) 2>/dev/null; then
+  if ! raw_bytes=$(LC_ALL=C wc -c <"$tmp/clipboard" 2>/dev/null) ||
+     ! nul_free_bytes=$(set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | LC_ALL=C wc -c) 2>/dev/null ||
+     [ "${raw_bytes//[[:space:]]/}" != "${nul_free_bytes//[[:space:]]/}" ]; then
     rm -rf "$tmp"
     printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
     return 1
