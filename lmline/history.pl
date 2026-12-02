@@ -2,10 +2,12 @@ use strict;
 use warnings;
 use Fcntl qw(:flock SEEK_SET O_RDONLY O_RDWR O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK S_ISDIR S_ISREG);
 
+my $format_max = '999999999999999';
+
 sub byte_limit {
     my ($value) = @_;
     $value =~ s/\A0+//;
-    return $value =~ /\A[1-9][0-9]*\z/ ? $value : '4194304';
+    return $value =~ /\A[1-9][0-9]*\z/ && fits($value, $format_max) ? $value : '4194304';
 }
 
 # Compare decimal strings so even a setting larger than a native integer is valid.
@@ -110,7 +112,10 @@ sub complete_backup {
 my @fields = qw(id= timestamp= cwd= mode= original= candidate=);
 my $record_pattern = join '', map { "${_}[^\\n]*\\n" } @fields;
 my $target = 16 * 1024;
-my $index_header = "lmline-history-v1\n";
+my $root_header = "lmline-history-root-1\n";
+my @root_fields = qw(first last tail_bytes total);
+# Fixed-width on disk, and exactly representable even with double arithmetic.
+my $sealed = "\0lmline-sealed\n";
 
 # Discover whole records newest-first. Read backwards in blocks so show and
 # migration need only the relevant suffix, even on an unbounded legacy log.
@@ -155,56 +160,88 @@ sub scan_records {
 
 sub record_text { return join("\n", reverse @{$_[0]}) . "\n"; }
 
-# The stable lock protects the index and segment names together. The index
-# lists [segment id, committed length] oldest first. File sizes can be larger
-# than those lengths, but never smaller.
-sub read_index {
+# The root commits an inclusive range of IDs and the tail's visible length.
+# Only the current head may live outside that range's ordinary filenames.
+sub root_text {
+    my ($root) = @_;
+    return $root_header . sprintf("%015d %015d %015d %015d %d\n",
+                                  @{$root}{@root_fields}, $root->{slot});
+}
+
+sub read_root {
     my ($stem) = @_;
-    my $file = private_file("$stem.index", O_RDONLY) or return;
-    my $size = -s $file;
-    return unless defined $size;
+    my $file = private_file("$stem.root", O_RDONLY) or return;
+    my $size = length(root_text({map { $_ => 0 } @root_fields, 'slot'}));
+    return unless (-s $file) == $size;
     my $data = read_bytes($file, $size) // return;
-    $data =~ s/\A\Q$index_header\E// or return;
-    my (@entries, %seen);
-    while ($data =~ /\G([1-9][0-9]*) ([1-9][0-9]*)\n/gc) {
-        my ($id, $size) = ($1, $2);
-        return if $seen{$id}++;
-        my @st = lstat("$stem.seg.$id");
-        return unless private_regular(@st) && fits($size, $st[7]);
-        push @entries, [$id, $size, $st[7]];
-    }
-    return unless @entries && pos($data) == length($data);
-    return \@entries;
+    my ($first, $last, $tail_bytes, $total, $slot) =
+        $data =~ /\A\Q$root_header\E([0-9]{15}) ([0-9]{15}) ([0-9]{15}) ([0-9]{15}) ([012])\n\z/;
+    return unless defined $slot;
+    ($first, $last, $tail_bytes, $total) = map { 0 + $_ } ($first, $last, $tail_bytes, $total);
+    return unless $first && $first <= $last && $tail_bytes &&
+        $total >= $tail_bytes + $last - $first && ($first != $last || $total == $tail_bytes);
+    return { first => $first, last => $last, tail_bytes => $tail_bytes, total => $total, slot => $slot };
 }
 
 sub open_segment {
-    my ($stem, $entry, $flags) = @_;
-    my ($id, $size) = @$entry;
-    my $file = private_file("$stem.seg.$id", $flags) or return;
-    return $file if (last_byte($file, $size) // '') eq "\n";
+    my ($stem, $root, $id, $flags) = @_;
+    my $path = $id == $root->{first} && $root->{slot} ? "$stem.head.$root->{slot}" : "$stem.seg.$id";
+    my $file = private_file($path, $flags) or return;
+    my $size = -s $file;
+    return unless defined $size;
+    if ($id == $root->{last}) {
+        return unless $size >= $root->{tail_bytes};
+        $size = $root->{tail_bytes};
+        return unless (last_byte($file, $size) // '') eq "\n";
+    } else {
+        $size -= length($sealed);
+        return unless $size > 0 && $size <= $format_max &&
+            (read_at($file, $size - 1, 1 + length($sealed)) // '') eq "\n$sealed";
+    }
+    return ($file, $size);
+}
+
+sub path_exists {
+    return 1 if lstat($_[0]);
+    return 0 if $!{ENOENT};
     return;
 }
 
-sub prune_stages {
-    my ($dir, $stem, $used) = @_;
-    opendir(my $files, $dir) or return;
-    my @orphans = map { "$stem.seg.$_" }
-                  grep { !$used->{$_} }
-                  map { /\A\.suggestions\.log\.seg\.([1-9][0-9]*)\z/ ? $1 : () }
-                  readdir $files;
-    return remove_files("$stem.stage", "$stem.index.stage", @orphans);
+# Staged IDs above the tail are created in ascending order and removed in
+# descending order. Retired IDs below the head are removed in ascending order.
+# Both runs stay contiguous even if cleanup dies, so the first gap bounds work.
+# An alternate old head is cleaned separately and cannot hide a retired run.
+sub cleanup_stages {
+    my ($stem, $root) = @_;
+    my $last = $root ? $root->{last} : 0;
+    my $high = $last;
+    ++$high while $high < $format_max && (path_exists("$stem.seg." . ($high + 1)) // return);
+    for (my $id = $high; $id > $last; --$id) {
+        remove_files("$stem.seg.$id") or return;
+    }
+    if ($root) {
+        my $lo = $root->{first};
+        --$lo while $lo > 1 && (path_exists("$stem.seg." . ($lo - 1)) // return);
+        for (my $id = $lo; $id < $root->{first}; ++$id) {
+            remove_files("$stem.seg.$id") or return;
+        }
+        if ($root->{slot}) {
+            my ($head) = open_segment($stem, $root, $root->{first}, O_RDONLY);
+            return unless $head && close($head);
+            remove_files("$stem.seg.$root->{first}") or return;
+        }
+    }
+    return remove_files("$stem.stage", "$stem.root.stage",
+                        map { "$stem.head.$_" } grep { !$root || $_ != $root->{slot} } (1, 2));
 }
 
-sub stage_segment {
-    my ($stem, $data, $used, $next) = @_;
-    ++$$next while $used->{$$next};
-    my $id = $$next++;
-    my $file = private_file("$stem.seg.$id", O_RDWR | O_CREAT | O_EXCL) or return;
-    return [$id, length($data)] if write_bytes($file, $data) && close($file);
-    return;
+sub stage_file {
+    my ($path, $data) = @_;
+    my $file = private_file($path, O_RDWR | O_CREAT | O_EXCL) or return;
+    return write_bytes($file, $data) && names_file($path, $file) && close($file);
 }
 
-# Legacy recovery is read-only until the new index has committed. A detached
+# Legacy recovery is read-only until the new root has committed. A detached
 # backup must not hide the complete prefix of a replacement log.
 sub legacy_source {
     my ($log, $stem, $writing) = @_;
@@ -237,105 +274,118 @@ sub discard_legacy {
     return remove_files("$stem.backup", "$stem.backup.owner");
 }
 
-sub save_history {
-    my ($dir, $stem, $log, $log_path, $index, $bytes, $limit) = @_;
-    my %used = map { $_->[0] => 1 } @{$index // []};
-    prune_stages($dir, $stem, \%used) or return 2;
-
-    my ($source, $size);
-    if ($index) {
-        discard_legacy($log, $log_path, $stem) or return 2;
-        for my $entry (@$index) {
-            next if $entry->[1] == $entry->[2];
-            my $file = open_segment($stem, $entry, O_RDWR) or return 2;
-            truncate($file, $entry->[1]) && close($file) or return 2;
+sub migrate_history {
+    my ($stem, $source, $size, $new, $limit) = @_;
+    my @kept;
+    my $total = length($new);
+    scan_records($source, $size, sub {
+        my $text = record_text($_[0]);
+        return 0 unless fits($total + length($text), $limit);
+        $total += length($text);
+        push @kept, $text;
+        return 1;
+    }) or return;
+    return if $total > $format_max;
+    my ($last, $pending) = (1, '');
+    for my $text (reverse(@kept), $new) {
+        if (length($pending) && length($pending) + length($text) > $target) {
+            stage_file("$stem.seg.$last", $pending . $sealed) or return;
+            ++$last;
+            $pending = '';
         }
+        $pending .= $text;
+    }
+    stage_file("$stem.seg.$last", $pending) or return;
+    return {first => 1, last => $last, tail_bytes => length($pending), total => $total, slot => 0};
+}
+
+sub extend_history {
+    my ($stem, $old, $tail, $new, $limit) = @_;
+    my %root = %$old;
+    my $bytes = length($new);
+    my $total = $root{total} + $bytes;
+    my $trim;
+    while (!fits($total, $limit)) {
+        return if $root{first} > $old->{last};
+        my ($file, $size) = $root{first} == $old->{last} ? ($tail, $old->{tail_bytes}) :
+            open_segment($stem, $old, $root{first}, O_RDONLY);
+        return unless $file && $size <= $total - $bytes;
+        my $rest = $total - $size;
+        # Only a segment with a potentially fitting suffix needs record reads.
+        # Oversized records occupy a segment alone.
+        if (fits($rest + 1, $limit) && $size <= $target) {
+            my $data = read_at($file, 0, $size) // return;
+            while (!fits($total, $limit)) {
+                my $start = pos($data) // 0;
+                $data =~ /\G$record_pattern/gc or return;
+                $total -= pos($data) - $start;
+            }
+            $trim = substr($data, pos($data));
+            last if length $trim;
+        }
+        $total = $rest;
+        ++$root{first};
+        $root{slot} = 0;
+    }
+    return if $total > $format_max;
+    my $trim_tail = length($trim // '') && $root{first} == $old->{last};
+    my $tail_size = $trim_tail ? length($trim) : $old->{tail_bytes};
+    my $keep_tail = $root{first} <= $old->{last};
+    my $append = $keep_tail && $tail_size + $bytes <= $target;
+    return if !$append && $old->{last} == $format_max;
+    if (length($trim // '')) {
+        # Use the inactive slot even when trimming past the old head. Recovery
+        # knows both slot names without opening or walking the live range.
+        $root{slot} = $old->{slot} == 1 ? 2 : 1;
+        stage_file("$stem.head.$root{slot}", $trim . ($trim_tail && $append ? $new : $sealed)) or return;
+    }
+    if ($keep_tail && !$trim_tail) {
+        # Neither an append nor a seal overwrites a committed byte. Until the
+        # root is replaced readers still stop at the previous tail length.
+        sysseek($tail, $tail_size, SEEK_SET) && write_bytes($tail, $append ? $new : $sealed) or return;
+    }
+    close($tail) or return;
+    if ($append) {
+        $root{tail_bytes} = $tail_size + $bytes;
     } else {
+        ++$root{last};
+        stage_file("$stem.seg.$root{last}", $new) or return;
+        $root{tail_bytes} = $bytes;
+    }
+    $root{total} = $total;
+    return \%root;
+}
+
+sub save_history {
+    my ($stem, $log, $log_path, $root, $bytes, $limit) = @_;
+    my ($tail, $source, $size);
+    if ($root) {
+        ($tail, $size) = open_segment($stem, $root, $root->{last}, O_RDWR);
+        return 2 unless $tail;
+        return 2 if (-s $tail) > $size && !truncate($tail, $size);
+    }
+    cleanup_stages($stem, $root) or return 2;
+    if (!$root) {
         my $status;
         ($status, $source, $size) = legacy_source($log, $stem, 1);
         return $status if $status;
     }
-    return 2 unless fits($bytes, $limit);
+    return 2 unless $bytes <= $format_max && fits($bytes, $limit);
     my $new = read_bytes(\*STDIN, $bytes);
     return 2 unless defined($new) && $new =~ /\A$record_pattern\z/;
+    my $next = $root ? extend_history($stem, $root, $tail, $new, $limit) :
+                      migrate_history($stem, $source, $size, $new, $limit);
+    return 2 unless $next;
+    my $path = "$stem.root.stage";
+    stage_file($path, root_text($next)) && (!$log || names_file($log_path, $log)) &&
+        rename($path, "$stem.root") or return 2;
 
-    my $next = 1;
-    my $stage = sub { stage_segment($stem, $_[0], \%used, \$next) };
-    my (@entries, $pending);
-    if ($index) {
-        @entries = @$index;
-        my $total = $bytes;
-        $total += $_->[1] for @entries;
-        while (!fits($total, $limit)) {
-            my $head = shift @entries;
-            my $rest = $total - $head->[1];
-            # Oversized records are isolated. Drop whole segments without
-            # reading them if no suffix in this one could fit.
-            if (!fits($rest + 1, $limit) || $head->[1] > $target) {
-                $total = $rest;
-                next;
-            }
-            my $file = open_segment($stem, $head, O_RDONLY) or return 2;
-            my $data = read_at($file, 0, $head->[1]) // return 2;
-            while (!fits($total, $limit)) {
-                my $start = pos($data) // 0;
-                $data =~ /\G$record_pattern/gc or return 2;
-                $total -= pos($data) - $start;
-            }
-            $pending = substr($data, pos($data));
-            if (@entries && length $pending) {
-                my $entry = $stage->($pending) or return 2;
-                unshift @entries, $entry;
-                undef $pending;
-            }
-        }
-        # An append never overwrites a committed byte. If this process dies,
-        # the old index still bounds what readers can see.
-        my $tail = $entries[-1];
-        if ($tail && $tail->[1] + $bytes <= $target) {
-            my $file = open_segment($stem, $tail, O_RDWR) or return 2;
-            sysseek($file, $tail->[1], SEEK_SET) && write_bytes($file, $new) && close($file) or return 2;
-            $entries[-1] = [$tail->[0], $tail->[1] + $bytes];
-            undef $new;
-        }
-    } else {
-        my @kept;
-        my $total = $bytes;
-        scan_records($source, $size, sub {
-            my $text = record_text($_[0]);
-            return 0 unless fits($total + length($text), $limit);
-            $total += length($text);
-            push @kept, $text;
-            return 1;
-        }) or return 2;
-        for my $text (reverse @kept) {
-            if (length($pending // '') && length($pending) + length($text) > $target) {
-                push @entries, $stage->($pending) // return 2;
-                undef $pending;
-            }
-            $pending .= $text;
-        }
-    }
-    if (length($pending // '')) {
-        if (defined($new) && length($pending) + length($new) <= $target) {
-            $pending .= $new;
-            undef $new;
-        }
-        push @entries, $stage->($pending) // return 2;
-    }
-    push @entries, $stage->($new) // return 2 if defined $new;
-
-    my $path = "$stem.index.stage";
-    my $file = private_file($path, O_RDWR | O_CREAT | O_EXCL) or return 2;
-    my $data = $index_header . join('', map { "$_->[0] $_->[1]\n" } @entries);
-    write_bytes($file, $data) && names_file($path, $file) && close($file) &&
-        (!$log || names_file($log_path, $log)) && rename($path, "$stem.index") or return 2;
-
-    # Only now may retired segments or the old flat log be removed. If cleanup
-    # is interrupted, the next writer retries it before staging anything else.
-    delete $used{$_->[0]} for @entries;
-    remove_files(map { "$stem.seg.$_" } keys %used);
-    discard_legacy($log, $log_path, $stem) unless $index;
+    # Only now may retired data or the flat log be removed. After a successful
+    # rename, cleanup failures are retried by the next writer, not reported as
+    # a failed save of an already visible record.
+    cleanup_stages($stem, $next) if $root &&
+        ($next->{first} != $root->{first} || $next->{slot} != $root->{slot});
+    discard_legacy($log, $log_path, $stem);
     return 0;
 }
 
@@ -375,7 +425,7 @@ my $lock_path = "$stem.lock";
 my $lock = private_file($lock_path, $flags | O_CREAT) or exit 2;
 my $status = lock_file($lock, $lock_path, $kind, \$remaining);
 exit $status if $status;
-my ($log, $index);
+my ($log, $root);
 if (lstat($log_path)) {
     $log = private_file($log_path, $flags) or exit($writing ? 2 : 0);
     $status = lock_file($log, $log_path, $kind, \$remaining);
@@ -383,13 +433,13 @@ if (lstat($log_path)) {
 } else {
     exit 2 unless $!{ENOENT};
 }
-if (lstat("$stem.index")) {
-    $index = read_index($stem) or exit 2;
+if (lstat("$stem.root")) {
+    $root = read_root($stem) or exit 2;
 } else {
     exit 2 unless $!{ENOENT};
 }
-if ($writing) { exit save_history($dir, $stem, $log, $log_path, $index, 0 + $bytes, byte_limit($setting)); }
-if (!$index) {
+if ($writing) { exit save_history($stem, $log, $log_path, $root, 0 + $bytes, byte_limit($setting)); }
+if (!$root) {
     exit 0 unless $log;
     my ($result, $source, $size) = legacy_source($log, $stem, 0);
     exit $result if $result;
@@ -398,10 +448,15 @@ if (!$index) {
 exit report_history($mode, sub {
     my ($visit) = @_;
     my $more = 1;
-    for my $entry (reverse @$index) {
-        my $file = open_segment($stem, $entry, O_RDONLY) or return;
-        scan_records($file, $entry->[1], sub { $more = $visit->($_[0]) }) or return;
-        last unless $more;
+    my $total = 0;
+    for (my $id = $root->{last}; $id >= $root->{first}; --$id) {
+        my ($file, $size) = open_segment($stem, $root, $id, O_RDONLY);
+        return unless $file;
+        $total += $size;
+        return if $total > $root->{total};
+        scan_records($file, $size, sub { $more = $visit->($_[0]) }) or return;
+        return $total == $root->{total} if $id == $root->{first};
+        return 1 unless $more;
     }
-    return 1;
+    return;
 });

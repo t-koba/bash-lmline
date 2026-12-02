@@ -162,7 +162,21 @@ sub barrier {
   die 'fixture barrier expired';
 }
 
-my ($writes, $waiting);
+my ($writes, $waiting, %io);
+if ($ENV{HISTORY_IO}) {
+  *CORE::GLOBAL::sysopen = sub { ++$io{opens}; CORE::sysopen($_[0], $_[1], $_[2], $_[3]); };
+  *CORE::GLOBAL::stat = sub { ++$io{stats}; CORE::stat($_[0]); };
+  *CORE::GLOBAL::lstat = sub { ++$io{stats}; CORE::lstat($_[0]); };
+  *CORE::GLOBAL::opendir = sub { ++$io{dirs}; CORE::opendir($_[0], $_[1]); };
+  *CORE::GLOBAL::sysread = sub { ++$io{reads}; CORE::sysread($_[0], $_[1], $_[2], $_[3]); };
+}
+END {
+  if ($ENV{HISTORY_IO}) {
+    open(my $counter, '>', $ENV{HISTORY_IO}) or die 'fixture I/O counts';
+    print {$counter} join(' ', map { $io{$_} // 0 } qw(opens stats dirs reads written)), "\n";
+    close($counter) or die 'fixture close I/O counts';
+  }
+}
 *CORE::GLOBAL::syswrite = sub {
   if ($ENV{HISTORY_PRIVATE}) {
     my $dir = $ENV{LMLINE_HISTORY_DIR};
@@ -181,6 +195,7 @@ my ($writes, $waiting);
     return undef;
   }
   my $n = CORE::syswrite($_[0], $_[1], $_[2], $_[3]);
+  $io{written} += $n if $ENV{HISTORY_IO} && defined $n;
   if ($ENV{HISTORY_MEASURE} && defined $n) {
     open(my $counter, '>>', $ENV{HISTORY_MEASURE}) or die 'fixture byte count';
     print {$counter} "$n\n" or die 'fixture record byte count';
@@ -191,13 +206,13 @@ my ($writes, $waiting);
 
 *CORE::GLOBAL::rename = sub {
   my $fault = $ENV{HISTORY_FAULT} // '';
-  if ($_[0] =~ /\.index\.stage\z/ && $fault eq 'rename') {
+  if ($_[0] =~ /\.root\.stage\z/ && $fault eq 'rename') {
     barrier() if $ENV{HISTORY_READY};
     $! = ENOSPC;
     return 0;
   }
   my $ok = CORE::rename($_[0], $_[1]);
-  barrier() if $ok && $_[0] =~ /\.index\.stage\z/ && $fault eq 'committed';
+  barrier() if $ok && $_[0] =~ /\.root\.stage\z/ && $fault eq 'committed';
   return $ok;
 };
 
@@ -220,16 +235,27 @@ save_fixture() {
   history_perl write "$1" "$(wc -c <"$2")" "${3-}" <"$2"
 }
 
-# Inspect the committed contents rather than globbing unreferenced segments.
+# Independently inspect committed bytes, including histories larger than show.
 committed_history() {
-  local dir=$1 id length
-  [[ -s $dir/.suggestions.log.index ]] || return 2
-  {
-    read -r _
-    while read -r id length; do
-      head -c "$length" "$dir/.suggestions.log.seg.$id" || return 2
-    done
-  } <"$dir/.suggestions.log.index"
+  perl -e '
+    use strict;
+    use warnings;
+    my $stem = "$ARGV[0]/.suggestions.log";
+    open my $root, "<", "$stem.root" or die "fixture root open";
+    <$root> eq "lmline-history-root-1\n" or die "fixture root header";
+    my ($first, $last, $tail, $total, $slot) = split " ", <$root>;
+    my $seen = 0;
+    for (my $id = 0 + $first; $id <= $last; ++$id) {
+      my $name = $id == $first && $slot ? "head.$slot" : "seg.$id";
+      open my $part, "<", "$stem.$name" or die "fixture segment open";
+      my $data = do { local $/; <$part> };
+      if ($id == $last) { $data = substr($data, 0, $tail); }
+      else { $data =~ s/\x00lmline-sealed\n\z// or die "fixture segment trailer"; }
+      $seen += length $data;
+      print $data;
+    }
+    die "fixture root byte total" unless $seen == $total;
+  ' "$1"
 }
 
 cat >"$tmp/lock-contended" <<'LOCK_PROBE'
@@ -240,7 +266,7 @@ exit($!{EWOULDBLOCK} || $!{EAGAIN} ? 0 : 2);
 LOCK_PROBE
 
 # Exceed common stdio buffers, and use both shells on the same store when
-# available. The first writer pauses at the index commit boundary.
+# available. The first writer pauses at the root commit boundary.
 check_concurrent_records() (
   local shell=$1 other=$2 slow=$3 dir="$tmp/concurrent-$1-$3" locker='' n entry
   local -a pids=() pads flags
@@ -813,7 +839,7 @@ check_orphaned_append() (
   for file in suggestions.log .suggestions.log.lock; do
     perl "$tmp/lock-contended" "$dir/$file" || fail "$shell orphaned append lost the $file lock"
   done
-  [[ ! -e $dir/.suggestions.log.index ]] || fail "orphaned append became visible before commit"
+  [[ ! -e $dir/.suggestions.log.root ]] || fail "orphaned append became visible before commit"
   kill -KILL "$locker"
   locker=''
   (exec_history_writer "$shell" "$dir" record successor "$dir/successor.out") ||
@@ -919,7 +945,7 @@ for shell in bash zsh; do
       fail "$shell $branch widget did not keep the inserted line after an append failure"
     check_history_notice "$dir/widget.out" 'history recording failed' APPENDSECRET "$shell $branch widget"
   done
-  [[ ! -s $dir/suggestions.log && ! -e $dir/.suggestions.log.index ]] || fail "$shell committed a failed append"
+  [[ ! -s $dir/suggestions.log && ! -e $dir/.suggestions.log.root ]] || fail "$shell committed a failed append"
   ok "$shell widgets report append failures without exposing text"
 
   status=0
@@ -949,7 +975,7 @@ history_cli() {
   LMLINE_CONFIG_DIR="$tmp/cap-config" LMLINE_HISTORY_DIR="$1" "$repo_dir/lmline/lmline" "${@:2}"
 }
 for pair in ':4194304' '000:4194304' '-3:4194304' '2.5:4194304' 'invalid:4194304' \
-  '000410:410' '99999999999999999999999:99999999999999999999999'; do
+  '000410:410' '999999999999999:999999999999999' '1000000000000000:4194304'; do
   value=${pair%:*}
   expected=${pair#*:}
   described=$(LMLINE_HISTORY_MAX_BYTES=$value history_cli "$tmp" config describe LMLINE_HISTORY_MAX_BYTES) ||
@@ -957,7 +983,7 @@ for pair in ':4194304' '000:4194304' '-3:4194304' '2.5:4194304' 'invalid:4194304
   grep -Fxq 'default=4194304' <<<"$described" || fail "history limit default not shown"
   grep -Fxq "value=$expected" <<<"$described" || fail "wrong effective history limit"
 done
-ok "the history limit accepts positive decimal bytes and defaults on invalid values"
+ok "the history limit accepts supported positive decimal bytes and defaults outside its format range"
 
 # Create an exact-size record without a trailing extra newline.
 sized_record() {
@@ -974,15 +1000,14 @@ check_segment_transaction() (
           [[ -z $pid ]] || { kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
         done' EXIT
   mkdir -m 700 "$dir"
-  local stem=$dir/.suggestions.log index=$dir/.suggestions.log.index
+  local stem=$dir/.suggestions.log root=$dir/.suggestions.log.root
   for i in {1..5}; do
     sized_record "$i" 4000 >"$dir/input"
     save_fixture "$dir" "$dir/input" 20000 || fail 'could not fill the segmented store'
   done
-  cp "$index" "$dir/old-index"
-  read -r i size < <(sed -n '2p' "$index")
-  old_head=$stem.seg.$i
-  [[ $size == 16000 ]] || fail 'expected one full head and a shorter tail'
+  cp "$root" "$dir/old-root"
+  old_head=$stem.seg.1
+  [[ $(wc -c <"$old_head") -eq 16015 ]] || fail 'expected one full head and a shorter tail'
   cp "$old_head" "$dir/old-head"
   history_cli "$dir" history show >"$dir/before" || fail 'could not read seeded segments'
   sized_record new 500 >"$dir/input"
@@ -991,7 +1016,7 @@ check_segment_transaction() (
   if HISTORY_FAULT=partial save_fixture "$dir" "$dir/input" 20000; then
     fail 'partial head staging reported a successful save'
   fi
-  cmp "$index" "$dir/old-index" && cmp "$old_head" "$dir/old-head" &&
+  cmp "$root" "$dir/old-root" && cmp "$old_head" "$dir/old-head" &&
     cmp "$dir/before" <(history_perl show "$dir") || fail 'failed staging changed committed history'
 
   # The input gate must refuse even a record with all fields but no final LF.
@@ -1004,17 +1029,16 @@ check_segment_transaction() (
   HISTORY_FAULT=rename HISTORY_READY="$dir/pause" perl "$repo_dir/lmline/history.pl" \
     write "$dir" "$size" 20000 <"$dir/input" &
   writer=$!
-  await_file "$dir/pause" || fail 'could not pause before index publication'
-  [[ $(private_mode "$index.stage") == 600 && $(private_mode "$stem.lock") == 600 ]] ||
-    fail 'staged index or stable lock is not private'
-  read -r i size < <(sed -n '2p' "$index.stage")
-  [[ $size == 12000 && $stem.seg.$i != "$old_head" && $(private_mode "$stem.seg.$i") == 600 ]] ||
+  await_file "$dir/pause" || fail 'could not pause before root publication'
+  [[ $(private_mode "$root.stage") == 600 && $(private_mode "$stem.lock") == 600 ]] ||
+    fail 'staged root or stable lock is not private'
+  local staged_head=$stem.head.1
+  [[ $(wc -c <"$staged_head") -eq 12015 && $(private_mode "$staged_head") == 600 ]] ||
     fail 'head trimming did not create a new private segment'
-  local staged_head=$stem.seg.$i
-  cmp "$index" "$dir/old-index" || fail 'staging changed the committed index'
+  cmp "$root" "$dir/old-root" || fail 'staging changed the committed root'
   cmp "$old_head" "$dir/old-head" || fail 'staging changed the original head segment'
-  read -r i size < <(tail -n 1 "$index")
-  local tail_file=$stem.seg.$i lock_inode
+  size=4000
+  local tail_file=$stem.seg.2 lock_inode
   [[ $(wc -c <"$tail_file") -eq $((size + 500)) ]] || fail 'expected a complete uncommitted append'
   lock_inode=$(private_inode "$stem.lock")
   HISTORY_WAIT="$dir/show.wait" history_cli "$dir" history show >"$dir/show" 2>"$dir/show.err" &
@@ -1030,31 +1054,31 @@ check_segment_transaction() (
   writer=''
   wait "$reader_show" && wait "$reader_tendencies" || fail 'readers failed after writer death'
   reader_show='' reader_tendencies=''
-  [[ -s $index.stage && -s $staged_head && ! -s $dir/show.err && ! -s $dir/tendencies.err ]] ||
-    fail 'expected an ignored staged index and segment, with silent readers'
+  [[ -s $root.stage && -s $staged_head && ! -s $dir/show.err && ! -s $dir/tendencies.err ]] ||
+    fail 'expected an ignored staged root and segment, with silent readers'
   cmp "$dir/show" "$dir/before" && [[ $(<"$dir/tendencies") == $'total=5\ngenerate=5' ]] ||
     fail 'history readers exposed part of an uncommitted write'
 
-  # The next writer must discard a short/torn append, too. A failed index
+  # The next writer must discard a short/torn append, too. A failed root
   # rename must return failure with the same committed bytes as before.
   if HISTORY_FAULT=partial save_fixture "$dir" "$dir/input" 24000; then
     fail 'partial tail append reported success'
   fi
-  [[ $(wc -c <"$tail_file") -eq $((size + 17)) && ! -e $index.stage && ! -e $staged_head ]] ||
+  [[ $(wc -c <"$tail_file") -eq $((size + 17)) && ! -e $root.stage && ! -e $staged_head ]] ||
     fail 'writer did not prune the staged data and replace the complete uncommitted tail'
   cmp "$dir/before" <(history_perl show "$dir") || fail 'reader exposed a torn segment tail'
   if HISTORY_FAULT=rename save_fixture "$dir" "$dir/input" 20000; then
-    fail 'failed index rename reported success'
+    fail 'failed root rename reported success'
   fi
-  cmp "$dir/before" <(history_perl show "$dir") || fail 'failed index rename changed history'
+  cmp "$dir/before" <(history_perl show "$dir") || fail 'failed root rename changed history'
 
   size=$(wc -c <"$dir/input")
   HISTORY_FAULT=committed HISTORY_READY="$dir/after" perl "$repo_dir/lmline/history.pl" \
     write "$dir" "$size" 20000 <"$dir/input" &
   writer=$!
-  await_file "$dir/after" || fail 'could not pause after index publication'
-  [[ -e $old_head && ! -e $index.stage && $(private_inode "$stem.lock") == "$lock_inode" ]] ||
-    fail 'retired segment did not survive until index commit or stable lock changed'
+  await_file "$dir/after" || fail 'could not pause after root publication'
+  [[ -e $old_head && ! -e $root.stage && $(private_inode "$stem.lock") == "$lock_inode" ]] ||
+    fail 'retired segment did not survive until root commit or stable lock changed'
   kill -KILL "$writer"
   wait "$writer" 2>/dev/null && fail 'killed writer reported success'
   writer=''
@@ -1065,9 +1089,82 @@ check_segment_transaction() (
   [[ ! -e $old_head ]] || fail 'interrupted cleanup left the retired segment'
   cmp "$dir/expected" <(committed_history "$dir") ||
     fail 'oversized save evicted committed history'
-  ok 'segment staging and index commit isolate readers and recover torn tails and interrupted cleanup'
+  ok 'segment staging and root commit isolate readers and recover torn tails and interrupted cleanup'
 )
 check_segment_transaction
+
+# Do not retire the original head when the committed alternate head is unsafe.
+check_active_head_validation() (
+  local dir=$tmp/active-head writer='' i
+  trap '[[ -z $writer ]] || { kill -KILL "$writer" 2>/dev/null || true; wait "$writer" 2>/dev/null || true; }' EXIT
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  mkdir -m 700 "$dir"
+  for i in {1..5}; do
+    sized_record "$i" 4000 >"$dir/input"
+    save_fixture "$dir" "$dir/input" 20000 || fail 'could not seed active-head validation fixture'
+  done
+  sized_record trim 500 >"$dir/input"
+  HISTORY_FAULT=committed HISTORY_READY="$dir/committed" perl "$repo_dir/lmline/history.pl" \
+    write "$dir" "$(wc -c <"$dir/input")" 20000 <"$dir/input" &
+  writer=$!
+  await_file "$dir/committed" || fail 'could not pause after active-head root commit'
+  [[ -s $dir/.suggestions.log.head.1 && -s $dir/.suggestions.log.seg.1 ]] ||
+    fail 'expected the retired original head to remain before cleanup'
+  kill -KILL "$writer"
+  wait "$writer" 2>/dev/null || true
+  writer=''
+  chmod 644 "$dir/.suggestions.log.head.1"
+  if save_fixture "$dir" "$dir/input" 20000; then
+    fail 'writer accepted an unsafe committed head'
+  fi
+  [[ -e $dir/.suggestions.log.seg.1 ]] || fail 'writer deleted the original head before validating its replacement'
+  ok 'writer validates a committed alternate head before deleting its original'
+)
+check_active_head_validation
+
+# Rollover seals the old tail and stages a new numbered file. Both must be
+# invisible prior to publication, including a multi-file first migration.
+check_rollover_recovery() (
+  local dir=$tmp/rollover-recovery i stem=$tmp/rollover-recovery/.suggestions.log
+  mkdir -m 700 "$dir"
+  for i in {1..8}; do sized_record "$i" 9000; done >"$dir/suggestions.log"
+  cp "$dir/suggestions.log" "$dir/legacy"
+  sized_record 9 9000 >"$dir/input"
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  if HISTORY_FAULT=rename save_fixture "$dir" "$dir/input"; then fail 'failed migration published a root'; fi
+  [[ ! -e $stem.root && -s $stem.seg.9 && -s $stem.root.stage ]] &&
+    cmp "$dir/legacy" "$dir/suggestions.log" || fail 'migration did not leave just uncommitted segments'
+  if save_fixture "$dir" "$dir/input" 1; then fail 'oversized migration was saved'; fi
+  [[ ! -e $stem.seg.1 && ! -e $stem.seg.9 && ! -e $stem.root.stage ]] &&
+    cmp "$dir/legacy" "$dir/suggestions.log" || fail 'writer did not clear abandoned migration stages'
+  save_fixture "$dir" "$dir/input" || fail 'migration failed after stage cleanup'
+  cp "$stem.root" "$dir/root-before"
+  history_perl show "$dir" >"$dir/recent" || fail 'could not read migrated segments'
+
+  sized_record uncommitted 9000 >"$dir/input"
+  if HISTORY_FAULT=rename save_fixture "$dir" "$dir/input"; then fail 'failed rollover published a root'; fi
+  [[ $(wc -c <"$stem.seg.9") -eq 9015 && -s $stem.seg.10 ]] &&
+    cmp "$dir/root-before" "$stem.root" && cmp "$dir/recent" <(history_perl show "$dir") ||
+    fail 'failed rollover exposed a new segment or a seal'
+  sized_record committed 500 >"$dir/input"
+  save_fixture "$dir" "$dir/input" || fail 'could not append after interrupted rollover'
+  [[ ! -e $stem.seg.10 && $(wc -c <"$stem.seg.9") -eq 9500 ]] || fail 'interrupted rollover left physical stages'
+  { cat "$dir/legacy"; sized_record 9 9000; cat "$dir/input"; } >"$dir/expected"
+  cmp "$dir/expected" <(committed_history "$dir") || fail 'rollover recovery changed committed records'
+
+  # Removing the seal from an older segment leaves a complete record, but
+  # not a valid segment. Recent show must not touch it; full reads and
+  # retention that reaches it must not proceed.
+  history_perl show "$dir" >"$dir/recent" || fail 'could not read committed rollover'
+  sized_record 1 9000 >"$stem.seg.1"
+  cmp "$dir/recent" <(history_perl show "$dir") || fail 'recent show touched an older sealed segment'
+  if history_perl tendencies "$dir" >"$dir/out" || [[ -s $dir/out ]]; then
+    fail 'full scan read history through a truncated sealed segment'
+  fi
+  if save_fixture "$dir" "$dir/input" 500; then fail 'retention accepted a truncated sealed segment'; fi
+  ok 'migration and rollover recover staged segments; only operations that reach an old segment validate it'
+)
+check_rollover_recovery
 
 # Test every save against an independent suffix calculation, with exact fits,
 # changing caps, rollover, partial trimming, and records larger than a segment.
@@ -1101,7 +1198,7 @@ check_exact_cap() (
 check_exact_cap
 
 check_write_volume() (
-  local dir=$tmp/write-volume i index=$tmp/write-volume/.suggestions.log.index
+  local dir=$tmp/write-volume i root=$tmp/write-volume/.suggestions.log.root
   mkdir -m 700 "$dir"
   perl -e 'for (1..16384) {
     my $record = "id=$_\ntimestamp=t\ncwd=/work\nmode=generate\noriginal=o\ncandidate=";
@@ -1114,18 +1211,72 @@ check_write_volume() (
     PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_MEASURE="$dir/writes" \
       save_fixture "$dir" "$dir/input" || fail 'small save at the history cap failed'
   done
-  [[ $(wc -l <"$index") -le 258 && $(wc -c <"$index") -lt 4096 &&
-     $(awk 'NR>1 {sum+=$2} END {print sum}' "$index") == 4194304 ]] || fail 'unexpected index size, segment count or cap'
+  [[ $(wc -c <"$root") -eq 88 && $(awk 'NR==2 {print $4+0}' "$root") == 4194304 ]] ||
+    fail 'unexpected root size or cap'
   [[ $(history_perl tendencies "$dir") == $'total=16384\ngenerate=16384' ]] || fail 'incorrect capped history count'
   awk '{total+=$1; if ($1>max) max=$1} END {
     printf "# 64 capped saves: %d bytes written (largest write: %d bytes)\n", total, max
-    exit (!NR || total > 64*20000 || max > 16384)
+    exit (!NR || total > 64*20000 || max > 16384+15)
   }' "$dir/writes" || fail 'small saves rewrote too much history'
-  ok 'writes at the 4 MiB cap are limited to a segment, new record and compact index'
+  ok 'writes at the 4 MiB cap are limited to a segment, new record and compact root'
 )
 check_write_volume
 
-# An unsafe index or referenced segment must not silently fall back to old
+# Seed a sparse-packing store directly: one short record per segment tests
+# the number of files visited without a large payload or 10,000 Perl startups.
+check_history_scaling() (
+  local n dir metric opens stats dirs reads written
+  local -A baseline=()
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  for n in 100 10000; do
+    dir=$tmp/scaling-$n
+    mkdir -m 700 "$dir"
+    : >"$dir/suggestions.log"
+    perl -e '
+      my ($dir, $n) = @ARGV;
+      for my $id (1..$n) {
+        my $record = "id=$id\ntimestamp=test-time\ncwd=/work\nmode=generate\noriginal=original-$id\ncandidate=";
+        open my $part, ">", "$dir/.suggestions.log.seg.$id" or die "fixture segment";
+        print {$part} $record, "x" x (127 - length($record)), "\n", ($id < $n ? "\x00lmline-sealed\n" : "");
+        close($part) or die "fixture segment close";
+      }
+      open my $root, ">", "$dir/.suggestions.log.root" or die "fixture root";
+      printf {$root} "lmline-history-root-1\n%015d %015d %015d %015d 0\n", 1, $n, 128, 128 * $n;
+      close($root) or die "fixture root close";
+    ' "$dir" "$n" || fail 'could not seed scaling fixture'
+    HISTORY_IO="$dir/show.io" history_perl show "$dir" >"$dir/show" || fail 'bounded show failed'
+    seq "$((n-6))" "$n" >"$dir/expected"
+    sed -n 's/^id=//p' "$dir/show" | cmp -s "$dir/expected" - || fail 'bounded show selected the wrong records'
+    sized_record small 128 >"$dir/input"
+    HISTORY_IO="$dir/append.io" save_fixture "$dir" "$dir/input" || fail 'bounded append failed'
+    sized_record capped 128 >"$dir/input"
+    HISTORY_IO="$dir/capped.io" save_fixture "$dir" "$dir/input" "$((128*(n+1)))" || fail 'bounded capped save failed'
+    [[ ! -e $dir/.suggestions.log.seg.1 && $(wc -c <"$dir/.suggestions.log.root") -eq 88 ]] ||
+      fail 'bounded capped save did not evict exactly the oldest segment'
+    for metric in show append capped; do
+      read -r opens stats dirs reads written <"$dir/$metric.io"
+      printf '# %s segments %s: %s opens, %s stats, %s directory opens, %s reads, %s bytes written\n' \
+        "$n" "$metric" "$opens" "$stats" "$dirs" "$reads" "$written"
+      ((opens > 0 && opens <= 12 && stats <= 32 && dirs == 0 && reads > 0 && reads <= 32)) ||
+        fail 'recent history work exceeded its file-operation budget'
+      if [[ $metric == show ]]; then
+        ((written == 0)) || fail 'show wrote history'
+      else
+        ((written == 128 + 88)) || fail 'small save rewrote more than its record and root'
+      fi
+      if [[ $n == 100 ]]; then
+        baseline[$metric]="$opens $stats $dirs $reads $written"
+      else
+        [[ ${baseline[$metric]} == "$opens $stats $dirs $reads $written" ]] ||
+          fail 'recent history work grew with retained segment count'
+      fi
+    done
+  done
+  ok 'recent show and small saves perform the same bounded work at 100 and 10,000 segments'
+)
+check_history_scaling
+
+# An unsafe root or referenced segment must not silently fall back to old
 # history. Exercise no-follow, the private mode boundary and a short segment.
 check_unsafe_store() (
   local dir=$tmp/unsafe-store file status
@@ -1133,7 +1284,7 @@ check_unsafe_store() (
   sized_record private 4000 >"$dir/input"
   save_fixture "$dir" "$dir/input" || fail 'could not seed privacy fixture'
   append_history_record legacy generate >"$dir/suggestions.log"
-  local -a files=("$dir/.suggestions.log.index" "$dir"/.suggestions.log.seg.*)
+  local -a files=("$dir/.suggestions.log.root" "$dir"/.suggestions.log.seg.*)
   refuse_store() {
     status=0
     history_cli "$dir" history show >"$dir/out" 2>"$dir/err" || status=$?
@@ -1155,21 +1306,21 @@ check_unsafe_store() (
   done
   : >"${files[1]}"
   refuse_store
-  ok 'unsafe or truncated index targets fail closed without revealing legacy data'
+  ok 'unsafe or truncated root targets fail closed without revealing legacy data'
 )
 check_unsafe_store
 
 # Test both real shell recorders migrating complete and owned-backup logs.
 # shellcheck disable=SC2030,SC2031
 check_migration() (
-  local shell=$1 base="$tmp/migrate-$1" dir log backup owner index stage inode kind mode
+  local shell=$1 base="$tmp/migrate-$1" dir log backup owner root stage inode kind mode
   mkdir -m 700 "$base"
   cd /
   { append_history_record one generate; append_history_record two fix; } >"$base/before"
   for kind in complete owned replaced legacy unsafe; do
     dir=$base/$kind log=$base/$kind/suggestions.log
     backup=$dir/.suggestions.log.backup owner=$dir/.suggestions.log.backup.owner
-    index=$dir/.suggestions.log.index stage=$dir/.suggestions.log.stage
+    root=$dir/.suggestions.log.root stage=$dir/.suggestions.log.stage
     mkdir -m 700 "$dir"
     cp "$base/before" "$backup"
     append_history_record replacement rewrite >"$dir/current"
@@ -1200,11 +1351,11 @@ check_migration() (
        exec_history_writer "$shell" "$dir" normal MIGRATIONSECRET "$dir/fail.out") ||
         fail "$shell did not insert the candidate after migration publication failed"
       check_history_notice "$dir/fail.out" 'history recording failed' MIGRATIONSECRET "$shell failed migration"
-      [[ ! -e $index && -s $index.stage && -e $owner && ! -e $stage && $(private_inode "$log") == "$inode" ]] &&
+      [[ ! -e $root && -s $root.stage && -e $owner && ! -e $stage && $(private_inode "$log") == "$inode" ]] &&
         cmp "$dir/original" "$log" && cmp "$base/before" "$backup" &&
         cmp "$want" <(history_cli "$dir" history show) || fail 'failed migration changed legacy history'
       (exec_history_writer "$shell" "$dir" record migrated "$dir/save.out") || fail "$shell migration retry failed"
-      [[ ! -s $log && $(private_inode "$log") == "$inode" && ! -e $backup && ! -e $owner && ! -e $index.stage ]] ||
+      [[ ! -s $log && $(private_inode "$log") == "$inode" && ! -e $backup && ! -e $owner && ! -e $root.stage ]] ||
         fail 'migration did not discard obsolete data after committing'
       local lines
       lines=$(wc -l <"$want")
@@ -1215,7 +1366,7 @@ check_migration() (
       if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
         fail "$shell saved a torn legacy log with a $kind backup"
       fi
-      [[ ! -e $index && -e $backup ]] && cmp "$dir/original" "$log" || fail 'rejected migration altered legacy data'
+      [[ ! -e $root && -e $backup ]] && cmp "$dir/original" "$log" || fail 'rejected migration altered legacy data'
       if [[ $kind == unsafe ]]; then
         rm -rf -- "$dir"
       else

@@ -75,26 +75,34 @@ time. `lmline history show` and `lmline history tendencies` read it. Set
 delete existing history.
 
 The history directory must be real, non-symlink, user-owned and mode `0700`.
-The stable `.suggestions.log.lock`, `.suggestions.log.index`, its staging file,
-and `.suggestions.log.seg.*` are user-owned, non-symlink regular files with
-mode `0600`. An unsafe index or referenced segment is not used, and lmline
-does not fall back to legacy data when the index is present. Readers ignore
-unreferenced files and bytes beyond committed segment lengths. The writer
-removes retired segments after the index rename; if interrupted, the next
-writer removes the leftovers and truncates uncommitted bytes. This is a
-process-interruption guarantee, not a power-loss guarantee.
+The stable `.suggestions.log.lock`, the fixed-size `.suggestions.log.root`,
+its staging file, and the regular and alternate-head segment files must be
+user-owned, non-symlink regular files with mode `0600`. The root format
+represents byte and segment counters through `999999999999999`; a larger
+`LMLINE_HISTORY_MAX_BYTES` value is invalid and uses the 4,194,304-byte default.
+Readers reject an unsafe root or any unsafe segment they need, without falling
+back to legacy data. `history show` does not check older segments it doesn't
+need; `history tendencies` checks the entire live range.
+
+Only the atomic root replacement makes a save visible. The root selects the
+live segment IDs and bounds the committed tail bytes; sealed older segments
+have an end marker. A writer stages a trimmed head in an inactive slot and
+removes retired files after publication. The next writer removes leftovers
+from an interrupted save and truncates uncommitted tail bytes. This protects
+against process interruption, not power loss.
 
 For migration, lmline also locks the legacy `suggestions.log` inode after the
 stable lock. It accepts a recovery backup only for a torn log when the owner
 link identifies that same inode and the backup is private and complete. After
-index publication, lmline empties the legacy log in place and removes the
-backup and its owner link. A later writer finishes this cleanup if interrupted.
+root publication, lmline empties the legacy log in place and removes the
+backup and its owner link. A later successful save finishes legacy cleanup
+if interrupted.
 
 To clear history, first stop all shells and other processes using the
 history directory and wait for in-flight operations to finish. Then remove
 the **entire** directory: `~/.config/lmline/history/` by default, or the
 directory configured with `LMLINE_HISTORY_DIR`. Removing only the legacy log
-or index leaves records in segments or recovery files. Never remove or replace
+or root leaves records in segments or recovery files. Never remove or replace
 history files or the lock while history is in use.
 
 For registered endpoints, store API keys with endpoint-scoped secrets:
