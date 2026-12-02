@@ -2322,7 +2322,11 @@ function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user, p
     if (c == "\n" || c == "\r") break
     k++
   }
-  if (k > length(s)) return 0
+  if (k > length(s)) {
+    mask_out = prefix user ":***REDACTED***"
+    mask_end = k
+    return 1
+  }
   n = substr(s, k, 2)
   if (n != "$(" && n != "${" && substr(s, k, 1) != "`") {
     end = glued_end(s, k)
@@ -2586,7 +2590,7 @@ function credential_segment_has_flag(s, pos, clen, end, rule,   i, j, e, c, flag
   }
   return 0
 }
-function credential_segment_end(s, pos, shell_in_s, shell_in_d,   i, c, q, ansi) {
+function credential_segment_end(s, pos, shell_in_s, shell_in_d,   i, c, q, ansi, e) {
   q = shell_in_s ? sq : (shell_in_d ? "\"" : "")
   ansi = 0
   for (i = pos; i <= length(s); i++) {
@@ -2599,6 +2603,26 @@ function credential_segment_end(s, pos, shell_in_s, shell_in_d,   i, c, q, ansi)
     if (c == "\\") { i++; continue }
     if (c == "$" && substr(s, i + 1, 1) == sq) { q = sq; ansi = 1; i++; continue }
     if (c == "\"" || c == sq) { q = c; continue }
+    if (c == "$" && substr(s, i + 1, 1) == "(") {
+      e = subst_end(s, i + 1, "(", ")")
+      if (e) { i = e; continue }
+      return i
+    }
+    if (c == "`") {
+      e = tick_end(s, i)
+      if (e) { i = e; continue }
+      return i
+    }
+    if ((c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
+      e = subst_end(s, i + 1, "(", ")")
+      if (e) { i = e; continue }
+      return i
+    }
+    if (c == "(") {
+      e = subst_end(s, i, "(", ")")
+      if (e) { i = e; continue }
+      return i
+    }
     if (c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "\n" || c == "\r") return i
   }
   return length(s) + 1
@@ -2645,7 +2669,7 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
   return i
 }
 function credential_argument_separator(c) {
-  return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\""
+  return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\"" || c == "`"
 }
 function credential_rule_at(s, pos,   before) {
   if (pos > 1) {
@@ -2685,7 +2709,7 @@ function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double, 
   }
   return credential_glued_end(s, p, shell_in_s, shell_in_d)
 }
-function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_double,   i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start) {
+function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_double,   i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start, sub_inner, sub_masked) {
   clen = length(rule_cmd[cur_rule])
   out_seg = substr(s, pos, clen)
   i = pos + clen
@@ -2699,7 +2723,45 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
       hit_end = i
       return 1
     }
-    if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|") {
+    if (!shell_in_s && !shell_in_d) {
+      if (substr(s, i, 2) == "$(") {
+        e = subst_end(s, i + 1, "(", ")")
+        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
+        sub_inner = substr(s, i + 2, e - i - 2)
+        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
+        out_seg = out_seg "$(" sub_masked ")"
+        i = e + 1
+        continue
+      }
+      if (substr(s, i, 1) == "`") {
+        e = tick_end(s, i)
+        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
+        sub_inner = substr(s, i + 1, e - i - 1)
+        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
+        out_seg = out_seg "`" sub_masked "`"
+        i = e + 1
+        continue
+      }
+      if (substr(s, i, 2) == "<(" || substr(s, i, 2) == ">(") {
+        e = subst_end(s, i + 1, "(", ")")
+        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
+        sub_inner = substr(s, i + 2, e - i - 2)
+        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
+        out_seg = out_seg substr(s, i, 2) sub_masked ")"
+        i = e + 1
+        continue
+      }
+      if (substr(s, i, 1) == "(") {
+        e = subst_end(s, i, "(", ")")
+        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
+        sub_inner = substr(s, i + 1, e - i - 1)
+        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
+        out_seg = out_seg "(" sub_masked ")"
+        i = e + 1
+        continue
+      }
+    }
+    if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") {
       if (shell_in_s || shell_in_d) { hit_text = out_seg; hit_end = i; return 1 }
       break
     }
@@ -3350,7 +3412,7 @@ function try_already(s, pos,   tmp) {
   }
   return 0
 }
-function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,   out, pos, n, c, prev, esc, ch, rule) {
+function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,   out, pos, n, c, prev, esc, ch, rule, e, sub_inner, sub_masked) {
   out = ""
   pos = 1
   n = length(s)
@@ -3411,6 +3473,23 @@ function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,  
         esc = 0
         continue
       }
+    }
+    if (!esc && substr(s, pos, 1) == "`") {
+      e = tick_end(s, pos)
+      if (!e) {
+        if (contains_credential_command(substr(s, pos))) { credential_invalid = 1; return out }
+        out = out c
+        pos++
+        if (esc) esc = 0
+        else if (c == "\\" && !in_s) esc = 1
+        continue
+      }
+      sub_inner = substr(s, pos + 1, e - pos - 1)
+      sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
+      out = out "`" sub_masked "`"
+      pos = e + 1
+      esc = 0
+      continue
     }
     if (!generic_only && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
       redact_cred_args(s, pos, in_s, in_d, rule, nested_double)

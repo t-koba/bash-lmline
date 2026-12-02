@@ -2831,6 +2831,97 @@ expect_exact 'kubectl missing password preserves following token' \
   'kubectl --password --token ***REDACTED***; echo KEEP'
 expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
   'otherctl --password --SYNTHETIC_PASS; echo KEEP'
+# Nested kubectl credentials inside shell substitutions keep delimiters and tails.
+# Each valid construct masks every value exactly once without leakage or duplication.
+nested_subst_fixtures=(
+  'kubectl --token SYNTHNESTOUT1 $(kubectl --token SYNTHNESTIN1 get pods); echo KEEPNEST1'
+  'kubectl --token SYNTHNESTOUT2 `kubectl --token SYNTHNESTIN2 get pods`; echo KEEPNEST2'
+  'kubectl --token SYNTHNESTOUT3 <(kubectl --token SYNTHNESTIN3 get pods); echo KEEPNEST3'
+  'kubectl --token SYNTHNESTOUT4 >(kubectl --token SYNTHNESTIN4 get pods); echo KEEPNEST4'
+  '(kubectl --token SYNTHNESTIN5 get pods); echo KEEPNEST5'
+  '$(kubectl --token SYNTHNESTIN6 get pods); echo KEEPNEST6'
+  'cat <(kubectl --token SYNTHNESTIN7 get pods); echo KEEPNEST7'
+  'cat >(kubectl --token SYNTHNESTIN8 get pods); echo KEEPNEST8'
+  '`kubectl --token SYNTHNESTIN9 get pods`; echo KEEPNEST9'
+)
+nested_subst_expected=(
+  'kubectl --token ***REDACTED*** $(kubectl --token ***REDACTED*** get pods); echo KEEPNEST1'
+  'kubectl --token ***REDACTED*** `kubectl --token ***REDACTED*** get pods`; echo KEEPNEST2'
+  'kubectl --token ***REDACTED*** <(kubectl --token ***REDACTED*** get pods); echo KEEPNEST3'
+  'kubectl --token ***REDACTED*** >(kubectl --token ***REDACTED*** get pods); echo KEEPNEST4'
+  '(kubectl --token ***REDACTED*** get pods); echo KEEPNEST5'
+  '$(kubectl --token ***REDACTED*** get pods); echo KEEPNEST6'
+  'cat <(kubectl --token ***REDACTED*** get pods); echo KEEPNEST7'
+  'cat >(kubectl --token ***REDACTED*** get pods); echo KEEPNEST8'
+  '`kubectl --token ***REDACTED*** get pods`; echo KEEPNEST9'
+)
+nested_subst_outer=(
+  SYNTHNESTOUT1
+  SYNTHNESTOUT2
+  SYNTHNESTOUT3
+  SYNTHNESTOUT4
+  ''
+  ''
+  ''
+  ''
+  ''
+)
+nested_subst_inner=(
+  SYNTHNESTIN1
+  SYNTHNESTIN2
+  SYNTHNESTIN3
+  SYNTHNESTIN4
+  SYNTHNESTIN5
+  SYNTHNESTIN6
+  SYNTHNESTIN7
+  SYNTHNESTIN8
+  SYNTHNESTIN9
+)
+nested_subst_tails=(
+  KEEPNEST1
+  KEEPNEST2
+  KEEPNEST3
+  KEEPNEST4
+  KEEPNEST5
+  KEEPNEST6
+  KEEPNEST7
+  KEEPNEST8
+  KEEPNEST9
+)
+for case_index in "${!nested_subst_fixtures[@]}"; do
+  fixture=${nested_subst_fixtures[$case_index]}
+  expected=${nested_subst_expected[$case_index]}
+  expect_exact "nested subst $case_index" "$fixture" "$expected"
+  expect_exact "nested subst second pass $case_index" "$expected" "$expected"
+  if [[ -n ${nested_subst_outer[$case_index]} ]]; then
+    expect_absent "nested subst $case_index outer leak" "${nested_subst_outer[$case_index]}" <<<"$expected"
+  fi
+  expect_absent "nested subst $case_index inner leak" "${nested_subst_inner[$case_index]}" <<<"$expected"
+  grep -Fq "${nested_subst_tails[$case_index]}" <<<"$expected" || fail "nested subst $case_index lost its tail"
+  printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "nested subst $case_index is not valid shell"
+  actual=$(redact_clip_line "$fixture") || fail "nested subst $case_index redaction failed"
+  [[ $actual != *'SYNTHNEST'* ]] || fail "nested subst $case_index leaked synthetic value"
+  [[ $actual != *'))'* ]] || fail "nested subst $case_index duplicated a closing parenthesis"
+  [[ $actual != *'(kubectl --token SYNTH'* ]] || fail "nested subst $case_index leaked inner command"
+done
+expect_exact 'nested subst unrelated inner stays intact' \
+  'kubectl --token SYNTHNESTOUT10 $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
+  'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
+expect_exact 'nested subst unrelated inner second pass' \
+  'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
+  'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
+expect_exact 'basic-auth value at end of input is masked' \
+  'curl -u alice:SYNTH_CURL_EOF' \
+  'curl -u alice:***REDACTED***'
+expect_exact 'basic-auth value at substitution end is masked' \
+  '$(curl -u alice:SYNTH_CURL_SUBST_EOF)' \
+  '$(curl -u alice:***REDACTED***)'
+expect_redaction_failure 'nested subst unterminated command substitution fails closed' \
+  'kubectl --token SYNTHNESTOUT11 $(kubectl --token SYNTHNESTIN11 get pods; echo KEEPNEST11'
+expect_redaction_failure 'nested subst unterminated backquote fails closed' \
+  'kubectl --token SYNTHNESTOUT12 `kubectl --token SYNTHNESTIN12 get pods; echo KEEPNEST12'
+expect_redaction_failure 'nested subst unterminated subshell fails closed' \
+  'kubectl --token SYNTHNESTOUT13 (kubectl --token SYNTHNESTIN13 get pods; echo KEEPNEST13'
 # A credential value is one shell word even when quoted pieces are glued to a
 # plain prefix. The whole value masks; the next argument stays byte-identical.
 printf -v cred_glued_lf 'sshpass -p %s\\"%s"\\\n%s" ssh host' \
