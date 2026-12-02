@@ -1182,36 +1182,8 @@ candidate=${(q)candidate}"
   __lmline_zsh_history_dir_ready || return 2
   __lmline_zsh_history_log_ready || return 2
   bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
-  # Lock and append through the same open file description. Keep its fd
-  # across exec so an append child still holds the lock if its parents die.
-  command perl -e '
-    use Fcntl qw(:flock :seek O_RDWR O_APPEND O_NOFOLLOW O_NONBLOCK F_SETFD S_ISREG);
-    sysopen(my $log, $ARGV[0], O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK) or exit 2;
-    my @st = stat($log);
-    @st && S_ISREG($st[2]) && ($st[2] & 07777) == 0600 && $st[4] == $> or exit 2;
-    fcntl($log, F_SETFD, 0) or exit 2;
-
-    # Keep the previous live-writer wait budget (about 30 seconds).
-    my $remaining = 1200;
-    until (flock($log, LOCK_EX | LOCK_NB)) {
-      $!{EWOULDBLOCK} || $!{EAGAIN} or exit 2;
-      exit 75 unless $remaining--;
-      select undef, undef, undef, 0.025;
-    }
-
-    my $size = -s $log;
-    defined($size) or exit 2;
-    if ($size) {
-      seek($log, -1, SEEK_END) or exit 2;
-      my $last_byte = "";
-      sysread($log, $last_byte, 1) == 1 or exit 2;
-      $last_byte eq "\n" or exit 76;
-    }
-
-    open STDOUT, ">&", $log or exit 2;
-    my $status = system { "dd" } "dd", "obs=$ARGV[1]";
-    exit($status == 0 ? 0 : 2);
-  ' -- "$LMLINE_HISTORY_DIR/suggestions.log" "$((bytes))" 2>/dev/null <<<"$record" || append_status=$?
+  command perl -- "$LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes))" \
+    "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null <<<"$record" || append_status=$?
   # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in
     0) return 0 ;;

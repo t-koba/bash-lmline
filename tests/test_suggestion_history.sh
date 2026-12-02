@@ -8,6 +8,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+umask 077
+unset LMLINE_HISTORY_MAX_BYTES
 
 cat >"$tmp/lock-holder.pl" <<'LOCK_HOLDER'
 use Fcntl qw(:flock);
@@ -681,92 +683,6 @@ if grep -Fxq 'timestamp=2026-01-11T00:00:00Z' <<<"$show_records"; then
 fi
 ok "history show prints seven whole records from a ten-entry log with a truncated tail"
 
-# An append that lands after a reader's first byte read must not be authorized
-# by the earlier terminating LF: both readers must judge termination from the
-# same bytes they parse. The shim wraps the real tail/cat and appends once.
-reader_race=$tmp/history-reader-race
-mkdir -p "$reader_race/log" "$reader_race/bin"
-chmod 700 "$reader_race/log" "$reader_race/bin"
-complete_record='id=id-0001
-timestamp=2026-01-01T00:00:00Z
-cwd=/work
-mode=generate
-original=original-0001
-candidate=candidate-0001
-'
-fragment='id=id-0002
-timestamp=2026-01-02T00:00:00Z
-cwd=/work
-mode=fix
-original=original-0002
-candidate=candidate-0002'
-make_reader_shim() {
-  local tool=$1 real_tool=$2 payload=$3 script=$4
-  cat >"$script" <<EOF
-#!/bin/sh
-"$real_tool" "\$@"
-for arg in "\$@"; do
-  case \$arg in
-    */suggestions.log)
-      marker=\${arg%/*}/race-appended
-      if [ ! -e "\$marker" ]; then
-        : >"\$marker"
-        printf '%s' '$payload' >>"\$arg"
-      fi
-      ;;
-  esac
-done
-EOF
-  chmod +x "$script"
-}
-for tool in tail cat; do
-  make_reader_shim "$tool" "$(command -v "$tool")" "$fragment" "$reader_race/bin/$tool"
-done
-printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
-race_show=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
-  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history show) \
-  || fail "history show failed during an ordered append"
-[[ $(grep -c '^id=' <<<"$race_show") == 1 ]] ||
-  fail "history show accepted a fragment appended after its first read"
-grep -Fxq 'id=id-0001' <<<"$race_show" ||
-  fail "history show lost the complete record during an ordered append"
-rm -f "$reader_race/log/race-appended"
-printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
-race_tendencies=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
-  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history tendencies) \
-  || fail "history tendencies failed during an ordered append"
-[[ ${race_tendencies%%$'\n'*} == total=1 ]] ||
-  fail "history tendencies counted a fragment appended after its first read"
-ok "history readers reject a fragment appended during the read"
-
-# The same ordering with complete appended records must include both records.
-rm -f "$reader_race/log/race-appended"
-printf '%s' "$complete_record" >"$reader_race/log/suggestions.log"
-full_append='id=id-0002
-timestamp=2026-01-02T00:00:00Z
-cwd=/work
-mode=fix
-original=original-0002
-candidate=candidate-0002
-'
-for tool in tail cat; do
-  make_reader_shim "$tool" "$(command -v "$tool")" "$fragment" "$reader_race/bin/$tool"
-done
-printf '%s%s' "$complete_record" "$full_append" >"$reader_race/log/suggestions.log"
-control_show=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
-  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history show) \
-  || fail "history show failed with a complete ordered append"
-[[ $(grep -c '^id=' <<<"$control_show") == 2 ]] ||
-  fail "history show rejected a complete record appended during the read"
-rm -f "$reader_race/log/race-appended"
-printf '%s%s' "$complete_record" "$full_append" >"$reader_race/log/suggestions.log"
-control_tendencies=$(PATH="$reader_race/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
-  LMLINE_HISTORY_DIR="$reader_race/log" "$repo_dir/lmline/lmline" history tendencies) \
-  || fail "history tendencies failed with a complete ordered append"
-[[ ${control_tendencies%%$'\n'*} == total=2 ]] ||
-  fail "history tendencies rejected a complete record appended during the read"
-ok "history readers accept a complete record appended during the read"
-
 # A log larger than the initial suffix must widen the scan until it holds the
 # seven newest whole records, without exposing the older ones.
 large_show_dir="$tmp/history-show-large"
@@ -785,20 +701,8 @@ done
   printf 'X%.0s' {1..9010}
   printf '\n'
 } >>"$large_show_log"
-large_tail_dir=$tmp/history-show-tail
-mkdir -p "$large_tail_dir/bin"
-real_tail=$(command -v tail)
-cat >"$large_tail_dir/bin/tail" <<EOF
-#!/bin/sh
-printf '%s\n' "\$*" >>"$large_tail_dir/calls"
-"$real_tail" "\$@"
-EOF
-chmod +x "$large_tail_dir/bin/tail"
-large_show=$(PATH="$large_tail_dir/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config" \
-  LMLINE_HISTORY_DIR="$large_show_dir" "$repo_dir/lmline/lmline" history show) \
-  || fail "history show failed with 200 records"
-grep -Fxq -- '-c 32768 suggestions' <(sed "s|$large_show_dir/suggestions.log|suggestions|" "$large_tail_dir/calls") \
-  || fail "history show did not widen its suffix window"
+large_show=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$large_show_dir" \
+  "$repo_dir/lmline/lmline" history show) || fail "history show failed with 200 records"
 [[ $(grep -c '^id=' <<<"$large_show") == 7 ]] ||
   fail "history show returned the wrong number of records from a large log"
 [[ $(head -n 1 <<<"$large_show") == 'id=id-0194' ]] ||
@@ -808,7 +712,7 @@ grep -Fxq -- '-c 32768 suggestions' <(sed "s|$large_show_dir/suggestions.log|sug
 if grep -Fxq 'id=id-0193' <<<"$large_show" || grep -Fxq 'id=id-0201' <<<"$large_show"; then
   fail "history show exposed a record outside its seven-entry window"
 fi
-ok "history show widens its suffix scan to the seven newest records"
+ok "history show finds the seven newest records behind a large trailing fragment"
 
 # Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
 # must keep today's behavior.
@@ -1186,4 +1090,161 @@ for shell in bash zsh; do
 done
 for pid in "${timeout_pids[@]}"; do
   wait "$pid" || fail 'kernel lock timeout or recovery check failed'
+done
+
+history_cli() {
+  LMLINE_CONFIG_DIR="$tmp/cap-config" LMLINE_HISTORY_DIR="$1" "$repo_dir/lmline/lmline" "${@:2}"
+}
+for pair in ':4194304' '000:4194304' '-3:4194304' '2.5:4194304' 'invalid:4194304' \
+  '000410:410' '99999999999999999999999:99999999999999999999999'; do
+  value=${pair%:*}
+  expected=${pair#*:}
+  described=$(LMLINE_HISTORY_MAX_BYTES=$value history_cli "$tmp" config describe LMLINE_HISTORY_MAX_BYTES) ||
+    fail "could not describe history limit"
+  grep -Fxq 'default=4194304' <<<"$described" || fail "history limit default not shown"
+  grep -Fxq "value=$expected" <<<"$described" || fail "wrong effective history limit"
+done
+ok "the history limit accepts positive decimal bytes and defaults on invalid values"
+
+# Interrupt the actual compactor after rewriting the body but before publishing
+# the last LF. No production fault hook is needed: intercept just the final
+# write in this process. Report when readers reach the real shared-lock wait.
+mkdir "$tmp/history-fault"
+cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
+use Errno qw(ENOSPC);
+use Fcntl qw(LOCK_SH LOCK_NB);
+
+sub signal_fixture {
+  open(my $file, '>', $_[0]) or die 'fixture ready file';
+  print {$file} "$$\n" or die 'fixture ready write';
+  close($file) or die 'fixture ready close';
+}
+
+my $fired;
+*CORE::GLOBAL::syswrite = sub {
+  if (!$fired && $0 =~ m{/history\.pl\z} && $ENV{HISTORY_FIXTURE_FAULT} && $_[1] eq "\n") {
+    $fired = 1;
+    if ($ENV{HISTORY_FIXTURE_FAULT} eq 'pause') {
+      signal_fixture("$ENV{LMLINE_HISTORY_DIR}/compaction-ready");
+      select undef, undef, undef, 20;
+    }
+    $! = ENOSPC;
+    return undef;
+  }
+  return CORE::syswrite($_[0], $_[1], $_[2], $_[3]);
+};
+
+*CORE::GLOBAL::flock = sub {
+  my $locked = CORE::flock($_[0], $_[1]);
+  if (!$locked && $_[1] == (LOCK_SH | LOCK_NB) && $ENV{HISTORY_FIXTURE_READER} && !$fired++) {
+    local $!;
+    signal_fixture($ENV{HISTORY_FIXTURE_READER});
+  }
+  return $locked;
+};
+1;
+PERL
+
+check_compaction() (
+  local shell=$1 dir="$tmp/compact-$1" caller='' compactor='' reader_show='' reader_tendencies=''
+  local log=$dir/suggestions.log backup=$dir/.suggestions.log.backup
+  trap 'for pid in "$compactor" "$caller" "$reader_show" "$reader_tendencies"; do
+          [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+        done' EXIT
+  mkdir -m 700 "$dir"
+  cd /
+  append_history_record retain-02 fix >"$dir/retain"
+  append_history_record retain-03 rewrite >>"$dir/retain"
+  { append_history_record retire-01 generate; cat "$dir/retain"; } >"$dir/before"
+  cp "$dir/before" "$log"
+  inode=$(ls -di "$log" | awk '{print $1}')
+  export LMLINE_HISTORY_MAX_BYTES=410
+
+  # A failed final write must restore the original, without replacing the inode.
+  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=fail
+   exec_history_writer "$shell" "$dir" generate PRIVATEFAULT "$dir/fail.out") ||
+    fail "$shell did not insert the candidate after failed compaction"
+  check_history_notice "$dir/fail.out" 'history recording failed' PRIVATEFAULT "$shell failed compaction"
+  cmp -s "$log" "$dir/before" || fail "$shell did not restore after failed compaction"
+  [[ ! -e $backup ]] || fail "$shell left a backup after successful rollback"
+
+  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=pause
+   exec_history_writer "$shell" "$dir" record PRIVATEINTERRUPTED "$dir/interrupt.out") &
+  caller=$!
+  await_file "$dir/compaction-ready" || fail "$shell did not reach the compaction barrier"
+  read -r compactor <"$dir/compaction-ready"
+  [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
+  [[ $(private_mode "$backup") == 600 ]] || fail "$shell backup was not private"
+  cmp -s "$backup" "$dir/before" || fail "$shell backup was not a complete copy"
+  [[ $(tail -c 1 "$log" | od -An -tu1) =~ ^[[:space:]]*0$ ]] ||
+    fail "$shell log looked complete before publication"
+  perl "$tmp/lock-contended" "$log" || fail "$shell compaction did not hold the old writer lock"
+
+  for mode in show tendencies; do
+    PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_READER="$dir/$mode.wait" \
+      history_cli "$dir" history "$mode" >"$dir/$mode.out" 2>"$dir/$mode.err" &
+    if [[ $mode == show ]]; then reader_show=$!; else reader_tendencies=$!; fi
+  done
+  await_file "$dir/show.wait" && await_file "$dir/tendencies.wait" ||
+    fail "$shell history readers did not wait for the compactor's lock"
+  [[ ! -s $dir/show.out && ! -s $dir/tendencies.out ]] || fail "a reader exposed in-progress history"
+  kill -KILL "$compactor"
+  compactor=''
+  if wait "$caller"; then fail "$shell reported saving after compactor death"; fi
+  caller=''
+  wait "$reader_show" && wait "$reader_tendencies" || fail "history readers failed after compactor death"
+  reader_show='' reader_tendencies=''
+  cmp -s "$dir/show.out" "$dir/before" || fail "history show did not use the complete backup"
+  [[ $(<"$dir/tendencies.out") == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
+    fail "history tendencies counted in-progress records"
+  [[ ! -s $dir/show.err && ! -s $dir/tendencies.err ]] || fail "history readers emitted recovery diagnostics"
+  ! grep -Fq PRIVATEINTERRUPTED "$dir/interrupt.out" || fail "$shell exposed interrupted record text"
+
+  (exec_history_writer "$shell" "$dir" record saved-004 "$dir/save.out") ||
+    fail "$shell did not recover and compact on the next save"
+  [[ $(ls -di "$log" | awk '{print $1}') == "$inode" ]] || fail "$shell replaced the original inode"
+  [[ ! -e $backup && $(wc -c <"$log") -le 410 ]] || fail "$shell failed backup cleanup or byte cap"
+  [[ $(head -n 12 "$log") == "$(<"$dir/retain")" ]] || fail "$shell did not retain the newest old records"
+  [[ $(grep -c '^id=' "$log") == 3 ]] && grep -Fxq 'candidate=saved-004-candidate' "$log" ||
+    fail "$shell did not evict the oldest record and save the new one"
+  [[ $(history_cli "$dir" history show) == "$(<"$log")" ]] || fail "history show omitted a retained record"
+  [[ $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
+    fail "history tendencies omitted a retained record"
+
+  # The complete log wins over a stale backup, even when the next new record
+  # is too large to save. Oversize must not evict any existing record.
+  cp "$dir/before" "$backup"
+  cp "$log" "$dir/committed"
+  (export LMLINE_HISTORY_MAX_BYTES=1
+   exec_history_writer "$shell" "$dir" generate PRIVATEOVERSIZE "$dir/oversize.out") ||
+    fail "$shell did not insert the oversized candidate"
+  check_history_notice "$dir/oversize.out" 'history recording failed' PRIVATEOVERSIZE "$shell oversized record"
+  cmp -s "$log" "$dir/committed" && [[ ! -e $backup ]] || fail "$shell changed committed history on an oversized save"
+
+  # A missing log also recovers the backup before attempting the new save.
+  mv "$log" "$backup"
+  (export LMLINE_HISTORY_MAX_BYTES=1
+   exec_history_writer "$shell" "$dir" generate PRIVATEMISSING "$dir/missing.out") ||
+    fail "$shell did not insert the candidate after missing-log recovery"
+  check_history_notice "$dir/missing.out" 'history recording failed' PRIVATEMISSING "$shell missing-log recovery"
+  cmp -s "$log" "$dir/committed" && [[ ! -e $backup ]] || fail "$shell did not recover a missing log"
+  # An unsafe backup must neither be read nor joined to the broken log.
+  cp "$dir/committed" "$backup"
+  chmod 644 "$backup"
+  printf 'incomplete' >"$log"
+  if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
+    fail "$shell recovered from a non-private backup"
+  fi
+  [[ $(<"$log") == incomplete ]] || fail "$shell changed the log with a non-private backup"
+  for mode in show tendencies; do
+    history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1 || :
+    [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported a non-private backup"
+  done
+  ok "$shell bounds history, coordinates readers and older writers, and recovers interrupted compaction"
+)
+
+for shell in bash zsh; do
+  if command -v "$shell" >/dev/null; then
+    check_compaction "$shell"
+  fi
 done

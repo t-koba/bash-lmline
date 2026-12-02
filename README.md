@@ -102,7 +102,7 @@ Perl 5 with core Fcntl support for flock and O_NOFOLLOW
 ```
 
 If Perl or the required lock support is unavailable, lmline still inserts the
-selected command but cannot save its history record. Set
+selected command but cannot save or display suggestion history. Set
 `LMLINE_RECORD_SUGGESTIONS=0` to disable recording explicitly.
 
 Bundled engine:
@@ -1340,21 +1340,27 @@ directory must be a real, user-owned mode `0700` directory and the log a
 user-owned mode `0600` regular file; symlinks are refused, and records are
 skipped when these checks fail. `lmline history show` prints the seven most
 recent complete entries from this log, and `lmline history tendencies`
-summarizes the modes of all complete records. A final record without its
-terminating newline is ignored by both commands. Writers refuse to append to
-such a log, so a new record is never joined to the fragment; the suggestion is
-still inserted and a static notice identifies the unterminated tail. Set
-`LMLINE_RECORD_SUGGESTIONS=0` to stop recording;
-no other value disables it. An empty `LMLINE_HISTORY_DIR` is replaced by the
-default path and does not disable recording. If a torn tail blocks recording,
-close every shell that can write to this history directory and wait for any
-in-flight append to finish. Only then rename `suggestions.log` to a unique backup
-name inside the private directory before starting a new log. Do not append a
-newline to the damaged file or replace it while any writer or in-flight append
-might still be active. The backup retains complete records for offline recovery;
-restore only records that already ended in LF. Other lock or append failures
-also leave the suggestion inserted and produce a static notice without exposing
-suggestion text.
+summarizes the modes of all complete records. Readers and writers lock the
+same log so readers never see a compaction in progress.
+
+`LMLINE_HISTORY_MAX_BYTES` defaults to 4 MiB (4,194,304 bytes). Set it to a
+positive decimal integer; empty, invalid or zero values use the default. On
+save, lmline keeps the newest complete records that fit. If the new record
+alone is too large, it is not saved and existing history is left intact.
+Compaction rewrites the same log file with a private backup. If the rewrite is
+interrupted, readers use the backup instead of the incomplete log. The next
+writer restores the backup if the log is incomplete or missing, and discards
+it if the log is complete. Older shells can still append without enforcing the
+limit; the next successful save from an updated shell applies it. A failed
+save does not stop insertion: the notice never includes original or candidate text.
+
+Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
+An empty `LMLINE_HISTORY_DIR` uses the default path. If there is no recoverable
+backup and the log ends without a newline, readers ignore the final fragment
+and writers refuse to append. To start a fresh log in that case, close every
+shell that can write to it and wait for in-flight writes, then rename
+`suggestions.log` to a unique backup name inside the private directory. Do not
+add a newline to the damaged file or replace it while a writer might be active.
 
 ## Advanced Settings
 
@@ -1537,6 +1543,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_CONFIG_DIR` | `~/.config/lmline` | config, installed support files, profiles, secrets, cache, traces |
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
 | `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | recorded suggestion log directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
+| `LMLINE_HISTORY_MAX_BYTES` | `4194304` | maximum suggestion history bytes; only a positive decimal integer overrides the default. On save, retain the newest complete records that fit; skip a new record larger than this bound. |
 | `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in the suggestion history log; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
 | `LMLINE_DEFAULTS_DIR` | installed defaults | packaged data-file defaults |
 | `LMLINE_USER_RULES_DIR` | `$LMLINE_CONFIG_DIR` | user override directory for data files |

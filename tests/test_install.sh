@@ -21,6 +21,14 @@ actual_config_dir=$(CDPATH='' cd -- "${actual_target%/*}" && pwd -P)
 [[ "${actual_target##*/}" == lmline && "$actual_config_dir" == "$expected_config_dir" ]] ||
   fail "relative install link does not resolve to the configured CLI"
 [[ -x "$install_tmp/work/bin/lmline" ]] || fail "relative install link is executable"
+[[ -f "$expected_config_dir/history.pl" ]] || fail "history reader support was not installed"
+chmod 700 "$expected_config_dir/history"
+printf 'id=install-test\ntimestamp=2026-01-01T00:00:00Z\ncwd=/work\nmode=generate\noriginal=synthetic\ncandidate=installed-candidate\n' >"$expected_config_dir/history/suggestions.log"
+chmod 600 "$expected_config_dir/history/suggestions.log"
+installed_history=$(LMLINE_CONFIG_DIR="$expected_config_dir" LMLINE_HISTORY_DIR="$expected_config_dir/history" \
+  "$install_tmp/work/bin/lmline" history show) || fail "installed history helper failed"
+grep -Fxq 'candidate=installed-candidate' <<<"$installed_history" ||
+  fail "installed history helper omitted a complete record"
 
 if ! (
   cd "$install_tmp"

@@ -68,7 +68,6 @@ fi
 config_dir=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}
 # Directory utilities parse a leading dash as an option.
 [[ $config_dir != -* ]] || config_dir=./$config_dir
-history_dir=${LMLINE_HISTORY_DIR:-$config_dir/history}
 config_file=$config_dir/settings.bash
 endpoints_file=$config_dir/endpoints.tsv
 models_file=$config_dir/models.tsv
@@ -166,6 +165,7 @@ case "${1-}:${2-}:${3-}" in
     source "$script_dir/profiles.bash"
     ;;
 esac
+history_dir=${LMLINE_HISTORY_DIR:-$config_dir/history}
 if [[ -n ${LMLINE_CHATGPT_LOCK_STALE_MS-} ]]; then
   printf 'lmline: warning: LMLINE_CHATGPT_LOCK_STALE_MS is no longer used; credential locks have no stale-lock threshold\n' >&2
 fi
@@ -283,6 +283,7 @@ __lmline_setting_catalog() {
 LMLINE_CONFIG_DIR	~/.config/lmline	config, installed support files, profiles, secrets, cache, traces
 LMLINE_BIN_DIR	~/.local/bin	install target for the lmline symlink
 LMLINE_HISTORY_DIR	$LMLINE_CONFIG_DIR/history	recorded suggestion log directory; must be a real, non-symlink, user-owned mode 0700 directory or records are skipped (trailing slash, "." or ".." cannot hide a symlink)
+LMLINE_HISTORY_MAX_BYTES	4194304	maximum suggestion history bytes (positive integer; invalid or zero uses the default)
 LMLINE_RECORD_SUGGESTIONS	1	record accepted suggestions in the suggestion history log (only exactly 0 disables recording)
 LMLINE_DEFAULTS_DIR	installed defaults	packaged data-file defaults
 LMLINE_USER_RULES_DIR	$LMLINE_CONFIG_DIR	user override directory for data files
@@ -498,6 +499,9 @@ __lmline_effective_setting_value() {
   case "$key" in
     LMLINE_CONFIG_DIR) value=$config_dir ;;
     LMLINE_HISTORY_DIR) value=$history_dir ;;
+    LMLINE_HISTORY_MAX_BYTES)
+      value=$(command perl -- "$script_dir/history.pl" limit "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null) || value=$default
+      ;;
     LMLINE_CHATGPT_CREDENTIALS_FILE) value=${LMLINE_CHATGPT_CREDENTIALS_FILE:-$config_dir/chatgpt/credentials.json} ;;
     LMLINE_CHATGPT_HOST_ID_FILE) value=${LMLINE_CHATGPT_HOST_ID_FILE:-$config_dir/chatgpt/host-id} ;;
     LMLINE_DEFAULTS_DIR) value=${LMLINE_DEFAULTS_DIR:-$script_dir/defaults} ;;
@@ -1761,107 +1765,11 @@ case "$cmd" in
     while [[ $log_dir == */ && $log_dir != / ]]; do
       log_dir=${log_dir%/}
     done
-    suggestions=$log_dir/suggestions.log
-    if __lmline_path_has_traversal_after_component "$log_dir" || [[ -L "$log_dir" ]]; then
-      suggestions=
-    fi
-    # Termination is decided from the same bytes handed to the validator:
-    # each reader appends a sentinel after its own tail/cat output, and the
-    # validator accepts its last field only when an empty line precedes that
-    # sentinel. A concurrent append between two reads can no longer authorize
-    # a fragment that arrived after the first read.
-    history_sentinel=__LMLINE_RECORD_STREAM_END__
-    # Both readers use the same six-field record validator: shift a six-line
-    # window and accept it only when every field marker is in its place.
-    # Fragments at either end of the log are ignored. show keeps the seven
-    # newest whole records; tendencies counts the mode of each whole record.
-    history_record_awk='
-      function valid() {
-        return record[1] ~ /^id=/ && record[2] ~ /^timestamp=/ &&
-               record[3] ~ /^cwd=/ && record[4] ~ /^mode=/ &&
-               record[5] ~ /^original=/ && record[6] ~ /^candidate=/
-      }
-      function keep() {
-        slot = total % 7
-        for (i = 1; i <= 6; i++) kept[slot * 6 + i] = record[i]
-        total++
-      }
-      # The writer terminates every field with a newline. Hold one line back
-      # so an unterminated final field can never complete a record.
-      function shift(line,    i) {
-        for (i = 1; i < 6; i++) record[i] = record[i + 1]
-        record[6] = line
-        return seen++ >= 5 && valid()
-      }
-      function use() {
-        if (reader_mode == "show") keep()
-        else if (reader_mode == "tendencies" && length(record[4]) > 5) {
-          counts[substr(record[4], 6)]++
-          total++
-        }
-      }
-      $0 == sentinel { terminated = blank; next }
-      $0 == "" { blank = 1; next }
-      {
-        blank = 0
-        if (have && shift(pending)) use()
-        pending = $0
-        have = 1
-      }
-      END {
-        if (have && terminated && shift(pending)) use()
-        if (reader_mode == "show") {
-          first = total > 7 ? total - 7 : 0
-          for (n = first; n < total; n++) {
-            slot = n % 7
-            for (i = 1; i <= 6; i++) print kept[slot * 6 + i]
-          }
-        } else if (reader_mode == "tendencies") {
-          printf "total=%d\n", total
-          emit_modes()
-        }
-      }
-      function emit_modes(    i, j, key, names, n) {
-        n = 0
-        for (key in counts) names[++n] = key
-        for (i = 2; i <= n; i++) {
-          key = names[i]
-          j = i - 1
-          while (j > 0 && names[j] > key) {
-            names[j + 1] = names[j]
-            j--
-          }
-          names[j + 1] = key
-        }
-        for (i = 1; i <= n; i++) printf "%s=%d\n", names[i], counts[names[i]]
-      }
-    '
     case "${2-}" in
-      show)
-        [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history show; exit 0; }
-        if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          # Only seven records can be displayed. Read a suffix from the end
-          # and widen it until it holds seven whole records or reaches the
-          # start of the log, so a large log costs no full-file scan.
-          suffix_bytes=8192
-          while :; do
-            shown=$({ command tail -c "$suffix_bytes" "$suggestions"; printf '\n%s\n' "$history_sentinel"; } |
-              awk -v reader_mode=show -v sentinel="$history_sentinel" "$history_record_awk")
-            complete=$(printf '%s\n' "$shown" | command grep -c '^id=') || :
-            read_bytes=$(command tail -c "$suffix_bytes" "$suggestions" | command wc -c)
-            if [[ $complete -ge 7 || $read_bytes -lt $suffix_bytes ]]; then
-              [[ -z $shown ]] || printf '%s\n' "$shown"
-              break
-            fi
-            suffix_bytes=$((suffix_bytes * 4))
-          done
-        fi
-        ;;
-      tendencies)
-        [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history tendencies; exit 0; }
-        if [[ -f "$suggestions" && ! -L "$suggestions" ]]; then
-          { command cat -- "$suggestions"; printf '\n%s\n' "$history_sentinel"; } |
-            awk -v reader_mode=tendencies -v sentinel="$history_sentinel" "$history_record_awk"
+      show|tendencies)
+        [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history "$2"; exit 0; }
+        if ! __lmline_path_has_traversal_after_component "$log_dir"; then
+          command perl -- "$script_dir/history.pl" "$2" "$log_dir" 2>/dev/null
         fi
         ;;
       *) usage; exit 2 ;;

@@ -13,6 +13,7 @@ config_file=$config_dir/settings.bash
 for path in init.bash init.zsh config.bash context.bash policy.bash policy-parse.bash validation-boundary.bash validate sandbox.bash actions.bash http.bash profiles.bash chat.bash responses.bash websearch.bash chatgpt.bash engine lmline copilot-client.js chatgpt-client.js; do
   install -m 0755 "$src_dir/lmline/$path" "$config_dir/$path"
 done
+install -m 0644 "$src_dir/lmline/history.pl" "$config_dir/history.pl"
 
 mkdir -p "$config_dir/prompts"
 for path in "$src_dir"/lmline/prompts/*.txt; do
