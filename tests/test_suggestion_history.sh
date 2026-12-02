@@ -112,310 +112,206 @@ terminated_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" \
   fail "terminated final record was not counted"
 ok "history readers require the record's terminating newline"
 
-# Exceed common shell stdio buffer sizes; one print call need not be one write.
-printf -v padding '%8192s' ''
-padding=${padding// /x}
-mkdir "$tmp/bin"
+private_mode() {
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
+}
+
+private_inode() {
+  stat -c %i "$1" 2>/dev/null || stat -f %i "$1" 2>/dev/null
+}
+
+await_file() {
+  local file=$1 attempt
+  # File-backed fixture startup can be slow on shared CI runners.
+  for ((attempt=0; attempt<1200; ++attempt)); do
+    [[ ! -e $file ]] || return 0
+    sleep 0.025
+  done
+  return 1
+}
+
+# Exercise the real I/O with deterministic barriers and fault injection. Do
+# not treat an observed failed or partial write as a retryable setup failure.
+mkdir "$tmp/history-fault"
+cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
+use Errno qw(ENOSPC);
+
+sub signal_fixture {
+  my ($path, $value) = @_;
+  open(my $file, '>', "$path.tmp") or die 'fixture ready file';
+  print {$file} ($value // $$), "\n" or die 'fixture ready write';
+  close($file) or die 'fixture ready close';
+  CORE::rename("$path.tmp", $path) or die 'fixture ready rename';
+}
+
+sub barrier {
+  my $ready = $ENV{HISTORY_READY};
+  signal_fixture($ready);
+  if (my $caller = $ENV{HISTORY_CALLER}) {
+    for (1 .. 1200) {
+      last if getppid() != $caller;
+      select undef, undef, undef, 0.025;
+    }
+    die 'fixture caller still running' if getppid() == $caller;
+    signal_fixture("$ready.orphaned");
+  }
+  for (1 .. 1200) {
+    return if -e "$ready.release";
+    select undef, undef, undef, 0.025;
+  }
+  die 'fixture barrier expired';
+}
+
+my ($writes, $waiting);
+*CORE::GLOBAL::syswrite = sub {
+  if ($ENV{HISTORY_PRIVATE}) {
+    my $dir = $ENV{LMLINE_HISTORY_DIR};
+    die 'incorrect mode during history write' unless
+      ((stat($dir))[2] & 07777) == 0700 &&
+      ((stat("$dir/suggestions.log"))[2] & 07777) == 0600 &&
+      ((stat($_[0]))[2] & 07777) == 0600;
+  }
+  if (++$writes == 1 && ($ENV{HISTORY_FAULT} // '') =~ /\A(?:write|partial)\z/) {
+    return CORE::syswrite($_[0], $_[1], 17, $_[3]) if $ENV{HISTORY_FAULT} eq 'partial';
+    $! = ENOSPC;
+    return undef;
+  }
+  if ($writes == 2 && ($ENV{HISTORY_FAULT} // '') eq 'partial') {
+    $! = ENOSPC;
+    return undef;
+  }
+  my $n = CORE::syswrite($_[0], $_[1], $_[2], $_[3]);
+  if ($ENV{HISTORY_MEASURE} && defined $n) {
+    open(my $counter, '>>', $ENV{HISTORY_MEASURE}) or die 'fixture byte count';
+    print {$counter} "$n\n" or die 'fixture record byte count';
+    close($counter) or die 'fixture close byte count';
+  }
+  return $n;
+};
+
+*CORE::GLOBAL::rename = sub {
+  my $fault = $ENV{HISTORY_FAULT} // '';
+  if ($_[0] =~ /\.index\.stage\z/ && $fault eq 'rename') {
+    barrier() if $ENV{HISTORY_READY};
+    $! = ENOSPC;
+    return 0;
+  }
+  my $ok = CORE::rename($_[0], $_[1]);
+  barrier() if $ok && $_[0] =~ /\.index\.stage\z/ && $fault eq 'committed';
+  return $ok;
+};
+
+*CORE::GLOBAL::flock = sub {
+  my $locked = CORE::flock($_[0], $_[1]);
+  if (!$locked && $ENV{HISTORY_WAIT} && !$waiting++) {
+    local $!;
+    signal_fixture($ENV{HISTORY_WAIT}, (stat($_[0]))[1]);
+  }
+  return $locked;
+};
+1;
+PERL
+
+history_perl() {
+  perl -- "$repo_dir/lmline/history.pl" "$@"
+}
+
+save_fixture() {
+  history_perl write "$1" "$(wc -c <"$2")" "${3-}" <"$2"
+}
+
+# Inspect the committed contents rather than globbing unreferenced segments.
+committed_history() {
+  local dir=$1 id length
+  [[ -s $dir/.suggestions.log.index ]] || return 2
+  {
+    read -r _
+    while read -r id length; do
+      head -c "$length" "$dir/.suggestions.log.seg.$id" || return 2
+    done
+  } <"$dir/.suggestions.log.index"
+}
+
 cat >"$tmp/lock-contended" <<'LOCK_PROBE'
 use Fcntl qw(:flock O_WRONLY);
 sysopen(my $log, $ARGV[0], O_WRONLY) or exit 2;
 exit 2 if flock($log, LOCK_EX | LOCK_NB);
 exit($!{EWOULDBLOCK} || $!{EAGAIN} ? 0 : 2);
 LOCK_PROBE
-cat >"$tmp/bin/dd" <<'DD'
-#!/bin/sh
-# Hold the lock long enough to exercise contenders, then keep peers waiting
-# while the append fd is open.
-# One record must be one fixture append: a second call can interleave fields.
-# Stage the shell's here-string before releasing peers, then copy it from a
-# regular file so a slow pipe cannot leave a partial record under CI load.
-payload="$LMLINE_HISTORY_DIR/dd-payload.$$"
-command cat >"$payload" || exit 1
-printf x >>"$LMLINE_HISTORY_DIR/dd-calls" || exit 1
-: >"$LMLINE_HISTORY_DIR/start-peers" || exit 1
-[ -z "${LMLINE_TEST_DD_SLEEP-}" ] || sleep "$LMLINE_TEST_DD_SLEEP"
-attempt=0
-while [ ! -e "$LMLINE_HISTORY_DIR/entered-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/entered-3" ]; do
-  attempt=$((attempt + 1))
-  [ "$attempt" -lt 800 ] || exit 1
-  sleep 0.025
-done
-# cat is free to split a large file copy across several writes. Replay the
-# staged record through the real dd with the recorder's output block size so
-# a contender cannot observe several appends for one record under CI load.
-"$LMLINE_TEST_DD" if="$payload" "$@"
-rc=$?
-command rm -f "$payload"
-exit $rc
-DD
-chmod +x "$tmp/bin/dd"
-cat >"$tmp/writer" <<'WRITER'
-source "$1/lmline/init.$2"
-writer=$3 padding=$4 script_dir=$5
-await() {
-  local attempt
-  for ((attempt=0; attempt<800; ++attempt)); do
-    [[ ! -e "$LMLINE_HISTORY_DIR/$1" ]] || return 0
-    sleep 0.025
-  done
-  exit 1
-}
-if [[ $writer == 1 ]]; then
-  if [[ $2 == bash ]]; then
-    LMLINE_TEST_DD=$(type -P dd)
-  else
-    LMLINE_TEST_DD=$(command -v dd)
-  fi
-  export LMLINE_TEST_DD
-  PATH="$script_dir/bin:$PATH"
-  export PATH
-fi
-if [[ $2 == bash ]]; then
-  record_suggestion=__lmline_record_suggestion
-else
-  record_suggestion=__lmline_zsh_record_suggestion
-fi
-if [[ $writer != 1 ]]; then
-  await start-peers
-  # Writer 1's fake dd waits for the peers while it holds the lock.
-  perl "$script_dir/lock-contended" "$LMLINE_HISTORY_DIR/suggestions.log" || exit 1
-  # Signal before recording: writer 1 cannot release the lock until both
-  # peers are about to enter the real recorder, so they genuinely contend for
-  # the kernel lock instead of being serialized by the fixture.
-  : >"$LMLINE_HISTORY_DIR/entered-$writer"
-fi
-"$record_suggestion" generate "original $writer-$padding" "candidate $writer-$padding"
-WRITER
 
-# Only a proven fixture/setup failure may retry. Once a writer has produced an
-# observed record or append artifact, a later good trial must not erase it.
-concurrent_failure=
-concurrent_diagnostic=
-concurrent_retryable=0
-check_concurrent_records() {
-  local shell=$1 history_dir=$2 out_prefix=$3 config_dir=$4
-  local pad2=${5:-$padding} pad3=${6:-$padding} dd_sleep=${7:-0}
-  local strip_final_lf=${8:-0}
-  local flags=(-f -e -i)
-  [[ $shell != bash ]] || flags=(--norc -e -i)
-  mkdir -m 700 "$history_dir"
-  local pids=() pid writer failed=0
-  for writer in 1 2 3; do
-    case $writer in
-      1) writer_padding=$padding ;;
-      2) writer_padding=$pad2 ;;
-      *) writer_padding=$pad3 ;;
-    esac
-    LMLINE_CONFIG_DIR="$config_dir" LMLINE_HISTORY_DIR="$history_dir" LMLINE_BIND_KEYS=0 \
-      LMLINE_TEST_DD_SLEEP=$dd_sleep "$shell" "${flags[@]}" -c 'source "$@"' _ \
-      "$tmp/writer" "$repo_dir" "$shell" "$writer" "$writer_padding" "$tmp" \
-      >"$out_prefix-$writer.out" 2>&1 &
+# Exceed common stdio buffers, and use both shells on the same store when
+# available. The first writer pauses at the index commit boundary.
+check_concurrent_records() (
+  local shell=$1 other=$2 slow=$3 dir="$tmp/concurrent-$1-$3" locker='' n entry
+  local -a pids=() pads flags
+  trap 'for pid in "$locker" "${pids[@]}"; do
+          [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+        done' EXIT
+  mkdir -m 700 "$dir"
+  printf -v entry '%8192s' ''
+  entry=${entry// /x}
+  pads=("$entry" "$entry" "$entry")
+  if ((slow)); then pads[1]=SHORT pads[2]=SHORT; fi
+  export LMLINE_HISTORY_DIR="$dir" LMLINE_CONFIG_DIR="$dir-config" LMLINE_BIND_KEYS=0
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  for n in 0 1 2; do
+    if ((n == 1)); then shell=$other; fi
+    flags=(-f -e -i)
+    [[ $shell != bash ]] || flags=(--norc -e -i)
+    (
+      if ((n == 0)); then
+        export HISTORY_FAULT=committed HISTORY_READY="$dir/pause"
+      else
+        export HISTORY_WAIT="$dir/wait-$n"
+      fi
+      exec "$shell" "${flags[@]}" -c '
+        source "$1/lmline/init.$2"
+        if [[ $2 == bash ]]; then record=__lmline_record_suggestion; else record=__lmline_zsh_record_suggestion; fi
+        "$record" generate "original $3-$4" "candidate $3-$4"
+      ' _ "$repo_dir" "$shell" "$n" "${pads[n]}"
+    ) >"$dir/writer-$n.out" 2>&1 &
     pids+=("$!")
+    if ((n == 0)); then
+      await_file "$dir/pause" || fail "first writer did not reach commit barrier"
+      locker=$(<"$dir/pause")
+    fi
   done
-  for pid in "${pids[@]}"; do
-    wait "$pid" || failed=1
+  local lock_inode
+  lock_inode=$(private_inode "$dir/.suggestions.log.lock")
+  for n in 1 2; do
+    await_file "$dir/wait-$n" && [[ $(<"$dir/wait-$n") == "$lock_inode" ]] ||
+      fail "concurrent writer did not contend on the stable lock"
   done
-  local setup_failure=$failed
-  if ((setup_failure)); then
-    concurrent_diagnostic=
-    concurrent_failure="$shell suggestion writers did not finish"
-  fi
-  # Artifact evidence is terminal even when a writer also exited nonzero. A
-  # later clean trial cannot repair a partial record that already reached the
-  # real history file.
-  if ((strip_final_lf)) && [[ -f $history_dir/suggestions.log ]]; then
-    local stripped_bytes
-    stripped_bytes=$(wc -c <"$history_dir/suggestions.log")
-    dd if="$history_dir/suggestions.log" of="$history_dir/stripped.log" \
-      bs=1 count=$((stripped_bytes - 1)) 2>/dev/null ||
-      { concurrent_failure="$shell could not strip the final LF"; return 1; }
-    mv -f "$history_dir/stripped.log" "$history_dir/suggestions.log"
-  fi
-  local append_calls
-  if [[ -f $history_dir/dd-calls ]]; then
-    # BSD wc pads its count; compare numerically, not as text.
-    append_calls=$(wc -c <"$history_dir/dd-calls")
-    if ((append_calls != 1)); then
-      concurrent_failure="$shell suggestion record used more than one append"
-      concurrent_diagnostic="dd-calls: $append_calls"
-      concurrent_retryable=0
-      return 1
-    fi
-  elif ((setup_failure)); then
-    concurrent_retryable=1
-    return 1
-  else
-    concurrent_failure="$shell suggestion append did not start"
-    concurrent_diagnostic=
-    concurrent_retryable=0
-    return 1
-  fi
-  # Check the six fields in order and exactly one original/candidate pair per writer.
-  local diagnostic
-  if ! diagnostic=$(awk -v pad1="$padding" -v pad2="$pad2" -v pad3="$pad3" -v shell="$shell" '
-    function bad() {
-      line = NR
-      # Report only known field names and lengths, never values.
-      actual = "(unrecognized field)"
-      if (match($0, /^(id|timestamp|cwd|mode|original|candidate)=/)) actual = substr($0, 1, RLENGTH)
-      copy = $0
-      n_id = gsub(/id=/, "", copy)
-      copy = $0
-      n_ts = gsub(/timestamp=/, "", copy)
-      copy = $0
-      n_orig = gsub(/original=/, "", copy)
-      copy = $0
-      n_cand = gsub(/candidate=/, "", copy)
-      actual = actual " (" length($0) " bytes; markers id=" n_id " ts=" n_ts " orig=" n_orig " cand=" n_cand ")"
-    }
-    BEGIN {
-      # Both shells shell-quote the space in the padded field.
-      sep = "\\ "
-      original = "original=original" sep
-      candidate = "candidate=candidate" sep
-      split("id= timestamp= cwd= mode=generate original= candidate=", fields)
-    }
-    line { next }
-    NR > 18 { bad(); next }
-    NR % 6 == 1 { if ($0 !~ /^id=.+$/) bad() }
-    NR % 6 == 2 { if ($0 !~ /^timestamp=.+$/) bad() }
-    NR % 6 == 3 { if ($0 !~ /^cwd=.+$/) bad() }
-    NR % 6 == 4 { if ($0 != "mode=generate") bad() }
-    NR % 6 == 5 {
-      pair = substr($0, length(original) + 1)
-      writer = substr(pair, 1, 1)
-      expected_pad = (writer == 1 ? pad1 : (writer == 2 ? pad2 : pad3))
-      if ($0 != original pair || pair !~ /^[123]-/ || substr(pair, 3) != expected_pad || seen[pair]++) bad()
-    }
-    NR % 6 == 0 { if ($0 != candidate pair) bad() }
-    END {
-      if (!line && NR == 18) exit
-      if (!line) {
-        line = NR + 1
-        actual = "(end of file)"
-      }
-      expected = (line > 18 ? "(end of file)" : fields[(line - 1) % 6 + 1])
-      printf "suggestions.log: %d lines\n", NR
-      printf "first offending line %d: expected %s, got %s\n", line, expected, actual
-      exit 1
-    }
-  ' "$history_dir/suggestions.log" 2>&1); then
-    local bytes newlines
-    bytes=$(wc -c <"$history_dir/suggestions.log")
-    newlines=$(wc -l <"$history_dir/suggestions.log")
-    diagnostic+=$'\n'"log bytes/newlines: $((bytes))/$((newlines))"
-    concurrent_failure="$shell suggestion records interleaved or mismatched"
-    concurrent_diagnostic=$diagnostic
-    concurrent_retryable=0
-    return 1
-  fi
-  # Every writer field must be physically terminated. A final field without
-  # its LF still parses as a sixth line, so the record shapes alone cannot
-  # distinguish a torn append from a healthy one.
-  local newlines
-  newlines=$(wc -l <"$history_dir/suggestions.log")
-  if ((newlines != 18)); then
-    concurrent_failure="$shell suggestion log has an unterminated final field"
-    concurrent_diagnostic="log lines: $newlines"
-    concurrent_retryable=0
-    return 1
-  fi
-  if ((setup_failure)); then
-    concurrent_retryable=1
-    return 1
-  fi
-  concurrent_retryable=0
-  return 0
-}
-
-run_concurrent_check() {
-  local label=$1 shell=$2 history_prefix=$3 out_prefix=$4 config_prefix=$5
-  shift 5
-  local attempt=0 history_dir out_path config_dir
-  while :; do
-    attempt=$((attempt + 1))
-    history_dir="$tmp/${history_prefix}-$shell-attempt$attempt"
-    if [[ -n $out_prefix ]]; then
-      out_path="$tmp/$out_prefix-$shell-attempt$attempt"
-    else
-      out_path="$tmp/$shell-attempt$attempt"
-    fi
-    config_dir="$tmp/$config_prefix-$shell-attempt$attempt"
-    if check_concurrent_records "$shell" "$history_dir" "$out_path" "$config_dir" "$@"; then
-      return 0
-    fi
-    if (( ! concurrent_retryable )) || (( attempt >= 6 )); then
-      [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
-      fail "$concurrent_failure"
-    fi
-    printf 'retry - %s %s attempt %d of 6 failed: %s\n' \
-      "$shell" "$label" "$attempt" "$concurrent_failure" >&2
-    [[ -z $concurrent_diagnostic ]] || printf '%s\n' "$concurrent_diagnostic" >&2
+  if ((slow)); then sleep 2; fi
+  : >"$dir/pause.release"
+  for n in "${pids[@]}"; do wait "$n" || fail "concurrent writer failed"; done
+  pids=() locker=''
+  committed_history "$dir" >"$dir/committed" || fail "concurrent saves did not commit"
+  local -a lines
+  mapfile -t lines <"$dir/committed"
+  [[ ${#lines[@]} == 18 && $(wc -l <"$dir/committed") -eq 18 ]] || fail "concurrent records were missing or torn"
+  local -A seen=()
+  local i original candidate
+  for i in 0 6 12; do
+    original=${lines[i+4]} candidate=${lines[i+5]}
+    entry=${original#'original=original\ '}
+    n=${entry%%-*}
+    [[ $n =~ ^[012]$ && ! ${seen[$n]+yes} ]] || fail "duplicate or invalid concurrent writer record"
+    seen[$n]=1
+    [[ ${lines[i]} == id=?* && ${lines[i+1]} == timestamp=?* && ${lines[i+2]} == cwd=?* &&
+       ${lines[i+3]} == mode=generate && $original == "original=original\ $n-${pads[n]}" &&
+       $candidate == "candidate=candidate\ $n-${pads[n]}" ]] || fail "concurrent writer fields interleaved"
   done
-}
-
+  cmp -s "$dir/committed" <(history_perl show "$dir") || fail "concurrent history is not readable"
+  ok "concurrent $1/$other writers preserve complete records (slow mixed sizes: $slow)"
+)
 for shell in bash zsh; do
-  if ! command -v "$shell" >/dev/null; then
-    printf 'skip - %s suggestion history (shell unavailable)\n' "$shell"
-    continue
-  fi
-  run_concurrent_check 'suggestion history' "$shell" history '' config
-  ok "$shell suggestion history keeps concurrent records intact"
-  concurrent_failure=
-  concurrent_diagnostic=
-  if check_concurrent_records "$shell" "$tmp/no-lf-$shell" "$tmp/no-lf-$shell" \
-    "$tmp/no-lf-$shell-config" "$padding" "$padding" 0 1; then
-    fail "$shell writer gate accepted a final field without its LF"
-  fi
-  [[ $concurrent_failure == *unterminated* ]] ||
-    fail "$shell writer gate expected an unterminated field, got '$concurrent_failure': $concurrent_diagnostic"
-  ok "$shell writer gate rejects a final field without its LF"
+  command -v "$shell" >/dev/null || continue
+  other=bash
+  if [[ $shell == bash ]] && command -v zsh >/dev/null; then other=zsh; fi
+  check_concurrent_records "$shell" "$other" 0
+  check_concurrent_records "$shell" "$other" 1
 done
-
-# A short contender must not vanish behind a large live append just because its
-# own record is small. Hold the lock for longer than the old short-writer wait.
-for shell in bash zsh; do
-  if ! command -v "$shell" >/dev/null; then
-    printf 'skip - %s mixed-size suggestion append (shell unavailable)\n' "$shell"
-    continue
-  fi
-  run_concurrent_check 'mixed-size append' "$shell" mixed-history mixed mixed-config SHORT SHORT 2
-  ok "$shell suggestion history survives a mixed-size slow append"
-done
-
-# Inject a truncated append through the real classifier. A later clean trial
-# must never erase an observed partial record, with or without a child failure.
-corrupt_dd_probe() {
-  local label=$1 fail_child=$2 prefix=$3 out=$4
-  (
-    cp "$tmp/bin/dd" "$tmp/bin/dd.probe-orig"
-    trap 'mv -f "$tmp/bin/dd.probe-orig" "$tmp/bin/dd"' EXIT
-    cat >"$tmp/bin/dd" <<'CORRUPT_DD'
-#!/bin/sh
-printf x >>"$LMLINE_HISTORY_DIR/dd-calls" || exit 1
-: >"$LMLINE_HISTORY_DIR/start-peers" || exit 1
-[ -z "${LMLINE_TEST_DD_SLEEP-}" ] || sleep "$LMLINE_TEST_DD_SLEEP"
-attempt=0
-while [ ! -e "$LMLINE_HISTORY_DIR/entered-2" ] || [ ! -e "$LMLINE_HISTORY_DIR/entered-3" ]; do
-  attempt=$((attempt + 1))
-  [ "$attempt" -lt 800 ] || exit 1
-  sleep 0.025
-done
-head -c 4096 | "$LMLINE_TEST_DD" "$@" || exit $?
-[ -z "$LMLINE_TEST_DD_FAIL" ]
-CORRUPT_DD
-    chmod +x "$tmp/bin/dd"
-    export LMLINE_TEST_DD_FAIL=$fail_child
-    run_concurrent_check "$label" bash "$prefix" '' "$prefix-config"
-    exit 1
-  ) >"$out" 2>&1 && fail "$label passed the retry policy"
-  grep -Fq 'retry -' "$out" && fail "$label was retried after an observed partial record"
-  grep -Fq 'not ok -' "$out" || fail "$label did not fail"
-  grep -Fq 'suggestions.log:' "$out" || fail "$label skipped the record classifier"
-}
-corrupt_dd_probe 'truncated append' '' corrupt-append "$tmp/corrupt-append.out"
-corrupt_dd_probe 'truncated append with failed child' 1 corrupt-child "$tmp/corrupt-child.out"
-ok 'observed partial suggestion records are terminal'
 
 # Zsh must keep shell-quoted newlines and backslashes escaped in the record;
 # reinterpreting them would add a stray physical line to the history log.
@@ -429,7 +325,7 @@ if command -v zsh >/dev/null; then
     zsh -f -e -i -c 'source "$1/lmline/init.zsh"; __lmline_zsh_record_suggestion generate "$2" "$3"' \
     _ "$repo_dir" "$original" candidate-plain >"$tmp/escapes-zsh.out" 2>&1 ||
     fail "zsh escaped suggestion writer failed"
-  mapfile -t escaped_lines <"$escapes_dir/suggestions.log"
+  mapfile -t escaped_lines < <(committed_history "$escapes_dir")
   [[ ${#escaped_lines[@]} == 6 ]] ||
     fail "zsh suggestion record has ${#escaped_lines[@]} lines, expected 6"
   [[ ${escaped_lines[4]} == "original=$escaped" ]] ||
@@ -439,17 +335,7 @@ if command -v zsh >/dev/null; then
   ok "zsh keeps escaped newlines and backslashes in one suggestion record"
 fi
 
-# Privacy helpers must establish the mode before the append. The fake dd
-# checks the log mode at append time, so a record can only appear if the
-# tightening happened first.
-mkdir -p "$tmp/private-bin"
-cat >"$tmp/private-bin/dd" <<'DD'
-#!/usr/bin/env bash
-mode=$(stat -c %a "$LMLINE_HISTORY_DIR/suggestions.log" 2>/dev/null || stat -f %Lp "$LMLINE_HISTORY_DIR/suggestions.log") || exit 1
-[[ $mode == 600 || $mode == 0600 ]] || exit 1
-exec "$LMLINE_TEST_DD" "$@"
-DD
-chmod +x "$tmp/private-bin/dd"
+# Check mode on the actual recorder's file descriptor before each write.
 cat >"$tmp/private-writer" <<'PRIVATE_WRITER'
 source "$1/lmline/init.$2"
 if [[ $2 == bash ]]; then
@@ -483,19 +369,11 @@ else
 fi
 ORIGINAL_WRITER
 
-private_mode() {
-  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
-}
-
-private_inode() {
-  stat -c %i "$1" 2>/dev/null || stat -f %i "$1" 2>/dev/null
-}
-
 private_record() {
   local shell=$1 history_dir=$2 record_suggestions=${3-1} expected_status=${4:-0} status=0
   local flags=(-f -e -i)
   [[ $shell != bash ]] || flags=(--norc -e -i)
-  LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/private-bin:$PATH" \
+  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_PRIVATE=1 \
     LMLINE_CONFIG_DIR="$tmp/config-private-$shell" LMLINE_HISTORY_DIR="$history_dir" LMLINE_BIND_KEYS=0 \
     LMLINE_RECORD_SUGGESTIONS="$record_suggestions" \
     "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/private-writer" "$repo_dir" "$shell" \
@@ -508,7 +386,7 @@ original_apply_record() {
   local shell=$1 history_dir=$2
   local flags=(-f -e -i)
   [[ $shell != bash ]] || flags=(--norc -e -i)
-  LMLINE_TEST_DD=$(type -P dd) PATH="$tmp/private-bin:$PATH" \
+  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_PRIVATE=1 \
     LMLINE_CONFIG_DIR="$tmp/config-original-$shell" LMLINE_HISTORY_DIR="$history_dir" LMLINE_BIND_KEYS=0 \
     "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/original-writer" "$repo_dir" "$shell" \
     >"$tmp/original-$shell.out" 2>&1 || fail "$shell kept-original rewrite writer failed"
@@ -525,7 +403,7 @@ for shell in bash zsh; do
   : >"$history_dir/suggestions.log"
   chmod 666 "$history_dir/suggestions.log"
   private_record "$shell" "$history_dir"
-  grep -q '^candidate=candidate-private$' "$history_dir/suggestions.log" ||
+  grep -q '^candidate=candidate-private$' <(committed_history "$history_dir") ||
     fail "$shell did not record after tightening a loose log"
   [[ $(private_mode "$history_dir/suggestions.log") == 600 ]] ||
     fail "$shell left the suggestion log world-writable"
@@ -536,7 +414,8 @@ for shell in bash zsh; do
   original_dir="$tmp/original-log-$shell"
   mkdir -m 700 "$original_dir"
   original_apply_record "$shell" "$original_dir"
-  original_log="$original_dir/suggestions.log"
+  original_log="$tmp/original-committed-$shell"
+  committed_history "$original_dir" >"$original_log" || fail "$shell did not commit kept-original rewrite"
   grep -q '^candidate=candidate-original$' "$original_log" ||
     fail "$shell did not record a kept-original rewrite"
   grep -q '^mode=rewrite$' "$original_log" ||
@@ -550,7 +429,7 @@ for shell in bash zsh; do
   dash_dir="-history-$shell"
   (cd "$tmp" && private_record "$shell" "$dash_dir") ||
     fail "$shell private writer failed in dash-leading history directory"
-  grep -q '^candidate=candidate-private$' "$tmp/$dash_dir/suggestions.log" ||
+  grep -q '^candidate=candidate-private$' <(committed_history "$tmp/$dash_dir") ||
     fail "$shell did not record in a dash-leading history directory"
   [[ $(private_mode "$tmp/$dash_dir") == 700 ]] ||
     fail "$shell left a dash-leading history directory non-private"
@@ -583,7 +462,7 @@ for shell in bash zsh; do
   mkdir -m 700 "$ancestor_real"
   ln -s "$ancestor_real" "$ancestor_link"
   private_record "$shell" "$ancestor_link/history"
-  grep -q '^candidate=candidate-private$' "$ancestor_real/history/suggestions.log" ||
+  grep -q '^candidate=candidate-private$' <(committed_history "$ancestor_real/history") ||
     fail "$shell did not record through a linked ancestor"
   [[ $(private_mode "$ancestor_real/history") == 700 ]] ||
     fail "$shell left a directory under a linked ancestor non-private"
@@ -737,7 +616,7 @@ for shell in bash zsh; do
     history_dir="$tmp/keep-recording-$shell-${value:-empty}"
     mkdir -m 700 "$history_dir"
     private_record "$shell" "$history_dir" "$value"
-    grep -q '^candidate=candidate-private$' "$history_dir/suggestions.log" ||
+    grep -q '^candidate=candidate-private$' <(committed_history "$history_dir") ||
       fail "$shell stopped recording for LMLINE_RECORD_SUGGESTIONS='$value'"
   done
   ok "$shell keeps recording unless the opt-out is exactly 0"
@@ -852,16 +731,12 @@ HISTORY_WRITER
 
 # Use in a subshell (or in the background) so its PID is the caller shell's PID.
 exec_history_writer() {
-  local shell=$1 dir=$2 branch=$3 marker=$4 output=$5 path_prefix=${6-}
-  local -a child_env=(env)
+  local shell=$1 dir=$2 branch=$3 marker=$4 output=$5
   local flags=(-f -e -i)
-  if [[ -n $path_prefix ]]; then
-    child_env+=("PATH=$path_prefix:$PATH")
-  fi
   [[ $shell != bash ]] || flags=(--norc -e -i)
   export LMLINE_CONFIG_DIR="$dir-config" LMLINE_HISTORY_DIR="$dir" LMLINE_BIND_KEYS=0
   export LMLINE_RECORD_SUGGESTIONS=1 LMLINE_SPINNER=0 LMLINE_STATUS_MODE=inline
-  exec "${child_env[@]}" "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/history-writer" "$repo_dir" \
+  exec "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/history-writer" "$repo_dir" \
     "$shell" "$branch" "$marker" >"$output" 2>&1
 }
 
@@ -914,71 +789,39 @@ for shell in bash zsh; do
   ok "$shell refuses unterminated-tail append and preserves candidate insertion"
 done
 
-await_file() {
-  local file=$1 attempt
-  # File-backed fixture startup can be slow on shared CI runners.
-  for ((attempt=0; attempt<1200; ++attempt)); do
-    [[ ! -e $file ]] || return 0
-    sleep 0.025
-  done
-  return 1
-}
 
-mkdir "$tmp/paused-bin" "$tmp/append-fail-bin" "$tmp/no-fcntl"
-cat >"$tmp/paused-bin/dd" <<'PAUSED_DD'
-#!/usr/bin/env perl
-alarm 30;
-my $dir = $ENV{LMLINE_HISTORY_DIR};
-my $locker = getppid();
-open(my $pid, ">", "$dir/locker-pid") or exit 1;
-print {$pid} "$locker\n" or exit 1;
-close($pid) or exit 1;
-open(my $ready, ">", "$dir/ready") or exit 1;
-close($ready) or exit 1;
-select undef, undef, undef, 0.025 while getppid() == $locker;
-open(my $orphaned, ">", "$dir/orphaned") or exit 1;
-close($orphaned) or exit 1;
-select undef, undef, undef, 0.025 until -e "$dir/release";
-exec { $ENV{LMLINE_TEST_DD} } $ENV{LMLINE_TEST_DD}, @ARGV;
-PAUSED_DD
-cat >"$tmp/append-fail-bin/dd" <<'FAIL_DD'
-#!/bin/sh
-cat >/dev/null
-exit 75
-FAIL_DD
-chmod +x "$tmp/paused-bin/dd" "$tmp/append-fail-bin/dd"
+mkdir "$tmp/no-fcntl"
 printf '%s\n' 'die "Fcntl unavailable in fixture";' >"$tmp/no-fcntl/Fcntl.pm"
 
 check_orphaned_append() (
-  local shell=$1 dir=$tmp/orphaned-$1 caller='' locker='' real_dd
-  trap 'if [[ -n $caller ]]; then kill -KILL "$caller" 2>/dev/null || true; wait "$caller" 2>/dev/null || true; fi' EXIT
+  local shell=$1 dir=$tmp/orphaned-$1 caller='' locker=''
+  trap 'for pid in "$caller" "$locker"; do
+          [[ -z $pid ]] || { kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+        done' EXIT
   mkdir -m 700 "$dir"
-  real_dd=$(type -P dd)
-  PATH="$tmp/paused-bin:$PATH" LMLINE_TEST_DD="$real_dd" \
-    exec_history_writer "$shell" "$dir" record orphan "$dir/orphan.out" &
+  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_READY="$dir/ready"
+   export HISTORY_FAULT=rename HISTORY_CALLER=$BASHPID
+   exec_history_writer "$shell" "$dir" record orphan "$dir/orphan.out") &
   caller=$!
-  await_file "$dir/ready" || fail "$shell append child never reached the lock barrier"
-  read -r locker <"$dir/locker-pid"
-  [[ $locker =~ ^[1-9][0-9]*$ && $locker != "$caller" ]] || fail "$shell append child has no separate locker"
-  kill -KILL "$caller" || fail "$shell recorder caller did not survive to the barrier"
+  await_file "$dir/ready" || fail "$shell append did not reach the commit barrier"
+  locker=$(<"$dir/ready")
+  [[ $locker =~ ^[1-9][0-9]*$ && $locker != "$caller" ]] || fail "$shell has no separate history helper"
+  kill -KILL "$caller"
   wait "$caller" 2>/dev/null || true
-  caller=
-  # Kill the Perl waiter too: the lock must belong to the append child, not
-  # merely to a helper that survived the caller. Wait for actual reparenting.
-  kill -KILL "$locker" || fail "$shell history locker did not survive its caller"
-  await_file "$dir/orphaned" || fail "$shell append child did not survive its locker"
+  caller=''
+  await_file "$dir/ready.orphaned" || fail "$shell history helper did not survive its caller"
   for file in suggestions.log .suggestions.log.lock; do
     perl "$tmp/lock-contended" "$dir/$file" || fail "$shell orphaned append lost the $file lock"
   done
-  [[ ! -s $dir/suggestions.log ]] || fail "$shell orphaned append wrote before release"
-  : >"$dir/release"
+  [[ ! -e $dir/.suggestions.log.index ]] || fail "orphaned append became visible before commit"
+  kill -KILL "$locker"
+  locker=''
   (exec_history_writer "$shell" "$dir" record successor "$dir/successor.out") ||
-    fail "$shell could not append after the orphaned child finished"
-  local log=$dir/suggestions.log
-  [[ $(wc -l <"$log") -eq 12 && $(sed -n '6p' "$log") == candidate=orphan-candidate &&
-     $(sed -n '12p' "$log") == candidate=successor-candidate ]] ||
-    fail "$shell did not preserve both records in lock order"
-  ok "$shell append child keeps the kernel lock after caller and locker death"
+    fail "$shell could not append after the orphaned helper was killed"
+  [[ $(history_perl tendencies "$dir") == $'total=1\ngenerate=1' ]] &&
+    grep -Fxq candidate=successor-candidate <(history_perl show "$dir") ||
+    fail "$shell exposed the orphaned uncommitted append"
+  ok "$shell history helper retains both locks after its caller dies"
 )
 
 check_timeout_and_holder_death() (
@@ -1002,7 +845,7 @@ check_timeout_and_holder_death() (
   holder=
   (exec_history_writer "$shell" "$dir" record recovered "$dir/recovered.out") ||
     fail "$shell could not append after the kernel lock holder died"
-  grep -Fxq 'candidate=recovered-candidate' "$dir/suggestions.log" ||
+  grep -Fxq 'candidate=recovered-candidate' <(committed_history "$dir") ||
     fail "$shell lost the record after the kernel lock holder died"
   ok "$shell can append after the kernel lock holder dies"
 )
@@ -1064,17 +907,19 @@ for shell in bash zsh; do
     fail "$shell wrote a record after history log setup failed"
   ok "$shell widgets report history setup failures without exposing text"
 
-  # A dd exit status equal to the Perl timeout sentinel is still failure 2.
+  # A segment write failure is not a lock timeout.
   status=0
-  (exec_history_writer "$shell" "$dir" record APPENDSECRET "$dir/direct.out" "$tmp/append-fail-bin") || status=$?
+  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FAULT=write
+   exec_history_writer "$shell" "$dir" record APPENDSECRET "$dir/direct.out") || status=$?
   [[ $status == 2 ]] || fail "$shell failed append returned $status; expected 2"
   ! grep -Fq APPENDSECRET "$dir/direct.out" || fail "$shell leaked failed append data"
   for branch in rewrite normal; do
-    (exec_history_writer "$shell" "$dir" "$branch" APPENDSECRET "$dir/widget.out" "$tmp/append-fail-bin") ||
+    (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FAULT=write
+     exec_history_writer "$shell" "$dir" "$branch" APPENDSECRET "$dir/widget.out") ||
       fail "$shell $branch widget did not keep the inserted line after an append failure"
     check_history_notice "$dir/widget.out" 'history recording failed' APPENDSECRET "$shell $branch widget"
   done
-  [[ ! -s $dir/suggestions.log ]] || fail "$shell left a record after a failed append"
+  [[ ! -s $dir/suggestions.log && ! -e $dir/.suggestions.log.index ]] || fail "$shell committed a failed append"
   ok "$shell widgets report append failures without exposing text"
 
   status=0
@@ -1114,241 +959,279 @@ for pair in ':4194304' '000:4194304' '-3:4194304' '2.5:4194304' 'invalid:4194304
 done
 ok "the history limit accepts positive decimal bytes and defaults on invalid values"
 
-# Interrupt the real compactor with one complete and one partial record in the
-# stage. Intercept syswrite and flock only in the test processes.
-mkdir "$tmp/history-fault"
-cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
-use Errno qw(ENOSPC);
-
-sub signal_fixture {
-  my ($path, $value) = @_;
-  open(my $file, '>', "$path.tmp") or die 'fixture ready file';
-  print {$file} ($value // $$), "\n" or die 'fixture ready write';
-  close($file) or die 'fixture ready close';
-  rename("$path.tmp", $path) or die 'fixture ready rename';
+# Create an exact-size record without a trailing extra newline.
+sized_record() {
+  local id=$1 size=$2 prefix padding
+  printf -v prefix 'id=%s\ntimestamp=test-time\ncwd=/work\nmode=generate\noriginal=original-%s\ncandidate=' "$id" "$id"
+  ((size > ${#prefix})) || fail 'fixture record size is too small'
+  printf -v padding '%*s' "$((size - ${#prefix} - 1))" ''
+  printf '%s%s\n' "$prefix" "${padding// /x}"
 }
 
-my ($writes, $waiting);
-*CORE::GLOBAL::syswrite = sub {
-  if ($0 =~ m{/history\.pl\z} && $ENV{HISTORY_FIXTURE_FAULT}) {
-    if (++$writes == 1) {
-      my $candidate = index($_[1], "candidate=");
-      my $end = $candidate < 0 ? -1 : index($_[1], "\n", $candidate);
-      my $length = $end < 0 ? $_[2] : $end + 1 - ($_[3] || 0);
-      return CORE::syswrite($_[0], $_[1], $length, $_[3]);
-    }
-    if ($writes == 2) {
-      if ($ENV{HISTORY_FIXTURE_FAULT} eq 'pause') {
-        signal_fixture("$ENV{LMLINE_HISTORY_DIR}/compaction-ready");
-        select undef, undef, undef, 20;
-      }
-      $! = ENOSPC;
-      return undef;
-    }
-  }
-  return CORE::syswrite($_[0], $_[1], $_[2], $_[3]);
-};
-
-*CORE::GLOBAL::flock = sub {
-  my $locked = CORE::flock($_[0], $_[1]);
-  if (!$locked && $ENV{HISTORY_FIXTURE_WAIT} && !$waiting++) {
-    local $!;
-    signal_fixture($ENV{HISTORY_FIXTURE_WAIT}, (stat($_[0]))[1]);
-  }
-  return $locked;
-};
-1;
-PERL
-
-# The compaction fault modules and mode limit belong only to this fixture subshell.
-# shellcheck disable=SC2030,SC2031
-check_compaction() (
-  local shell=$1 dir="$tmp/compact-$1" caller='' compactor='' reader_show='' reader_tendencies=''
-  local log=$dir/suggestions.log backup=$dir/.suggestions.log.backup
-  local owner=$backup.owner stage=$dir/.suggestions.log.stage lock=$dir/.suggestions.log.lock
-  local inode lock_inode
-  trap 'for pid in "$compactor" "$caller" "$reader_show" "$reader_tendencies"; do
-          [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+check_segment_transaction() (
+  local dir=$tmp/segment-transaction writer='' reader_show='' reader_tendencies='' size i old_head
+  trap 'for pid in "$writer" "$reader_show" "$reader_tendencies"; do
+          [[ -z $pid ]] || { kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
         done' EXIT
   mkdir -m 700 "$dir"
-  cd /
-  append_history_record retain-02 fix >"$dir/retain"
-  append_history_record retain-03 rewrite >>"$dir/retain"
-  { append_history_record retire-01 generate; cat "$dir/retain"; } >"$dir/before"
-  cp "$dir/before" "$log"
-  inode=$(private_inode "$log")
-  export LMLINE_HISTORY_MAX_BYTES=410
-
-  start_compactor() {
-    rm -f "$dir/compaction-ready"
-    (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=pause
-     exec_history_writer "$shell" "$dir" record PRIVATEINTERRUPTED "$dir/interrupt.out") &
-    caller=$!
-    await_file "$dir/compaction-ready" || fail "$shell did not reach the compaction barrier"
-    read -r compactor <"$dir/compaction-ready"
-    [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
-    [[ $(private_mode "$stage") == 600 && $(private_mode "$lock") == 600 ]] ||
-      fail "$shell stage or stable lock was not private"
-    [[ $(grep -c '^id=' "$stage") == 1 ]] || fail "$shell did not pause mid-stage"
-    [[ ! -e $backup && ! -e $owner ]] || fail "$shell wrote a legacy backup during compaction"
-  }
-
-  stop_compactor() {
-    kill -KILL "$compactor"
-    compactor=''
-    if wait "$caller"; then fail "$shell reported saving after compactor death"; fi
-    caller=''
-  }
-
-  # A failed stage write must leave the original alone.
-  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=fail
-   exec_history_writer "$shell" "$dir" generate PRIVATEFAULT "$dir/fail.out") ||
-    fail "$shell did not insert the candidate after failed compaction"
-  check_history_notice "$dir/fail.out" 'history recording failed' PRIVATEFAULT "$shell failed compaction"
-  cmp -s "$log" "$dir/before" && [[ $(private_inode "$log") == "$inode" && ! -e $stage ]] ||
-    fail "$shell changed the log or left a stage after a failed compaction"
-
-  start_compactor
-  cmp -s "$log" "$dir/before" && [[ $(private_inode "$log") == "$inode" ]] ||
-    fail "$shell modified the original log while staging"
-  lock_inode=$(private_inode "$lock")
-  for file in "$log" "$lock"; do
-    perl "$tmp/lock-contended" "$file" || fail "$shell compaction did not hold the $file lock"
+  local stem=$dir/.suggestions.log index=$dir/.suggestions.log.index
+  for i in {1..5}; do
+    sized_record "$i" 4000 >"$dir/input"
+    save_fixture "$dir" "$dir/input" 20000 || fail 'could not fill the segmented store'
   done
+  cp "$index" "$dir/old-index"
+  read -r i size < <(sed -n '2p' "$index")
+  old_head=$stem.seg.$i
+  [[ $size == 16000 ]] || fail 'expected one full head and a shorter tail'
+  cp "$old_head" "$dir/old-head"
+  history_cli "$dir" history show >"$dir/before" || fail 'could not read seeded segments'
+  sized_record new 500 >"$dir/input"
+  size=$(wc -c <"$dir/input")
+  export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault
+  if HISTORY_FAULT=partial save_fixture "$dir" "$dir/input" 20000; then
+    fail 'partial head staging reported a successful save'
+  fi
+  cmp "$index" "$dir/old-index" && cmp "$old_head" "$dir/old-head" &&
+    cmp "$dir/before" <(history_perl show "$dir") || fail 'failed staging changed committed history'
 
-  for mode in show tendencies; do
-    PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_WAIT="$dir/$mode.wait" \
-      history_cli "$dir" history "$mode" >"$dir/$mode.out" 2>"$dir/$mode.err" &
-    if [[ $mode == show ]]; then reader_show=$!; else reader_tendencies=$!; fi
+  # The input gate must refuse even a record with all fields but no final LF.
+  head -c "$((size - 1))" "$dir/input" >"$dir/no-lf"
+  if save_fixture "$dir" "$dir/no-lf" 20000; then fail 'writer accepted an unterminated record'; fi
+  cmp "$dir/before" <(history_perl show "$dir") || fail 'unterminated input changed history'
+
+  # A failure at rename has staged a trimmed head and appended a whole
+  # uncommitted record to the old tail. Hold both readers at the stable lock.
+  HISTORY_FAULT=rename HISTORY_READY="$dir/pause" perl "$repo_dir/lmline/history.pl" \
+    write "$dir" "$size" 20000 <"$dir/input" &
+  writer=$!
+  await_file "$dir/pause" || fail 'could not pause before index publication'
+  [[ $(private_mode "$index.stage") == 600 && $(private_mode "$stem.lock") == 600 ]] ||
+    fail 'staged index or stable lock is not private'
+  read -r i size < <(sed -n '2p' "$index.stage")
+  [[ $size == 12000 && $stem.seg.$i != "$old_head" && $(private_mode "$stem.seg.$i") == 600 ]] ||
+    fail 'head trimming did not create a new private segment'
+  local staged_head=$stem.seg.$i
+  cmp "$index" "$dir/old-index" || fail 'staging changed the committed index'
+  cmp "$old_head" "$dir/old-head" || fail 'staging changed the original head segment'
+  read -r i size < <(tail -n 1 "$index")
+  local tail_file=$stem.seg.$i lock_inode
+  [[ $(wc -c <"$tail_file") -eq $((size + 500)) ]] || fail 'expected a complete uncommitted append'
+  lock_inode=$(private_inode "$stem.lock")
+  HISTORY_WAIT="$dir/show.wait" history_cli "$dir" history show >"$dir/show" 2>"$dir/show.err" &
+  reader_show=$!
+  HISTORY_WAIT="$dir/tendencies.wait" history_cli "$dir" history tendencies >"$dir/tendencies" 2>"$dir/tendencies.err" &
+  reader_tendencies=$!
+  for i in show tendencies; do
+    await_file "$dir/$i.wait" && [[ $(<"$dir/$i.wait") == "$lock_inode" && ! -s $dir/$i ]] ||
+      fail "history $i did not wait on the stable lock first"
   done
-  if ! await_file "$dir/show.wait" || ! await_file "$dir/tendencies.wait"; then
-    fail "$shell history readers did not wait for the compactor's lock"
-  fi
-  [[ $(<"$dir/show.wait") == "$lock_inode" && $(<"$dir/tendencies.wait") == "$lock_inode" ]] ||
-    fail "$shell history readers did not acquire the stable lock first"
-  [[ ! -s $dir/show.out && ! -s $dir/tendencies.out ]] || fail "a reader exposed in-progress history"
-  stop_compactor
-  if ! wait "$reader_show" || ! wait "$reader_tendencies"; then
-    fail "history readers failed after compactor death"
-  fi
+  kill -KILL "$writer"
+  wait "$writer" 2>/dev/null && fail 'killed writer reported success'
+  writer=''
+  wait "$reader_show" && wait "$reader_tendencies" || fail 'readers failed after writer death'
   reader_show='' reader_tendencies=''
-  [[ -s $stage ]] || fail "$shell did not leave a stage to test reader isolation"
-  cmp -s "$dir/show.out" "$dir/before" || fail "history show did not use the original complete log"
-  [[ $(<"$dir/tendencies.out") == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
-    fail "history tendencies counted in-progress records"
-  [[ ! -s $dir/show.err && ! -s $dir/tendencies.err ]] || fail "history readers emitted recovery diagnostics"
-  ! grep -Fq PRIVATEINTERRUPTED "$dir/interrupt.out" || fail "$shell exposed interrupted record text"
+  [[ -s $index.stage && -s $staged_head && ! -s $dir/show.err && ! -s $dir/tendencies.err ]] ||
+    fail 'expected an ignored staged index and segment, with silent readers'
+  cmp "$dir/show" "$dir/before" && [[ $(<"$dir/tendencies") == $'total=5\ngenerate=5' ]] ||
+    fail 'history readers exposed part of an uncommitted write'
 
-  (exec_history_writer "$shell" "$dir" record saved-004 "$dir/save.out") ||
-    fail "$shell did not compact on the next save"
-  [[ $(private_inode "$log") != "$inode" && $(private_inode "$lock") == "$lock_inode" ]] ||
-    fail "$shell did not replace only the log inode"
-  [[ $(private_mode "$log") == 600 && ! -e $stage && ! -e $backup && ! -e $owner &&
-     $(wc -c <"$log") -le 410 ]] || fail "$shell failed mode check, cleanup or byte cap"
-  [[ $(head -n 12 "$log") == "$(<"$dir/retain")" ]] || fail "$shell did not retain the newest old records"
-  [[ $(grep -c '^id=' "$log") == 3 ]] || fail "$shell retained the wrong number of records"
-  grep -Fxq 'candidate=saved-004-candidate' "$log" ||
-    fail "$shell did not save the new candidate"
-
-  # A complete log wins over even a matching backup, and an oversized record
-  # must not evict anything.
-  cp "$dir/before" "$backup"
-  ln "$log" "$owner"
-  [[ $(history_cli "$dir" history show) == "$(<"$log")" ]] || fail "history show did not prefer the complete log"
-  [[ $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
-    fail "history tendencies omitted a retained record"
-  cp "$log" "$dir/committed"
-  (export LMLINE_HISTORY_MAX_BYTES=1
-   exec_history_writer "$shell" "$dir" generate PRIVATEOVERSIZE "$dir/oversize.out") ||
-    fail "$shell did not insert the oversized candidate"
-  check_history_notice "$dir/oversize.out" 'history recording failed' PRIVATEOVERSIZE "$shell oversized record"
-  cmp -s "$log" "$dir/committed" && [[ ! -e $backup && ! -e $owner ]] ||
-    fail "$shell changed committed history on an oversized save"
-
-  # Synthesize the old format: a torn log with a complete backup and a hard
-  # link to the original inode. Readers use the backup, and a writer repairs it.
-  cp "$dir/before" "$backup"
-  ln "$log" "$owner"
-  printf 'torn' >"$log"
-  inode=$(private_inode "$log")
-  [[ $(history_cli "$dir" history show) == "$(<"$dir/before")" &&
-     $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
-    fail "$shell readers did not recover the owned legacy backup"
-  (export LMLINE_HISTORY_MAX_BYTES=1024
-   exec_history_writer "$shell" "$dir" record legacy-004 "$dir/legacy.out") ||
-    fail "$shell writer did not recover the owned legacy backup"
-  [[ $(private_inode "$log") == "$inode" && ! -e $backup && ! -e $owner &&
-     $(head -n 18 "$log") == "$(<"$dir/before")" && $(grep -c '^id=' "$log") == 4 ]] &&
-    grep -Fxq 'candidate=legacy-004-candidate' "$log" || fail "$shell did not restore and append"
-
-  # Detach the owner link by replacing the log. Test the detached, unmarked,
-  # and unsafe owned backup cases independently.
-  cp "$dir/before" "$backup"
-  ln "$log" "$owner"
-  rm "$log"
-  : >"$log"
-  [[ -f $owner && ! $owner -ef $log ]] || fail "$shell did not replace the log inode"
-  for kind in replaced legacy unsafe; do
-    [[ $kind == replaced ]] || cp "$dir/before" "$backup"
-    append_history_record "replacement-$kind" generate >"$dir/current-record"
-    cat "$dir/current-record" >"$log"
-    printf 'incomplete' >>"$log"
-    if [[ $kind == unsafe ]]; then
-      ln "$log" "$owner"
-      chmod 644 "$backup"
-    fi
-    if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
-      fail "$shell recovered a torn log from a $kind backup"
-    fi
-    cat "$dir/current-record" >"$dir/expected-torn"
-    printf 'incomplete' >>"$dir/expected-torn"
-    cmp -s "$log" "$dir/expected-torn" ||
-      fail "$shell changed the torn replacement log with a $kind backup"
-    for mode in show tendencies; do
-      if [[ $kind == unsafe ]]; then
-        if history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1; then
-          fail "history $mode accepted an unreadable owned backup"
-        fi
-        [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported an unsafe backup"
-      elif [[ $mode == show ]]; then
-        history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" ||
-          fail "history show failed on a replacement log with a detached backup"
-        [[ $(<"$dir/unsafe-reader.out") == "$(<"$dir/current-record")" ]] ||
-          fail "history show did not report only the replacement record"
-      else
-        history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" ||
-          fail "history tendencies failed on a replacement log with a detached backup"
-        [[ $(<"$dir/unsafe-reader.out") == $'total=1\ngenerate=1' ]] ||
-          fail "history tendencies counted a detached backup"
-      fi
-    done
-
-    if [[ $kind == unsafe ]]; then
-      # No writer is running. Remove the whole configured directory, including
-      # the hidden recovery copy and its owner link, before the next writer.
-      chmod 600 "$backup"
-      rm -rf -- "$dir"
-    else
-      : >"$log"
-      [[ -f $backup && -z $(history_cli "$dir" history show) &&
-         $(history_cli "$dir" history tendencies) == total=0 ]] ||
-        fail "$shell exposed a $kind backup for an empty log"
-    fi
-    (exec_history_writer "$shell" "$dir" record "fresh-$kind" "$tmp/fresh-$shell.out") ||
-      fail "$shell did not save fresh history after $kind backup"
-    [[ ! -e $backup && ! -e $owner && $(grep -c '^id=' "$log") == 1 ]] &&
-      grep -Fxq "candidate=fresh-$kind-candidate" "$log" &&
-      [[ $(history_cli "$dir" history show) == "$(<"$log")" &&
-         $(history_cli "$dir" history tendencies) == $'total=1\ngenerate=1' ]] ||
-      fail "$shell did not keep only fresh history after $kind backup"
-  done
-  ok "$shell publishes atomic compactions, recovers owned legacy backups, and starts fresh after deletion"
-)
-
-for shell in bash zsh; do
-  if command -v "$shell" >/dev/null; then
-    check_compaction "$shell"
+  # The next writer must discard a short/torn append, too. A failed index
+  # rename must return failure with the same committed bytes as before.
+  if HISTORY_FAULT=partial save_fixture "$dir" "$dir/input" 24000; then
+    fail 'partial tail append reported success'
   fi
+  [[ $(wc -c <"$tail_file") -eq $((size + 17)) && ! -e $index.stage && ! -e $staged_head ]] ||
+    fail 'writer did not prune the staged data and replace the complete uncommitted tail'
+  cmp "$dir/before" <(history_perl show "$dir") || fail 'reader exposed a torn segment tail'
+  if HISTORY_FAULT=rename save_fixture "$dir" "$dir/input" 20000; then
+    fail 'failed index rename reported success'
+  fi
+  cmp "$dir/before" <(history_perl show "$dir") || fail 'failed index rename changed history'
+
+  size=$(wc -c <"$dir/input")
+  HISTORY_FAULT=committed HISTORY_READY="$dir/after" perl "$repo_dir/lmline/history.pl" \
+    write "$dir" "$size" 20000 <"$dir/input" &
+  writer=$!
+  await_file "$dir/after" || fail 'could not pause after index publication'
+  [[ -e $old_head && ! -e $index.stage && $(private_inode "$stem.lock") == "$lock_inode" ]] ||
+    fail 'retired segment did not survive until index commit or stable lock changed'
+  kill -KILL "$writer"
+  wait "$writer" 2>/dev/null && fail 'killed writer reported success'
+  writer=''
+  { tail -c +4001 "$dir/before"; cat "$dir/input"; } >"$dir/expected"
+  cmp "$dir/expected" <(history_perl show "$dir") || fail 'post-commit interruption changed retention'
+  # Also verify oversized saves do not evict data, but still finish cleanup.
+  if save_fixture "$dir" "$dir/input" 1; then fail 'saved an oversized record'; fi
+  [[ ! -e $old_head ]] || fail 'interrupted cleanup left the retired segment'
+  cmp "$dir/expected" <(committed_history "$dir") ||
+    fail 'oversized save evicted committed history'
+  ok 'segment staging and index commit isolate readers and recover torn tails and interrupted cleanup'
+)
+check_segment_transaction
+
+# Test every save against an independent suffix calculation, with exact fits,
+# changing caps, rollover, partial trimming, and records larger than a segment.
+check_exact_cap() (
+  local dir=$tmp/exact-cap i total cap size used j
+  local -a sizes=( 8200 7000 769 16384 100 20001 731 15980 302 9000 31001 512 260 4096 181 133 172 )
+  local -a caps=( 60000 60000 60000 60000 32353 36385 36385 37000 37000 40000 40000 35500 35500 35500 35500 35500 35500 )
+  mkdir -m 700 "$dir"
+  local first=0
+  for i in "${!sizes[@]}"; do
+    size=${sizes[i]} cap=${caps[i]}
+    sized_record "$i" "$size" >"$dir/record-$i"
+    save_fixture "$dir" "$dir/record-$i" "$cap" || fail 'mixed-size save failed'
+    used=0
+    for ((j=i; j>=first; --j)); do
+      total=$((used + sizes[j]))
+      ((total <= cap)) || break
+      used=$total
+    done
+    first=$((j + 1))
+    : >"$dir/expected"
+    for ((j=first; j<=i; ++j)); do cat "$dir/record-$j" >>"$dir/expected"; done
+    cmp "$dir/expected" <(committed_history "$dir") || fail 'did not keep the exact newest fitting suffix'
+    [[ $(history_perl tendencies "$dir") == "$(printf 'total=%d\ngenerate=%d' "$((i-first+1))" "$((i-first+1))")" ]] ||
+      fail 'mixed-size tendencies disagreed with retention'
+    tail -n 42 "$dir/expected" >"$dir/expected-show"
+    cmp "$dir/expected-show" <(history_perl show "$dir") || fail 'history show crossed a committed record boundary'
+  done
+  ok 'exact newest-complete-record byte retention across mixed sizes and segment boundaries'
+)
+check_exact_cap
+
+check_write_volume() (
+  local dir=$tmp/write-volume i index=$tmp/write-volume/.suggestions.log.index
+  mkdir -m 700 "$dir"
+  perl -e 'for (1..16384) {
+    my $record = "id=$_\ntimestamp=t\ncwd=/work\nmode=generate\noriginal=o\ncandidate=";
+    print $record, "x" x (255 - length($record)), "\n";
+  }' >"$dir/suggestions.log"
+  sized_record initial 256 >"$dir/input"
+  save_fixture "$dir" "$dir/input" || fail 'could not migrate a full 4 MiB fixture'
+  for i in {1..64}; do
+    sized_record "small-$i" 256 >"$dir/input"
+    PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_MEASURE="$dir/writes" \
+      save_fixture "$dir" "$dir/input" || fail 'small save at the history cap failed'
+  done
+  [[ $(wc -l <"$index") -le 258 && $(wc -c <"$index") -lt 4096 &&
+     $(awk 'NR>1 {sum+=$2} END {print sum}' "$index") == 4194304 ]] || fail 'unexpected index size, segment count or cap'
+  [[ $(history_perl tendencies "$dir") == $'total=16384\ngenerate=16384' ]] || fail 'incorrect capped history count'
+  awk '{total+=$1; if ($1>max) max=$1} END {
+    printf "# 64 capped saves: %d bytes written (largest write: %d bytes)\n", total, max
+    exit (!NR || total > 64*20000 || max > 16384)
+  }' "$dir/writes" || fail 'small saves rewrote too much history'
+  ok 'writes at the 4 MiB cap are limited to a segment, new record and compact index'
+)
+check_write_volume
+
+# An unsafe index or referenced segment must not silently fall back to old
+# history. Exercise no-follow, the private mode boundary and a short segment.
+check_unsafe_store() (
+  local dir=$tmp/unsafe-store file status
+  mkdir -m 700 "$dir"
+  sized_record private 4000 >"$dir/input"
+  save_fixture "$dir" "$dir/input" || fail 'could not seed privacy fixture'
+  append_history_record legacy generate >"$dir/suggestions.log"
+  local -a files=("$dir/.suggestions.log.index" "$dir"/.suggestions.log.seg.*)
+  refuse_store() {
+    status=0
+    history_cli "$dir" history show >"$dir/out" 2>"$dir/err" || status=$?
+    [[ $status == 2 && ! -s $dir/out && ! -s $dir/err ]] || fail 'unsafe store exposed history or fell back to legacy'
+    if save_fixture "$dir" "$dir/input"; then fail 'writer accepted unsafe committed state'; fi
+    cmp "$dir/legacy" "$dir/suggestions.log" || fail 'writer modified the legacy fallback on an unsafe store'
+  }
+  cp "$dir/suggestions.log" "$dir/legacy"
+  for file in "${files[@]}"; do
+    chmod 644 "$file"
+    refuse_store
+    chmod 600 "$file"
+    mv "$file" "$dir/canary"
+    cp "$dir/canary" "$dir/canary-before"
+    ln -s "$dir/canary" "$file"
+    refuse_store
+    cmp "$dir/canary" "$dir/canary-before" || fail 'writer modified a symlink target'
+    mv -f "$dir/canary" "$file"
+  done
+  : >"${files[1]}"
+  refuse_store
+  ok 'unsafe or truncated index targets fail closed without revealing legacy data'
+)
+check_unsafe_store
+
+# Test both real shell recorders migrating complete and owned-backup logs.
+# shellcheck disable=SC2030,SC2031
+check_migration() (
+  local shell=$1 base="$tmp/migrate-$1" dir log backup owner index stage inode kind mode
+  mkdir -m 700 "$base"
+  cd /
+  { append_history_record one generate; append_history_record two fix; } >"$base/before"
+  for kind in complete owned replaced legacy unsafe; do
+    dir=$base/$kind log=$base/$kind/suggestions.log
+    backup=$dir/.suggestions.log.backup owner=$dir/.suggestions.log.backup.owner
+    index=$dir/.suggestions.log.index stage=$dir/.suggestions.log.stage
+    mkdir -m 700 "$dir"
+    cp "$base/before" "$backup"
+    append_history_record replacement rewrite >"$dir/current"
+    cp "$dir/current" "$log"
+    case $kind in
+      complete|owned|unsafe) ln "$log" "$owner" ;;
+      replaced) ln "$log" "$owner"; rm "$log"; cp "$dir/current" "$log" ;;
+    esac
+    if [[ $kind != complete ]]; then printf torn >>"$log"; fi
+    if [[ $kind == unsafe ]]; then chmod 644 "$backup"; fi
+    printf stale >"$stage"
+    inode=$(private_inode "$log")
+    cp "$log" "$dir/original"
+    local want=$dir/current counts=$'total=1\nrewrite=1'
+    if [[ $kind == owned ]]; then want=$base/before counts=$'total=2\nfix=1\ngenerate=1'; fi
+    if [[ $kind == unsafe ]]; then
+      for mode in show tendencies; do
+        if history_cli "$dir" history "$mode" >"$dir/out" 2>&1; then fail 'accepted an unsafe owned backup'; fi
+        [[ ! -s $dir/out ]] || fail 'legacy reader exposed an unsafe backup'
+      done
+    else
+      [[ $(history_cli "$dir" history show) == "$(<"$want")" &&
+         $(history_cli "$dir" history tendencies) == "$counts" ]] || fail "incorrect legacy reader result ($kind)"
+    fi
+
+    if [[ $kind == complete || $kind == owned ]]; then
+      (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FAULT=rename
+       exec_history_writer "$shell" "$dir" normal MIGRATIONSECRET "$dir/fail.out") ||
+        fail "$shell did not insert the candidate after migration publication failed"
+      check_history_notice "$dir/fail.out" 'history recording failed' MIGRATIONSECRET "$shell failed migration"
+      [[ ! -e $index && -s $index.stage && -e $owner && ! -e $stage && $(private_inode "$log") == "$inode" ]] &&
+        cmp "$dir/original" "$log" && cmp "$base/before" "$backup" &&
+        cmp "$want" <(history_cli "$dir" history show) || fail 'failed migration changed legacy history'
+      (exec_history_writer "$shell" "$dir" record migrated "$dir/save.out") || fail "$shell migration retry failed"
+      [[ ! -s $log && $(private_inode "$log") == "$inode" && ! -e $backup && ! -e $owner && ! -e $index.stage ]] ||
+        fail 'migration did not discard obsolete data after committing'
+      local lines
+      lines=$(wc -l <"$want")
+      [[ $(committed_history "$dir" | head -n "$lines") == "$(<"$want")" &&
+         $(committed_history "$dir" | tail -n 1) == candidate=migrated-candidate &&
+         $(committed_history "$dir" | wc -l) -eq $((lines+6)) ]] || fail 'migration did not keep the validated source and new record'
+    else
+      if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
+        fail "$shell saved a torn legacy log with a $kind backup"
+      fi
+      [[ ! -e $index && -e $backup ]] && cmp "$dir/original" "$log" || fail 'rejected migration altered legacy data'
+      if [[ $kind == unsafe ]]; then
+        rm -rf -- "$dir"
+      else
+        : >"$log"
+        [[ -z $(history_cli "$dir" history show) && $(history_cli "$dir" history tendencies) == total=0 ]] ||
+          fail 'empty legacy log exposed a stale backup'
+      fi
+      (exec_history_writer "$shell" "$dir" record fresh "$base/fresh.out") || fail 'could not start fresh'
+      [[ ! -e $backup && ! -e $owner && $(history_cli "$dir" history tendencies) == $'total=1\ngenerate=1' ]] &&
+        grep -Fxq candidate=fresh-candidate <(history_cli "$dir" history show) || fail 'fresh history included stale records'
+    fi
+  done
+  ok "$shell migrates validated legacy history and rejects detached or unsafe recovery"
+)
+for shell in bash zsh; do
+  if command -v "$shell" >/dev/null; then check_migration "$shell"; fi
 done
 
 # A legacy client may hold only the log inode lock. Replace that path while
@@ -1368,7 +1251,7 @@ check_replaced_inode() (
   perl "$tmp/lock-holder.pl" "$log" "$dir/ready" "$dir/holder.pid" "$parent" &
   holder=$!
   await_file "$dir/ready" || fail "$mode path-replacement fixture could not hold the log lock"
-  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_WAIT="$dir/waiting" \
+  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_WAIT="$dir/waiting" \
     perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(wc -c <"$dir/input")" 4194304 \
     <"$dir/input" >"$dir/out" 2>"$dir/err" &
   waiter=$!

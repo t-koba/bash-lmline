@@ -1334,29 +1334,36 @@ and captured output from `Ctrl-x Ctrl-f`.
 The trace directory must belong to you and stay private: lmline creates it with
 mode `0700` and writes no traces if it cannot make an existing directory private.
 
-Accepted suggestions are recorded locally to
-`$LMLINE_HISTORY_DIR/suggestions.log` (by default
-`~/.config/lmline/history/suggestions.log`) with an id, a UTC timestamp, the
-working directory, the mode, and the original and candidate fields.
-`lmline history show` prints the seven most recent complete entries, and
-`lmline history tendencies` summarizes the modes of all complete records.
+Accepted suggestions are stored locally in `$LMLINE_HISTORY_DIR` (by default
+`~/.config/lmline/history/`) with an id, a UTC timestamp, the working directory,
+the mode, and the original and candidate fields. `lmline history show` prints
+the seven most recent complete entries. `lmline history tendencies` summarizes
+the modes of all complete records.
 
 `LMLINE_HISTORY_MAX_BYTES` defaults to 4 MiB (4,194,304 bytes). Set it to a
-positive decimal integer; empty, invalid or zero values use the default. A
-save appends when there is room. Otherwise lmline writes the new record and
-as many of the newest complete records as fit to a private file, then
-atomically replaces the log. If interrupted before replacement, the original
-log remains readable; readers ignore the stage and the next writer removes
-it. A new record larger than the limit is not saved and does not evict any
-history. A failed save does not stop insertion or expose suggestion text in
-the notice.
+positive decimal integer; empty, invalid or zero values use the default. The
+cap applies to committed record bytes, not storage metadata. Each save keeps
+exactly the newest consecutive complete records that fit, without dropping
+extra records for slack. A new record larger than the cap is not saved and
+never evicts history. A failed save does not stop insertion or expose
+suggestion text in the notice.
 
-Readers and writers lock `.suggestions.log.lock` before locking the log
-itself. Use updated shells together: old writers do not coordinate across
-log replacement. For old-format recovery only, an incomplete log can use a
-complete backup bound to that same file; an empty, complete or replaced log
-never uses a stale backup. Writers refuse to append to a torn log without a
-recoverable backup.
+Records are packed into segments of up to 16 KiB; a larger record that fits
+under the cap gets a segment of its own. Readers and writers take the stable
+`.suggestions.log.lock` first. A save appends to the last segment or starts a
+new one. If the oldest retained segment needs trimming, its retained records
+are written to a new segment instead of changing the original. The atomic
+replacement of the index commits the new segment list and byte lengths.
+Readers use only those lengths. The writer deletes retired segments after
+commit; the next writer removes leftover stages and segments and truncates
+uncommitted tail bytes after an interruption.
+
+The first successful save migrates complete records from a legacy
+`suggestions.log`. For a torn legacy log, recovery uses only a complete backup
+bound to the original log inode; without one the save is refused. An empty,
+complete or replaced legacy log never uses a stale backup. The legacy log is
+emptied and its backup removed only after the index commits. Do not mix old
+and updated history writers in the same directory.
 
 Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
 An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, stop all
@@ -1553,9 +1560,9 @@ single-setting help. Detailed tables are grouped below.
 | --- | --- | --- |
 | `LMLINE_CONFIG_DIR` | `~/.config/lmline` | config, installed support files, profiles, secrets, cache, traces |
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
-| `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | recorded suggestion log directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
+| `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | suggestion history directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
 | `LMLINE_HISTORY_MAX_BYTES` | `4194304` | maximum suggestion history bytes; only a positive decimal integer overrides the default. On save, retain the newest complete records that fit; skip a new record larger than this bound. |
-| `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in the suggestion history log; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
+| `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in local suggestion history; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
 | `LMLINE_DEFAULTS_DIR` | installed defaults | packaged data-file defaults |
 | `LMLINE_USER_RULES_DIR` | `$LMLINE_CONFIG_DIR` | user override directory for data files |
 

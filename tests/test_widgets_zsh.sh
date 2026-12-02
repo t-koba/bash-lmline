@@ -1912,7 +1912,7 @@ EOF
     if grep -q "3/3" "$zsh_tmp/rewrite.err"; then exit 1; fi
     lmline-zsh-prev-widget
     [[ "$BUFFER" == "echo zsh-two" ]]
-    test -s "$LMLINE_HISTORY_DIR/suggestions.log"
+    "$1/lmline/lmline" history show | grep -q "^candidate="
   ' _ "$repo_dir" || fail "zsh rewrite candidate cycling"
   # The suggestion log holds the user own command lines, so it stays user-only.
   LMLINE_CONFIG_DIR="$zsh_tmp/config" LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_HISTORY_DIR="$zsh_tmp/history-mode" zsh -efic '
@@ -1931,7 +1931,7 @@ EOF
     lmline-zsh-generate-widget >"$zsh_tmp/medium.out" 2>"$zsh_tmp/medium.err"
     [[ "$BUFFER" == "echo hi > out.txt" ]]
     grep -q "medium-risk; review before Enter" "$zsh_tmp/medium.err"
-    grep -q "candidate=" "$LMLINE_HISTORY_DIR/suggestions.log"
+    "$1/lmline/lmline" history show | grep -q "candidate="
   ' _ "$repo_dir" || fail "zsh medium risk and history"
   printf '#!/usr/bin/env bash\nprintf "lmline-candidate: high\\trecursive remove\\t-\\trm -rf /tmp/lmline-zsh-risk-test\\n"\n' >"$zsh_tmp/engine-high"
   chmod +x "$zsh_tmp/engine-high"

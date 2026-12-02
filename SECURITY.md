@@ -69,26 +69,33 @@ its lock file); use `LMLINE_CACHE_TTL=0` to prevent new cache access.
 
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 
-The local suggestion log records accepted command text, working directory, and
+Local suggestion history records accepted command text, working directory, and
 time. `lmline history show` and `lmline history tendencies` read it. Set
-`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; unset, empty,
-or any other value leaves recording enabled.
+`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this does not
+delete existing history.
 
 The history directory must be real, non-symlink, user-owned and mode `0700`.
-`suggestions.log` and `.suggestions.log.lock` must be user-owned, non-symlink
-regular files with mode `0600`; lmline skips recording at an unsafe
-destination. Compaction writes a `0600` stage file in the same directory,
-then atomically replaces the log. Only the next writer cleans up a stage
-left by interruption; readers never use it. A legacy recovery backup is
-used only for a torn log on the original inode, and lmline refuses recovery
-if that backup cannot be safely read.
+The stable `.suggestions.log.lock`, `.suggestions.log.index`, its staging file,
+and `.suggestions.log.seg.*` are user-owned, non-symlink regular files with
+mode `0600`. An unsafe index or referenced segment is not used, and lmline
+does not fall back to legacy data when the index is present. Readers ignore
+unreferenced files and bytes beyond committed segment lengths. The writer
+removes retired segments after the index rename; if interrupted, the next
+writer removes the leftovers and truncates uncommitted bytes. This is a
+process-interruption guarantee, not a power-loss guarantee.
+
+For migration, lmline also locks the legacy `suggestions.log` inode after the
+stable lock. It accepts a recovery backup only for a torn log when the owner
+link identifies that same inode and the backup is private and complete. After
+index publication, lmline empties the legacy log in place and removes the
+backup and its owner link. A later writer finishes this cleanup if interrupted.
 
 To clear history, first stop all shells and other processes using the
 history directory and wait for in-flight operations to finish. Then remove
 the **entire** directory: `~/.config/lmline/history/` by default, or the
-directory configured with `LMLINE_HISTORY_DIR`. Removing only the log can
-leave history in a hidden stage or legacy backup. Never remove or replace
-the log or its lock file while history is in use.
+directory configured with `LMLINE_HISTORY_DIR`. Removing only the legacy log
+or index leaves records in segments or recovery files. Never remove or replace
+history files or the lock while history is in use.
 
 For registered endpoints, store API keys with endpoint-scoped secrets:
 

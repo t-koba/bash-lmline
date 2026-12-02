@@ -260,7 +260,9 @@ for shell in bash zsh; do
     ! LC_ALL=C grep -q $'\342\200[\216-\217\252-\256]' "$tmp/$shell.out" "$tmp/$shell.err" || fail "$shell bidi display leak"
     ! LC_ALL=C grep -q $'\342\201[\246-\251]' "$tmp/$shell.out" "$tmp/$shell.err" || fail "$shell bidi display leak"
   done
-  [[ -s "$tmp/history-$shell/suggestions.log" ]] || fail "$shell missing suggestion log"
+  recorded=$(LMLINE_CONFIG_DIR="$tmp/config-$shell" LMLINE_HISTORY_DIR="$tmp/history-$shell" \
+    "$repo_dir/lmline/lmline" history show) || fail "$shell history reader failed"
+  [[ -n "$recorded" ]] || fail "$shell missing suggestion history"
   ! grep -RFq 'title' "$tmp/history-$shell" "$tmp/$shell.history" 2>/dev/null || fail "$shell history leak"
   ! grep -Fq 'title' "$tmp/$shell.out" "$tmp/$shell.err" || fail "$shell display leak"
 done

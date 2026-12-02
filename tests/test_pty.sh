@@ -408,6 +408,8 @@ set timeout 15
 lassign $argv root tmp
 source "$root/tests/pty-expect-helpers.exp"
 cd $tmp
+set ::history_root $root
+set ::history_config $tmp/config
 set env(TERM) xterm
 set env(LMLINE_TEST_ROOT) $root
 spawn zsh -f
@@ -437,12 +439,14 @@ proc state {map buffer {cursor end} {count {}}} {
   expect_required -exact "STATE $map $cursor \$'$buffer' zle-line-pre-redraw$suffix"
 }
 proc records {expected} {
-  set log config/history/suggestions.log
   set count 0
-  if {[file exists $log]} {
-    set f [open $log]
-    set count [regexp -all -line {^candidate=} [read $f]]
-    close $f
+  if {[catch {exec env LMLINE_CONFIG_DIR=$::history_config $::history_root/lmline/lmline history tendencies} out]} {
+    error "history tendencies failed: $out"
+  }
+  if {[regexp -line {^total=(\d+)} $out _ n]} {
+    set count $n
+  } elseif {[string trim $out] ne ""} {
+    error "unexpected history tendencies output: $out"
   }
   if {$count != $expected} {error "suggestion history: expected $expected records, found $count"}
 }
