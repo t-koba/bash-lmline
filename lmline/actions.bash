@@ -194,8 +194,8 @@ __lmline_clipboard_status() {
 }
 
 __lmline_clipboard_read() {
-  local wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line output failure
-  local -a fields args failures=()
+  local destination=$1 wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line failure
+  local -a fields failures=()
   if [[ "$wanted" == auto ]]; then
     file=$(__lmline_clipboard_provider_file) || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -203,17 +203,15 @@ __lmline_clipboard_read() {
       IFS=$'\t' read -r -a fields <<<"$line"
       ((${#fields[@]} >= 2)) || continue
       command -v "${fields[1]}" >/dev/null 2>&1 || continue
-      args=("${fields[@]:2}")
-      if output=$("${fields[1]}" "${args[@]}" 2>&1); then
+      if ("${fields[1]}" "${fields[@]:2}") >|"$destination" 2>/dev/null; then
         __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}
         __LMLINE_CLIPBOARD_COMMAND_USED=${fields[1]}
         if [[ "${LMLINE_DEBUG:-0}" == 1 ]]; then
           printf 'lmline: clipboard provider auto-selected: %s\n' "${fields[0]}" >&2
         fi
-        printf '%s' "$output"
         return 0
       fi
-      failures+=("${fields[0]}: ${output%%$'\n'*}")
+      failures+=("${fields[0]}")
     done <"$file"
     for failure in "${failures[@]}"; do
       printf 'lmline: clipboard provider failed: %s\n' "$failure" >&2
@@ -223,10 +221,12 @@ __lmline_clipboard_read() {
   fi
   line=$(__lmline_clipboard_provider_line) || return 1
   IFS=$'\t' read -r -a fields <<<"$line"
+  if ! ("${fields[1]}" "${fields[@]:2}") >|"$destination" 2>/dev/null; then
+    printf 'lmline: clipboard provider failed: %s\n' "${fields[0]}" >&2
+    return 1
+  fi
   __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}
   __LMLINE_CLIPBOARD_COMMAND_USED=${fields[1]}
-  args=("${fields[@]:2}")
-  "${fields[1]}" "${args[@]}"
 }
 
 # Generate the realm shield nonce in the calling shell: RANDOM repeats in
@@ -3508,11 +3508,21 @@ __lmline_print_clip() {
   local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_status
   __lmline_next_realm_shield_prefix
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
-  __lmline_clipboard_read >"$tmp/clipboard" || {
+  __lmline_clipboard_read "$tmp/clipboard" || {
     rm -rf "$tmp"
     return 1
   }
-  clipboard=$(cat "$tmp/clipboard")
+  # Bash command substitution discards NULs. Validate the raw bytes first.
+  if ! (set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | cmp -s "$tmp/clipboard" -) 2>/dev/null; then
+    rm -rf "$tmp"
+    printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
+    return 1
+  fi
+  clipboard=$(cat "$tmp/clipboard" 2>/dev/null) || {
+    rm -rf "$tmp"
+    printf '%scould not read clipboard capture\n' "$prefix" >&2
+    return 1
+  }
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
   [[ -n "$clipboard" ]] || {
     rm -rf "$tmp"

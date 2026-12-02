@@ -3264,6 +3264,52 @@ done
 
 clip_provider_out=$(LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_ENGINE="$clip_test_dir/engine" "$repo_dir/lmline/lmline" clip --provider fake "原因は？")
 grep -q 'clipboard provider=fake' <<<"$clip_provider_out" || fail "clip one-shot provider"
+
+# A NUL must be rejected before Bash can discard it from auto-selected output.
+cat >"$clip_test_dir/bin/nul-provider" <<'EOF'
+#!/usr/bin/env bash
+printf 'SYNTHCLIPBEFORE\000SYNTHCLIPAFTER\n'
+EOF
+cat >"$clip_test_dir/bin/failing-provider" <<'EOF'
+#!/usr/bin/env bash
+printf 'SYNTHCLIPFAILEDOUT\000\n'
+printf 'SYNTHCLIPFAILEDERR\n' >&2
+exit 23
+EOF
+cat >"$clip_test_dir/engine-ingest" <<'EOF'
+#!/usr/bin/env bash
+: >"${LMLINE_TEST_ENGINE_CALLED:?}"
+EOF
+chmod +x "$clip_test_dir/bin/"{nul,failing}-provider "$clip_test_dir/engine-ingest"
+printf 'nul\t%s\n' "$clip_test_dir/bin/nul-provider" >"$clip_test_dir/nul-providers.tsv"
+printf 'failing\t%s\n' "$clip_test_dir/bin/failing-provider" >"$clip_test_dir/failing-providers.tsv"
+mkdir "$clip_test_dir/ingest-tmp"
+
+expect_clip_ingest_failure() {
+  local fixture=$1 selection=$2 status=0
+  TMPDIR="$clip_test_dir/ingest-tmp" LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_PS0='[lm] ' \
+    LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/$fixture-providers.tsv" \
+    LMLINE_ENGINE="$clip_test_dir/engine-ingest" LMLINE_TEST_ENGINE_CALLED="$clip_test_dir/ingest-engine-called" \
+    "$repo_dir/lmline/lmline" clip --provider "$selection" analyze \
+    >"$clip_test_dir/ingest-out" 2>"$clip_test_dir/ingest-err" || status=$?
+  [[ ! -e $clip_test_dir/ingest-engine-called ]] || fail "engine invoked for $fixture clipboard ($selection)"
+  (( status == 1 )) || fail "clip did not refuse $fixture clipboard ($selection)"
+  # Compare bytes silently, including raw NULs, against only safe diagnostics.
+  [[ ! -s $clip_test_dir/ingest-out ]] || fail "$fixture clipboard emitted stdout ($selection)"
+  cmp -s "$clip_test_dir/ingest-err" - || fail "$fixture clipboard emitted unexpected diagnostics ($selection)"
+  if compgen -G "$clip_test_dir/ingest-tmp/lmline-clip.*" >/dev/null; then
+    fail "$fixture clipboard left a capture directory ($selection)"
+  fi
+}
+expect_clip_ingest_failure nul auto <<<'[lm] clipboard rejected: expected NUL-free input'
+ok 'auto-selected NUL clipboard is rejected before engine invocation'
+expect_clip_ingest_failure failing auto <<'EOF'
+lmline: clipboard provider failed: failing
+lmline: no usable clipboard provider; run: lmline clip --providers
+EOF
+expect_clip_ingest_failure failing failing <<<'lmline: clipboard provider failed: failing'
+ok 'failed clipboard providers do not expose output or invoke the engine'
+
 # Measure only the clipboard section delivered to the engine, never its text.
 # Count the exact raw section after the header; tail preserves an unterminated
 # final line without adding a byte.
@@ -3292,20 +3338,25 @@ LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_CLIP_MAX_INPUT_BYTES=8 \
 input_bytes=$(cat "$clip_test_dir/input-bytes")
 [[ "$input_bytes" =~ ^[0-9]+$ ]] || fail "clipboard section byte measurement"
 (( input_bytes <= 8 )) || fail "clipboard section strict byte budget"
-# An exact-fit one-byte body must remain one byte after the request is written.
+# Fallback must discard a failed provider's partial stdout and hide all stderr.
+# The successful provider's exact-fit one-byte body must reach the engine unchanged in size.
 cat >"$clip_test_dir/one-byte-provider" <<'EOF'
 #!/usr/bin/env bash
 printf x
+printf 'SYNTHCLIPSUCCESSERR\000\n' >&2
 EOF
 chmod +x "$clip_test_dir/one-byte-provider"
-printf 'fake\t%s\n' "$clip_test_dir/one-byte-provider" >"$clip_test_dir/one-byte-providers.tsv"
+cat "$clip_test_dir/failing-providers.tsv" >"$clip_test_dir/one-byte-providers.tsv"
+printf 'fake\t%s\n' "$clip_test_dir/one-byte-provider" >>"$clip_test_dir/one-byte-providers.tsv"
 LMLINE_CONFIG_DIR="$clip_test_dir/config" \
   LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/one-byte-providers.tsv" \
   LMLINE_CLIP_MAX_INPUT_BYTES=1 \
   LMLINE_ENGINE="$clip_test_dir/engine-input-limit" \
   LMLINE_TEST_INPUT_BYTES="$clip_test_dir/one-byte-input-bytes" \
-  "$repo_dir/lmline/lmline" clip --provider fake analyze \
-  >"$clip_test_dir/one-byte-output" 2>"$clip_test_dir/one-byte-error" || fail "one-byte clipboard input cap status"
+  "$repo_dir/lmline/lmline" clip --provider auto analyze \
+  >"$clip_test_dir/one-byte-output" 2>"$clip_test_dir/one-byte-error" || fail "auto clipboard fallback status"
+grep -q 'clipboard provider=fake' "$clip_test_dir/one-byte-output" || fail "auto clipboard fallback provider"
+[[ ! -s $clip_test_dir/one-byte-error ]] || fail "auto clipboard fallback emitted stderr"
 [[ $(cat "$clip_test_dir/one-byte-input-bytes") == 1 ]] || fail "one-byte clipboard exact fit"
 
 # Buffered clip and explain share the answer-body byte budget, not a per-line
