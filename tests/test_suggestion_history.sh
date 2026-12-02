@@ -242,8 +242,13 @@ with_history_fault() {
   PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault "$@"
 }
 
+# BSD wc pads its count; on-disk fixtures need protocol digits only.
+byte_count() {
+  wc -c | tr -d '[:space:]'
+}
+
 save_fixture() {
-  history_perl write "$1" "$(wc -c <"$2")" "${3-}" <"$2"
+  history_perl write "$1" "$(byte_count <"$2")" "${3-}" <"$2"
 }
 
 # Independently inspect committed bytes, including histories larger than show.
@@ -1010,7 +1015,7 @@ check_index_upgrade() (
   : >"$dir/suggestions.log"
   append_history_record indexed fix >"$dir/before"
   cp "$dir/before" "$stem.seg.1"
-  printf 'lmline-history-v1\n1 %s\n' "$(wc -c <"$stem.seg.1")" >"$stem.index"
+  printf 'lmline-history-v1\n1 %s\n' "$(byte_count <"$stem.seg.1")" >"$stem.index"
   append_history_record unpublished rewrite >>"$stem.seg.1"
   if ! cmp "$dir/before" <(history_cli "$dir" history show); then
     fail 'history show did not use the committed prefix of the old index'
@@ -1100,7 +1105,7 @@ check_invalid_index() (
   mkdir -m 700 "$dir"
   append_history_record fallback generate >"$dir/suggestions.log"
   append_history_record sample fix >"$dir/before"
-  size=$(wc -c <"$dir/before")
+  size=$(byte_count <"$dir/before")
   for kind in duplicate short malformed unsafe; do
     cp "$dir/before" "$stem.seg.1"
     printf 'lmline-history-v1\n1 %s\n' "$size" >"$stem.index"
@@ -1108,7 +1113,7 @@ check_invalid_index() (
       duplicate) printf '1 %s\n' "$size" >>"$stem.index" ;;
       short) printf 'lmline-history-v1\n1 %s\n' "$((size + 1))" >"$stem.index" ;;
       malformed) printf 'bad framing\n' >>"$stem.seg.1"
-                 printf 'lmline-history-v1\n1 %s\n' "$(wc -c <"$stem.seg.1")" >"$stem.index" ;;
+                 printf 'lmline-history-v1\n1 %s\n' "$(byte_count <"$stem.seg.1")" >"$stem.index" ;;
       unsafe) rm "$stem.seg.1"; ln -s "$dir/before" "$stem.seg.1" ;;
     esac
     cp "$stem.index" "$dir/index"
@@ -1153,11 +1158,11 @@ check_segment_transaction() (
   done
   cp "$root" "$dir/old-root"
   old_head=$stem.seg.1
-  [[ $(wc -c <"$old_head") -eq 16015 ]] || fail 'expected one full head and a shorter tail'
+  [[ $(byte_count <"$old_head") -eq 16015 ]] || fail 'expected one full head and a shorter tail'
   cp "$old_head" "$dir/old-head"
   history_cli "$dir" history show >"$dir/before" || fail 'could not read seeded segments'
   sized_record new 500 >"$dir/input"
-  size=$(wc -c <"$dir/input")
+  size=$(byte_count <"$dir/input")
   if HISTORY_FAULT=partial with_history_fault save_fixture "$dir" "$dir/input" 20000; then
     fail 'partial head staging reported a successful save'
   fi
@@ -1180,13 +1185,13 @@ check_segment_transaction() (
   [[ $(private_mode "$root.stage") == 600 && $(private_mode "$stem.lock") == 600 ]] ||
     fail 'staged root or stable lock is not private'
   local staged_head=$stem.head.1
-  [[ $(wc -c <"$staged_head") -eq 12015 && $(private_mode "$staged_head") == 600 ]] ||
+  [[ $(byte_count <"$staged_head") -eq 12015 && $(private_mode "$staged_head") == 600 ]] ||
     fail 'head trimming did not create a new private segment'
   cmp "$root" "$dir/old-root" || fail 'staging changed the committed root'
   cmp "$old_head" "$dir/old-head" || fail 'staging changed the original head segment'
   size=4000
   local tail_file=$stem.seg.2 lock_inode
-  [[ $(wc -c <"$tail_file") -eq $((size + 500)) ]] || fail 'expected a complete uncommitted append'
+  [[ $(byte_count <"$tail_file") -eq $((size + 500)) ]] || fail 'expected a complete uncommitted append'
   lock_inode=$(private_inode "$stem.lock")
   HISTORY_WAIT="$dir/show.wait" with_history_fault history_cli "$dir" history show >"$dir/show" 2>"$dir/show.err" &
   reader_show=$!
@@ -1213,7 +1218,7 @@ check_segment_transaction() (
   if HISTORY_FAULT=partial with_history_fault save_fixture "$dir" "$dir/input" 24000; then
     fail 'partial tail append reported success'
   fi
-  [[ $(wc -c <"$tail_file") -eq $((size + 17)) && ! -e $root.stage && ! -e $staged_head ]] ||
+  [[ $(byte_count <"$tail_file") -eq $((size + 17)) && ! -e $root.stage && ! -e $staged_head ]] ||
     fail 'writer did not prune the staged data and replace the complete uncommitted tail'
   cmp "$dir/before" <(history_perl show "$dir") || fail 'reader exposed a torn segment tail'
   if HISTORY_FAULT=rename with_history_fault save_fixture "$dir" "$dir/input" 20000; then
@@ -1221,7 +1226,7 @@ check_segment_transaction() (
   fi
   cmp "$dir/before" <(history_perl show "$dir") || fail 'failed root rename changed history'
 
-  size=$(wc -c <"$dir/input")
+  size=$(byte_count <"$dir/input")
   HISTORY_FAULT=committed HISTORY_READY="$dir/after" with_history_fault \
     exec perl "$repo_dir/lmline/history.pl" write "$dir" "$size" 20000 <"$dir/input" &
   writer=$!
@@ -1253,7 +1258,7 @@ check_active_head_validation() (
   done
   sized_record trim 500 >"$dir/input"
   HISTORY_FAULT=committed HISTORY_READY="$dir/committed" with_history_fault \
-    exec perl "$repo_dir/lmline/history.pl" write "$dir" "$(wc -c <"$dir/input")" 20000 <"$dir/input" &
+    exec perl "$repo_dir/lmline/history.pl" write "$dir" "$(byte_count <"$dir/input")" 20000 <"$dir/input" &
   writer=$!
   await_file "$dir/committed" || fail 'could not pause after active-head root commit'
   [[ -s $dir/.suggestions.log.head.1 && -s $dir/.suggestions.log.seg.1 ]] ||
@@ -1294,13 +1299,13 @@ check_rollover_recovery() (
 
   sized_record uncommitted 9000 >"$dir/input"
   if HISTORY_FAULT=rename with_history_fault save_fixture "$dir" "$dir/input"; then fail 'failed rollover published a root'; fi
-  if ! [[ $(wc -c <"$stem.seg.9") -eq 9015 && -s $stem.seg.10 ]] ||
+  if ! [[ $(byte_count <"$stem.seg.9") -eq 9015 && -s $stem.seg.10 ]] ||
      ! cmp "$dir/root-before" "$stem.root" || ! cmp "$dir/recent" <(history_perl show "$dir"); then
     fail 'failed rollover exposed a new segment or a seal'
   fi
   sized_record committed 500 >"$dir/input"
   save_fixture "$dir" "$dir/input" || fail 'could not append after interrupted rollover'
-  [[ ! -e $stem.seg.10 && $(wc -c <"$stem.seg.9") -eq 9500 ]] || fail 'interrupted rollover left physical stages'
+  [[ ! -e $stem.seg.10 && $(byte_count <"$stem.seg.9") -eq 9500 ]] || fail 'interrupted rollover left physical stages'
   { cat "$dir/legacy"; sized_record 9 9000; cat "$dir/input"; } >"$dir/expected"
   cmp "$dir/expected" <(committed_history "$dir") || fail 'rollover recovery changed committed records'
 
@@ -1363,7 +1368,7 @@ check_write_volume() (
     PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_MEASURE="$dir/writes" \
       save_fixture "$dir" "$dir/input" || fail 'small save at the history cap failed'
   done
-  [[ $(wc -c <"$root") -eq 88 && $(awk 'NR==2 {print $4+0}' "$root") == 4194304 ]] ||
+  [[ $(byte_count <"$root") -eq 88 && $(awk 'NR==2 {print $4+0}' "$root") == 4194304 ]] ||
     fail 'unexpected root size or cap'
   [[ $(history_perl tendencies "$dir") == $'total=16384\ngenerate=16384' ]] || fail 'incorrect capped history count'
   awk '{total+=$1; if ($1>max) max=$1} END {
@@ -1402,7 +1407,7 @@ check_history_scaling() (
     HISTORY_IO="$dir/append.io" with_history_fault save_fixture "$dir" "$dir/input" || fail 'bounded append failed'
     sized_record capped 128 >"$dir/input"
     HISTORY_IO="$dir/capped.io" with_history_fault save_fixture "$dir" "$dir/input" "$((128*(n+1)))" || fail 'bounded capped save failed'
-    [[ ! -e $dir/.suggestions.log.seg.1 && $(wc -c <"$dir/.suggestions.log.root") -eq 88 ]] ||
+    [[ ! -e $dir/.suggestions.log.seg.1 && $(byte_count <"$dir/.suggestions.log.root") -eq 88 ]] ||
       fail 'bounded capped save did not evict exactly the oldest segment'
     for metric in show append capped; do
       read -r opens stats dirs reads written <"$dir/$metric.io"
@@ -1559,7 +1564,7 @@ check_replaced_inode() (
   holder=$!
   await_file "$dir/ready" || fail "$mode path-replacement fixture could not hold the log lock"
   PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_WAIT="$dir/waiting" \
-    perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(wc -c <"$dir/input")" 4194304 \
+    perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(byte_count <"$dir/input")" 4194304 \
     <"$dir/input" >"$dir/out" 2>"$dir/err" &
   waiter=$!
   await_file "$dir/waiting" && [[ $(<"$dir/waiting") == "$inode" ]] ||
