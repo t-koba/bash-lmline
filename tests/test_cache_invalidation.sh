@@ -160,6 +160,37 @@ for budget in bytes count; do
 done
 ok "cache evicts oldest entries by byte and count limits"
 
+# Force an mtime tie between the entries competing for the last slot. A
+# crashed writer's marker for key 1 names its staging inode, not the entry.
+ordered="$cfg_tmp/order"
+mkdir -m 700 "$ordered"
+cache_helper=(perl -- "$repo_dir/lmline/cache.pl")
+store_ordered() {
+  local key=$1
+  printf '%s\000\377\n\n' "$key" >"$cfg_tmp/payload.$key"
+  "${cache_helper[@]}" store "$ordered" "$key" 600 100 2 <"$cfg_tmp/payload.$key" || fail "cache store for key $key"
+}
+store_ordered 1
+store_ordered 9
+perl -e '
+  my $dir = $ARGV[0];
+  my $stamp = time - 10;
+  utime($stamp, $stamp, "$dir/1", "$dir/9") == 2 or die $!;
+  umask 077;
+  open my $stage, ">", "$dir/.stage" or die $!;
+  my ($dev, $ino) = stat($stage) or die $!;
+  open my $marker, ">", "$dir/.order.999.$dev.$ino.1" or die $!;
+' "$ordered"
+store_ordered 2
+[[ ! -e "$ordered/1" && -f "$ordered/9" && -f "$ordered/2" ]] || fail "same-mtime entries were not evicted in write order"
+markers=("$ordered"/.order.*)
+[[ ! -e "$ordered/.stage" && ${#markers[@]} == 2 ]] || fail "cache retained abandoned or evicted metadata"
+for key in 9 2; do
+  "${cache_helper[@]}" lookup "$ordered" "$key" 600 100 2 >"$cfg_tmp/lookup" || fail "ordered cache lookup for key $key"
+  cmp -s "$cfg_tmp/payload.$key" "$cfg_tmp/lookup" || fail "ordered cache changed payload for key $key"
+done
+ok "cache breaks mtime ties by write order without changing payloads"
+
 bounded="$cfg_tmp/oversize"
 budget_env=(LMLINE_CONFIG_DIR="$bounded" LMLINE_CACHE_MAX_BYTES=3 LMLINE_CACHE_MAX_ENTRIES=256)
 : >"$cfg_tmp/calls.log"
