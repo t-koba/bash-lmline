@@ -771,7 +771,7 @@ function emit_quoted_scheme_auth(s, prefix, quote_pos, val_start, q,   e, scheme
   e = val_start
   while (e <= length(s)) {
     ch = substr(s, e, 1)
-    if (ch ~ /[A-Za-z0-9!#$%+.^_~\\/\-]/) { e++; continue }
+    if (auth_scheme_char(ch, 0)) { e++; continue }
     if (ch == "*") {
       if (e == val_start) break
       e++
@@ -872,7 +872,7 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
   e = scheme_start
   while (e <= length(s)) {
     ch = substr(s, e, 1)
-    if (ch ~ /[A-Za-z0-9!#$%+.^_~\\/\-]/) { e++; continue }
+    if (auth_scheme_char(ch, 0)) { e++; continue }
     if (ch == "*") {
       if (e == scheme_start) break
       e++
@@ -1017,6 +1017,10 @@ function trim_fd_tail(s, p, val_end,   e, d, c) {
   if (substr(s, d, 1) != " " && substr(s, d, 1) != "\t") return val_end
   while (d >= p && (substr(s, d, 1) == " " || substr(s, d, 1) == "\t")) d--
   return d + 1
+}
+function auth_scheme_char(ch, allow_star) {
+  if (ch == "") return 0
+  return ch ~ /[A-Za-z0-9]/ || index("!#$%+.^_~/\\-", ch) > 0 || (allow_star && ch == "*")
 }
 function is_known_scheme(s) {
   s = tolow(s)
@@ -1442,7 +1446,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     e = val_start
     while (e <= length(s)) {
       ch = substr(s, e, 1)
-      if (ch ~ /[A-Za-z0-9!#$%+.^_~\\/\\-]/) { e++; continue }
+      if (auth_scheme_char(ch, 0)) { e++; continue }
       if (ch == "*") {
         if (e == val_start) break
         e++
@@ -1450,7 +1454,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       }
       if (ch == sq) {
         nxt = substr(s, e + 1, 1)
-        if (nxt ~ /[A-Za-z0-9!#$%*+.^_~\/\-]/) { e++; continue }
+        if (auth_scheme_char(nxt, 1)) { e++; continue }
       }
       break
     }
@@ -1514,7 +1518,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   while (e <= length(s)) {
     ch = substr(s, e, 1)
     if (ch == "\\" && (substr(s, e + 1, 1) == "\n" || substr(s, e + 1, 1) == "\r")) break
-    if (ch ~ /[A-Za-z0-9!#$%+.^_~\\\/\-]/) { e++; continue }
+    if (auth_scheme_char(ch, 0)) { e++; continue }
     if (ch == "*") {
       if (e == scheme_start) break
       e++
@@ -1522,7 +1526,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     }
     if (ch == sq) {
       nxt = substr(s, e + 1, 1)
-      if (nxt ~ /[A-Za-z0-9!#$%*+.^_~\/\-]/) { e++; continue }
+      if (auth_scheme_char(nxt, 1)) { e++; continue }
       break
     }
     break
@@ -1969,7 +1973,7 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   if (pos > 1) {
     prev = substr(s, pos - 1, 1)
     if (prev == "/" && url_context) {
-    } else if (prev ~ /[A-Za-z0-9_\/?.@#&=]/) {
+    } else if (prev ~ /[A-Za-z0-9_?.@#&=]/ || prev == "/") {
       if (prev != "\"" && prev != sq && prev != " " && prev != "\t" && prev != "\n" && prev != "\r" && prev != ";" && prev != "," && prev != "&" && prev != "|" && prev != "(" && prev != ")" && prev != "<" && prev != ">" && prev != "{" && prev != "}" && prev != "[" && prev != "]" && prev != ":" && prev != "=" && prev != "?" && prev != "#") return 0
       if (prev ~ /[A-Za-z0-9_]/) return 0
     }
@@ -2605,7 +2609,7 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
 function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule, clen, before, after, r, cols, n, cur_pos, cur_rule, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start) {
   if (pos > 1) {
     before = substr(s, pos - 1, 1)
-    if (before ~ /[A-Za-z0-9_\/.-]/) return 0
+    if (before ~ /[A-Za-z0-9_.-]/ || before == "/") return 0
     if (before == sq) {
     } else if (before ~ /[[:space:];,&|()\"'=]/) {
     } else if (before == ":") {
