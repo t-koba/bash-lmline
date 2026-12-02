@@ -1031,7 +1031,10 @@ function auth_tail_starts_quoted(s, p,   i, step, c) {
   i = p
   while ((step = auth_continuation(s, i, "")) > 0) i += step
   c = substr(s, i, 1)
-  return c == "\"" || c == sq || (c == "\\" && substr(s, i + 1, 1) ~ /[\"']/)
+  if (c == "\"" || c == sq) return 1
+  if (c != "\\") return 0
+  c = substr(s, i + 1, 1)
+  return c == "\"" || c == sq
 }
 # Keep the enclosing quote and collapse its adjacent credential fragments
 # into the same marker. Once that quote is consumed, the next word is unquoted.
