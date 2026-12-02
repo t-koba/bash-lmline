@@ -2358,6 +2358,13 @@ redact_clip_line() {
   bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
     "$repo_dir/lmline/actions.bash" "$1"
 }
+# Compiling and running the production classifier must not emit AWK warnings.
+classifier_stderr="$clip_test_dir/classifier-stderr"
+redact_clip_line 'Authorization: Basic synthetic-warning-probe' >/dev/null \
+  2>"$classifier_stderr" || fail 'clipboard warning probe redaction failed'
+[[ ! -s "$classifier_stderr" ]] || fail 'clipboard classifier emitted a diagnostic'
+ok 'clipboard classifier runs without warnings'
+
 expect_exact() {
   local label=$1 fixture=$2 expected=$3 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"

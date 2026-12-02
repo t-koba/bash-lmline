@@ -2609,12 +2609,15 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
   }
   return i
 }
+function credential_argument_separator(c) {
+  return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\""
+}
 function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule, clen, before, after, r, cols, n, cur_pos, cur_rule, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start) {
   if (pos > 1) {
     before = substr(s, pos - 1, 1)
     if (before ~ /[A-Za-z0-9_.-]/ || before == "/") return 0
     if (before == sq) {
-    } else if (before ~ /[[:space:];,&|()\"'=]/) {
+    } else if (credential_argument_separator(before)) {
     } else if (before == ":") {
     } else return 0
   }
@@ -2626,11 +2629,9 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
     if (clen <= best) continue
     if (tolow(substr(s, pos, clen)) != rule_cmd[r]) continue
     after = substr(s, pos + clen, 1)
-    if (after == "" || after ~ /[[:space:];,&|()\"'=]/ || after == sq) {
-      if (after == "" || after ~ /[[:space:];,&|()\"'=]/ || after == sq) {
-        best = clen
-        best_rule = r
-      }
+    if (after == "" || credential_argument_separator(after) || after == sq) {
+      best = clen
+      best_rule = r
     }
   }
   if (best == 0) return 0
