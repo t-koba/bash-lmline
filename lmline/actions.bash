@@ -752,7 +752,7 @@ function auth_quoted_start(s, p, shell_in_s, shell_in_d,   i, slashes, c) {
   }
   return 0
 }
-function emit_quoted_auth(s, prefix, p, outer_quote,   q, e, closed, inner_breaks) {
+function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks) {
   q = substr(s, p, 1)
   auth_breaks = ""
   e = auth_quote_end(s, p, q, 0)
@@ -761,47 +761,63 @@ function emit_quoted_auth(s, prefix, p, outer_quote,   q, e, closed, inner_break
   auth_breaks = ""
   if (closed) {
     e++
-    if (outer_quote == "" || substr(s, e, 1) != outer_quote) e = auth_adjacent_end(s, e)
+    if (!single_piece && (outer_quote == "" || substr(s, e, 1) != outer_quote)) e = auth_adjacent_end(s, e)
   }
-  hit_text = prefix q "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
+  hit_text = prefix substr(s, p, value_start ? value_start - p : 1) "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
   hit_end = e
   if (auth_quote_open) hit_reset_quote = 1
   return 1
 }
-function emit_quoted_scheme_auth(s, prefix, quote_pos, val_start, q,   e, scheme_end, scheme, p, c, ch, inner_breaks) {
+# At a known scheme, preserve the quotes at the seam. Inside a shell word
+# the next piece must be adjacent; a pasted bare header may have empty quotes
+# before its whitespace separator.
+function emit_auth_scheme_boundary(s, prefix, p, outer_quote,   q, start, e) {
+  q = substr(s, p, 1)
+  if (q != "\"" && q != sq) return 0
+  if (outer_quote != "") {
+    if (q != outer_quote) return 0
+    q = substr(s, p + 1, 1)
+    if (q != "\"" && q != sq) return 0
+    prefix = prefix outer_quote
+    p++
+  }
+  start = p
+  while ((q == "\"" || q == sq) && substr(s, p + 1, 1) == q) {
+    p += 2
+    q = substr(s, p, 1)
+  }
+  if (p > start && outer_quote == "") p = skip_spaces(s, p)
+  q = substr(s, p, 1)
+  if (auth_word_boundary(q)) return 0
+  prefix = prefix substr(s, start, p - start)
+  if (q == "\"" || q == sq) {
+    e = skip_spaces(s, p + 1)
+    emit_quoted_auth(s, prefix, p, "", substr(s, e, 1) == q ? p + 1 : e)
+  } else {
+    auth_breaks = ""
+    e = auth_adjacent_end(s, p)
+    if (e <= p) return 0
+    hit_text = prefix "***REDACTED***" auth_breaks
+    hit_end = e
+    if (auth_quote_open) hit_reset_quote = 1
+  }
+  if (outer_quote != "") hit_reset_quote = 1
+  return 1
+}
+function emit_quoted_scheme_auth(s, prefix, quote_pos, val_start, q, joined,   e, scheme, p, ch) {
   e = val_start
   while (e <= length(s)) {
     ch = substr(s, e, 1)
-    if (auth_scheme_char(ch, 0)) { e++; continue }
-    if (ch == "*") {
-      if (e == val_start) break
-      e++
-      continue
-    }
+    if (auth_scheme_char(ch, e > val_start)) { e++; continue }
     break
   }
   scheme = substr(s, val_start, e - val_start)
-  if (scheme == "" || !is_known_scheme(scheme)) return 0
-  scheme_end = e
-  c = substr(s, scheme_end, 1)
-  if (c != " " && c != "\t") return 0
-  p = skip_spaces(s, scheme_end)
-  if (p >= length(s) || substr(s, p, 1) == q) return 0
-  auth_breaks = ""
-  e = auth_quote_end(s, quote_pos, q, 0)
-  if (auth_quote_open) {
-    inner_breaks = auth_breaks
-    auth_breaks = ""
-    hit_text = prefix scheme substr(s, scheme_end, p - scheme_end) "***REDACTED***" inner_breaks
-    hit_end = e
-    hit_reset_quote = 1
-    return 1
-  }
-  inner_breaks = auth_breaks
-  auth_breaks = ""
-  hit_text = prefix scheme substr(s, scheme_end, p - scheme_end) "***REDACTED***" inner_breaks q
-  hit_end = e + 1
-  return 1
+  if (!is_known_scheme(scheme)) return 0
+  p = skip_spaces(s, e)
+  if (substr(s, p, 1) == q)
+    return emit_auth_scheme_boundary(s, prefix substr(s, quote_pos, p - quote_pos), p, q)
+  if (p >= length(s) || p == e) return 0
+  return emit_quoted_auth(s, prefix, quote_pos, "", p, !joined)
 }
 function auth_escaped_quote_open(s, p,   j, q) {
   j = p
@@ -1338,6 +1354,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     prev = substr(s, pos - 1, 1)
     if (prev ~ /[A-Za-z0-9_-]/) return 0
   }
+  outer_quote = shell_in_s ? sq : (shell_in_d ? "\"" : "")
   url_context = auth_url_context(s, pos, shell_in_s, shell_in_d)
   if (!url_context && prev == ";") url_context = auth_url_context(s, pos - 1, shell_in_s, shell_in_d)
   url_query = auth_url_query_context(s, pos, shell_in_s, shell_in_d)
@@ -1465,7 +1482,6 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     if (e > val_start && (ch == ":" || ch == "=" || ch == " " || ch == "\t")) query_scheme = 1
   }
   if (query_auth && q == "" && !query_scheme) {
-    outer_quote = shell_in_s ? sq : (shell_in_d ? "\"" : "")
     e = val_start
     while (e <= length(s)) {
       ch = substr(s, e, 1)
@@ -1512,8 +1528,16 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       if (emit_escaped_scheme_auth(s, prefix, q_start, json_context)) return 1
       return emit_escaped_auth_value(s, prefix, q_start, json_context)
     }
+    # Skip the enclosing close quote before reading the adjacent value piece.
+    c = substr(s, val_start, 1)
+    if (!query_auth && q == outer_quote && (c == "\"" || c == sq) &&
+        emit_quoted_scheme_auth(s, prefix, val_start, val_start + 1, c, 1)) {
+      hit_reset_quote = 1
+      return 1
+    }
+    prefix = substr(prefix, 1, length(prefix) - 1)
     if (emit_quoted_scheme_auth(s, prefix, val_start - 1, val_start, q)) return 1
-    return emit_quoted_auth(s, substr(prefix, 1, length(prefix) - 1), val_start - 1, shell_in_s ? sq : (shell_in_d ? "\"" : ""))
+    return emit_quoted_auth(s, prefix, val_start - 1, outer_quote)
   }
   scheme_start = val_start
   scheme = ""
@@ -1528,6 +1552,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       continue
     }
     if (ch == sq) {
+      if (!query_auth && outer_quote == "" && is_known_scheme(substr(s, scheme_start, e - scheme_start))) break
       nxt = substr(s, e + 1, 1)
       if (auth_scheme_char(nxt, 1)) { e++; continue }
       break
@@ -1556,8 +1581,10 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
                                  (c == "=" && shell_in_s && auth_escaped_quote_open(s, p) &&
                                   auth_escaped_quote == sq))) return 1
     }
+    p = skip_spaces(s, scheme_end)
+    if (!query_auth && is_known_scheme(scheme) &&
+        emit_auth_scheme_boundary(s, prefix substr(s, scheme_start, p - scheme_start), p, outer_quote)) return 1
     if (c == " " || c == "\t") {
-      p = skip_spaces(s, scheme_end)
       marker_end = auth_marker_end(s, p, q, q_escape, shell_in_s, shell_in_d)
       if (marker_end) {
         hit_text = substr(s, pos, marker_end - pos)

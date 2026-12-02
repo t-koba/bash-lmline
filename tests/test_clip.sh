@@ -2454,6 +2454,43 @@ expect_absent() {
   grep -Fq -- "$@" 2>/dev/null || status=$?
   (( status == 1 )) || fail "$label: absence not established (grep status $status)"
 }
+# Check the body at the prompt boundary without invoking any clipboard provider or model.
+expect_clip_auth_quotes() {
+  local label=$1 fixture=$2 secret=$3 expected=$4 prompt body
+  prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 bash -c '
+    source "$1"
+    __lmline_next_realm_shield_prefix
+    __lmline_prepare_clip_input "Check fixture" "$2" synthetic "$__LMLINE_REALM_SHIELD_PREFIX"
+  ' _ "$repo_dir/lmline/actions.bash" "$fixture") || fail "$label: prompt preparation failed"
+  expect_absent "$label" "$secret" <<<"$prompt"
+  body=${prompt#*$'Pasted terminal or clipboard text:\n'}
+  [[ $body == "$expected" ]] || fail "$label: redacted prompt body mismatch"
+  bash -n <<<"$body" || fail "$label: redacted body is not valid shell text"
+  expect_exact "$label (second pass)" "$body" "$expected"
+}
+auth_bearer_fixture='SYNTHBEARER97'
+expect_clip_auth_quotes 'quoted Authorization prefix and Bearer value' \
+  "curl -H \"Authorization: \"\"Bearer $auth_bearer_fixture\"; echo KEEP97" "$auth_bearer_fixture" \
+  'curl -H "Authorization: ""Bearer ***REDACTED***"; echo KEEP97'
+expect_clip_auth_quotes 'empty quotes glued to Bearer scheme' \
+  "Authorization: Bearer\"\" $auth_bearer_fixture; echo KEEP97" "$auth_bearer_fixture" \
+  'Authorization: Bearer"" ***REDACTED***; echo KEEP97'
+auth_basic_fixture='Zml4dHVyZTpzeW50aA==' # base64 of "fixture:synth"
+expect_clip_auth_quotes 'mixed quotes before Basic value' \
+  "curl -H 'Authorization: '\"Basic $auth_basic_fixture\"; echo KEEPBASIC" "$auth_basic_fixture" \
+  "curl -H 'Authorization: '\"Basic ***REDACTED***\"; echo KEEPBASIC"
+auth_token_fixture='SYNTHTOKEN97'
+expect_clip_auth_quotes 'quoted Token scheme ending in a space' \
+  "curl -H \"Authorization: Token \"\"$auth_token_fixture\"; echo KEEPTOKEN" "$auth_token_fixture" \
+  'curl -H "Authorization: Token ""***REDACTED***"; echo KEEPTOKEN'
+expect_clip_auth_quotes 'quoted Token scheme with the space in the next piece' \
+  "curl -H \"Authorization: Token\"\" $auth_token_fixture\"; echo KEEPTOKEN" "$auth_token_fixture" \
+  'curl -H "Authorization: Token"" ***REDACTED***"; echo KEEPTOKEN'
+expect_clip_auth_quotes 'separately quoted Basic scheme with a CRLF tail' \
+  "Authorization: \"Basic\"\" $auth_basic_fixture\"; echo KEEPBASIC"$'\r\necho KEEPCRLF' "$auth_basic_fixture" \
+  'Authorization: "Basic"" ***REDACTED***"; echo KEEPBASIC'$'\r\necho KEEPCRLF'
+ok 'clipboard prompts redact adjacent Authorization quotes'
+
 expect_masked() {
   local label=$1 fixture=$2 secret=$3 tail=$4 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
