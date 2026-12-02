@@ -2440,6 +2440,8 @@ expect_redaction_failure 'malformed PEM opener and footer fail closed' \
   $'before\n'"${pem_begin%-----}"$'\nfixture\n'"${pem_end%-----}"$'\nsecond body line\necho KEEP'
 expect_redaction_failure 'mismatched PEM footer does not close an unterminated block' \
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\necho KEEP'
+expect_redaction_failure 'inline matching PEM footer fails closed even before a valid footer' \
+  "$pem_begin"$'\nfixture\nprefix'"$pem_end"$'INLINE_TAIL_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'"$pem_end"
 expect_stable_redaction 'matching PEM footer after mismatch releases only the tail' \
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\n'"$pem_end"$'\nafter' \
   $'before\n'"$pem_mask"$'\nafter'

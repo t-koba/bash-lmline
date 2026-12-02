@@ -288,6 +288,7 @@ function pem_begin(s, pos,   tmp, lbl) {
   return 1
 }
 function pem_footer_at(s, at,   e) {
+  if (at > 1 && substr(s, at - 1, 1) != "\n") return 0
   e = pem_end_str
   if (substr(s, at, length(e)) != e) return 0
   if (substr(s, at + length(e), 1) == "-") return 0
