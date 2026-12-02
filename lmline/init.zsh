@@ -1172,6 +1172,12 @@ __lmline_zsh_record_suggestion() {
   fi
   id=$(date -u +%Y%m%d%H%M%S 2>/dev/null || print '0')-$writer_pid
   timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || print 'unknown')
+  # Two accepts in one second from the same shell still need distinct IDs.
+  case ${__LMLINE_ZSH_HISTORY_ID_SEQUENCE-} in
+    ''|*[!0-9]*) __LMLINE_ZSH_HISTORY_ID_SEQUENCE=0 ;;
+  esac
+  __LMLINE_ZSH_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_ZSH_HISTORY_ID_SEQUENCE + 1))
+  id=$id-$__LMLINE_ZSH_HISTORY_ID_SEQUENCE
   __LMLINE_ZSH_LAST_SUGGESTION_ID=$id
   print -r -v record "id=${(q)id}
 timestamp=${(q)timestamp}

@@ -683,7 +683,12 @@ __lmline_record_suggestion() {
       *) TZ=UTC0 printf -v timestamp '%(%Y-%m-%dT%H:%M:%SZ)T' -1 ;;
     esac
   fi
-  __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid
+  # Two accepts in one second from the same shell still need distinct IDs.
+  case ${__LMLINE_HISTORY_ID_SEQUENCE-} in
+    ''|*[!0-9]*) __LMLINE_HISTORY_ID_SEQUENCE=0 ;;
+  esac
+  __LMLINE_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_HISTORY_ID_SEQUENCE + 1))
+  __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid-$__LMLINE_HISTORY_ID_SEQUENCE
   builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q' \
     "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate"
   __lmline_history_dir_ready || return 2

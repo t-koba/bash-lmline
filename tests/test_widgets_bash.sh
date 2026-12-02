@@ -1086,7 +1086,7 @@ TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-mode" LMLINE_ASYNC=
   tz_before=$TZ
   __lmline_record_suggestion "generate" "# say one" "echo one"
   [[ -f "$LMLINE_HISTORY_DIR/suggestions.log" ]]
-  [[ $__LMLINE_LAST_SUGGESTION_ID == *"-$BASHPID" ]]
+  [[ $__LMLINE_LAST_SUGGESTION_ID == *"-$BASHPID-1" ]]
   "$1/lmline/lmline" history show | grep -Eq "^timestamp=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
   [[ $TZ == "$tz_before" ]]
   [[ $(ls -ld "$LMLINE_HISTORY_DIR" | cut -c2-10) == rwx------ ]]
@@ -1113,7 +1113,10 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-date-function" LMLINE_ENGINE="$widget_tmp/
   date() { printf custom-date; }
   source "$1/lmline/init.bash"
   __lmline_record_suggestion "generate" "original" "candidate"
-  [[ $__LMLINE_LAST_SUGGESTION_ID == "custom-date-$$" ]]
+  first_id=$__LMLINE_LAST_SUGGESTION_ID
+  [[ $first_id == "custom-date-$$-1" ]]
+  __lmline_record_suggestion "generate" "original-two" "candidate-two"
+  [[ $__LMLINE_LAST_SUGGESTION_ID == "custom-date-$$-2" && $__LMLINE_LAST_SUGGESTION_ID != "$first_id" ]]
   "$1/lmline/lmline" history show | grep -q "^timestamp=custom-date$"
 ' _ "$repo_dir" || fail "suggestion timestamp formatting respects a shell date override"
 mkdir -p "$widget_tmp/bin-readonly-tz"
