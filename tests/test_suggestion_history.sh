@@ -1156,6 +1156,7 @@ PERL
 check_compaction() (
   local shell=$1 dir="$tmp/compact-$1" caller='' compactor='' reader_show='' reader_tendencies=''
   local log=$dir/suggestions.log backup=$dir/.suggestions.log.backup
+  local owner=$backup.owner
   trap 'for pid in "$compactor" "$caller" "$reader_show" "$reader_tendencies"; do
           [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
         done' EXIT
@@ -1168,22 +1169,35 @@ check_compaction() (
   inode=$(private_inode "$log")
   export LMLINE_HISTORY_MAX_BYTES=410
 
+  start_compactor() {
+    rm -f "$dir/compaction-ready"
+    (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=pause
+     exec_history_writer "$shell" "$dir" record PRIVATEINTERRUPTED "$dir/interrupt.out") &
+    caller=$!
+    await_file "$dir/compaction-ready" || fail "$shell did not reach the compaction barrier"
+    read -r compactor <"$dir/compaction-ready"
+    [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
+    [[ $(private_mode "$backup") == 600 ]] || fail "$shell backup was not private"
+    cmp -s "$backup" "$dir/before" || fail "$shell backup was not a complete copy"
+    [[ $owner -ef $log ]] || fail "$shell recovery link did not identify the locked inode"
+  }
+
+  stop_compactor() {
+    kill -KILL "$compactor"
+    compactor=''
+    if wait "$caller"; then fail "$shell reported saving after compactor death"; fi
+    caller=''
+  }
+
   # A failed final write must restore the original, without replacing the inode.
   (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=fail
    exec_history_writer "$shell" "$dir" generate PRIVATEFAULT "$dir/fail.out") ||
     fail "$shell did not insert the candidate after failed compaction"
   check_history_notice "$dir/fail.out" 'history recording failed' PRIVATEFAULT "$shell failed compaction"
   cmp -s "$log" "$dir/before" || fail "$shell did not restore after failed compaction"
-  [[ ! -e $backup ]] || fail "$shell left a backup after successful rollback"
+  [[ ! -e $backup && ! -e $owner ]] || fail "$shell left recovery files after successful rollback"
 
-  (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=pause
-   exec_history_writer "$shell" "$dir" record PRIVATEINTERRUPTED "$dir/interrupt.out") &
-  caller=$!
-  await_file "$dir/compaction-ready" || fail "$shell did not reach the compaction barrier"
-  read -r compactor <"$dir/compaction-ready"
-  [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
-  [[ $(private_mode "$backup") == 600 ]] || fail "$shell backup was not private"
-  cmp -s "$backup" "$dir/before" || fail "$shell backup was not a complete copy"
+  start_compactor
   last_byte=$(perl -e '
     open my $file, "<", $ARGV[0] or exit 2;
     binmode $file;
@@ -1204,10 +1218,7 @@ check_compaction() (
     fail "$shell history readers did not wait for the compactor's lock"
   fi
   [[ ! -s $dir/show.out && ! -s $dir/tendencies.out ]] || fail "a reader exposed in-progress history"
-  kill -KILL "$compactor"
-  compactor=''
-  if wait "$caller"; then fail "$shell reported saving after compactor death"; fi
-  caller=''
+  stop_compactor
   if ! wait "$reader_show" || ! wait "$reader_tendencies"; then
     fail "history readers failed after compactor death"
   fi
@@ -1221,45 +1232,71 @@ check_compaction() (
   (exec_history_writer "$shell" "$dir" record saved-004 "$dir/save.out") ||
     fail "$shell did not recover and compact on the next save"
   [[ $(private_inode "$log") == "$inode" ]] || fail "$shell replaced the original inode"
-  [[ ! -e $backup && $(wc -c <"$log") -le 410 ]] || fail "$shell failed backup cleanup or byte cap"
+  [[ ! -e $backup && ! -e $owner && $(wc -c <"$log") -le 410 ]] || fail "$shell failed recovery cleanup or byte cap"
   [[ $(head -n 12 "$log") == "$(<"$dir/retain")" ]] || fail "$shell did not retain the newest old records"
   [[ $(grep -c '^id=' "$log") == 3 ]] || fail "$shell retained the wrong number of records"
   grep -Fxq 'candidate=saved-004-candidate' "$log" ||
     fail "$shell did not save the new candidate"
-  [[ $(history_cli "$dir" history show) == "$(<"$log")" ]] || fail "history show omitted a retained record"
+
+  # A complete log wins over even a matching backup, and an oversized record
+  # must not evict anything.
+  cp "$dir/before" "$backup"
+  ln "$log" "$owner"
+  [[ $(history_cli "$dir" history show) == "$(<"$log")" ]] || fail "history show did not prefer the complete log"
   [[ $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
     fail "history tendencies omitted a retained record"
-
-  # The complete log wins over a stale backup, even when the next new record
-  # is too large to save. Oversize must not evict any existing record.
-  cp "$dir/before" "$backup"
   cp "$log" "$dir/committed"
   (export LMLINE_HISTORY_MAX_BYTES=1
    exec_history_writer "$shell" "$dir" generate PRIVATEOVERSIZE "$dir/oversize.out") ||
     fail "$shell did not insert the oversized candidate"
   check_history_notice "$dir/oversize.out" 'history recording failed' PRIVATEOVERSIZE "$shell oversized record"
-  cmp -s "$log" "$dir/committed" && [[ ! -e $backup ]] || fail "$shell changed committed history on an oversized save"
+  cmp -s "$log" "$dir/committed" && [[ ! -e $backup && ! -e $owner ]] ||
+    fail "$shell changed committed history on an oversized save"
 
-  # A missing log also recovers the backup before attempting the new save.
-  mv "$log" "$backup"
-  (export LMLINE_HISTORY_MAX_BYTES=1
-   exec_history_writer "$shell" "$dir" generate PRIVATEMISSING "$dir/missing.out") ||
-    fail "$shell did not insert the candidate after missing-log recovery"
-  check_history_notice "$dir/missing.out" 'history recording failed' PRIVATEMISSING "$shell missing-log recovery"
-  cmp -s "$log" "$dir/committed" && [[ ! -e $backup ]] || fail "$shell did not recover a missing log"
-  # An unsafe backup must neither be read nor joined to the broken log.
-  cp "$dir/committed" "$backup"
-  chmod 644 "$backup"
-  printf 'incomplete' >"$log"
-  if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
-    fail "$shell recovered from a non-private backup"
-  fi
-  [[ $(<"$log") == incomplete ]] || fail "$shell changed the log with a non-private backup"
-  for mode in show tendencies; do
-    history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1 || :
-    [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported a non-private backup"
+  # Leave a real interrupted compactor's recovery files behind, then unlink
+  # just the log. Repeat with an unmarked legacy backup and an unsafe backup.
+  cp "$dir/before" "$log"
+  start_compactor
+  stop_compactor
+  rm "$log"
+  : >"$log"
+  [[ -f $owner && ! $owner -ef $log ]] || fail "$shell did not replace the log inode"
+  for kind in replaced legacy unsafe; do
+    [[ $kind == replaced ]] || cp "$dir/before" "$backup"
+    printf 'incomplete' >"$log"
+    if [[ $kind == unsafe ]]; then
+      ln "$log" "$owner"
+      chmod 644 "$backup"
+    fi
+    if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
+      fail "$shell recovered a torn log from a $kind backup"
+    fi
+    [[ $(<"$log") == incomplete ]] || fail "$shell changed the torn log with a $kind backup"
+    for mode in show tendencies; do
+      history_cli "$dir" history "$mode" >"$dir/unsafe-reader.out" 2>&1 || :
+      [[ ! -s $dir/unsafe-reader.out ]] || fail "history $mode reported a $kind backup"
+    done
+
+    if [[ $kind == unsafe ]]; then
+      # No writer is running. Remove the whole configured directory, including
+      # the hidden recovery copy and its owner link, before the next writer.
+      chmod 600 "$backup"
+      rm -rf -- "$dir"
+    else
+      : >"$log"
+      [[ -f $backup && -z $(history_cli "$dir" history show) &&
+         $(history_cli "$dir" history tendencies) == total=0 ]] ||
+        fail "$shell exposed a $kind backup for an empty log"
+    fi
+    (exec_history_writer "$shell" "$dir" record "fresh-$kind" "$tmp/fresh-$shell.out") ||
+      fail "$shell did not save fresh history after $kind backup"
+    [[ ! -e $backup && ! -e $owner && $(grep -c '^id=' "$log") == 1 ]] &&
+      grep -Fxq "candidate=fresh-$kind-candidate" "$log" &&
+      [[ $(history_cli "$dir" history show) == "$(<"$log")" &&
+         $(history_cli "$dir" history tendencies) == $'total=1\ngenerate=1' ]] ||
+      fail "$shell did not keep only fresh history after $kind backup"
   done
-  ok "$shell bounds history, coordinates readers and older writers, and recovers interrupted compaction"
+  ok "$shell recovers interrupted compaction only on the original log and starts fresh after deletion"
 )
 
 for shell in bash zsh; do

@@ -15,12 +15,16 @@ sub fits {
            (length($bytes) == length($limit) && $bytes le $limit);
 }
 
+sub private_regular {
+    return @_ && S_ISREG($_[2]) && ($_[2] & 07777) == 0600 && $_[4] == $>;
+}
+
 sub private_file {
     my ($path, $flags) = @_;
     sysopen(my $file, $path, $flags | O_NOFOLLOW | O_NONBLOCK, 0600) or return;
-    my @st = stat($file);
-    return unless @st && S_ISREG($st[2]) && ($st[2] & 07777) == 0600 && $st[4] == $>;
-    return $file;
+    return $file if private_regular(stat($file));
+    unlink($path) if $flags & O_EXCL;
+    return;
 }
 
 sub lock_file {
@@ -85,6 +89,21 @@ sub write_at {
 sub last_byte {
     my ($file, $size) = @_;
     return $size ? read_at($file, $size - 1, 1) : '';
+}
+
+sub owns_backup {
+    my ($log, $owner_path) = @_;
+    my @owner = lstat($owner_path);
+    return unless private_regular(@owner);
+    my @log = stat($log);
+    return @log && $owner[0] == $log[0] && $owner[1] == $log[1];
+}
+
+sub remove_files {
+    for my $path (@_) {
+        unlink($path) || $!{ENOENT} or return;
+    }
+    return 1;
 }
 
 sub complete_backup {
@@ -157,23 +176,18 @@ sub scan_records {
 sub record_text { return join("\n", reverse @{$_[0]}) . "\n"; }
 
 sub write_history {
-    my ($log, $backup_path, $bytes, $limit) = @_;
+    my ($log, $log_path, $backup_path, $owner_path, $bytes, $limit) = @_;
     my $size = -s $log;
     return 2 unless defined $size;
     my $tail = last_byte($log, $size);
     return 2 unless defined $tail;
-    if (lstat($backup_path)) {
-        # An empty inode can be a newly created replacement for a missing log.
-        if ($tail ne "\n") {
-            my $backup;
-            ($backup, $size) = complete_backup($backup_path) or return 2;
-            restore_log($log, $backup, $size) or return 2;
-        }
-        unlink($backup_path) or return 2;
-    } else {
-        return 2 unless $!{ENOENT};
-        return 76 if $size && $tail ne "\n";
+    if ($size && $tail ne "\n") {
+        return 76 unless owns_backup($log, $owner_path);
+        my $backup;
+        ($backup, $size) = complete_backup($backup_path) or return 2;
+        restore_log($log, $backup, $size) or return 2;
     }
+    remove_files($backup_path, $owner_path) or return 2;
     return 2 unless fits($bytes, $limit);
     if (fits($size + $bytes, $limit)) {
         # Keep the inode locked even if both the shell and Perl die while dd
@@ -195,35 +209,38 @@ sub write_history {
         return 1;
     }) or return 2;
 
-    # A partial backup is harmless while the old log is still complete. Only
-    # mutate after successfully copying it, with the exclusive lock still held.
+    # Link the locked inode only after the backup is complete. The link keeps
+    # its inode number from being reused if the log pathname is deleted.
     my $backup = private_file($backup_path, O_RDWR | O_CREAT | O_EXCL) or return 2;
-    unless (copy_bytes($log, $backup, $size)) {
-        unlink($backup_path);
+    unless (copy_bytes($log, $backup, $size) && link($log_path, $owner_path) &&
+            owns_backup($log, $owner_path)) {
+        remove_files($backup_path, $owner_path);
         return 2;
     }
     chop $new;
     if (rewrite_log($log, $retained_size, sub {
         for my $record (reverse @kept) { write_bytes($log, $record) or return; }
         return write_bytes($log, $new);
-    }) && unlink($backup_path)) {
-        return 0;
+    }) && remove_files($backup_path)) {
+        return remove_files($owner_path) ? 0 : 2;
     }
-    # If rollback itself fails, leave the backup for the next writer.
-    unlink($backup_path) if restore_log($log, $backup, $size);
+    # Keep the owner link until the backup is gone. If rollback fails, leave
+    # both for the next writer.
+    remove_files($backup_path, $owner_path) if restore_log($log, $backup, $size);
     return 2;
 }
 
 sub read_history {
-    my ($mode, $log, $backup_path) = @_;
+    my ($mode, $log, $backup_path, $owner_path) = @_;
     my $size = -s $log;
     return 2 unless defined $size;
     my $tail = last_byte($log, $size);
     return 2 unless defined $tail;
-    if ($tail ne "\n") {
+    if ($size && $tail ne "\n") {
         if (lstat($backup_path)) {
             # After an interrupted compaction, scan the last complete version.
             # Keep $log open and locked even while reading the backup.
+            owns_backup($log, $owner_path) or return 2;
             my ($backup, $backup_size) = complete_backup($backup_path) or return 2;
             return report_history($mode, $backup, $backup_size);
         }
@@ -259,9 +276,11 @@ my $writing = $mode eq 'write';
 my @st = lstat($dir);
 exit($writing ? 2 : 0) unless @st && S_ISDIR($st[2]) && ($st[2] & 07777) == 0700 && $st[4] == $>;
 umask 0077;
-my $log = private_file("$dir/suggestions.log", $writing ? O_RDWR : O_RDONLY) or exit($writing ? 2 : 0);
+my $log_path = "$dir/suggestions.log";
+my $log = private_file($log_path, $writing ? O_RDWR : O_RDONLY) or exit($writing ? 2 : 0);
 my $status = lock_file($log, $writing ? LOCK_EX : LOCK_SH);
 exit $status if $status;
 my $backup_path = "$dir/.suggestions.log.backup";
-if ($writing) { exit write_history($log, $backup_path, 0 + $bytes, byte_limit($setting)); }
-exit read_history($mode, $log, $backup_path);
+my $owner_path = "$backup_path.owner";
+if ($writing) { exit write_history($log, $log_path, $backup_path, $owner_path, 0 + $bytes, byte_limit($setting)); }
+exit read_history($mode, $log, $backup_path, $owner_path);

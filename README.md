@@ -1350,19 +1350,18 @@ positive decimal integer; empty, invalid or zero values use the default. On
 save, lmline keeps the newest complete records that fit. If the new record
 alone is too large, it is not saved and existing history is left intact.
 Compaction rewrites the same log file with a private backup. If the rewrite is
-interrupted, readers use the backup instead of the incomplete log. The next
-writer restores the backup if the log is incomplete or missing, and discards
-it if the log is complete. Older shells can still append without enforcing the
-limit; the next successful save from an updated shell applies it. A failed
+interrupted, readers use the backup and the next writer restores it only if
+the incomplete log is still the original file. An empty, complete, or
+replaced log never uses a stale backup. Writers refuse to append to a torn log
+without a recoverable backup. Older shells can still append without enforcing
+the limit; the next successful save from an updated shell applies it. A failed
 save does not stop insertion: the notice never includes original or candidate text.
 
 Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
-An empty `LMLINE_HISTORY_DIR` uses the default path. If there is no recoverable
-backup and the log ends without a newline, readers ignore the final fragment
-and writers refuse to append. To start a fresh log in that case, close every
-shell that can write to it and wait for in-flight writes, then rename
-`suggestions.log` to a unique backup name inside the private directory. Do not
-add a newline to the damaged file or replace it while a writer might be active.
+An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, including
+hidden recovery copies, stop all shells and other writers, wait for in-flight
+writes to finish, and remove the entire configured history directory. See
+[Security](SECURITY.md) for details.
 
 ## Advanced Settings
 
