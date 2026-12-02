@@ -227,7 +227,7 @@ stale_base_env=(LMLINE_TOOL_MODE=none LMLINE_FAKE_CURL_STATE="$cfg_tmp/stale-sta
 env PATH="$fake_bin:$PATH" "${stale_engine_env[@]}" "${stale_base_env[@]}" \
   "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
   --line-file "$cfg_tmp/stale-line" --context-file "$cfg_tmp/context" --n 1 >/dev/null 2>/dev/null || fail "stale cache first run"
-stale_entry=$(find "$cfg_tmp/stale-config/cache" -maxdepth 1 -type f | sed -n '1p')
+stale_entry=$(find "$cfg_tmp/stale-config/cache" -maxdepth 1 -type f -name '[0-9a-f]*' | sed -n '1p')
 [[ -n "$stale_entry" ]] || fail "stale cache entry exists"
 printf 'lmline-candidate: low\ttest\t-\t```\n' >"$stale_entry"
 stale_out=$(env PATH="$fake_bin:$PATH" "${stale_engine_env[@]}" "${stale_base_env[@]}" \
