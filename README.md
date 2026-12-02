@@ -1347,13 +1347,14 @@ still inserted and a static notice identifies the unterminated tail. Set
 `LMLINE_RECORD_SUGGESTIONS=0` to stop recording;
 no other value disables it. An empty `LMLINE_HISTORY_DIR` is replaced by the
 default path and does not disable recording. If a torn tail blocks recording,
-close every shell that can write to this history directory, then rename
-`suggestions.log` to a unique backup name inside the private directory before
-starting a new log. Do not append a newline to the damaged file or replace it
-while any writer might still be active. The backup retains complete records
-for offline recovery; restore only records that already ended in LF. Other
-lock or append failures also leave the suggestion inserted and produce a
-static notice without exposing suggestion text.
+close every shell that can write to this history directory and wait for any
+in-flight append to finish. Only then rename `suggestions.log` to a unique backup
+name inside the private directory before starting a new log. Do not append a
+newline to the damaged file or replace it while any writer or in-flight append
+might still be active. The backup retains complete records for offline recovery;
+restore only records that already ended in LF. Other lock or append failures
+also leave the suggestion inserted and produce a static notice without exposing
+suggestion text.
 
 ## Advanced Settings
 
