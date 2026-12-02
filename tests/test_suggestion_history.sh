@@ -1468,20 +1468,20 @@ check_unsafe_store
 
 # Test both real shell recorders migrating complete and owned-backup logs.
 check_migration() (
-  local shell=$1 base="$tmp/migrate-$1" dir log backup owner root stage inode kind mode
+  local shell=$1 base="$tmp/migrate-$1" dir log backup owner root stage inode kind mode status
   mkdir -m 700 "$base"
   cd /
   { append_history_record one generate; append_history_record two fix; } >"$base/before"
-  for kind in complete owned replaced legacy unsafe; do
+  for kind in complete owned replaced legacy unsafe missing; do
     dir=$base/$kind log=$base/$kind/suggestions.log
     backup=$dir/.suggestions.log.backup owner=$dir/.suggestions.log.backup.owner
     root=$dir/.suggestions.log.root stage=$dir/.suggestions.log.stage
     mkdir -m 700 "$dir"
-    cp "$base/before" "$backup"
+    if [[ $kind != missing ]]; then cp "$base/before" "$backup"; fi
     append_history_record replacement rewrite >"$dir/current"
     cp "$dir/current" "$log"
     case $kind in
-      complete|owned|unsafe) ln "$log" "$owner" ;;
+      complete|owned|unsafe|missing) ln "$log" "$owner" ;;
       replaced) ln "$log" "$owner"; rm "$log"; cp "$dir/current" "$log" ;;
     esac
     if [[ $kind != complete ]]; then printf torn >>"$log"; fi
@@ -1491,10 +1491,11 @@ check_migration() (
     cp "$log" "$dir/original"
     local want=$dir/current counts=$'total=1\nrewrite=1'
     if [[ $kind == owned ]]; then want=$base/before counts=$'total=2\nfix=1\ngenerate=1'; fi
-    if [[ $kind == unsafe ]]; then
+    if [[ $kind == unsafe || $kind == missing ]]; then
       for mode in show tendencies; do
-        if history_cli "$dir" history "$mode" >"$dir/out" 2>&1; then fail 'accepted an unsafe owned backup'; fi
-        [[ ! -s $dir/out ]] || fail 'legacy reader exposed an unsafe backup'
+        status=0
+        history_cli "$dir" history "$mode" >"$dir/out" 2>&1 || status=$?
+        [[ $status == 2 && ! -s $dir/out ]] || fail "legacy reader accepted or exposed an unsafe/missing owned backup ($mode, $kind)"
       done
     else
       [[ $(history_cli "$dir" history show) == "$(<"$want")" &&
@@ -1523,9 +1524,11 @@ check_migration() (
       if (exec_history_writer "$shell" "$dir" record PRIVATEUNSAFE "$dir/unsafe.out"); then
         fail "$shell saved a torn legacy log with a $kind backup"
       fi
-      if ! [[ ! -e $root && -e $backup ]] || ! cmp "$dir/original" "$log"; then
+      if ! [[ ! -e $root ]] || ! cmp "$dir/original" "$log"; then
         fail 'rejected migration altered legacy data'
       fi
+      if [[ $kind != missing && ! -e $backup ]]; then fail 'rejected migration lost its backup'; fi
+      if [[ $kind == missing && -e $backup ]]; then fail 'rejected migration created a missing backup'; fi
       if [[ $kind == unsafe ]]; then
         rm -rf -- "$dir"
       else
@@ -1540,7 +1543,7 @@ check_migration() (
       fi
     fi
   done
-  ok "$shell migrates validated legacy history and rejects detached or unsafe recovery"
+  ok "$shell migrates validated legacy history and rejects detached, unsafe, or missing owned recovery"
 )
 for shell in bash zsh; do
   if command -v "$shell" >/dev/null; then check_migration "$shell"; fi

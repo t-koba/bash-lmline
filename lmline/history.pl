@@ -354,15 +354,12 @@ sub legacy_source {
     my $tail = last_byte($log, $size) // return (2);
     if ($size && $tail ne "\n") {
         my $backup_path = "$stem.backup";
-        if ($writing || lstat($backup_path)) {
-            my $owned = backup_owner_state($log, "$backup_path.owner");
-            return ($writing ? 76 : 2) unless defined $owned;
-            if ($owned) {
-                my @backup = complete_backup($backup_path) or return (2);
-                return (0, @backup);
-            }
-        } elsif (!$!{ENOENT}) {
-            return (2);
+        return (2) if !$writing && !lstat($backup_path) && !$!{ENOENT};
+        my $owned = backup_owner_state($log, "$backup_path.owner");
+        return ($writing ? 76 : 2) unless defined $owned;
+        if ($owned) {
+            my @backup = complete_backup($backup_path) or return (2);
+            return (0, @backup);
         }
         return (76) if $writing;
     }
