@@ -132,7 +132,7 @@ chmod +x "$work/engine"
 __lmline_context_file() { : >"$1"; }
 __lmline_risk_match() { printf 'low\ttest\n'; }
 __lmline_collect_command_summaries() { :; }
-__lmline_clipboard_read() { printf 'clipboard'; }
+__lmline_clipboard_read() { printf 'clipboard' >"$1"; }
 # shellcheck disable=SC2031
 before_options=$- before_set=$(set +o) before_shopt=$(shopt -p) before_locale=$LC_ALL
 for stream in 0 1; do
