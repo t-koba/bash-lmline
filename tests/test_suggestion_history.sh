@@ -1556,8 +1556,9 @@ check_unsafe_store() (
   history_perl show-all "$dir" >"$dir/out" || status=$?
   [[ $status == 2 && ! -s $dir/out ]] || fail 'show-all accepted corrupt committed record framing'
   assert_forget_status "$dir" private 2
-  cmp "$dir/original-root" "${files[0]}" && cmp "$dir/malformed" "${files[1]}" ||
+  if ! cmp "$dir/original-root" "${files[0]}" || ! cmp "$dir/malformed" "${files[1]}"; then
     fail 'forget altered a corrupt committed segment'
+  fi
   : >"${files[1]}"
   refuse_store
   ok 'unsafe, malformed or truncated root targets fail closed without revealing legacy data'
