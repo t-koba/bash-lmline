@@ -1951,7 +1951,7 @@ __lmline_chat_run() {
     exit 0
   fi
 
-  local cache_key= cache_dir=$config_dir/cache cached_response=$work_dir/cache-hit.txt
+  local cache_key='' cache_dir=$config_dir/cache cached_response=$work_dir/cache-hit.txt
   emitted_file=$work_dir/emitted.txt
   : >"$emitted_file"
   if __lmline_cache_eligible && __lmline_cache_lookup "$cached_response"; then
