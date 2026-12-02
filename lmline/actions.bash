@@ -1329,7 +1329,8 @@ function auth_url_encoded_mask(s, p, end, prefix, shell_in_s, shell_in_d,   resu
   if (end > segment) result = result "***REDACTED***"
   return result
 }
-function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, userinfo, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, realm_next, query_auth, outer_quote, line_boundary, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote) {
+# Keep this declaration small for awk implementations with a 50-slot function limit.
+function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote) {
   hit_remove_prefix = 0
   if (tolow(substr(s, pos, 13)) != "authorization") return 0
   if (pos > 1) {
