@@ -520,55 +520,73 @@ else
   ok "bash reload re-evaluates edited project files"
 fi
 
-# The project checksum must be taken before the bytes are applied. An atomic
-# save between load and hash otherwise records the replacement's checksum next
-# to the old settings, and the next widget never reloads them.
-project_order=$reload_tmp/project-order
-mkdir -p "$project_order/config" "$project_order/project"
-printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$project_order/config/settings.bash"
-printf '%s\n' 'export LMLINE_SPINNER=0' >"$project_order/project/.lmline.bash"
-LMLINE_CONFIG_DIR="$project_order/config" bash --norc -c '
+# Replace a project file atomically after a real reload reads the old bytes.
+# The next reload must detect the replacement and apply its new value.
+project_atomic=$reload_tmp/project-atomic
+for shell_name in bash zsh; do
+  mkdir -p "$project_atomic/$shell_name/config" "$project_atomic/$shell_name/project"
+  printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_PROGRESS=0' \
+    >"$project_atomic/$shell_name/config/settings.bash"
+  printf '%s\n' 'export LMLINE_SPINNER=1' \
+    >"$project_atomic/$shell_name/project/.lmline.bash"
+  printf '%s\n' 'export LMLINE_SPINNER=2' \
+    >"$project_atomic/$shell_name/project/.lmline.next"
+done
+LMLINE_CONFIG_DIR="$project_atomic/bash/config" bash --norc -c '
   set -euo pipefail
   source "$1/lmline/config.bash"
   cd "$2/project"
-  trace="$2/trace"
-  orig_load=$(declare -f __lmline_load_export_file | sed '1s/__lmline_load_export_file/orig_load_export_file/')
-  eval "$orig_load"
-  __lmline_load_export_file() {
-    printf "load:%s\n" "$1" >>"$trace"
-    orig_load_export_file "$1"
-  }
-  __lmline_project_cksum() {
-    printf "hash\n" >>"$trace"
-    printf "project-sum\n"
-  }
   __lmline_load_all_config
-  hash_line=$(grep -n '^hash$' "$trace" | cut -d: -f1)
-  project_line=$(grep -n 'load:.*/project/.lmline.bash$' "$trace" | cut -d: -f1)
-  [[ -n "$hash_line" && -n "$project_line" && "$hash_line" -lt "$project_line" ]]
-' _ "$repo_dir" "$project_order" || fail 'bash hashes project files before applying them'
-ok 'bash hashes project files before applying them'
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
+  __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum)
+  __LMLINE_CONFIG_PWD=$PWD
+  project_file=$PWD/.lmline.bash
+  replacement_file=$PWD/.lmline.next
+  printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=1" >"$3/settings.bash"
+  orig_load=$(declare -f __lmline_load_export_file | sed "1s/__lmline_load_export_file/orig_load_export_file/")
+  eval "$orig_load"
+  replacement_done=0
+  __lmline_load_export_file() {
+    local file=$1
+    orig_load_export_file "$file" || return $?
+    if [[ "$file" == "$project_file" && $replacement_done == 0 ]]; then
+      command mv -f "$replacement_file" "$project_file"
+      replacement_done=1
+    fi
+  }
+  __lmline_reload_settings_if_changed "$3"
+  [[ $replacement_done == 1 && $LMLINE_SPINNER == 1 ]] || exit 61
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_SPINNER == 2 ]] || exit 62
+' _ "$repo_dir" "$project_atomic/bash" "$project_atomic/bash/config" \
+  || fail 'bash reload misses an atomic project replacement on the following reload'
+ok 'bash reload applies an atomic project replacement on the following reload'
 if command -v zsh >/dev/null 2>&1; then
-  LMLINE_CONFIG_DIR="$project_order/config" zsh -fic '
-    source "$1/lmline/init.zsh" || exit 1
+  LMLINE_CONFIG_DIR="$project_atomic/zsh/config" zsh -fic '
     cd "$2/project" || exit 1
-    trace="$2/zsh-trace"
-    : >"$trace"
-    bash() {
-      local arg
-      for arg in "$@"; do
-        if [[ "$arg" == *__lmline_load_all_config* ]]; then
-          printf "%s\n" "${__LMLINE_ZSH_PROJECT_CKSUM-}" >>"$trace"
-          return 1
-        fi
-      done
-      command bash "$@"
+    source "$1/lmline/init.zsh" || exit 1
+    [[ $LMLINE_SPINNER == 1 ]] || exit 63
+    functions -c __lmline_zsh_load_all_config __lmline_zsh_load_all_config_original
+    project_file="$PWD/.lmline.bash"
+    replacement_file="$PWD/.lmline.next"
+    replacement_done=0
+    __lmline_zsh_load_all_config() {
+      __lmline_zsh_load_all_config_original "$@" || return $?
+      if (( replacement_done == 0 )); then
+        command mv -f "$replacement_file" "$project_file" || return $?
+        replacement_done=1
+      fi
     }
-    __lmline_zsh_load_all_config || true
-    [[ -s "$trace" && -n $(head -n 1 "$trace") ]]
-  ' _ "$repo_dir" "$project_order" >/dev/null 2>&1 \
-    || fail 'zsh hashes project files before starting the bridge'
-  ok 'zsh hashes project files before starting the bridge'
+    printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=1" >"$3/settings.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $replacement_done == 1 && $LMLINE_SPINNER == 1 ]] || exit 64
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_SPINNER == 2 ]] || exit 65
+  ' _ "$repo_dir" "$project_atomic/zsh" "$project_atomic/zsh/config" >/dev/null 2>&1 \
+    || fail 'zsh reload misses an atomic project replacement on the following reload'
+  ok 'shell reloads apply atomic project replacements on the following reload'
+else
+  ok 'bash reload applies atomic project replacement on the following reload'
 fi
 
 # When a project file turns consent off, the bridge still applied that file.
