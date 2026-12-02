@@ -1337,31 +1337,32 @@ mode `0700` and writes no traces if it cannot make an existing directory private
 Accepted suggestions are recorded locally to
 `$LMLINE_HISTORY_DIR/suggestions.log` (by default
 `~/.config/lmline/history/suggestions.log`) with an id, a UTC timestamp, the
-working directory, the mode, and the original and candidate fields. The history
-directory must be a real, user-owned mode `0700` directory and the log a
-user-owned mode `0600` regular file; symlinks are refused, and records are
-skipped when these checks fail. `lmline history show` prints the seven most
-recent complete entries from this log, and `lmline history tendencies`
-summarizes the modes of all complete records. Readers and writers lock the
-same log so readers never see a compaction in progress.
+working directory, the mode, and the original and candidate fields.
+`lmline history show` prints the seven most recent complete entries, and
+`lmline history tendencies` summarizes the modes of all complete records.
 
 `LMLINE_HISTORY_MAX_BYTES` defaults to 4 MiB (4,194,304 bytes). Set it to a
-positive decimal integer; empty, invalid or zero values use the default. On
-save, lmline keeps the newest complete records that fit. If the new record
-alone is too large, it is not saved and existing history is left intact.
-Compaction rewrites the same log file with a private backup. If the rewrite is
-interrupted, readers use the backup and the next writer restores it only if
-the incomplete log is still the original file. An empty, complete, or
-replaced log never uses a stale backup. Writers refuse to append to a torn log
-without a recoverable backup. Older shells can still append without enforcing
-the limit; the next successful save from an updated shell applies it. A failed
-save does not stop insertion: the notice never includes original or candidate text.
+positive decimal integer; empty, invalid or zero values use the default. A
+save appends when there is room. Otherwise lmline writes the new record and
+as many of the newest complete records as fit to a private file, then
+atomically replaces the log. If interrupted before replacement, the original
+log remains readable; readers ignore the stage and the next writer removes
+it. A new record larger than the limit is not saved and does not evict any
+history. A failed save does not stop insertion or expose suggestion text in
+the notice.
+
+Readers and writers lock `.suggestions.log.lock` before locking the log
+itself. Use updated shells together: old writers do not coordinate across
+log replacement. For old-format recovery only, an incomplete log can use a
+complete backup bound to that same file; an empty, complete or replaced log
+never uses a stale backup. Writers refuse to append to a torn log without a
+recoverable backup.
 
 Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
-An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, including
-hidden recovery copies, stop all shells and other writers, wait for in-flight
-writes to finish, and remove the entire configured history directory. See
-[Security](SECURITY.md) for details.
+An empty `LMLINE_HISTORY_DIR` uses the default path. To clear history, stop all
+shells and other processes using it, wait for in-flight operations to finish,
+and remove the entire configured history directory, including hidden files.
+See [Security](SECURITY.md) for file permissions and deletion details.
 
 ## Advanced Settings
 

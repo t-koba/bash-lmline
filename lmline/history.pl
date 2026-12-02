@@ -27,17 +27,24 @@ sub private_file {
     return;
 }
 
+sub names_file {
+    my ($path, $file) = @_;
+    my @path = lstat($path);
+    return unless private_regular(@path);
+    my @file = stat($file);
+    return @file && $path[0] == $file[0] && $path[1] == $file[1];
+}
+
 sub lock_file {
-    my ($file, $kind) = @_;
-    # Keep the live-writer wait budget (about 30 seconds).
-    my $remaining = 1200;
+    my ($file, $path, $kind, $remaining) = @_;
     until (flock($file, $kind | LOCK_NB)) {
         next if $!{EINTR};
         return 2 unless $!{EWOULDBLOCK} || $!{EAGAIN};
-        return 75 unless $remaining--;
+        return 75 unless $$remaining--;
         select undef, undef, undef, 0.025;
     }
-    return 0;
+    # A process waiting on an unlinked or replaced inode must not use it.
+    return names_file($path, $file) ? 0 : 2;
 }
 
 sub read_bytes {
@@ -178,7 +185,11 @@ sub scan_records {
 sub record_text { return join("\n", reverse @{$_[0]}) . "\n"; }
 
 sub write_history {
-    my ($log, $log_path, $backup_path, $owner_path, $bytes, $limit) = @_;
+    my ($lock, $log, $log_path, $sidecar, $bytes, $limit) = @_;
+    my $stage_path = "$sidecar.stage";
+    my $backup_path = "$sidecar.backup";
+    my $owner_path = "$backup_path.owner";
+    return 2 unless remove_files($stage_path);
     my $size = -s $log;
     return 2 unless defined $size;
     my $tail = last_byte($log, $size);
@@ -192,16 +203,16 @@ sub write_history {
     remove_files($backup_path, $owner_path) or return 2;
     return 2 unless fits($bytes, $limit);
     if (fits($size + $bytes, $limit)) {
-        # Keep the inode locked even if both the shell and Perl die while dd
-        # is appending; the child inherits the locked open file description.
-        sysseek($log, 0, SEEK_END) && fcntl($log, F_SETFD, 0) or return 2;
+        # The child inherits both locks even if the shell and Perl die.
+        sysseek($log, 0, SEEK_END) && fcntl($log, F_SETFD, 0) &&
+            fcntl($lock, F_SETFD, 0) or return 2;
         open STDOUT, '>&', $log or return 2;
         return (system { 'dd' } 'dd', "obs=$bytes") == 0 ? 0 : 2;
     }
 
     my $new = read_bytes(\*STDIN, $bytes);
     return 2 unless defined($new) && substr($new, -1) eq "\n";
-    my @kept;
+    my @kept = ($new);
     my $retained_size = $bytes;
     scan_records($log, $size, sub {
         my $record = record_text($_[0]);
@@ -211,29 +222,34 @@ sub write_history {
         return 1;
     }) or return 2;
 
-    # Link the locked inode only after the backup is complete. The link keeps
-    # its inode number from being reused if the log pathname is deleted.
-    my $backup = private_file($backup_path, O_RDWR | O_CREAT | O_EXCL) or return 2;
-    unless (copy_bytes($log, $backup, $size) && link($log_path, $owner_path) &&
-            backup_owner_state($log, $owner_path)) {
-        remove_files($backup_path, $owner_path);
-        return 2;
+    # Publish only a complete stage; until rename the old file is untouched.
+    my $stage = private_file($stage_path, O_RDWR | O_CREAT | O_EXCL) or return 2;
+    my $written = 1;
+    my $buffer = '';
+    for my $record (reverse @kept) {
+        if (length($buffer) + length($record) > 65536) {
+            $written = write_bytes($stage, $buffer) or last;
+            $buffer = '';
+        }
+        if (length($record) > 65536) {
+            $written = write_bytes($stage, $record) or last;
+        } else {
+            $buffer .= $record;
+        }
     }
-    chop $new;
-    if (rewrite_log($log, $retained_size, sub {
-        for my $record (reverse @kept) { write_bytes($log, $record) or return; }
-        return write_bytes($log, $new);
-    }) && remove_files($backup_path)) {
-        return remove_files($owner_path) ? 0 : 2;
+    $written = write_bytes($stage, $buffer) if $written && length($buffer);
+    if ($written && names_file($stage_path, $stage) && close($stage) &&
+            names_file($log_path, $log) && rename($stage_path, $log_path)) {
+        return 0;
     }
-    # Keep the owner link until the backup is gone. If rollback fails, leave
-    # both for the next writer.
-    remove_files($backup_path, $owner_path) if restore_log($log, $backup, $size);
+    remove_files($stage_path);
     return 2;
 }
 
 sub read_history {
-    my ($mode, $log, $backup_path, $owner_path) = @_;
+    my ($mode, $log, $sidecar) = @_;
+    my $backup_path = "$sidecar.backup";
+    my $owner_path = "$backup_path.owner";
     my $size = -s $log;
     return 2 unless defined $size;
     my $tail = last_byte($log, $size);
@@ -283,10 +299,16 @@ my @st = lstat($dir);
 exit($writing ? 2 : 0) unless @st && S_ISDIR($st[2]) && ($st[2] & 07777) == 0700 && $st[4] == $>;
 umask 0077;
 my $log_path = "$dir/suggestions.log";
-my $log = private_file($log_path, $writing ? O_RDWR : O_RDONLY) or exit($writing ? 2 : 0);
-my $status = lock_file($log, $writing ? LOCK_EX : LOCK_SH);
+my $sidecar = "$dir/.suggestions.log";
+# Serialize across a rename, then also lock the log for inode-based clients.
+my $kind = $writing ? LOCK_EX : LOCK_SH;
+my $remaining = 1200; # About 30 seconds across both locks.
+my $lock_path = "$sidecar.lock";
+my $lock = private_file($lock_path, ($writing ? O_RDWR : O_RDONLY) | O_CREAT) or exit 2;
+my $status = lock_file($lock, $lock_path, $kind, \$remaining);
 exit $status if $status;
-my $backup_path = "$dir/.suggestions.log.backup";
-my $owner_path = "$backup_path.owner";
-if ($writing) { exit write_history($log, $log_path, $backup_path, $owner_path, 0 + $bytes, byte_limit($setting)); }
-exit read_history($mode, $log, $backup_path, $owner_path);
+my $log = private_file($log_path, $writing ? O_RDWR : O_RDONLY) or exit($writing ? 2 : 0);
+$status = lock_file($log, $log_path, $kind, \$remaining);
+exit $status if $status;
+if ($writing) { exit write_history($lock, $log, $log_path, $sidecar, 0 + $bytes, byte_limit($setting)); }
+exit read_history($mode, $log, $sidecar);

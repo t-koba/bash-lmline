@@ -69,21 +69,26 @@ its lock file); use `LMLINE_CACHE_TTL=0` to prevent new cache access.
 
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 
-The suggestion log records accepted command text, working directory, and time.
-It is readable by `lmline history show` and `lmline history tendencies`. To
-clear it, first stop every shell and other writer using the history directory
-and wait for any in-flight writes to finish. Then remove the **entire** history
-directory: `~/.config/lmline/history/` by default, or the directory configured
-with `LMLINE_HISTORY_DIR`. Removing only `suggestions.log` can leave hidden
-compaction recovery files containing old history. Never replace the log while
-a writer is active: writers lock the open file, not its pathname.
+The local suggestion log records accepted command text, working directory, and
+time. `lmline history show` and `lmline history tendencies` read it. Set
+`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; unset, empty,
+or any other value leaves recording enabled.
 
-Set `LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; unset, empty,
-or any other value leaves recording enabled. Before every record, lmline
-requires a real, non-symlink, user-owned history directory with mode `0700` and
-`suggestions.log` to be a user-owned regular file with mode `0600`; it never
-follows a symlink for the log. If the destination is unsafe or cannot be made
-private, that suggestion is not recorded.
+The history directory must be real, non-symlink, user-owned and mode `0700`.
+`suggestions.log` and `.suggestions.log.lock` must be user-owned, non-symlink
+regular files with mode `0600`; lmline skips recording at an unsafe
+destination. Compaction writes a `0600` stage file in the same directory,
+then atomically replaces the log. Only the next writer cleans up a stage
+left by interruption; readers never use it. A legacy recovery backup is
+used only for a torn log on the original inode, and lmline refuses recovery
+if that backup cannot be safely read.
+
+To clear history, first stop all shells and other processes using the
+history directory and wait for in-flight operations to finish. Then remove
+the **entire** directory: `~/.config/lmline/history/` by default, or the
+directory configured with `LMLINE_HISTORY_DIR`. Removing only the log can
+leave history in a hidden stage or legacy backup. Never remove or replace
+the log or its lock file while history is in use.
 
 For registered endpoints, store API keys with endpoint-scoped secrets:
 

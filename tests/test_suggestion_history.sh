@@ -967,7 +967,9 @@ check_orphaned_append() (
   # merely to a helper that survived the caller. Wait for actual reparenting.
   kill -KILL "$locker" || fail "$shell history locker did not survive its caller"
   await_file "$dir/orphaned" || fail "$shell append child did not survive its locker"
-  perl "$tmp/lock-contended" "$dir/suggestions.log" || fail "$shell orphaned append lost its kernel lock"
+  for file in suggestions.log .suggestions.log.lock; do
+    perl "$tmp/lock-contended" "$dir/$file" || fail "$shell orphaned append lost the $file lock"
+  done
   [[ ! -s $dir/suggestions.log ]] || fail "$shell orphaned append wrote before release"
   : >"$dir/release"
   (exec_history_writer "$shell" "$dir" record successor "$dir/successor.out") ||
@@ -1112,39 +1114,46 @@ for pair in ':4194304' '000:4194304' '-3:4194304' '2.5:4194304' 'invalid:4194304
 done
 ok "the history limit accepts positive decimal bytes and defaults on invalid values"
 
-# Interrupt the actual compactor after rewriting the body but before publishing
-# the last LF. No production fault hook is needed: intercept just the final
-# write in this process. Report when readers reach the real shared-lock wait.
+# Interrupt the real compactor with one complete and one partial record in the
+# stage. Intercept syswrite and flock only in the test processes.
 mkdir "$tmp/history-fault"
 cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
 use Errno qw(ENOSPC);
-use Fcntl qw(LOCK_SH LOCK_NB);
 
 sub signal_fixture {
-  open(my $file, '>', $_[0]) or die 'fixture ready file';
-  print {$file} "$$\n" or die 'fixture ready write';
+  my ($path, $value) = @_;
+  open(my $file, '>', "$path.tmp") or die 'fixture ready file';
+  print {$file} ($value // $$), "\n" or die 'fixture ready write';
   close($file) or die 'fixture ready close';
+  rename("$path.tmp", $path) or die 'fixture ready rename';
 }
 
-my $fired;
+my ($writes, $waiting);
 *CORE::GLOBAL::syswrite = sub {
-  if (!$fired && $0 =~ m{/history\.pl\z} && $ENV{HISTORY_FIXTURE_FAULT} && $_[1] eq "\n") {
-    $fired = 1;
-    if ($ENV{HISTORY_FIXTURE_FAULT} eq 'pause') {
-      signal_fixture("$ENV{LMLINE_HISTORY_DIR}/compaction-ready");
-      select undef, undef, undef, 20;
+  if ($0 =~ m{/history\.pl\z} && $ENV{HISTORY_FIXTURE_FAULT}) {
+    if (++$writes == 1) {
+      my $candidate = index($_[1], "candidate=");
+      my $end = $candidate < 0 ? -1 : index($_[1], "\n", $candidate);
+      my $length = $end < 0 ? $_[2] : $end + 1 - ($_[3] || 0);
+      return CORE::syswrite($_[0], $_[1], $length, $_[3]);
     }
-    $! = ENOSPC;
-    return undef;
+    if ($writes == 2) {
+      if ($ENV{HISTORY_FIXTURE_FAULT} eq 'pause') {
+        signal_fixture("$ENV{LMLINE_HISTORY_DIR}/compaction-ready");
+        select undef, undef, undef, 20;
+      }
+      $! = ENOSPC;
+      return undef;
+    }
   }
   return CORE::syswrite($_[0], $_[1], $_[2], $_[3]);
 };
 
 *CORE::GLOBAL::flock = sub {
   my $locked = CORE::flock($_[0], $_[1]);
-  if (!$locked && $_[1] == (LOCK_SH | LOCK_NB) && $ENV{HISTORY_FIXTURE_READER} && !$fired++) {
+  if (!$locked && $ENV{HISTORY_FIXTURE_WAIT} && !$waiting++) {
     local $!;
-    signal_fixture($ENV{HISTORY_FIXTURE_READER});
+    signal_fixture($ENV{HISTORY_FIXTURE_WAIT}, (stat($_[0]))[1]);
   }
   return $locked;
 };
@@ -1156,7 +1165,8 @@ PERL
 check_compaction() (
   local shell=$1 dir="$tmp/compact-$1" caller='' compactor='' reader_show='' reader_tendencies=''
   local log=$dir/suggestions.log backup=$dir/.suggestions.log.backup
-  local owner=$backup.owner
+  local owner=$backup.owner stage=$dir/.suggestions.log.stage lock=$dir/.suggestions.log.lock
+  local inode lock_inode
   trap 'for pid in "$compactor" "$caller" "$reader_show" "$reader_tendencies"; do
           [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
         done' EXIT
@@ -1177,9 +1187,10 @@ check_compaction() (
     await_file "$dir/compaction-ready" || fail "$shell did not reach the compaction barrier"
     read -r compactor <"$dir/compaction-ready"
     [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
-    [[ $(private_mode "$backup") == 600 ]] || fail "$shell backup was not private"
-    cmp -s "$backup" "$dir/before" || fail "$shell backup was not a complete copy"
-    [[ $owner -ef $log ]] || fail "$shell recovery link did not identify the locked inode"
+    [[ $(private_mode "$stage") == 600 && $(private_mode "$lock") == 600 ]] ||
+      fail "$shell stage or stable lock was not private"
+    [[ $(grep -c '^id=' "$stage") == 1 ]] || fail "$shell did not pause mid-stage"
+    [[ ! -e $backup && ! -e $owner ]] || fail "$shell wrote a legacy backup during compaction"
   }
 
   stop_compactor() {
@@ -1189,50 +1200,51 @@ check_compaction() (
     caller=''
   }
 
-  # A failed final write must restore the original, without replacing the inode.
+  # A failed stage write must leave the original alone.
   (export PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_FAULT=fail
    exec_history_writer "$shell" "$dir" generate PRIVATEFAULT "$dir/fail.out") ||
     fail "$shell did not insert the candidate after failed compaction"
   check_history_notice "$dir/fail.out" 'history recording failed' PRIVATEFAULT "$shell failed compaction"
-  cmp -s "$log" "$dir/before" || fail "$shell did not restore after failed compaction"
-  [[ ! -e $backup && ! -e $owner ]] || fail "$shell left recovery files after successful rollback"
+  cmp -s "$log" "$dir/before" && [[ $(private_inode "$log") == "$inode" && ! -e $stage ]] ||
+    fail "$shell changed the log or left a stage after a failed compaction"
 
   start_compactor
-  last_byte=$(perl -e '
-    open my $file, "<", $ARGV[0] or exit 2;
-    binmode $file;
-    seek($file, -1, 2) or exit 2;
-    my $byte = "";
-    read($file, $byte, 1) == 1 or exit 2;
-    print ord($byte);
-  ' "$log") || fail "$shell could not inspect the in-progress log tail"
-  [[ $last_byte != 10 ]] || fail "$shell log looked complete before publication"
-  perl "$tmp/lock-contended" "$log" || fail "$shell compaction did not hold the old writer lock"
+  cmp -s "$log" "$dir/before" && [[ $(private_inode "$log") == "$inode" ]] ||
+    fail "$shell modified the original log while staging"
+  lock_inode=$(private_inode "$lock")
+  for file in "$log" "$lock"; do
+    perl "$tmp/lock-contended" "$file" || fail "$shell compaction did not hold the $file lock"
+  done
 
   for mode in show tendencies; do
-    PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_READER="$dir/$mode.wait" \
+    PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_WAIT="$dir/$mode.wait" \
       history_cli "$dir" history "$mode" >"$dir/$mode.out" 2>"$dir/$mode.err" &
     if [[ $mode == show ]]; then reader_show=$!; else reader_tendencies=$!; fi
   done
   if ! await_file "$dir/show.wait" || ! await_file "$dir/tendencies.wait"; then
     fail "$shell history readers did not wait for the compactor's lock"
   fi
+  [[ $(<"$dir/show.wait") == "$lock_inode" && $(<"$dir/tendencies.wait") == "$lock_inode" ]] ||
+    fail "$shell history readers did not acquire the stable lock first"
   [[ ! -s $dir/show.out && ! -s $dir/tendencies.out ]] || fail "a reader exposed in-progress history"
   stop_compactor
   if ! wait "$reader_show" || ! wait "$reader_tendencies"; then
     fail "history readers failed after compactor death"
   fi
   reader_show='' reader_tendencies=''
-  cmp -s "$dir/show.out" "$dir/before" || fail "history show did not use the complete backup"
+  [[ -s $stage ]] || fail "$shell did not leave a stage to test reader isolation"
+  cmp -s "$dir/show.out" "$dir/before" || fail "history show did not use the original complete log"
   [[ $(<"$dir/tendencies.out") == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
     fail "history tendencies counted in-progress records"
   [[ ! -s $dir/show.err && ! -s $dir/tendencies.err ]] || fail "history readers emitted recovery diagnostics"
   ! grep -Fq PRIVATEINTERRUPTED "$dir/interrupt.out" || fail "$shell exposed interrupted record text"
 
   (exec_history_writer "$shell" "$dir" record saved-004 "$dir/save.out") ||
-    fail "$shell did not recover and compact on the next save"
-  [[ $(private_inode "$log") == "$inode" ]] || fail "$shell replaced the original inode"
-  [[ ! -e $backup && ! -e $owner && $(wc -c <"$log") -le 410 ]] || fail "$shell failed recovery cleanup or byte cap"
+    fail "$shell did not compact on the next save"
+  [[ $(private_inode "$log") != "$inode" && $(private_inode "$lock") == "$lock_inode" ]] ||
+    fail "$shell did not replace only the log inode"
+  [[ $(private_mode "$log") == 600 && ! -e $stage && ! -e $backup && ! -e $owner &&
+     $(wc -c <"$log") -le 410 ]] || fail "$shell failed mode check, cleanup or byte cap"
   [[ $(head -n 12 "$log") == "$(<"$dir/retain")" ]] || fail "$shell did not retain the newest old records"
   [[ $(grep -c '^id=' "$log") == 3 ]] || fail "$shell retained the wrong number of records"
   grep -Fxq 'candidate=saved-004-candidate' "$log" ||
@@ -1253,11 +1265,26 @@ check_compaction() (
   cmp -s "$log" "$dir/committed" && [[ ! -e $backup && ! -e $owner ]] ||
     fail "$shell changed committed history on an oversized save"
 
-  # Leave a real interrupted compactor's recovery files behind, then unlink
-  # just the log. Repeat with an unmarked legacy backup and an unsafe backup.
-  cp "$dir/before" "$log"
-  start_compactor
-  stop_compactor
+  # Synthesize the old format: a torn log with a complete backup and a hard
+  # link to the original inode. Readers use the backup, and a writer repairs it.
+  cp "$dir/before" "$backup"
+  ln "$log" "$owner"
+  printf 'torn' >"$log"
+  inode=$(private_inode "$log")
+  [[ $(history_cli "$dir" history show) == "$(<"$dir/before")" &&
+     $(history_cli "$dir" history tendencies) == $'total=3\nfix=1\ngenerate=1\nrewrite=1' ]] ||
+    fail "$shell readers did not recover the owned legacy backup"
+  (export LMLINE_HISTORY_MAX_BYTES=1024
+   exec_history_writer "$shell" "$dir" record legacy-004 "$dir/legacy.out") ||
+    fail "$shell writer did not recover the owned legacy backup"
+  [[ $(private_inode "$log") == "$inode" && ! -e $backup && ! -e $owner &&
+     $(head -n 18 "$log") == "$(<"$dir/before")" && $(grep -c '^id=' "$log") == 4 ]] &&
+    grep -Fxq 'candidate=legacy-004-candidate' "$log" || fail "$shell did not restore and append"
+
+  # Detach the owner link by replacing the log. Test the detached, unmarked,
+  # and unsafe owned backup cases independently.
+  cp "$dir/before" "$backup"
+  ln "$log" "$owner"
   rm "$log"
   : >"$log"
   [[ -f $owner && ! $owner -ef $log ]] || fail "$shell did not replace the log inode"
@@ -1315,7 +1342,7 @@ check_compaction() (
          $(history_cli "$dir" history tendencies) == $'total=1\ngenerate=1' ]] ||
       fail "$shell did not keep only fresh history after $kind backup"
   done
-  ok "$shell recovers interrupted compaction only on the original log and starts fresh after deletion"
+  ok "$shell publishes atomic compactions, recovers owned legacy backups, and starts fresh after deletion"
 )
 
 for shell in bash zsh; do
@@ -1323,3 +1350,42 @@ for shell in bash zsh; do
     check_compaction "$shell"
   fi
 done
+
+# A legacy client may hold only the log inode lock. Replace that path while
+# a current reader or writer is waiting and verify neither uses the old inode.
+check_replaced_inode() (
+  local mode=$1 dir=$tmp/wait-replaced-$1 holder='' waiter='' log inode parent=$BASHPID
+  trap 'for pid in "$holder" "$waiter"; do
+          [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+        done' EXIT
+  mkdir -m 700 "$dir"
+  log=$dir/suggestions.log
+  append_history_record old-inode generate >"$dir/before"
+  append_history_record new-inode fix >"$dir/replacement"
+  append_history_record new-save rewrite >"$dir/input"
+  cp "$dir/before" "$log"
+  inode=$(private_inode "$log")
+  perl "$tmp/lock-holder.pl" "$log" "$dir/ready" "$dir/holder.pid" "$parent" &
+  holder=$!
+  await_file "$dir/ready" || fail "$mode path-replacement fixture could not hold the log lock"
+  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_FIXTURE_WAIT="$dir/waiting" \
+    perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(wc -c <"$dir/input")" 4194304 \
+    <"$dir/input" >"$dir/out" 2>"$dir/err" &
+  waiter=$!
+  await_file "$dir/waiting" && [[ $(<"$dir/waiting") == "$inode" ]] ||
+    fail "$mode did not wait on the old inode"
+  mv "$log" "$dir/old-log"
+  cp "$dir/replacement" "$log"
+  kill "$holder"
+  wait "$holder" 2>/dev/null || true
+  holder=''
+  local status=0
+  wait "$waiter" || status=$?
+  waiter=''
+  [[ $status == 2 && ! -s $dir/out && ! -s $dir/err ]] &&
+    cmp -s "$dir/before" "$dir/old-log" && cmp -s "$dir/replacement" "$log" ||
+    fail "$mode used a replaced log inode"
+  ok "history $mode rejects a log replaced while waiting on the inode lock"
+)
+check_replaced_inode show
+check_replaced_inode write
