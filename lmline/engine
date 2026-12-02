@@ -194,6 +194,8 @@ __lmline_clamp_int LMLINE_ENGINE_TIMEOUT 60
 __lmline_clamp_int LMLINE_HTTP_RETRIES 1 0 1
 __lmline_clamp_int LMLINE_RETRY_DELAY 1 0 1
 __lmline_clamp_int LMLINE_CACHE_TTL 600 0 1
+__lmline_clamp_int LMLINE_CACHE_MAX_BYTES 4194304
+__lmline_clamp_int LMLINE_CACHE_MAX_ENTRIES 256
 __lmline_clamp_int LMLINE_EXPLAIN_MAX_TOKENS "$__LMLINE_DEFAULT_EXPLAIN_MAX_TOKENS"
 __lmline_clamp_int LMLINE_CLIP_MAX_TOKENS "$__LMLINE_DEFAULT_CLIP_MAX_TOKENS"
 [[ "$LMLINE_TEMPERATURE" =~ ^[0-9]+([.][0-9]+)?$ ]] || {

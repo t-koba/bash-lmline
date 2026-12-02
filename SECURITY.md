@@ -54,7 +54,18 @@ Project files are ignored unless the user enables `LMLINE_PROJECT_CONFIG` in the
 
 Debug tracing can save request/response payloads, accepted and rejected candidates, tool outputs, and captured output from `Ctrl-x Ctrl-f`. Keep tracing off unless you are actively debugging.
 
-When `LMLINE_CACHE_TTL` is above 0, generated candidates and explanation text are stored under `~/.config/lmline/cache/` (directory mode `0700`, files user-only). Cached entries can contain your prompt lines and model responses; expired entries are pruned opportunistically, and `rm -rf ~/.config/lmline/cache` clears the cache at any time. `fix` and `clip` responses are never cached. Before reading or writing a cached response, lmline requires this directory to be a real, user-owned directory with mode `0700`; an unsafe or symlinked path is treated as a cache miss and is never written through.
+When `LMLINE_CACHE_TTL` is above 0, lmline can store generated candidates and
+explanation text under `~/.config/lmline/cache/`. The cache may contain your
+prompt lines and model responses. Reads and writes require a real, user-owned
+mode `0700` directory; lmline does not follow a symlink to the cache.
+Cache files are mode `0600`. `fix` and `clip` responses are never cached.
+
+Writes prune expired entries and evict old entries to enforce the configured
+byte and entry limits. A private file holds a kernel lock during publication
+and eviction; the kernel releases it when the writer exits, even after a crash.
+The next writer removes any incomplete staging file. To clear the cache, wait
+for in-flight requests to finish, then remove the cache directory (including
+its lock file); use `LMLINE_CACHE_TTL=0` to prevent new cache access.
 
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 

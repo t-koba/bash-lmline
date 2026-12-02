@@ -90,7 +90,7 @@ output_format=plain
 cache_file=$work/cache
 printf 'cached response' >"$cache_file"
 LMLINE_MODEL=$raw_model
-__lmline_cache_emit >"$work/cache.out" 2>"$work/cache.err"
+__lmline_cache_emit "$cache_file" >"$work/cache.out" 2>"$work/cache.err"
 [[ $(cat "$work/cache.out") == 'cached response' ]] || fail 'cache hit still emits its response'
 cache_error=$(cat "$work/cache.err")
 [[ "$cache_error" == $'lmline-meta: model=provider_suffix tokens=cached tools=none time=0s\nlmline-status: m=provider_suffix; cached' ]] || fail 'cached status and metadata display a safe model label'

@@ -1487,14 +1487,6 @@ __lmline_cache_dir_ready() {
   [[ ! -L "$cache_dir" ]] || return 1
 }
 
-__lmline_file_mtime() {
-  local value
-  value=$(stat -f %m "$1" 2>/dev/null)
-  [[ "$value" =~ ^[0-9]+$ ]] || value=$(stat -c %Y "$1" 2>/dev/null)
-  [[ "$value" =~ ^[0-9]+$ ]] || value=0
-  printf '%s\n' "$value"
-}
-
 __lmline_cache_eligible() {
   (( LMLINE_CACHE_TTL > 0 )) || return 1
   # fix depends on captured execution output and clip on clipboard content;
@@ -1525,16 +1517,12 @@ __lmline_cache_key() {
   } | __lmline_hash_stdin
 }
 
-# Sets cache_file; returns 0 when a fresh entry exists.
 __lmline_cache_lookup() {
-  local now mtime
   __lmline_cache_dir_ready || return 1
-  cache_file=$cache_dir/$(__lmline_cache_key)
-  [[ -f "$cache_file" ]] || return 1
-  now=$(date +%s 2>/dev/null || printf '0')
-  mtime=$(__lmline_file_mtime "$cache_file")
-  [[ "$now" =~ ^[0-9]+$ && "$mtime" =~ ^[0-9]+$ ]] || return 1
-  (( mtime <= now && now - mtime <= LMLINE_CACHE_TTL ))
+  cache_key=$(__lmline_cache_key) || return 1
+  [[ -n "$cache_key" && -f "$cache_dir/$cache_key" ]] || return 1
+  command perl -- "$script_dir/cache.pl" lookup "$cache_dir" "$cache_key" \
+    "$LMLINE_CACHE_TTL" "$LMLINE_CACHE_MAX_BYTES" "$LMLINE_CACHE_MAX_ENTRIES" 2>/dev/null >"$1"
 }
 
 # Cached status labels use the same terminal boundary as provider labels.
@@ -1551,7 +1539,7 @@ __lmline_cache_emit_status() {
 # risk metadata and is served verbatim. Returns non-zero when no cached
 # candidate remains valid under the current policy, so the caller refetches.
 __lmline_cache_emit() {
-  local cached_line body flags candidate rejection risk_match risk reason
+  local response=$1 cached_line body flags candidate rejection risk_match risk reason
   local valid_count=0 valid_output='' line plain_output=''
   if [[ "$output_format" != annotated ]]; then
     if [[ "$mode" != explain && "$mode" != clip ]]; then
@@ -1565,10 +1553,10 @@ __lmline_cache_emit() {
         [[ "$rejection" == ok ]] || continue
         plain_output+="$candidate"$'\n'
         valid_count=$((valid_count + 1))
-      done <"$cache_file"
+      done <"$response"
       (( valid_count > 0 )) || return 1
     else
-      plain_output=$(cat "$cache_file")
+      plain_output=$(cat "$response")
     fi
     __lmline_cache_emit_status
     printf '%s' "$plain_output"
@@ -1596,22 +1584,17 @@ __lmline_cache_emit() {
     printf -v line 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$candidate"
     valid_output+="$line"
     valid_count=$((valid_count + 1))
-  done <"$cache_file"
+  done <"$response"
   (( valid_count > 0 )) || return 1
   __lmline_cache_emit_status
   printf '%s' "$valid_output"
 }
 
 __lmline_cache_store() {
-  local source_file=$1 temp_file
-  [[ -n "$cache_file" && -s "$source_file" ]] || return 0
+  [[ -n "$cache_key" && -s "$1" ]] || return 0
   __lmline_cache_dir_ready || return 0
-  temp_file=$cache_file.tmp.$$
-  if ! { (umask 077; cp "$source_file" "$temp_file" 2>/dev/null) && mv "$temp_file" "$cache_file" 2>/dev/null; }; then
-    rm -f "$temp_file" 2>/dev/null || true
-  fi
-  # Opportunistic prune of expired entries.
-  find "$cache_dir" -maxdepth 1 -type f -mmin +"$(((LMLINE_CACHE_TTL + 59) / 60))" -delete 2>/dev/null || true
+  command perl -- "$script_dir/cache.pl" store "$cache_dir" "$cache_key" \
+    "$LMLINE_CACHE_TTL" "$LMLINE_CACHE_MAX_BYTES" "$LMLINE_CACHE_MAX_ENTRIES" 2>/dev/null <"$1" || true
 }
 
 # --- Streaming (explain/clip) ------------------------------------------------
@@ -1968,12 +1951,11 @@ __lmline_chat_run() {
     exit 0
   fi
 
-  cache_file=
-  cache_dir=$config_dir/cache
+  local cache_key= cache_dir=$config_dir/cache cached_response=$work_dir/cache-hit.txt
   emitted_file=$work_dir/emitted.txt
   : >"$emitted_file"
-  if __lmline_cache_eligible && __lmline_cache_lookup; then
-    if __lmline_cache_emit; then
+  if __lmline_cache_eligible && __lmline_cache_lookup "$cached_response"; then
+    if __lmline_cache_emit "$cached_response"; then
       exit 0
     fi
     __lmline_progress "cached candidates stale under current policy; refetching"

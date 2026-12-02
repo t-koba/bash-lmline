@@ -306,6 +306,8 @@ LMLINE_ENGINE_TIMEOUT	60	seconds per provider request
 LMLINE_HTTP_RETRIES	1	transient HTTP-status and curl retries (0 by default on ChatGPT or native-search routes; a positive explicit value enables them)
 LMLINE_RETRY_DELAY	1	seconds between retries
 LMLINE_CACHE_TTL	600	response cache TTL in seconds (0 disables)
+LMLINE_CACHE_MAX_BYTES	4194304	maximum total bytes of completed response cache entries
+LMLINE_CACHE_MAX_ENTRIES	256	maximum number of completed response cache entries
 LMLINE_STREAM	0	stream explain and clip responses
 LMLINE_STORE	0	request provider-side storage of requests (0 requests no storage, 1 allows storage; chat and responses only)
 LMLINE_STORE_FALLBACK	0	allow one retry without store field when provider rejects it (0 fails the request, 1 omits store and retries once)
@@ -501,6 +503,11 @@ __lmline_effective_setting_value() {
     LMLINE_HISTORY_DIR) value=$history_dir ;;
     LMLINE_HISTORY_MAX_BYTES)
       value=$(command perl -- "$script_dir/history.pl" limit "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null) || value=$default
+      ;;
+    LMLINE_CACHE_MAX_BYTES|LMLINE_CACHE_MAX_ENTRIES)
+      local configured=${!key-}
+      __lmline_clamp_int configured "$default"
+      value=$configured
       ;;
     LMLINE_CHATGPT_CREDENTIALS_FILE) value=${LMLINE_CHATGPT_CREDENTIALS_FILE:-$config_dir/chatgpt/credentials.json} ;;
     LMLINE_CHATGPT_HOST_ID_FILE) value=${LMLINE_CHATGPT_HOST_ID_FILE:-$config_dir/chatgpt/host-id} ;;

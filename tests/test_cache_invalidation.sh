@@ -4,7 +4,8 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: a changed effective request identity must miss cache while an identical request hits it.
 
 cfg_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-cache-invalidation-test.XXXXXX")
-trap 'rm -rf "$cfg_tmp"' EXIT
+lock_pid=
+trap '[[ -z "$lock_pid" ]] || kill -KILL "$lock_pid" 2>/dev/null || true; rm -rf "$cfg_tmp"' EXIT
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_BASE_URL https://mock.invalid/v1
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_MODEL test-model
 printf 'echo hi\n' >"$cfg_tmp/line"
@@ -37,10 +38,14 @@ EOF
 chmod +x "$fake_bin/curl"
 
 run_explain() {
-  LMLINE_RESPONSE_LOCALE="$1" LMLINE_CACHE_TTL="$2" PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_CALLS="$cfg_tmp/calls.log" \
-    LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode explain --format plain \
-    --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 \
-    >"$cfg_tmp/out.txt" 2>"$cfg_tmp/err.txt"
+  local locale=$1 ttl=$2
+  shift 2
+  env LMLINE_RESPONSE_LOCALE="$locale" LMLINE_CACHE_TTL="$ttl" PATH="$fake_bin:$PATH" \
+    LMLINE_FAKE_CURL_CALLS="$cfg_tmp/calls.log" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+    LMLINE_BASE_URL=https://mock.invalid/v1 LMLINE_MODEL=test-model "$@" \
+    "$repo_dir/lmline/engine" --mode explain --format plain \
+    --shell "${cache_shell:-bash}" --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 \
+    >"$cfg_tmp/out.txt" 2>"$cfg_tmp/err.txt" || return
   cat "$cfg_tmp/out.txt"
 }
 
@@ -104,19 +109,101 @@ grep -Fq 'terminal_status_policy=terminal-status-v2' <<<"$cache_key_body" \
 # Recreate the English entry after the candidate tests poisoned the cache.
 rm -f "$cache_dir"/*
 [[ $(run_explain en 60) == "mock explanation in English" ]] || fail "english cache setup"
-# Identify by content, not directory order: other request keys may coexist.
-english_entries=0
-for entry in "$cache_dir"/*; do
-  [[ -f "$entry" ]] || continue
-  if grep -Fxq 'mock explanation in English' "$entry"; then
-    touch -t 209901010000 "$entry"
-    english_entries=$((english_entries + 1))
-  fi
+entries=("$cache_dir/"*)
+[[ ${#entries[@]} == 1 && -f ${entries[0]} ]] || fail "english cache entry missing"
+for timestamp in 202001010000 209901010000; do
+  touch -t "$timestamp" "${entries[0]}"
+  : >"$cfg_tmp/calls.log"
+  [[ $(run_explain en 60) == "mock explanation in English" ]] || fail "expired or future-dated english answer"
+  ! grep -q "tokens=cached" "$cfg_tmp/err.txt" || fail "expired or future-dated cache hit"
+  [[ $(grep -c called "$cfg_tmp/calls.log") == 1 ]] || fail "expired or future-dated entry did not refetch"
 done
-(( english_entries > 0 )) || fail "english cache entry missing"
-: >"$cfg_tmp/calls.log"
-[[ $(run_explain en 60) == "mock explanation in English" ]] || fail "future-dated english answer"
-! grep -q "tokens=cached" "$cfg_tmp/err.txt" || fail "future-dated cache hit"
-[[ $(grep -c called "$cfg_tmp/calls.log") == 1 ]] || fail "future-dated entry did not refetch"
+ok "cache invalidates on request changes, policy revision, and TTL expiry"
 
-ok "cache invalidates on effective request change and policy revision"
+expect_explain() {
+  local expected=$1 status=$2 result
+  result=$(run_explain en 600 "${budget_env[@]}" LMLINE_FAKE_CURL_CONTENT="$expected") || fail "$expected request failed"
+  [[ "$result" == "$expected" ]] || fail "unexpected answer for $expected"
+  if [[ "$status" == hit ]]; then
+    grep -q 'tokens=cached' "$cfg_tmp/err.txt" || fail "$expected should hit the cache"
+  else
+    ! grep -q 'tokens=cached' "$cfg_tmp/err.txt" || fail "$expected should miss the cache"
+  fi
+}
+
+# Each response is four bytes, including the newline. Exercise exact capacity
+# and overflow separately for bytes and count, with only one limit binding.
+for budget in bytes count; do
+  bounded="$cfg_tmp/$budget"
+  budget_env=(LMLINE_CONFIG_DIR="$bounded")
+  if [[ "$budget" == bytes ]]; then
+    budget_env+=(LMLINE_CACHE_MAX_BYTES=8 LMLINE_CACHE_MAX_ENTRIES=256)
+  else
+    budget_env+=(LMLINE_CACHE_MAX_BYTES=4194304 LMLINE_CACHE_MAX_ENTRIES=2)
+  fi
+  : >"$cfg_tmp/calls.log"
+  printf 'echo a\n' >"$cfg_tmp/line"
+  expect_explain 'aé' miss
+  oldest=("$bounded/cache/"*)
+  [[ ${#oldest[@]} == 1 && -f ${oldest[0]} ]] || fail "first $budget entry missing"
+  perl -e 'utime(time - 10, time - 10, $ARGV[0]) == 1 or die $!' "${oldest[0]}"
+  printf 'echo b\n' >"$cfg_tmp/line"
+  expect_explain 'bé' miss
+  [[ -f ${oldest[0]} ]] || fail "$budget evicted at exact capacity"
+  printf 'echo c\n' >"$cfg_tmp/line"
+  expect_explain 'cé' miss
+  [[ ! -e ${oldest[0]} ]] || fail "$budget did not evict the oldest entry"
+  expect_explain 'cé' hit
+  printf 'echo b\n' >"$cfg_tmp/line"
+  expect_explain 'bé' hit
+  [[ $(grep -c called "$cfg_tmp/calls.log") == 3 ]] || fail "$budget retained entries contacted provider"
+done
+ok "cache evicts oldest entries by byte and count limits"
+
+bounded="$cfg_tmp/oversize"
+budget_env=(LMLINE_CONFIG_DIR="$bounded" LMLINE_CACHE_MAX_BYTES=3 LMLINE_CACHE_MAX_ENTRIES=256)
+: >"$cfg_tmp/calls.log"
+expect_explain 'aé' miss
+expect_explain 'aé' miss
+entries=("$bounded/cache/"*)
+[[ ! -e ${entries[0]} && ! -e "$bounded/cache/.stage" ]] || fail "oversized response left cached data"
+[[ $(grep -c called "$cfg_tmp/calls.log") == 2 ]] || fail "oversized response did not refetch"
+ok "oversized responses miss the cache without losing live output"
+
+# Simulate another writer stopped mid-copy with the real cache lock held.
+# The live request cannot delete its staging file or publish around it, and
+# SIGKILL must not prevent later requests from storing and hitting the cache.
+bounded="$cfg_tmp/count"
+budget_env=(LMLINE_CONFIG_DIR="$bounded" LMLINE_CACHE_MAX_BYTES=4194304 LMLINE_CACHE_MAX_ENTRIES=2)
+coproc HELD_CACHE_LOCK {
+  exec perl -MFcntl=:flock -e '
+    umask 077;
+    open my $lock, "+<", "$ARGV[0]/.lock" or die $!;
+    flock($lock, LOCK_EX) or die $!;
+    open my $stage, ">", "$ARGV[0]/.stage" or die $!;
+    print {$stage} "partial";
+    close $stage or die $!;
+    $| = 1;
+    print "ready\n";
+    sleep 30;
+  ' "$bounded/cache"
+}
+lock_pid=$HELD_CACHE_LOCK_PID
+read -r -t 5 ready <&"${HELD_CACHE_LOCK[0]}" && [[ "$ready" == ready ]] || fail "cache lock fixture did not start"
+printf 'echo d\n' >"$cfg_tmp/line"
+cache_shell=zsh
+expect_explain 'dé' miss
+[[ $(cat "$bounded/cache/.stage") == partial ]] || fail "contending request modified in-flight staging"
+kill -KILL "$lock_pid"
+wait "$lock_pid" 2>/dev/null || true
+lock_pid=
+expect_explain 'dé' miss
+[[ ! -e "$bounded/cache/.stage" ]] || fail "next writer did not clear abandoned staging"
+expect_explain 'dé' hit
+ok "cache skips a concurrent write and recovers after its writer dies"
+
+effective=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_CACHE_MAX_BYTES=8 LMLINE_CACHE_MAX_ENTRIES=0 \
+  "$repo_dir/lmline/lmline" config effective) || fail "config effective failed"
+grep -q $'^LMLINE_CACHE_MAX_BYTES\t8\t4194304\t' <<<"$effective" || fail "effective cache byte limit"
+grep -q $'^LMLINE_CACHE_MAX_ENTRIES\t256\t256\t' <<<"$effective" || fail "invalid cache entry limit default"
+ok "cache limit settings appear in effective configuration"

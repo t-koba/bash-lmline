@@ -95,15 +95,17 @@ Interactive integration:
 bash 4.2+ with Readline bind -x, or zsh with ZLE
 ```
 
-Suggestion history recording:
+Suggestion history and the response cache:
 
 ```text
 Perl 5 with core Fcntl support for flock and O_NOFOLLOW
 ```
 
-If Perl or the required lock support is unavailable, lmline still inserts the
-selected command but cannot save or display suggestion history. Set
-`LMLINE_RECORD_SUGGESTIONS=0` to disable recording explicitly.
+If Perl is unavailable, lmline still delivers live responses and inserts selected
+commands, but skips the response cache and cannot save or display suggestion
+history. Filesystems without the required locking support cannot save cache
+entries or use suggestion history. Set `LMLINE_RECORD_SUGGESTIONS=0` to disable
+recording explicitly.
 
 Bundled engine:
 
@@ -1369,6 +1371,7 @@ lmline config set LMLINE_ASYNC 1
 lmline config set LMLINE_SELECTOR fzf
 lmline config set LMLINE_STREAM 1
 lmline config set LMLINE_CACHE_TTL 300
+lmline config set LMLINE_CACHE_MAX_ENTRIES 128
 lmline config set LMLINE_CANDIDATE_COUNT 5
 lmline config set LMLINE_TOOL_MODE auto
 lmline config set LMLINE_TOOL_MODE text
@@ -1397,6 +1400,14 @@ not cached. Cache keys include the mode, line, directory, model, prompt
 version, and the effective request payload (resolved prompts and
 sampling/output settings), so prompt upgrades and configuration changes such
 as the response language never serve stale entries.
+
+When saving a response, lmline removes expired entries and evicts the oldest
+writes as needed to stay within `LMLINE_CACHE_MAX_BYTES` (default 4,194,304
+bytes) and `LMLINE_CACHE_MAX_ENTRIES` (default 256 entries). Both settings take
+positive decimal integers without leading zeros; invalid values use the defaults.
+Hits do not refresh entry age. A response too large to cache is still delivered
+normally. Cache writes are optional: if another shell is writing, lmline can
+skip saving rather than wait.
 
 <details>
 <summary>Tool modes and available tools</summary>
@@ -1585,6 +1596,8 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_HTTP_RETRIES` | `1` | transient HTTP-status and curl retries (0 by default on ChatGPT or native-search routes; a positive explicit value enables them) |
 | `LMLINE_RETRY_DELAY` | `1` | seconds between retries |
 | `LMLINE_CACHE_TTL` | `600` | response cache TTL in seconds (0 disables) |
+| `LMLINE_CACHE_MAX_BYTES` | `4194304` | maximum total bytes of completed response cache entries |
+| `LMLINE_CACHE_MAX_ENTRIES` | `256` | maximum number of completed response cache entries |
 | `LMLINE_STREAM` | `0` | stream `explain` and `clip` responses |
 | `LMLINE_STORE` | `0` | request provider-side storage (`0` sends `store: false`, `1` sends `store: true`; `chat` and `responses` only; the ChatGPT route always sends `store: false` and warns when `1` is ignored) |
 | `LMLINE_STORE_FALLBACK` | `0` | allow one retry without store field when provider rejects it (`0` fails the request, `1` omits store and retries once) |

@@ -91,8 +91,9 @@ second_out=$(run_engine "${cache_env[@]}" 2>"$cfg_tmp/cache.err") || fail "cache
 [[ "$first_out" == "$second_out" ]] || fail "cache hit output identical"
 [[ $(cat "$cfg_tmp/cache-state") == 1 ]] || fail "cache hit avoids provider request"
 grep -q 'lmline-status: m=test-model; cached' "$cfg_tmp/cache.err" || fail "cache hit status"
-cache_entry=$(find "$cfg_tmp/config/cache" -maxdepth 1 -type f | sed -n '1p')
-[[ -n "$cache_entry" ]] || fail "cache entry exists"
+cache_entries=("$cfg_tmp/config/cache/"*)
+cache_entry=${cache_entries[0]}
+[[ -f "$cache_entry" ]] || fail "cache entry exists"
 # Cache storage stays private to the user: the directory is 0700 and
 # entries are written under umask 077.
 file_mode() {
@@ -100,6 +101,7 @@ file_mode() {
 }
 [[ $(file_mode "$cfg_tmp/config/cache") == 700 ]] || fail "cache directory mode"
 [[ $(file_mode "$cache_entry") == 600 ]] || fail "cache entry mode"
+[[ $(file_mode "$cfg_tmp/config/cache/.lock") == 600 ]] || fail "cache lock mode"
 touch -t 202001010000 "$cache_entry"
 third_out=$(run_engine "${cache_env[@]}" 2>/dev/null) || fail "cache expired run"
 [[ $(cat "$cfg_tmp/cache-state") == 2 ]] || fail "expired cache refetches"
@@ -165,41 +167,19 @@ done
   run_engine_at -dash-config >"$cfg_tmp/dash-config.out" 2>/dev/null ||
     fail "dash-leading config engine run"
 )
-[[ -n "$(find "$cfg_tmp/-dash-config/cache" -maxdepth 1 -type f -print -quit)" ]] ||
-  fail "dash-leading config did not create a cache entry"
+dash_entries=("$cfg_tmp/-dash-config/cache/"*)
+[[ -f ${dash_entries[0]} ]] || fail "dash-leading config did not create a cache entry"
 [[ $(cat "$cfg_tmp/cache-state") == 1 ]] || fail "dash-leading config did not fetch a fresh response"
 
-# Optional cache writes must not retain a partial staging file when copy or
-# atomic rename fails; candidate delivery remains successful in both cases.
-real_cp=$(command -v cp)
-real_mv=$(command -v mv)
-cat >"$fake_bin/cp" <<'EOF'
-#!/usr/bin/env bash
-last=
-for last do :; done
-if [[ "${LMLINE_FAIL_CACHE_CP:-0}" == 1 && "$last" == *".tmp."* ]]; then
-  printf 'partial cache entry' >"$last"
-  exit 1
-fi
-exec "$LMLINE_REAL_CP" "$@"
-EOF
-cat >"$fake_bin/mv" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${LMLINE_FAIL_CACHE_MV:-0}" == 1 && "${1-}" == *".tmp."* ]]; then
-  exit 1
-fi
-exec "$LMLINE_REAL_MV" "$@"
-EOF
-chmod +x "$fake_bin/cp" "$fake_bin/mv"
-printf '0\n' >"$cfg_tmp/cache-copy-state"
-copy_failure_out=$(run_engine LMLINE_CONFIG_DIR="$cfg_tmp/cache-copy-config" LMLINE_TOOL_MODE=none LMLINE_FAKE_CURL_STATE="$cfg_tmp/cache-copy-state" LMLINE_CACHE_TTL=300 LMLINE_FAIL_CACHE_CP=1 LMLINE_REAL_CP="$real_cp" LMLINE_REAL_MV="$real_mv" 2>/dev/null) || fail "cache copy failure changed engine success"
-[[ "$(candidates_of <<<"$copy_failure_out")" == "echo cached-cmd" ]] || fail "cache copy failure lost candidate"
-[[ -z "$(find "$cfg_tmp/cache-copy-config/cache" -maxdepth 1 -type f -print -quit)" ]] || fail "cache copy failure retained a staging file"
-printf '0\n' >"$cfg_tmp/cache-rename-state"
-rename_failure_out=$(run_engine LMLINE_CONFIG_DIR="$cfg_tmp/cache-rename-config" LMLINE_TOOL_MODE=none LMLINE_FAKE_CURL_STATE="$cfg_tmp/cache-rename-state" LMLINE_CACHE_TTL=300 LMLINE_FAIL_CACHE_MV=1 LMLINE_REAL_CP="$real_cp" LMLINE_REAL_MV="$real_mv" 2>/dev/null) || fail "cache rename failure changed engine success"
+# A rename cannot replace a directory. The failed optional publication must
+# remove its staging file and leave the already-delivered candidate intact.
+mv "$cache_entry" "$cfg_tmp/saved-entry"
+mkdir "$cache_entry"
+rename_failure_out=$(run_engine "${cache_env[@]}" 2>/dev/null) || fail "cache rename failure changed engine success"
 [[ "$(candidates_of <<<"$rename_failure_out")" == "echo cached-cmd" ]] || fail "cache rename failure lost candidate"
-[[ -z "$(find "$cfg_tmp/cache-rename-config/cache" -maxdepth 1 -type f -print -quit)" ]] || fail "cache rename failure retained a staging file"
-rm -f "$fake_bin/cp" "$fake_bin/mv"
+[[ -d "$cache_entry" && ! -e "$cfg_tmp/config/cache/.stage" ]] || fail "cache rename failure retained a staging file"
+rmdir "$cache_entry"
+mv "$cfg_tmp/saved-entry" "$cache_entry"
 
 # Cache hits re-apply current risk policy: permissive entry cached as low
 # must serve as high after a strict policy change without refetching.
