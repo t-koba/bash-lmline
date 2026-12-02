@@ -2364,6 +2364,9 @@ function emit_option_value(s, start, prefix,   q, e, c, ve, paren_depth, brace_d
   hit_end = e
   return 1
 }
+function is_credential_token_boundary(c) {
+  return c ~ /[[:space:];,&|()]/ || c == "\n" || c == "\r" || c == "\"" || c == sq
+}
 function is_curl_command(s, pos,   start, segment) {
   start = pos
   while (start > 1 && substr(s, start - 1, 1) !~ /[;&|(){}\n\r]/) start--
@@ -2749,7 +2752,7 @@ function try_cred_args(s, pos, shell_in_s, shell_in_d,   low, i, best, best_rule
             ve = credential_glued_end(s, val_start, shell_in_s, shell_in_d)
             if (!ve || ve <= val_start) {
               ve = val_start
-              while (ve <= n && substr(s, ve, 1) !~ /[[:space:];,&|()\n\r\"']/ ) ve++
+              while (ve <= n && !is_credential_token_boundary(substr(s, ve, 1))) ve++
             }
             out_seg = out_seg substr(s, i, val_start - i) "***REDACTED***"
             i = ve
@@ -3181,7 +3184,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
           e = j + 2
           while (e <= length(s)) {
             ch = substr(s, e, 1)
-            if (ch ~ /[[:space:];,&|()\n\r\"']/ ) break
+            if (is_credential_token_boundary(ch)) break
             if (ch == "\\") {
         if (substr(s, e + 1, 1) == "\n" || substr(s, e + 1, 1) == "\r") break
         e += 2
