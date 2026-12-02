@@ -2498,7 +2498,8 @@ function credential_command_rule(s, pos,   r, clen, after, best, best_rule) {
     clen = length(rule_cmd[r])
     if (clen <= best || tolow(substr(s, pos, clen)) != rule_cmd[r]) continue
     after = substr(s, pos + clen, 1)
-    if (after == "" || after ~ /[[:space:];,&|()\"']/) {
+    if (after == "" || after ~ /[[:space:];,&|()]/ ||
+        after == "\\" || after == "\"" || after == sq) {
       best = clen
       best_rule = r
     }
