@@ -2431,6 +2431,9 @@ pem_mask='***REDACTED PRIVATE KEY***'
 expect_stable_redaction 'complete PEM preserves both shell boundaries' \
   "echo 'before $pem_begin"$'\nfixture-backslash\\\n'"$pem_end after'; echo tail" \
   "echo 'before $pem_mask after'; echo tail"
+expect_stable_redaction 'complete PEM preserves an adjacent shell quote' \
+  "echo '$pem_begin"$'\nfixture\n'"${pem_end}'; echo tail" \
+  "echo '$pem_mask'; echo tail"
 expect_stable_redaction 'complete PEM preserves surrounding CRLF' \
   $'before\r\n'"$pem_begin"$'\r\nfixture\r\n'"$pem_end"$'\r\nafter' \
   $'before\r\n'"$pem_mask"$'\r\nafter'
@@ -2442,6 +2445,10 @@ expect_redaction_failure 'mismatched PEM footer does not close an unterminated b
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\necho KEEP'
 expect_redaction_failure 'inline matching PEM footer fails closed even before a valid footer' \
   "$pem_begin"$'\nfixture\nprefix'"$pem_end"$'INLINE_TAIL_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'"$pem_end"
+for glued_prefix in A _ -; do
+  expect_redaction_failure "PEM footer glued to $glued_prefix suffix fails closed" \
+    "$pem_begin"$'\nfixture\n'"${pem_end}${glued_prefix}GLUED_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
+done
 expect_stable_redaction 'matching PEM footer after mismatch releases only the tail' \
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\n'"$pem_end"$'\nafter' \
   $'before\n'"$pem_mask"$'\nafter'
