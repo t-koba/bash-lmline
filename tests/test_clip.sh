@@ -5113,6 +5113,9 @@ ok "literal redaction markers in pasted text"
 
 # A standalone marker stays literal, while any value suffix is part of the
 # Authorization credential and must not survive the marker-shaped prefix.
+expect_stable_redaction 'standalone realm shield preserves tab and next line' \
+  $'Authorization: @@LMLINE_REALM_SHIELD_FOO@@\t\nNEXT=KEEP' \
+  $'Authorization: @@LMLINE_REALM_SHIELD_FOO@@\t\nNEXT=KEEP'
 expect_stable_redaction 'pasted realm shield cannot hide an Authorization suffix' \
   'Authorization: @@LMLINE_REALM_SHIELD_FOO@@SYNTHMARKERTAIL42; echo KEEPMARKERSUFFIX' \
   'Authorization: ***REDACTED***; echo KEEPMARKERSUFFIX'

@@ -1398,7 +1398,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       realm_end += 2
       realm_after = realm_end
       ch = substr(s, realm_after, 1)
-      if (ch == " " || ch == "\\t") realm_after = skip_spaces(s, realm_after)
+      if (ch == " " || ch == "\t") realm_after = skip_spaces(s, realm_after)
       if (auth_realm_shield_boundary(s, realm_after, q, q_escape, shell_in_s, shell_in_d, url_query)) {
         hit_text = prefix substr(s, val_start, realm_end - val_start)
         hit_end = realm_end
