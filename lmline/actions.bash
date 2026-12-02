@@ -901,19 +901,17 @@ function try_pem(s, pos,   rest, epos) {
   if (!pem_begin(s, pos)) return 0
   rest = substr(s, pos)
   epos = index(rest, pem_end_str)
-  if (!epos) {
-    hit_text = "***REDACTED PRIVATE KEY***"
-    hit_end = (line_boundary ? e : length(s) + 1)
-    return 1
+  if (epos) {
+    epos = pos + epos - 1
+    if (pem_footer_at(s, epos)) {
+      hit_text = "***REDACTED PRIVATE KEY***"
+      hit_end = epos + length(pem_end_str)
+      return 1
+    }
   }
-  epos = pos + epos - 1
-  if (!pem_footer_at(s, epos)) {
-    hit_text = "***REDACTED PRIVATE KEY***"
-    hit_end = (line_boundary ? e : length(s) + 1)
-    return 1
-  }
-  hit_text = "***REDACTED PRIVATE KEY***"
-  hit_end = epos + length(pem_end_str)
+  pem_invalid = 1
+  hit_text = ""
+  hit_end = length(s) + 1
   return 1
 }
 function try_provider(s, pos,   tmp, m, body, k, c) {
@@ -3454,13 +3452,16 @@ BEGIN {
   um = userinfo_min + 0
   if (um < 1 || um > 255) um = 8
   userinfo_min = um
+  pem_invalid = 0
 }
 {
   all = all $0 "\n"
 }
 END {
   if (all == "") exit 0
-  printf "%s", redact_spans(all)
+  redacted = redact_spans(all)
+  if (pem_invalid) exit 1
+  printf "%s", redacted
 }
 LMLINE_CLIP_CLASSIFIER_EOF
   )

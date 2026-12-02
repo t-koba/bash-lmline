@@ -2369,6 +2369,13 @@ expect_stable_redaction() {
   expect_exact "$1" "$2" "$3"
   expect_exact "$1 (second pass)" "$3" "$3"
 }
+expect_redaction_failure() {
+  local label=$1 fixture=$2 actual status=0
+  actual=$(redact_clip_line "$fixture" 2>/dev/null) || status=$?
+  (( status != 0 )) || fail "$label: malformed PEM was accepted"
+  [[ -z $actual ]] || fail "$label: failed redaction emitted output"
+  ok "$label"
+}
 # Authorization boundaries: collapse only the credential word, preserve
 # continuations, and never borrow a quote from an independent clipboard line.
 expect_stable_redaction 'auth adjacent fragments' \
@@ -2420,15 +2427,12 @@ expect_stable_redaction 'complete PEM preserves both shell boundaries' \
 expect_stable_redaction 'complete PEM preserves surrounding CRLF' \
   $'before\r\n'"$pem_begin"$'\r\nfixture\r\n'"$pem_end"$'\r\nafter' \
   $'before\r\n'"$pem_mask"$'\r\nafter'
-expect_stable_redaction 'unterminated PEM masks through EOF' \
-  $'before\n'"$pem_begin"$'\nfixture\nsecond body line' \
-  $'before\n'"$pem_mask"
-expect_stable_redaction 'malformed PEM opener and footer fail closed' \
-  $'before\n'"${pem_begin%-----}"$'\nfixture\n'"${pem_end%-----}"$'\nsecond body line' \
-  $'before\n'"$pem_mask"
-expect_stable_redaction 'mismatched PEM footer does not close the block' \
-  $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line' \
-  $'before\n'"$pem_mask"
+expect_redaction_failure 'unterminated PEM with independent shell tail fails closed' \
+  $'echo before;\n'"$pem_begin"$'\nfixture\nsecond body line\n'"echo KEEP"
+expect_redaction_failure 'malformed PEM opener and footer fail closed' \
+  $'before\n'"${pem_begin%-----}"$'\nfixture\n'"${pem_end%-----}"$'\nsecond body line\necho KEEP'
+expect_redaction_failure 'mismatched PEM footer does not close an unterminated block' \
+  $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\necho KEEP'
 expect_stable_redaction 'matching PEM footer after mismatch releases only the tail' \
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\n'"$pem_end"$'\nafter' \
   $'before\n'"$pem_mask"$'\nafter'
