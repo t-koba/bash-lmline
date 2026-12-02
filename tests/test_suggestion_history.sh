@@ -1184,8 +1184,15 @@ check_compaction() (
   [[ $compactor =~ ^[1-9][0-9]*$ ]] || fail "$shell invalid compactor PID"
   [[ $(private_mode "$backup") == 600 ]] || fail "$shell backup was not private"
   cmp -s "$backup" "$dir/before" || fail "$shell backup was not a complete copy"
-  [[ $(tail -c 1 "$log" | od -An -tu1) =~ ^[[:space:]]*0$ ]] ||
-    fail "$shell log looked complete before publication"
+  last_byte=$(perl -e '
+    open my $file, "<", $ARGV[0] or exit 2;
+    binmode $file;
+    seek($file, -1, 2) or exit 2;
+    my $byte = "";
+    read($file, $byte, 1) == 1 or exit 2;
+    print ord($byte);
+  ' "$log") || fail "$shell could not inspect the in-progress log tail"
+  [[ $last_byte != 10 ]] || fail "$shell log looked complete before publication"
   perl "$tmp/lock-contended" "$log" || fail "$shell compaction did not hold the old writer lock"
 
   for mode in show tendencies; do
