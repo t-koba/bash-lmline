@@ -2445,7 +2445,7 @@ expect_redaction_failure 'mismatched PEM footer does not close an unterminated b
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\necho KEEP'
 expect_redaction_failure 'inline matching PEM footer fails closed even before a valid footer' \
   "$pem_begin"$'\nfixture\nprefix'"$pem_end"$'INLINE_TAIL_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'"$pem_end"
-for glued_prefix in A _ -; do
+for glued_prefix in A _ - / + =; do
   expect_redaction_failure "PEM footer glued to $glued_prefix suffix fails closed" \
     "$pem_begin"$'\nfixture\n'"${pem_end}${glued_prefix}GLUED_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 done
