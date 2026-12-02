@@ -402,6 +402,8 @@ __lmline_zsh_history_notice() {
   local notice_status=${1:-1}
   if (( notice_status == 1 )); then
     __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history lock timed out"
+  elif (( notice_status == 3 )); then
+    __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history log has an unterminated final record"
   else
     __lmline_zsh_hint "${LMLINE_PS0}suggestion not saved: history recording failed"
   fi
@@ -1203,17 +1205,18 @@ candidate=${(q)candidate}"
       seek($log, -1, SEEK_END) or exit 2;
       my $last_byte = "";
       sysread($log, $last_byte, 1) == 1 or exit 2;
-      $last_byte eq "\n" or exit 2;
+      $last_byte eq "\n" or exit 76;
     }
 
     open STDOUT, ">&", $log or exit 2;
     my $status = system { "dd" } "dd", "obs=$ARGV[1]";
     exit($status == 0 ? 0 : 2);
   ' -- "$LMLINE_HISTORY_DIR/suggestions.log" "$((bytes))" 2>/dev/null <<<"$record" || append_status=$?
-  # Exit 75 is reserved for contention; shell and Perl setup errors are not timeouts.
+  # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in
     0) return 0 ;;
     75) return 1 ;;
+    76) return 3 ;;
     *) return 2 ;;
   esac
 }

@@ -1341,12 +1341,19 @@ user-owned mode `0600` regular file; symlinks are refused, and records are
 skipped when these checks fail. `lmline history show` prints the seven most
 recent complete entries from this log, and `lmline history tendencies`
 summarizes the modes of all complete records. A final record without its
-terminating newline is ignored by both commands. Set
+terminating newline is ignored by both commands. Writers refuse to append to
+such a log, so a new record is never joined to the fragment; the suggestion is
+still inserted and a static notice identifies the unterminated tail. Set
 `LMLINE_RECORD_SUGGESTIONS=0` to stop recording;
 no other value disables it. An empty `LMLINE_HISTORY_DIR` is replaced by the
-default path and does not disable recording. If the history lock wait expires
-or the append fails, the suggestion is still inserted and a static status
-notice reports that it was not saved, without exposing suggestion text.
+default path and does not disable recording. If a torn tail blocks recording,
+close every shell that can write to this history directory, then rename
+`suggestions.log` to a unique backup name inside the private directory before
+starting a new log. Do not append a newline to the damaged file or replace it
+while any writer might still be active. The backup retains complete records
+for offline recovery; restore only records that already ended in LF. Other
+lock or append failures also leave the suggestion inserted and produce a
+static notice without exposing suggestion text.
 
 ## Advanced Settings
 

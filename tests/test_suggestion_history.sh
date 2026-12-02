@@ -957,6 +957,14 @@ exec_history_writer() {
     "$shell" "$branch" "$marker" >"$output" 2>&1
 }
 
+check_history_notice() {
+  local output=$1 notice=$2 marker=$3 label=$4
+  grep -Fq "$notice" "$output" || fail "$label did not report $notice"
+  if grep -Fq "$marker" "$output"; then
+    fail "$label exposed original or candidate data"
+  fi
+}
+
 # Refuse appends that would join a new record onto a torn legacy tail. The
 # selected candidate still applies when recording fails, and both readers keep
 # the last complete record while ignoring the fragment.
@@ -982,6 +990,12 @@ for shell in bash zsh; do
   fi
   cmp -s "$tmp/unterminated-before-$shell" "$history_dir/suggestions.log" ||
     fail "$shell widget changed history after refusing an unterminated tail"
+  check_history_notice "$tmp/unterminated-widget-$shell.out" \
+    'history log has an unterminated final record' \
+    "widget-check-$shell" "$shell widget torn-tail refusal"
+  if grep -Fq 'history recording failed' "$tmp/unterminated-widget-$shell.out"; then
+    fail "$shell tail refusal used the generic history notice"
+  fi
   tail_tendencies=$(LMLINE_CONFIG_DIR="$tmp/config" LMLINE_HISTORY_DIR="$history_dir" \
     "$repo_dir/lmline/lmline" history tendencies) || fail "$shell tendencies reader failed on unterminated tail"
   [[ $tail_tendencies == $'total=1\ngenerate=1' ]] || fail "$shell tendencies counted an unterminated tail"
@@ -1000,14 +1014,6 @@ await_file() {
     sleep 0.025
   done
   return 1
-}
-
-check_history_notice() {
-  local output=$1 notice=$2 marker=$3 label=$4
-  grep -Fq "$notice" "$output" || fail "$label did not report $notice"
-  if grep -Fq "$marker" "$output"; then
-    fail "$label exposed original or candidate data"
-  fi
 }
 
 mkdir "$tmp/paused-bin" "$tmp/append-fail-bin" "$tmp/no-fcntl"
