@@ -451,6 +451,8 @@ set ::history_config $tmp/config
 set env(TERM) xterm
 set env(LMLINE_TEST_ROOT) $root
 spawn zsh -f
+# ZLE multi-line redraws can exceed Expect's 2 KiB default before a matcher runs.
+match_max 32768
 expect_required "% "
 send -- "source ./setup.zsh\r"
 expect_required -exact "PREVIEW_READY\r\n"
