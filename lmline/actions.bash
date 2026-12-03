@@ -265,9 +265,9 @@ __lmline_redact_clip_text() {
       return length(flag) == 1 ? flag : tolower(flag)
     }
     /^#/ || /^[[:space:]]*$/ { next }
-    $1 == "" || NF > 7 || ($5 != "" && $5 != "generic") { exit 2 }
+    $1 == "" || NF > 8 || ($5 != "" && $5 != "generic") { exit 2 }
     {
-      for (column = 1; column <= 7; column++)
+      for (column = 1; column <= 8; column++)
         if (invalid($column)) exit 2
       if ($6 != "" && $6 !~ /^[1-9][0-9]*(,[1-9][0-9]*)*$/) exit 2
       if ($7 != "") {
@@ -283,7 +283,11 @@ __lmline_redact_clip_text() {
           option_flags = option_flags (i == 1 ? "" : ",") name
         }
       }
-      printf "%s%s:%s:%s:%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4, $5, $6, option_flags
+      if ($8 != "") {
+        if ($1 !~ /[^[:blank:]][[:blank:]]+[^[:blank:]]/) exit 2
+        if ($8 !~ /^(--[A-Za-z0-9][A-Za-z0-9_-]*|-[A-Za-z0-9])=?(,(--[A-Za-z0-9][A-Za-z0-9_-]*|-[A-Za-z0-9])=?)*$/) exit 2
+      }
+      printf "%s%s:%s:%s:%s:%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4, $5, $6, option_flags, $8
       option_flags = ""
     }
   ' "$credential_arguments_file") || {
@@ -2564,20 +2568,144 @@ function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
   prev = pos == 1 ? "" : scan_slice(s, pos - 1, 1)
   return user_flag(s, pos, prev, shell_in_s, shell_in_d)
 }
-function credential_command_rule(s, pos, allow_equals,   r, p, i, word, len, after, before, best_rule) {
-  credential_match_end = 0
-  best_rule = 0
+# Read a literal option name while retaining raw offsets for the renderer.
+# The quote can enclose just the option name or also an attached value.
+function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, name, cclose) {
+  option_quote = ""
+  if (scan_slice(s, p, 1) == "\\" && scan_slice(s, p + 1, 1) == "-") {
+    if (in_s) return ""
+    start = p + 1
+    e = start + 1
+    if (scan_slice(s, e, 1) == "-") {
+      e++
+      while (scan_slice(s, e, 1) ~ /[A-Za-z0-9_-]/) e++
+      name = tolow(scan_slice(s, start, e - start))
+    } else {
+      if (scan_slice(s, e, 1) ~ /[A-Za-z0-9]/) e++
+      name = scan_slice(s, start, e - start)
+    }
+    option_name_end = e
+    return name
+  }
+  if (scan_slice(s, p, 1) != "-") {
+    q = credential_argument_quote(scan_slice(s, p, 2), in_d || nested_double)
+    if (q == "") return ""
+    if (q == "$'") {
+      if (in_s) return ""
+    } else if ((in_s && q == sq) || (in_d && q == "\"")) return ""
+  }
+  start = p + length(q)
+  if (scan_slice(s, start, 1) != "-") return ""
+  e = start + 1
+  if (scan_slice(s, e, 1) == "-") {
+    e++
+    while (scan_slice(s, e, 1) ~ /[A-Za-z0-9_-]/) e++
+    name = tolow(scan_slice(s, start, e - start))
+  } else {
+    if (scan_slice(s, e, 1) ~ /[A-Za-z0-9]/) e++
+    name = scan_slice(s, start, e - start)
+  }
+  cclose = (q == "$'") ? sq : q
+  if (q != "" && scan_slice(s, e, length(cclose)) == cclose) e += length(cclose)
+  else option_quote = cclose
+  option_name_end = e
+  return name
+}
+# Only horizontal whitespace separates prefix words. Use the value parser for
+# quotes and escaped quotes, but do not follow a continuation to another line.
+function credential_prefix_word_end(s, p, in_s, in_d, nested_double,   e, saved) {
+  saved = credential_invalid
+  e = credential_long_value_end(s, p, in_s, in_d, nested_double)
+  prefix_word_invalid = credential_invalid && !saved
+  credential_invalid = saved
+  if (e && scan_slice(s, p, e - p) ~ /[\r\n]/) return p
+  return e
+}
+# A leading option is allowed only between the executable and the subcommand.
+# Return its raw word boundary; the matcher and renderer use the same span.
+function credential_leading_end(s, p, rule, in_s, in_d, nested_double,   e, name, c, long_flag, word_start) {
+  name = credential_option_name(s, p, in_s, in_d, nested_double)
+  if (!((rule, name) in rule_leading)) return 0
+  long_flag = substr(name, 1, 2) == "--"
+  leading_secret = has_cred_flag(rule, substr(name, long_flag ? 3 : 2))
+  leading_value = e = option_name_end
+  leading_close = option_quote
+  leading_ambiguous = 0
+  c = scan_slice(s, e, 1)
+  if (c == "=") leading_value = e + 1
+  else if (leading_secret || rule_leading[rule, name]) {
+    if (leading_close == "" && c ~ /[ \t]/) {
+      leading_value = skip_spaces(s, e)
+      leading_ambiguous = leading_secret && scan_slice(s, leading_value, 1) == "-"
+    } else if (long_flag) return 0
+  } else return (leading_close == "" && c ~ /[ \t]/) ? e : 0
+  if (scan_slice(s, leading_value, 1) == "#") return 0
+  word_start = leading_close == "" ? leading_value : p
+  e = credential_prefix_word_end(s, word_start, in_s, in_d, nested_double)
+  leading_ambiguous = leading_ambiguous || prefix_word_invalid
+  if (leading_close != "" && (e <= leading_value || scan_slice(s, e - length(leading_close), length(leading_close)) != leading_close)) return 0
+  return (e && scan_slice(s, e, 1) ~ /[ \t]/) ? e : 0
+}
+# Only bare registry login words identify the target. An unknown option may
+# take a separated value, but a quoted value is never the command phrase.
+function helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_double,   p, after, e, c, saw_unknown, pending, opt) {
+  if (helm_login_rule == 0) return 0
+  if (pos > 1) {
+    c = scan_slice(s, pos - 1, 1)
+    if (!credential_argument_separator(c) && c != sq && c != ":") return 0
+  }
+  if (tolow(scan_slice(s, pos, 4)) != "helm" || scan_slice(s, pos + 4, 1) !~ /[ \t]/) return 0
+  p = skip_spaces(s, pos + 4)
+  while (p <= view_size[s]) {
+    c = scan_slice(s, p, 1)
+    if (c ~ /[\n\r;&|()<>#`]/ || (in_s && c == sq) || (in_d && c == "\"")) return 0
+    if (c == "$" && scan_slice(s, p + 1, 1) ~ /[(\{]/) return 0
+    if (tolow(scan_slice(s, p, 8)) == "registry" && scan_slice(s, p + 8, 1) ~ /[ \t]/) {
+      after = skip_spaces(s, p + 8)
+      if (tolow(scan_slice(s, after, 5)) == "login") {
+        c = scan_slice(s, after + 5, 1)
+        if (c == "" || c == sq || (credential_argument_separator(c) && (allow_equals || c != "="))) return saw_unknown
+      }
+      if (!pending) return 0
+    }
+    e = credential_leading_end(s, p, helm_login_rule, in_s, in_d, nested_double)
+    if (e) {
+      if (leading_ambiguous) saw_unknown = 1
+      pending = 0
+    } else {
+      opt = credential_option_name(s, p, in_s, in_d, nested_double)
+      if (opt == "--" || (opt != "" && ((helm_login_rule, opt) in rule_leading))) return 0
+      if (opt == "" && !pending) return 0
+      e = credential_prefix_word_end(s, p, in_s, in_d, nested_double)
+      if (!e) return 1
+      if (e <= p || scan_slice(s, e, 1) !~ /[ \t]/) return 0
+      pending = opt != "" && !index(scan_slice(s, p, e - p), "=")
+      if (opt != "") saw_unknown = 1
+    }
+    p = skip_spaces(s, e)
+  }
+  return 0
+}
+function credential_command_rule(s, pos, allow_equals, in_s, in_d, nested_double,   r, p, i, word, len, after, before, best_rule, prefix, first_end) {
+  credential_match_end = credential_prefix_start = 0
   if (pos > 1) {
     before = scan_slice(s, pos - 1, 1)
     if (!credential_argument_separator(before) && before != sq && before != ":") return 0
   }
   for (r = 1; r <= rule_count; r++) {
     p = pos
+    prefix = 0
     for (i = 1; i <= rule_word_count[r]; i++) {
       if (i > 1) {
         after = skip_spaces(s, p)
         if (after == p) break
         p = after
+      }
+      if (i == 2 && rule_has_leading[r]) {
+        first_end = p
+        while ((after = credential_leading_end(s, p, r, in_s, in_d, nested_double)))
+          p = skip_spaces(s, after)
+        if (p != first_end) prefix = first_end
       }
       word = rule_word[r, i]
       len = length(word)
@@ -2588,23 +2716,36 @@ function credential_command_rule(s, pos, allow_equals,   r, p, i, word, len, aft
     after = scan_slice(s, p, 1)
     if (after == "" || after == sq || (credential_argument_separator(after) && (allow_equals || after != "="))) {
       credential_match_end = p
+      credential_prefix_start = prefix
       best_rule = r
     }
   }
+  if (best_rule != helm_login_rule && helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_double)) credential_invalid = 1
   return best_rule
 }
-function contains_credential_command(s,   r) {
-  s = tolow(s)
-  gsub(/[ \t]+/, " ", s)
-  for (r = 1; r <= rule_count; r++) if (index(s, rule_cmd[r])) return 1
+function contains_credential_command(s, start, end, nested_double,   text, words, r, p, offset) {
+  text = words = tolow(scan_slice(s, start, end - start))
+  gsub(/[ \t]+/, " ", words)
+  for (r = 1; r <= rule_count; r++) {
+    if (index(words, rule_cmd[r])) return 1
+    if (!rule_has_leading[r]) continue
+    p = 1
+    while ((offset = index(substr(text, p), rule_word[r, 1]))) {
+      p += offset - 1
+      if (credential_command_rule(s, start + p - 1, 0, 0, 0, nested_double) && credential_match_end <= end) return 1
+      p += length(rule_word[r, 1])
+    }
+  }
   return 0
 }
-function credential_segment_has_flag(s, i, end, rule,   j, e, c, flag, token, q, ansi) {
+function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, flag, token, q, ansi) {
   if (rule_last_arg[rule]) return 1
   while (i < end) {
     if (has_pos_key(rule, s, i)) return 1
     c = scan_slice(s, i, 1)
     if (c ~ /[[:space:]]/) { i++; continue }
+    if (!helm_quoted_flag_is_value(s, i, rule, 0, 0, nested_double) &&
+        credential_quoted_flag(s, i, rule, 0, 0, nested_double)) return 1
     if (c == "$" && scan_slice(s, i + 1, 1) == sq) {
       q = sq
       i += 2
@@ -2750,9 +2891,6 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
 function credential_argument_separator(c) {
   return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\"" || c == "`"
 }
-function credential_rule_at(s, pos) {
-  return credential_command_rule(s, pos, 1)
-}
 function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
   # A separated "--" value is ambiguous with a long option: only a known
   # credential or keep flag for this rule is treated as a missing value so
@@ -2816,9 +2954,85 @@ function positional_credential_flag(rule, name, long_flag,   short, j) {
   }
   return 0
 }
+function credential_mask_word(word, escaped,   q, close_q) {
+  q = credential_argument_quote(word, escaped)
+  close_q = q == "$'" ? sq : q
+  if (close_q != "" && substr(word, length(word) - length(close_q) + 1) != close_q) q = close_q = ""
+  return q "***REDACTED***" close_q
+}
+function credential_quoted_flag(s, p, rule, in_s, in_d, nested_double,   name, c, flag) {
+  if (rule_word[rule, 1] != "helm") return 0
+  c = scan_slice(s, p, 1)
+  if (c == sq || c == "\"" || c == "\\") { }
+  else if (c == "$" && scan_slice(s, p + 1, 1) == sq) { }
+  else return 0
+  name = credential_option_name(s, p, in_s, in_d, nested_double)
+  if (name == "") return 0
+  if (substr(name, 1, 2) == "--") {
+    flag = substr(name, 3)
+    if (flag == "" || !has_cred_flag(rule, flag)) return 0
+    c = scan_slice(s, option_name_end, 1)
+    return c == "=" || (option_quote == "" && c ~ /[ \t]/)
+  } else if (substr(name, 1, 1) == "-") {
+    flag = substr(name, 2, 1)
+    if (flag == "" || !has_cred_flag(rule, flag)) return 0
+    c = scan_slice(s, option_name_end, 1)
+    if (c == "=") return 1
+    if (option_quote == "" && c ~ /[ \t]/) return 1
+    if (option_quote != "" && c ~ /[A-Za-z0-9]/) return 1
+    if (option_quote == "" && scan_slice(s, p, 1) == "\\" && c ~ /[A-Za-z0-9]/) return 1
+    return 0
+  }
+  return 0
+}
+function credential_mask_value(s, p, e, closing, escaped) {
+  return closing != "" ? "***REDACTED***" closing : credential_mask_word(scan_slice(s, p, e - p), escaped)
+}
+# A quoted option-looking token may be the value of a preceding Helm value flag.
+# Do not reinterpret that value as a credential option.
+function helm_quoted_flag_is_value(s, p, rule, in_s, in_d, nested_double,   c, e, start, name) {
+  if (rule_word[rule, 1] != "helm" || !helm_login_rule) return 0
+  c = scan_slice(s, p - 1, 1)
+  if (c == "=") return 1
+  if (c != " " && c != "\t") return 0
+  e = p - 1
+  while (e > 1 && ((c = scan_slice(s, e, 1)) == " " || c == "\t")) e--
+  start = e
+  while (start > 1) {
+    c = scan_slice(s, start - 1, 1)
+    if (c ~ /[[:space:]]/ || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "<" || c == ">") break
+    start--
+  }
+  name = credential_option_name(s, start, in_s, in_d, nested_double)
+  if (!((helm_login_rule, name) in rule_leading) || !rule_leading[helm_login_rule, name]) return 0
+  return scan_slice(s, option_name_end, 1) != "="
+}
+function credential_quoted_flag_value(s, p, rule, in_s, in_d, nested_double,   v, c, e, closing, attached) {
+  if (helm_quoted_flag_is_value(s, p, rule, in_s, in_d, nested_double)) return 0
+  if (!credential_quoted_flag(s, p, rule, in_s, in_d, nested_double)) return 0
+  closing = option_quote
+  attached = scan_slice(s, option_name_end, 1) == "="
+  v = attached ? option_name_end + 1 : skip_spaces(s, option_name_end)
+  if (!attached) {
+    c = scan_slice(s, v, 1)
+    if (c == "" || c ~ /[\r\n;&|()<>#`]/ || (in_s && c == sq) || (in_d && c == "\"")) return 0
+    if (c == "-") {
+      if (credential_separated_dash_fails_closed(s, v, rule)) credential_invalid = 1
+      return 0
+    }
+  }
+  e = credential_prefix_word_end(s, closing != "" ? p : v, in_s, in_d, nested_double)
+  if (prefix_word_invalid || e < v || (closing != "" && scan_slice(s, e - length(closing), length(closing)) != closing)) {
+    credential_invalid = 1
+    return 0
+  }
+  hit_end = e
+  hit_text = scan_slice(s, p, v - p) credential_mask_value(s, v, e, closing, in_d || nested_double)
+  return 1
+}
 # Classify one argument for a rule that has numbered credential operands. The
 # ordinary flag scanner still owns credential flags and their values.
-function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pending, e, word, q, prefix, name, long_flag, keep_flag, p, ve, value, close_q, step) {
+function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pending, e, word, prefix, name, long_flag, keep_flag, p, ve, value, step) {
   if (frame[d, "option_value_end"] && i >= frame[d, "option_value_end"]) {
     delete frame[d, "option_value_start"]
     delete frame[d, "option_value_end"]
@@ -2837,7 +3051,6 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
   }
   positional_end = e
   positional_text = word = scan_slice(d, i, e - i)
-  q = credential_argument_quote(word, in_d || nested_double)
   prefix = credential_argument_prefix(word, in_d || nested_double)
   if (!frame[d, "options_end"] && prefix ~ /^-./) {
     if (prefix == "--") { frame[d, "options_end"] = 1; return 1 }
@@ -2881,13 +3094,11 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
     return 1
   }
   if (!((rule, ++frame[d, "arg"]) in rule_arg) || prefix == "-") return 1
-  close_q = q == "$'" ? sq : q
-  if (close_q != "" && substr(word, length(word) - length(close_q) + 1) != close_q) q = close_q = ""
-  positional_text = q "***REDACTED***" close_q
+  positional_text = credential_mask_word(word, in_d || nested_double)
   return 1
 }
 # Resume after a child at the same boundary used to slice its input.
-function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, inner, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global) {
+function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global, p, after) {
   s = d
   result = frame[d, "result"]
   i = frame[d, "pos"]
@@ -2897,9 +3108,36 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
   cur_rule = frame[d, "cred"]
   orig_end = frame[d, "orig_end"]
   if (!orig_end) {
-    frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
     clen = frame[d, "cmd_len"]
-    out_seg = scan_slice(s, i, clen)
+    if (frame[d, "leading_tail"]) {
+      p = frame[d, "leading_tail"]
+      text_link(result, child, 1, text_size[child])
+      out_seg = scan_slice(s, p, i + clen - p)
+    } else if (frame[d, "leading"]) {
+      p = frame[d, "leading"]
+      scan_link(result, s, i, p - i)
+      while (p < i + clen && (e = credential_leading_end(s, p, cur_rule, shell_in_s, shell_in_d, nested_double))) {
+        if (leading_ambiguous) { credential_invalid = 1; return 1 }
+        after = skip_spaces(s, e)
+        if (leading_secret) {
+          out_seg = out_seg scan_slice(s, p, leading_value - p) credential_mask_value(s, leading_value, e, leading_close, shell_in_d || nested_double)
+          p = e
+        }
+        out_seg = out_seg scan_slice(s, p, after - p)
+        p = after
+      }
+      # The outer match must not hide a nested credential command in an option value.
+      rewritten = ++text_count
+      text_append(rewritten, out_seg)
+      redact_source(d + 1, rewritten)
+      frame[d + 1, "pos"] = 1
+      frame[d + 1, "double"] = nested_double
+      frame[d + 1, "in_s"] = shell_in_s
+      frame[d + 1, "in_d"] = shell_in_d
+      frame[d, "leading_tail"] = p
+      return 0
+    } else out_seg = scan_slice(s, i, clen)
+    frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
     i += clen
   } else {
     q = frame[d, "close"]
@@ -2909,7 +3147,12 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       text_link(rewritten, child, 1, text_size[child])
       scan_link(rewritten, s, frame[d, "splice"], view_size[s] - frame[d, "splice"] + 1)
       redact_source(d, rewritten)
-      clen = frame[d, "cmd_len"]
+      clen = frame[d, "splice_len"]
+      # Masked leading values can change the length of the command phrase.
+      if (frame[d, "splice_leading"]) {
+        if (!credential_command_rule(s, i, 0, 0, 0, nested_double)) { credential_invalid = 1; return 1 }
+        clen = credential_match_end - i
+      }
       out_seg = text_read(child, 1, clen)
       i += clen
       frame[d, "splice"] = 0
@@ -2976,19 +3219,26 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == " " || c == "\t") { out_seg = out_seg c; i++; continue }
     if (!shell_in_s && !shell_in_d) {
-      nested_rule = credential_command_rule(s, i)
-      if (nested_rule) {
+      nested_rule = credential_command_rule(s, i, 0, 0, 0, nested_double)
+      if (nested_rule && !(nested_rule == cur_rule && rule_word[cur_rule, 1] == "helm")) {
         nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
-        if (credential_segment_has_flag(s, credential_match_end, nested_end, nested_rule)) {
+        if (credential_segment_has_flag(s, credential_prefix_start ? credential_prefix_start : credential_match_end, nested_end, nested_rule, nested_double)) {
           redact_push(d, i, nested_end - i, nested_double)
           frame[d, "pos"] = i
           text_append(result, out_seg)
           frame[d, "splice"] = nested_end
-          frame[d, "cmd_len"] = credential_match_end - i
+          frame[d, "splice_len"] = credential_match_end - i
+          frame[d, "splice_leading"] = credential_prefix_start != 0
           return 0
         }
       }
     }
+    if (credential_quoted_flag_value(s, i, cur_rule, shell_in_s, shell_in_d, nested_double)) {
+      out_seg = out_seg hit_text
+      i = hit_end
+      continue
+    }
+    if (credential_invalid) return 1
     if (c == "\"" || c == sq) {
       q = c
       qs = i
@@ -3004,10 +3254,9 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
           if (ch == q) break
         i++
       }
-      inner = scan_slice(s, qs + 1, i - qs - 1)
-      if (i > n || contains_credential_command(inner)) {
+      if (i > n || contains_credential_command(s, qs + 1, i, q == "\"")) {
         frame[d, "blen"] = text_size[result] + length(out_seg)
-        redact_push(d, qs + 1, length(inner), q == "\"")
+        redact_push(d, qs + 1, i - qs - 1, q == "\"")
         frame[d, "pos"] = i + 1
         text_append(result, out_seg q)
         frame[d, "close"] = i <= n ? q : ""
@@ -3625,7 +3874,7 @@ function redact_hit(result, s, plain, pos) {
   text_append(result, hit_text)
   return hit_end
 }
-function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_positional, start) {
+function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_command, start) {
   s = d
   result = frame[d, "result"]
   text_link(result, child, 1, text_size[child])
@@ -3700,18 +3949,19 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
       }
     }
     # A command inside a double-quoted substitution has its own argument quotes.
-    # Use that context when a numbered-operand rule starts the substitution.
-    quoted_positional = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "(" &&
-                        rule_last_arg[credential_command_rule(s, skip_spaces(s, pos + 2))]
-    if ((!esc && c == "`") || quoted_positional) {
-      start = pos + (quoted_positional ? 2 : 1)
-      e = quoted_positional ? subst_end(s, pos + 1) : tick_end(s, pos)
+    # Use that context for rules parsing operands or leading options.
+    quoted_command = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "(" &&
+                        (rule = credential_command_rule(s, skip_spaces(s, pos + 2))) &&
+                        (rule_last_arg[rule] || credential_prefix_start || rule_word[rule, 1] == "helm")
+    if ((!esc && c == "`") || quoted_command) {
+      start = pos + (quoted_command ? 2 : 1)
+      e = quoted_command ? subst_end(s, pos + 1) : tick_end(s, pos)
       if (!e) {
-        if (quoted_positional || contains_credential_command(scan_slice(s, pos))) { credential_invalid = 1; return 1 }
+        if (quoted_command || contains_credential_command(s, pos, n + 1, frame[d, "double"])) { credential_invalid = 1; return 1 }
         pos++
         continue
       }
-      redact_push(d, start, e - start, quoted_positional ? 0 : frame[d, "double"])
+      redact_push(d, start, e - start, quoted_command ? 0 : frame[d, "double"])
       scan_link(result, s, plain, start - plain)
       frame[d, "close"] = scan_slice(s, e, 1)
       frame[d, "pos"] = e + 1
@@ -3721,11 +3971,12 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
       frame[d + 1, "pem_comment"] = pem_comment
       return 0
     }
-    if (!generic_rule && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
+    if (!generic_rule && (tolow(c) in rule_initial) && (rule = credential_command_rule(s, pos, 1, in_s, in_d, frame[d, "double"]))) {
       redact_push(d, 1, n, frame[d, "double"])
       frame[d + 1, "pos"] = pos
       frame[d + 1, "cred"] = rule
       frame[d + 1, "cmd_len"] = credential_match_end - pos
+      frame[d + 1, "leading"] = credential_prefix_start
       frame[d + 1, "in_s"] = frame[d, "in_s"] = in_s
       frame[d + 1, "in_d"] = frame[d, "in_d"] = in_d
       frame[d + 1, "pem_comment"] = frame[d, "pem_comment"] = pem_comment
@@ -4085,15 +4336,16 @@ function redact_spans(input,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice cmd_len quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
+  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice splice_len splice_leading cmd_len leading leading_tail quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
   sq = sprintf("%c", 39)
   input = ++text_count
   rule_count = 0
+  helm_login_rule = 0
   nspec = split(credential_spec, rows, "[|]")
   for (r = 1; r <= nspec; r++) {
     if (rows[r] == "") continue
     nf = split(rows[r], cols, ":")
-    for (pad = nf + 1; pad <= 7; pad++) cols[pad] = ""
+    for (pad = nf + 1; pad <= 8; pad++) cols[pad] = ""
     rule_count++
     rule_cmd[rule_count] = tolow(cols[1])
     gsub(/[ \t]+/, " ", rule_cmd[rule_count])
@@ -4114,6 +4366,13 @@ BEGIN {
     for (j = 1; j <= n_option_args; j++) rule_option_arg[rule_count, tmp[j]] = 1
     cred_n[rule_count] = split(cols[2], tmp, ",")
     for (j = 1; j <= cred_n[rule_count]; j++) cred_f[rule_count, j] = tmp[j]
+    if (rule_cmd[rule_count] == "helm registry login") helm_login_rule = rule_count
+    rule_has_leading[rule_count] = cols[8] == "" ? 0 : split(cols[8], tmp, ",")
+    for (j = 1; j <= rule_has_leading[rule_count]; j++) {
+      takes_value = sub(/=$/, "", tmp[j])
+      name = substr(tmp[j], 1, 2) == "--" ? tolow(tmp[j]) : tmp[j]
+      rule_leading[rule_count, name] = takes_value
+    }
     keep_n[rule_count] = split(cols[3], tmp, ",")
     for (j = 1; j <= keep_n[rule_count]; j++) keep_f[rule_count, j] = tmp[j]
   }

@@ -1086,8 +1086,7 @@ which defaults to the installed `credential_arguments.tsv`. The first four
 columns of a non-comment TSV row are:
 `command<TAB>credential_flags<TAB>value_flags<TAB>positional_keys`. The command
 is a whole phrase (for example `docker login`); runs of spaces or tabs between
-its words are equivalent. The Helm default also recognizes the inherited
-`--debug` option before `registry login`. `credential_flags` name values to
+its words are equivalent. `credential_flags` name values to
 mask, `value_flags` name values to preserve, and `positional_keys` name bare
 keys whose following argument is masked. Flag lists are comma-separated and
 cover short clusters or attached values (`-vpVALUE`), spaced values, and long
@@ -1100,9 +1099,10 @@ with no redacted output; use the equals form (for example
 set to `generic` also applies the general classifiers to the command, as the
 `kubectl` and `vault login` defaults do.
 
-Two more optional columns follow `mode`: `positional_args` and
-`option_value_flags`. Leave `mode` empty if you do not want generic redaction.
-Existing four- and five-column files still work. `positional_args` lists
+Three more optional columns follow `mode`: `positional_args`,
+`option_value_flags`, and `leading_options`. Leave `mode` empty if you do not
+want generic redaction. Existing four- through seven-column files still work.
+`positional_args` lists
 comma-separated positive 1-based operand numbers (for example `1,3`, with no
 leading zeros). Options, their values, and `key=value` auth fields do not count
 as operands. `option_value_flags` lists the `value_flags` that take a value in
@@ -1113,15 +1113,27 @@ configured operand is reached, an unknown dash-leading argument or an ambiguous
 dash-leading separated option value fails closed. Use `--` to end option parsing,
 or `flag=value` for an option value beginning with `-`.
 
-The default `vault login` rule masks operand 1 but preserves standalone `-`
-(the stdin sentinel). Its `-mfa` value is also treated as a credential and redacted
-in separated and equals-attached forms. The default `helm registry login` rule
-redacts `-p` and `--password` values while preserving `-u`/`--username` and
-`--password-stdin`. For example, `-method`, `-path`,
-`-address`, and `-namespace` consume a separate value (or accept `=value`), while
-`-no-store`, `-no-print`, `-non-interactive`, and `-token-only` do not consume a
-separate value. Generic redaction still applies to recognized credential fields
-such as `password=value`.
+`leading_options` lists comma-separated option spellings (with dashes) allowed
+between the executable and the subcommand words. Mark an option that takes a
+non-secret value with `=` in the list, for example `--debug,--namespace=`.
+Options named in `credential_flags` always take a masked value. Value options
+accept separated or equals-attached values; switches can stand alone or use
+`=value`. An unquoted dash-led separated credential value here fails closed;
+use `flag=value` for a value beginning with `-`.
+
+The default `vault login` rule masks operand 1, except standalone `-` (stdin),
+and masks `-mfa` values. Options such as `-method`, `-path`, `-address`, and
+`-namespace` consume a separate value (or accept `=value`); `-no-store`,
+`-no-print`, `-non-interactive`, and `-token-only` do not. Generic redaction
+still applies to recognized credential fields such as `password=value`.
+
+The default Helm rules mask the global bearer token `--kube-token` before or
+after Helm subcommands. The more specific `helm registry login` rule also masks
+`-p` and `--password`, preserves `-u`/`--username` and `--password-stdin`, and
+recognizes inherited options such as `--debug`, `--kube-context`, and
+`--namespace` before `registry login`. Single, double, or ANSI-C quotes around these
+option tokens are preserved, as is a backslash-escaped leading dash;
+quoting or escaping an option does not prevent redaction.
 Set the variable to a readable TSV path to override the defaults; unreadable or
 invalid policy files fail closed so no pasted text is sent.
 

@@ -5785,16 +5785,55 @@ expect_redaction_failure 'Vault login rejects a quoted unknown dash-leading argu
 expect_redaction_failure 'Vault login rejects an ambiguous separated option value' \
   'vault login -namespace -unknown SYNTH_VAULT_TOKEN'
 
+expect_stable_redaction 'Helm list masks the inherited kube token' \
+  'helm list --kube-token SYNTH_TOKEN; echo KEEP' \
+  'helm list --kube-token ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Helm registry logout masks the kube token but preserves unrelated flags' \
+  'helm --namespace demo --kube-token=SYNTH_TOKEN registry logout -p SYNTH_UNRELATED' \
+  'helm --namespace demo --kube-token=***REDACTED*** registry logout -p SYNTH_UNRELATED'
 expect_stable_redaction 'Helm registry login redacts short and long password flags' \
   $'helm registry login registry.example.test --username demo -p SYNTH_HELM_SHORT\nhelm registry login -u demo -p=SYNTH_HELM_SHORT_EQ registry.example.test\nhelm registry login --password SYNTH_HELM_LONG registry.example.test\nhelm registry login --password=SYNTH_HELM_LONG_EQ registry.example.test' \
   $'helm registry login registry.example.test --username demo -p ***REDACTED***\nhelm registry login -u demo -p=***REDACTED*** registry.example.test\nhelm registry login --password ***REDACTED*** registry.example.test\nhelm registry login --password=***REDACTED*** registry.example.test'
 expect_stable_redaction 'Helm registry login accepts shell blanks and an inherited debug switch' \
   $'helm  registry\t login registry.example.test -p SYNTH_HELM_SPACED; echo KEEP\nhelm --debug registry login registry.example.test -p SYNTH_HELM_DEBUG; echo KEEP' \
   $'helm  registry\t login registry.example.test -p ***REDACTED***; echo KEEP\nhelm --debug registry login registry.example.test -p ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Helm inherited options preserve shell text and mask credentials' \
+  $'helm --debug --kube-context "test context"\t--namespace=test-ns --kube-token SYNTH_TOKEN registry login --username demo -p SYNTH_PASS; echo KEEP\nhelm --kube-context=test-context --namespace "test ns" --kube-token="SYNTH TOKEN" registry login -u demo --password-stdin | cat\nhelm --debug=true --kube-insecure-skip-tls-verify --kubeconfig test-config -ntest-ns --kube-token=-SYNTH registry login registry.example.test' \
+  $'helm --debug --kube-context "test context"\t--namespace=test-ns --kube-token ***REDACTED*** registry login --username demo -p ***REDACTED***; echo KEEP\nhelm --kube-context=test-context --namespace "test ns" --kube-token="***REDACTED***" registry login -u demo --password-stdin | cat\nhelm --debug=true --kube-insecure-skip-tls-verify --kubeconfig test-config -ntest-ns --kube-token=***REDACTED*** registry login registry.example.test'
 expect_stable_redaction 'Helm registry login redacts in substitutions and nested credential arguments' \
   $'echo "$(helm\t registry  login registry.example.test -p SYNTH_HELM_NESTED)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm  --debug\tregistry login registry.example.test -p SYNTH_HELM_QUOTED"; echo KEEP\nsshpass -p SYNTH_OUTER helm --debug registry\tlogin registry.example.test -p SYNTH_HELM_BARE; echo KEEP' \
   $'echo "$(helm\t registry  login registry.example.test -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm  --debug\tregistry login registry.example.test -p ***REDACTED***"; echo KEEP\nsshpass -p ***REDACTED*** helm --debug registry\tlogin registry.example.test -p ***REDACTED***; echo KEEP'
-helm_keep=$'helm registry login registry.example.test -u demo --password-stdin\nhelm --debug registry logout registry.example.test -p SYNTH_UNRELATED\nhelm  package -p SYNTH_UNRELATED\nhelm --debugger registry login registry.example.test -p SYNTH_UNRELATED\nhelm\nregistry login registry.example.test -p SYNTH_UNRELATED\notherctl -p SYNTH_UNRELATED'
+expect_stable_redaction 'Helm inherited options work in quoted, substituted and bare nested commands' \
+  $'echo "$(helm --debug --kube-context "test context" --namespace=test-ns --kube-token=SYNTH_TOKEN registry login -p SYNTH_PASS)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm --debug --kube-context=test-context --namespace \\"test ns\\" --kube-token \\"SYNTH TOKEN\\" registry login -u demo --password-stdin"; echo KEEP\nsshpass -p SYNTH_OUTER helm --namespace test-ns --kube-token=LONG_SYNTH_TOKEN_FIXTURE registry login --password-stdin; echo KEEP' \
+  $'echo "$(helm --debug --kube-context "test context" --namespace=test-ns --kube-token=***REDACTED*** registry login -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm --debug --kube-context=test-context --namespace \\"test ns\\" --kube-token \\"***REDACTED***\\" registry login -u demo --password-stdin"; echo KEEP\nsshpass -p ***REDACTED*** helm --namespace test-ns --kube-token=***REDACTED*** registry login --password-stdin; echo KEEP'
+expect_stable_redaction 'Helm inherited values can themselves contain a credential command' \
+  'helm --namespace "$(helm registry login -p SYNTH_INNER)" registry login -p SYNTH_OUTER; echo KEEP' \
+  'helm --namespace "$(helm registry login -p ***REDACTED***)" registry login -p ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Helm accepts quoted inherited options without changing their syntax' \
+  $'helm "--debug" \'-n\' "registry login" \'--kube-token\' "SYNTH TOKEN" registry login -p SYNTH_PASS; echo KEEP\nhelm \'--debug=true\' "--namespace"=demo "--kube-token=SYNTH" registry login --password=SYNTH_PASS' \
+  $'helm "--debug" \'-n\' "registry login" \'--kube-token\' "***REDACTED***" registry login -p ***REDACTED***; echo KEEP\nhelm \'--debug=true\' "--namespace"=demo "--kube-token=***REDACTED***" registry login --password=***REDACTED***'
+expect_stable_redaction 'Helm masks quoted global tokens before and after other subcommands' \
+  $'helm \'--kube-token\' SYNTH_TOKEN list; echo KEEP\nhelm package "--kube-token"=SYNTH_TOKEN -p SYNTH_KEEP\nhelm registry logout \'--kube-token=SYNTH TOKEN\' | cat' \
+  $'helm \'--kube-token\' ***REDACTED*** list; echo KEEP\nhelm package "--kube-token"=***REDACTED*** -p SYNTH_KEEP\nhelm registry logout \'--kube-token=***REDACTED***\' | cat'
+expect_stable_redaction 'Helm recognizes quoted options in nested commands' \
+  $'echo "$(helm list "--kube-token" SYNTH_TOKEN)"\nsshpass -p SYNTH_OUTER helm list \'--kube-token\' SYNTH_TOKEN\nsshpass -p SYNTH_OUTER ssh host "helm \\"--debug\\" \'--kube-token=SYNTH_TOKEN\' registry login -p SYNTH_PASS"' \
+  $'echo "$(helm list "--kube-token" ***REDACTED***)"\nsshpass -p ***REDACTED*** helm list \'--kube-token\' ***REDACTED***\nsshpass -p ***REDACTED*** ssh host "helm \\"--debug\\" \'--kube-token=***REDACTED***\' registry login -p ***REDACTED***"'
+helm_quoted_keep=$'helm "--namespace" "registry login" -p SYNTH_KEEP\nhelm \'--unknown\' "registry login" package -p SYNTH_KEEP\nhelm "--unknown"; registry login -p SYNTH_KEEP\nhelm \'-x\'\nregistry login -p SYNTH_KEEP\nhelm list "--kube-token" | echo SYNTH_KEEP\nhelm list \'--kube-token\'\necho SYNTH_KEEP\notherctl "--kube-token" SYNTH_KEEP'
+expect_stable_redaction 'Helm quoted values and shell boundaries do not identify a command or token value' "$helm_quoted_keep" "$helm_quoted_keep"
+expect_stable_redaction 'Helm preserves option-looking namespace values' \
+  $'helm list --namespace "--kube-token" SYNTH_NAMESPACE
+helm list --namespace="--kube-token" SYNTH_NAMESPACE
+helm --namespace "--kube-token" registry login -p SYNTH_PREFIX_PASS
+helm --namespace="--kube-token" registry login -p SYNTH_PREFIX_EQ_PASS
+helm registry login --namespace "--kube-token" SYNTH_LOGIN_NAMESPACE -p SYNTH_LOGIN_PASS
+helm registry login --namespace="--kube-token" SYNTH_LOGIN_EQ_NAMESPACE -p SYNTH_LOGIN_EQ_PASS' \
+  $'helm list --namespace "--kube-token" SYNTH_NAMESPACE
+helm list --namespace="--kube-token" SYNTH_NAMESPACE
+helm --namespace "--kube-token" registry login -p ***REDACTED***
+helm --namespace="--kube-token" registry login -p ***REDACTED***
+helm registry login --namespace "--kube-token" SYNTH_LOGIN_NAMESPACE -p ***REDACTED***
+helm registry login --namespace="--kube-token" SYNTH_LOGIN_EQ_NAMESPACE -p ***REDACTED***'
+helm_keep=$'helm registry login registry.example.test -u demo --password-stdin\nhelm --debug registry logout registry.example.test -p SYNTH_UNRELATED\nhelm  package -p SYNTH_UNRELATED\nhelm\nregistry login registry.example.test -p SYNTH_UNRELATED\notherctl -p SYNTH_UNRELATED\notherctl --kube-context=demo --kube-token SYNTH_UNRELATED registry login -p SYNTH_UNRELATED\nhelm -- registry login -p SYNTH_UNRELATED\nhelm --namespace "registry login" -p SYNTH_UNRELATED\nhelm --debug; registry login -p SYNTH_UNRELATED'
 expect_stable_redaction 'Helm rule preserves username, stdin and unrelated -p values' "$helm_keep" "$helm_keep"
 expect_stable_redaction 'Helm matcher requires an executable boundary in nested commands' \
   'vault login -namespace "fakehelm registry login registry.example.test -p SYNTH_INNER" SYNTH_VAULT' \
@@ -5802,13 +5841,88 @@ expect_stable_redaction 'Helm matcher requires an executable boundary in nested 
 expect_redaction_failure 'unterminated backtick with a spaced Helm phrase fails closed' \
   $'echo `helm --debug\tregistry  login registry.example.test -p SYNTH_UNTERMINATED'
 
+expect_redaction_failure 'dash-led separated Helm token fails closed' \
+  'helm --kube-token -SYNTH_TOKEN registry login registry.example.test; echo KEEP'
+expect_redaction_failure 'Helm unknown prefix before registry login fails closed' \
+  'helm --unknown=demo registry login -p SYNTH_HELM_UNKNOWN_PREFIX'
+expect_redaction_failure 'Helm debugger near-match prefix fails closed' \
+  'helm --debugger registry login -p SYNTH_HELM_DEBUGGER_PREFIX'
+expect_redaction_failure 'Helm short cluster prefix fails closed' \
+  'helm -xy value registry login -p SYNTH_SHORT'
+expect_redaction_failure 'Helm lone dash prefix fails closed' \
+  'helm --unknown - value registry login -p SYNTH_LONE_DASH'
+
+expect_redaction_failure 'Helm single-quoted unknown long prefix fails closed' \
+  "helm '--unknown=demo' registry login -p SYNTH_PASS"
+expect_redaction_failure 'Helm double-quoted unknown short prefix fails closed' \
+  'helm "-xy" "demo value" registry login -p SYNTH_PASS'
+expect_redaction_failure 'Helm single-quoted unknown short prefix fails closed in a substitution' \
+  "echo \"\$(helm '-x' registry login -p SYNTH_PASS)\""
+expect_redaction_failure 'Helm double-quoted unknown long prefix fails closed in nested command text' \
+  'sshpass -p SYNTH_OUTER ssh host "helm \"--unknown\" registry login -p SYNTH_PASS"'
+
+expect_stable_redaction 'Helm masks quoted short and long password flags' \
+  $'helm registry login \'-p\' SYNTH_QSHORT_SINGLE\nhelm registry login "-p" SYNTH_QSHORT_DOUBLE\nhelm registry login \'-p=SYNTH_QSHORT_SINGLE_EQ\'\nhelm registry login "-p=SYNTH_QSHORT_DOUBLE_EQ"\nhelm registry login \'--password\' SYNTH_QLONG_SINGLE\nhelm registry login "--password" SYNTH_QLONG_DOUBLE\nhelm registry login \'--password=SYNTH_QLONG_SINGLE_EQ\'\nhelm registry login "--password=SYNTH_QLONG_DOUBLE_EQ"' \
+  $'helm registry login \'-p\' ***REDACTED***\nhelm registry login "-p" ***REDACTED***\nhelm registry login \'-p=***REDACTED***\'\nhelm registry login "-p=***REDACTED***"\nhelm registry login \'--password\' ***REDACTED***\nhelm registry login "--password" ***REDACTED***\nhelm registry login \'--password=***REDACTED***\'\nhelm registry login "--password=***REDACTED***"'
+expect_stable_redaction 'Helm masks ANSI-C short and long password flags' \
+  "helm registry login \$'-p' SYNTH_ASHORT; echo KEEP1
+helm registry login \$'-p=SYNTH_ASHORT_EQ'; echo KEEP2
+helm registry login \$'--password' SYNTH_ALONG; echo KEEP3
+helm registry login \$'--password=SYNTH_ALONG_EQ'; echo KEEP4" \
+  "helm registry login \$'-p' ***REDACTED***; echo KEEP1
+helm registry login \$'-p=***REDACTED***'; echo KEEP2
+helm registry login \$'--password' ***REDACTED***; echo KEEP3
+helm registry login \$'--password=***REDACTED***'; echo KEEP4"
+expect_stable_redaction 'Helm masks escaped short and long password flags' \
+  'helm registry login \-p SYNTH_ESHORT; echo KEEP1
+helm registry login \-p=SYNTH_ESHORT_EQ; echo KEEP2
+helm registry login \--password SYNTH_ELONG; echo KEEP3
+helm registry login \--password=SYNTH_ELONG_EQ; echo KEEP4' \
+  'helm registry login \-p ***REDACTED***; echo KEEP1
+helm registry login \-p=***REDACTED***; echo KEEP2
+helm registry login \--password ***REDACTED***; echo KEEP3
+helm registry login \--password=***REDACTED***; echo KEEP4'
+expect_stable_redaction 'Helm recognizes escaped and ANSI-C inherited debug options' \
+  "helm \\--debug registry login -p SYNTH_ESC_DEBUG; echo KEEP1
+helm \$'--debug' registry login -p SYNTH_ANSI_DEBUG; echo KEEP2" \
+  "helm \\--debug registry login -p ***REDACTED***; echo KEEP1
+helm \$'--debug' registry login -p ***REDACTED***; echo KEEP2"
+expect_stable_redaction 'Helm masks ANSI-C and escaped global kube tokens' \
+  "helm list \$'--kube-token' SYNTH_TOKEN_ANSI; echo KEEP1
+helm list \\--kube-token SYNTH_TOKEN_ESC; echo KEEP2
+helm list \$'--kube-token=SYNTH_TOKEN_ANSI_EQ'; echo KEEP3
+helm list \\--kube-token=SYNTH_TOKEN_ESC_EQ; echo KEEP4" \
+  "helm list \$'--kube-token' ***REDACTED***; echo KEEP1
+helm list \\--kube-token ***REDACTED***; echo KEEP2
+helm list \$'--kube-token=***REDACTED***'; echo KEEP3
+helm list \\--kube-token=***REDACTED***; echo KEEP4"
+expect_stable_redaction 'Helm masks quoted and escaped passwords in nested commands' \
+  "echo \"\$(helm registry login '-p' SYNTH_NEST_SINGLE)\"; echo KEEP1
+echo \"\$(helm registry login \$'-p' SYNTH_NEST_ANSI)\"; echo KEEP2
+echo \"\$(helm \$'--debug' registry login -p SYNTH_NEST_DEBUG)\"; echo KEEP3" \
+  "echo \"\$(helm registry login '-p' ***REDACTED***)\"; echo KEEP1
+echo \"\$(helm registry login \$'-p' ***REDACTED***)\"; echo KEEP2
+echo \"\$(helm \$'--debug' registry login -p ***REDACTED***)\"; echo KEEP3"
+expect_redaction_failure 'Helm ANSI-C unknown long prefix fails closed' \
+  "helm \$'--unknown=demo' registry login -p SYNTH_PASS"
+expect_redaction_failure 'Helm escaped unknown long prefix fails closed' \
+  'helm \--unknown=demo registry login -p SYNTH_PASS'
+expect_redaction_failure 'Helm ANSI-C unknown short prefix fails closed' \
+  "helm \$'-x' registry login -p SYNTH_PASS"
+expect_redaction_failure 'Helm escaped unknown short prefix fails closed' \
+  'helm \-x registry login -p SYNTH_PASS'
+expect_redaction_failure 'Helm ANSI-C unknown short prefix fails closed in a substitution' \
+  "echo \"\$(helm \$'-x' registry login -p SYNTH_PASS)\""
+expect_redaction_failure 'Helm escaped unknown long prefix fails closed in nested command text' \
+  'sshpass -p SYNTH_OUTER ssh host "helm \--unknown registry login -p SYNTH_PASS"'
+
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.
 custom_policy="$cfg_tmp/credential_arguments.tsv"
-printf 'clip-demo login\tx\t\t\nwrap-demo\tpasscode\t\t\tgeneric\npolicy-demo\tsecret\tprofile,verbose\t\tgeneric\t2,4\tprofile\n' >"$custom_policy"
+printf 'clip-demo login\tx,token\t\t\t\t\t\t--profile=,--token\nwrap-demo\tpasscode\t\t\tgeneric\npolicy-demo\tsecret\tprofile,verbose\t\tgeneric\t2,4\tprofile\n' >"$custom_policy"
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
-  "clip-demo login -x ${custom1}; echo KEEP152" \
-  'clip-demo login -x ***REDACTED***; echo KEEP152'
+  "clip-demo --profile demo --token SYNTH_TOKEN login -x ${custom1}; echo KEEP152" \
+  'clip-demo --profile demo --token ***REDACTED*** login -x ***REDACTED***; echo KEEP152'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'nested credential rules use only the explicit policy' \
   'wrap-demo --passcode=SYNTH_OUTER "clip-demo login -x SYNTH_INNER" "kubectl --token SYNTH_ARG"; echo KEEP' \
   'wrap-demo --passcode=***REDACTED*** "clip-demo login -x ***REDACTED***" "kubectl --token SYNTH_ARG"; echo KEEP'
@@ -5823,7 +5937,9 @@ invalid_policy="$cfg_tmp/invalid-credential-arguments.tsv"
 for invalid_row in $'mytool\tx|y' $'mytool\tx\t\t\tunknown' \
   $'mytool\t\t\t\t\t0' $'mytool\t\t\t\t\t1,,2' $'mytool\t\t\t\t\t1.5' \
   $'mytool\t\tkeep\t\t\t1\tkeep,' $'mytool\t\tkeep\t\t\t1\tunknown' \
-  $'mytool\tsecret\t\t\t\t1\tsecret' $'mytool\t\tkeep\t\t\t1\tkeep\textra'; do
+  $'mytool\tsecret\t\t\t\t1\tsecret' $'mytool login\t\tkeep\t\t\t1\tkeep\textra' \
+  $'mytool\t\t\t\t\t\t\t--flag' $'mytool login\t\t\t\t\t\t\t--flag,' \
+  $'mytool login\t\t\t\t\t\t\t--flag\textra'; do
   printf '%s\n' "$invalid_row" >"$invalid_policy"
   LMLINE_CREDENTIAL_ARGUMENTS_FILE="$invalid_policy" \
     expect_redaction_failure 'invalid credential arguments row fails closed' "$docker_attached"
