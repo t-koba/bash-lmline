@@ -544,6 +544,8 @@ if {![file exists original-entered] || ![file exists finish-hook] || ![file exis
 # Aborting the line also restores the temporary bindings on the next prompt.
 send -- "\025# interrupt-preview"
 preview
+# Wait for another ZLE widget to prove preview rendering has returned.
+state main {# interrupt-preview} end 2
 send -- "\003"
 expect_required -exact "PREVIEW_READY\r\n"
 send -- "\t\035"
