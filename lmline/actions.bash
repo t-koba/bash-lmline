@@ -2730,7 +2730,7 @@ function redact_cred_args(s, d, child,   i, clen, n, out_seg, c, q, qs, e, flagn
   cur_rule = frame[d, "cred"]
   orig_end = frame[d, "orig_end"]
   if (!orig_end) {
-    frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "source"] == G_root ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
+    frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "is_root"] ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
     clen = length(rule_cmd[cur_rule])
     out_seg = substr(s, i, clen)
     i += clen
@@ -2765,7 +2765,7 @@ function redact_cred_args(s, d, child,   i, clen, n, out_seg, c, q, qs, e, flagn
       if ((c == "$" || c == "<" || c == ">") && substr(s, i + 1, 1) == "(") open_len = 2
       else if (c == "(" || c == "`") open_len = 1
       if (open_len) {
-        if (frame[d, "source"] == G_root) {
+        if (frame[d, "is_root"]) {
           R = frame[d, "first"] + i + open_len - 2
           if (c == "`") {
             if (R in G_tick) {
@@ -2799,7 +2799,7 @@ function redact_cred_args(s, d, child,   i, clen, n, out_seg, c, q, qs, e, flagn
       nested_rule = credential_command_rule(s, i)
       if (nested_rule) {
         nested_len = length(rule_cmd[nested_rule])
-        nested_end = credential_segment_end(s, i, (frame[d, "source"] == G_root ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
+        nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
         if (credential_segment_has_flag(s, i, nested_len, nested_end, nested_rule)) {
           redact_push(d, i, nested_end - i, nested_double)
           frame[d, "pos"] = i
@@ -3622,15 +3622,18 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, was_esc, rule, e, 
 }
 # Frames share the unsliced source while suspended. Only the active step
 # materializes its view, so nested substitutions do not retain nested copies.
-function redact_source(d, s) {
+# Carry root identity explicitly; comparing the whole clipboard per frame is costly.
+function redact_source(d, s, is_root) {
   frame[d, "source"] = s
   frame[d, "first"] = 1
   frame[d, "size"] = length(s)
+  frame[d, "is_root"] = is_root + 0
 }
 function redact_push(d, first, size, nested_double) {
   frame[d + 1, "source"] = frame[d, "source"]
   frame[d + 1, "first"] = frame[d, "first"] + first - 1
   frame[d + 1, "size"] = size
+  frame[d + 1, "is_root"] = frame[d, "is_root"]
   frame[d + 1, "pos"] = 1
   frame[d + 1, "double"] = nested_double
   frame[d + 1, "pem_comment"] = 0
@@ -3737,7 +3740,7 @@ function redact_spans(s,   d, rule, child, done, generic_frame) {
   split("", blk_count)
   G_root = s
   build_gmatch(s)
-  redact_source(1, s)
+  redact_source(1, s, 1)
   frame[1, "pos"] = 1
   frame[1, "pem_comment"] = 0
   d = 1
@@ -3771,7 +3774,7 @@ function redact_spans(s,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("source first size pos double out close in_s in_d pem_comment cred generic orig_end splice operand quote blen", frame_fields, " ")
+  split("source first size is_root pos double out close in_s in_d pem_comment cred generic orig_end splice operand quote blen", frame_fields, " ")
   sq = sprintf("%c", 39)
   all = ""
   rule_count = 0

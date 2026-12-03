@@ -2993,49 +2993,47 @@ for depth in 128 256; do
 done
 ok 'deep depth-128/256 substitutions stay within runtime bounds with exact masks and tails'
 # Nested substitutions in quoted arguments must preserve every quote and tail.
-for depth in 128; do
-  fixture='kubectl --token SYNTHQUOTE0 get pods'
-  expected='kubectl --token ***REDACTED*** get pods'
-  for ((level = 1; level <= depth; level++)); do
-    fixture="kubectl --token SYNTHQUOTE$level \"\$( $fixture )\" keep-$level"
-    expected="kubectl --token ***REDACTED*** \"\$( $expected )\" keep-$level"
-  done
-  fixture+='; echo KEEPQUOTE'
-  expected+='; echo KEEPQUOTE'
-  bash -n <<<"$fixture" || fail "quoted depth $depth fixture is not valid shell"
-  actual=$(redact_clip_line "$fixture") || fail "quoted depth $depth redaction failed"
-  [[ $actual == "$expected" ]] || fail "quoted depth $depth masks or shell text changed"
-  bash -n <<<"$actual" || fail "quoted depth $depth output is not valid shell"
-  expect_exact "quoted depth $depth second pass" "$actual" "$actual"
+depth=128
+fixture='kubectl --token SYNTHQUOTE0 get pods'
+expected='kubectl --token ***REDACTED*** get pods'
+for ((level = 1; level <= depth; level++)); do
+  fixture="kubectl --token SYNTHQUOTE$level \"\$( $fixture )\" keep-$level"
+  expected="kubectl --token ***REDACTED*** \"\$( $expected )\" keep-$level"
 done
+fixture+='; echo KEEPQUOTE'
+expected+='; echo KEEPQUOTE'
+bash -n <<<"$fixture" || fail "quoted depth $depth fixture is not valid shell"
+actual=$(redact_clip_line "$fixture") || fail "quoted depth $depth redaction failed"
+[[ $actual == "$expected" ]] || fail "quoted depth $depth masks or shell text changed"
+bash -n <<<"$actual" || fail "quoted depth $depth output is not valid shell"
+expect_exact "quoted depth $depth second pass" "$actual" "$actual"
 ok 'deep quoted substitutions preserve masks, delimiters, and tails'
 # Deep nesting at the 65,536-byte clipboard input limit must not exhaust
 # the AWK call stack and must mask every credential once.
-for depth in 1024; do
-  fixture='kubectl --token SYNTHDEEP0 get pods'
-  expected='kubectl --token ***REDACTED*** get pods'
-  for ((level = 1; level <= depth; level++)); do
-    fixture="kubectl --token SYNTHDEEP$level \$($fixture) keep-$level"
-    expected="kubectl --token ***REDACTED*** \$($expected) keep-$level"
-  done
-  expect_redaction_failure "depth $depth with missing delimiter fails closed" "${fixture%)*}"
-  fixture+='; echo KEEPDEEP'
-  expected+='; echo KEEPDEEP'
-  # The helper appends one newline, so keep the full input at exactly 65,536 bytes.
-  pad_length=$((65535 - ${#fixture}))
-  (( pad_length >= 0 )) || fail "depth $depth fixture exceeds the clipboard input limit"
-  printf -v padding '%*s' "$pad_length" ''
-  fixture+=$padding
-  expected+=$padding
-  bash -n <<<"$fixture" || fail "depth $depth fixture is not valid shell"
-  depth_start=$SECONDS
-  actual=$(redact_clip_line "$fixture") || fail "depth $depth redaction failed"
-  depth_elapsed=$((SECONDS - depth_start))
-  (( depth_elapsed < 20 )) || fail "depth $depth took ${depth_elapsed}s, exceeds 20s bound"
-  [[ $actual == "$expected" ]] || fail "depth $depth masks or shell text changed"
-  bash -n <<<"$actual" || fail "depth $depth output is not valid shell"
-  expect_exact "depth $depth second pass" "$actual" "$actual"
+depth=1024
+fixture='kubectl --token SYNTHDEEP0 get pods'
+expected='kubectl --token ***REDACTED*** get pods'
+for ((level = 1; level <= depth; level++)); do
+  fixture="kubectl --token SYNTHDEEP$level \$($fixture) keep-$level"
+  expected="kubectl --token ***REDACTED*** \$($expected) keep-$level"
 done
+expect_redaction_failure "depth $depth with missing delimiter fails closed" "${fixture%)*}"
+fixture+='; echo KEEPDEEP'
+expected+='; echo KEEPDEEP'
+# The helper appends one newline, so keep the full input at exactly 65,536 bytes.
+pad_length=$((65535 - ${#fixture}))
+(( pad_length >= 0 )) || fail "depth $depth fixture exceeds the clipboard input limit"
+printf -v padding '%*s' "$pad_length" ''
+fixture+=$padding
+expected+=$padding
+bash -n <<<"$fixture" || fail "depth $depth fixture is not valid shell"
+depth_start=$SECONDS
+actual=$(redact_clip_line "$fixture") || fail "depth $depth redaction failed"
+depth_elapsed=$((SECONDS - depth_start))
+(( depth_elapsed < 20 )) || fail "depth $depth took ${depth_elapsed}s, exceeds 20s bound"
+[[ $actual == "$expected" ]] || fail "depth $depth masks or shell text changed"
+bash -n <<<"$actual" || fail "depth $depth output is not valid shell"
+expect_exact "depth $depth second pass" "$actual" "$actual"
 ok 'deeper nesting within clipboard input limit masks every credential without stack exhaustion'
 expect_exact 'nested subst unrelated inner stays intact' \
   'kubectl --token SYNTHNESTOUT10 $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
