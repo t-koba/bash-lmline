@@ -2458,6 +2458,8 @@ expect_redaction_failure 'inline matching PEM footer fails closed even before a 
   "$pem_begin"$'\nfixture\nprefix'"$pem_end"$'INLINE_TAIL_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'"$pem_end"
 expect_redaction_failure 'plain PEM footer rejects text after horizontal whitespace' \
   "$pem_begin"$'\nfixture\n'"${pem_end} SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
+expect_redaction_failure 'plain PEM footer rejects a bare CR before text' \
+  "$pem_begin"$'\nfixture\n'"$pem_end"$'\rSYNTH_FOOTER_SUFFIX_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 expect_redaction_failure 'plain PEM footer rejects glued punctuation and text' \
   "$pem_begin"$'\nfixture\n'"${pem_end})SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 for pem_quote in single double; do
