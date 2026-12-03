@@ -328,8 +328,12 @@ __lmline_call_engine_raw() {
   line_file=$tmp/line
   context_file=$tmp/context
   printf '%s' "$line" >"$line_file"
+  local __LMLINE_CALLER_ALIASES
+  __LMLINE_CALLER_ALIASES=$(__lmline_collect_shell_aliases) &&
+    export -n __LMLINE_CALLER_ALIASES || { rm -rf "$tmp"; return 1; }
   __lmline_context_file "$context_file" "$line" "$mode"
 
+  LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" \
   LMLINE_SHELL_FUNCTIONS=$(__lmline_collect_shell_functions) \
   LMLINE_EXPORTED_FUNCTIONS=$(__lmline_collect_exported_functions) "$LMLINE_ENGINE" \
     --mode "$mode" \
@@ -394,13 +398,13 @@ __lmline_engine_error_hint() {
   __lmline_engine_error_message "$LMLINE_PS0" "${__LMLINE_ENGINE_ERROR:-engine failed}"
 }
 
-# Names-only function identity for async request keys. Hashes the same shell
-# and exported function-name lists supplied to the engine; never evaluates,
-# serializes, or forwards bodies.
-__lmline_async_function_names_key() (
-  local shell_functions exported_functions names_hash name functions_remaining needle
+# Names-only caller namespace for async request keys. Hash the shell
+# functions, exported functions and aliases supplied to validation.
+__lmline_async_caller_names_key() (
+  local shell_functions exported_functions aliases names_hash name functions_remaining needle
   shell_functions=$(__lmline_collect_shell_functions 2>/dev/null) || return 1
   exported_functions=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
+  aliases=$(__lmline_collect_shell_aliases 2>/dev/null) || return 1
   # Keep exported bodies out of the external hash process environment. The
   # exact name lists are already captured, and this private subshell leaves the
   # caller's exported functions untouched. Define the helper after capture
@@ -441,8 +445,8 @@ __lmline_async_function_names_key() (
   else
     __lmline_in_posix_mode __lmline_unexport_functions || return 1
   fi
-  names_hash=$(printf 'shell-functions\n%s\nexported-functions\n%s\n' \
-    "$shell_functions" "$exported_functions" | __lmline_hash_stdin 2>/dev/null) || return 1
+  names_hash=$(printf 'shell-functions\n%s\nexported-functions\n%s\nshell-aliases\n%s\n' \
+    "$shell_functions" "$exported_functions" "$aliases" | __lmline_hash_stdin 2>/dev/null) || return 1
   [[ -n "$names_hash" ]] || return 1
   printf '%s' "$names_hash"
 )
@@ -461,7 +465,7 @@ __lmline_async_settings_key() (
     [[ -n "$keys" ]] || exit 1
     {
       while IFS= read -r key; do
-        case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS) continue;; esac
+        case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
         printf "%s\0%s\0" "$key" "${!key}"
       done <<< "$keys"
     } | case $hash in
@@ -589,8 +593,8 @@ __lmline_async_start() {
     fi
   ) &
   __LMLINE_ASYNC_PID=$!
-  if [[ "$request_key" == function-context-unavailable ]]; then
-    __LMLINE_ASYNC_KEY="function-context-unavailable:$__LMLINE_ASYNC_PID"
+  if [[ "$request_key" == caller-context-unavailable ]]; then
+    __LMLINE_ASYNC_KEY="caller-context-unavailable:$__LMLINE_ASYNC_PID"
   else
     __LMLINE_ASYNC_KEY=$request_key
   fi
@@ -840,9 +844,9 @@ __lmline_complete_generation() {
 }
 
 __lmline_generate_async_widget() {
-  local original=$1 mode=$2 point=$3 async_file current_key async_status_file request_key function_names_key settings_key frontend_key context_key suggested_key project_key git_key path_key spool_base
-  if function_names_key=$(__lmline_async_function_names_key) && settings_key=$(__lmline_async_settings_key) && [[ -n "$settings_key" ]] && frontend_key=$(__lmline_async_frontend_key "$mode") && context_key=$(__lmline_context_settings_key) && [[ -n "$context_key" ]] && suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] && project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] && git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] && path_key=$(__lmline_path_key) && [[ -n "$path_key" ]] && request_key=$(__lmline_request_key "$mode" "$original") && [[ -n "$request_key" ]]; then
-    current_key="$request_key:$function_names_key:$point:${__LMLINE_SETTINGS_CKSUM:-}:${LMLINE_CANDIDATE_COUNT-}:$settings_key:$frontend_key:$context_key:$suggested_key:$project_key:$git_key:$path_key"
+  local original=$1 mode=$2 point=$3 async_file current_key async_status_file request_key caller_names_key settings_key frontend_key context_key suggested_key project_key git_key path_key spool_base
+  if caller_names_key=$(__lmline_async_caller_names_key) && settings_key=$(__lmline_async_settings_key) && [[ -n "$settings_key" ]] && frontend_key=$(__lmline_async_frontend_key "$mode") && context_key=$(__lmline_context_settings_key) && [[ -n "$context_key" ]] && suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] && project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] && git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] && path_key=$(__lmline_path_key) && [[ -n "$path_key" ]] && request_key=$(__lmline_request_key "$mode" "$original") && [[ -n "$request_key" ]]; then
+    current_key="$request_key:$caller_names_key:$point:${__LMLINE_SETTINGS_CKSUM:-}:${LMLINE_CANDIDATE_COUNT-}:$settings_key:$frontend_key:$context_key:$suggested_key:$project_key:$git_key:$path_key"
   else
     current_key=
   fi

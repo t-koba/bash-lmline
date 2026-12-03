@@ -26,6 +26,39 @@ __lmline_collect_shell_functions() (
   :
 )
 
+# Bash's inventory emits keys, even when alias expansion is disabled. Do not
+# use alias/type/command -v output as transport: those can print definitions.
+# Ordinary aliases expand only when the editing shell enables them, so gate
+# the names-only transport on expand_aliases; the validator trusts this list.
+# BASHOPTS reflects the caller's true state without dispatching functions and
+# stays put when this subshell or its parent enters POSIX mode for safe
+# enumeration (POSIX forces alias expansion for shopt probes).
+__lmline_collect_shell_aliases() (
+  case ":${BASHOPTS-}:" in
+    *":expand_aliases:"*) ;;
+    *) return 0 ;;
+  esac
+  [[ -o posix ]] || POSIXLY_CORRECT=1
+  unset -f command || exit 1
+  command builtin compgen -A alias || : # No matches is normal.
+)
+
+__lmline_caller_alias_names() {
+  if [[ ${__LMLINE_CALLER_ALIASES+x} ]]; then
+    printf '%s\n' "$__LMLINE_CALLER_ALIASES"
+  else
+    __lmline_collect_shell_aliases
+  fi
+}
+
+# Exact newline-delimited membership, also under nocasematch. The bounded
+# literal command alphabet excludes quoting, expansions and explicit paths.
+__lmline_alias_name_in() {
+  [[ $1 =~ ^[A-Za-z0-9_.:+@-]+$ ]] || return 1
+  local list=$'\n'$2$'\n' needle=$'\n'$1$'\n'
+  builtin test "$list" != "${list#*"$needle"}"
+}
+
 # Inherited exported-function names for a protected (`bash -p`) entry.
 # A protected startup never imports function bodies, so `declare -Fx` is
 # empty there. This collector instead reads `/usr/bin/env -0` records
@@ -116,14 +149,34 @@ __lmline_collect_exported_functions() (
   fi
 )
 
+# In protected entries, drop all transports before launching any child, even
+# the inherited export collector. This helper runs in the receiving shell.
+__lmline_snapshot_entry_namespace() {
+  local collect_inherited=0
+  # shellcheck disable=SC2031 # Read the transports in this process.
+  [[ ${LMLINE_EXPORTED_FUNCTIONS+x} ]] || collect_inherited=1
+  # shellcheck disable=SC2031
+  __LMLINE_CALLER_FUNCTIONS=${LMLINE_SHELL_FUNCTIONS-}
+  # shellcheck disable=SC2031
+  __LMLINE_EXPORTED_FUNCTIONS=${LMLINE_EXPORTED_FUNCTIONS-}
+  # shellcheck disable=SC2031
+  __LMLINE_CALLER_ALIASES=${LMLINE_SHELL_ALIASES-}
+  export -n __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS __LMLINE_CALLER_ALIASES || return 1
+  unset LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS LMLINE_SHELL_ALIASES || return 1
+  if (( collect_inherited )); then
+    __LMLINE_EXPORTED_FUNCTIONS=$(__lmline_collect_inherited_exported_functions) || return 1
+  fi
+}
+
 __lmline_validation_run() (
   POSIXLY_CORRECT=1
   LMLINE_SHELL_FUNCTIONS=${__LMLINE_CALLER_FUNCTIONS-${LMLINE_SHELL_FUNCTIONS-$(__lmline_collect_shell_functions)}} || exit 1
   LMLINE_EXPORTED_FUNCTIONS=${__LMLINE_EXPORTED_FUNCTIONS-${LMLINE_EXPORTED_FUNCTIONS-$(__lmline_collect_exported_functions)}} || exit 1
+  LMLINE_SHELL_ALIASES=${__LMLINE_CALLER_ALIASES-${LMLINE_SHELL_ALIASES-$(__lmline_collect_shell_aliases)}} || exit 1
   unset -f command || exit 1
   command builtin local kind="$1" key
   command builtin shift
-  command builtin export LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS
+  command builtin export LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS LMLINE_SHELL_ALIASES
   # Settings may be shell-local in an interactive frontend. Forward
   # just this configuration, not arbitrary shell variables or function bodies.
   for key in LMLINE_ALLOW_INSECURE_HTTP LMLINE_DEFAULTS_DIR LMLINE_USER_RULES_DIR LMLINE_MAX_CANDIDATE_BYTES \

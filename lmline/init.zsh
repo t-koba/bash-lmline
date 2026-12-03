@@ -616,9 +616,23 @@ __lmline_zsh_precompute_bridge_scrub() {
   typeset -ga __LMLINE_ZSH_BRIDGE_SCRUB_NAMES
   __LMLINE_ZSH_BRIDGE_SCRUB_NAMES=("${__lmline_pre_names[@]}")
 }
+# Ordinary aliases can name commands. Global/suffix aliases use separate
+# tables; never read values from any of them. Filter before line framing.
+# Ordinary aliases expand only when the editing shell enables them, so gate
+# the names-only transport on the aliases option; the validator trusts it.
+__lmline_zsh_alias_names() {
+  [[ -o aliases ]] || return 0
+  local name
+  for name in ${(ok)aliases}; do
+    [[ "$name" =~ '^[A-Za-z0-9_.:+@-]+$' ]] || continue
+    builtin print -r -- "$name"
+  done
+  return 0
+}
+
 __lmline_zsh_bridge() {
   setopt localoptions noxtrace noallexport
-  local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key declaration caller_functions
+  local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key declaration caller_functions caller_aliases
   local identity_frame=${6-}
   local -a bridge_command identity_command
   identity_command=("${@:7}")
@@ -636,6 +650,7 @@ __lmline_zsh_bridge() {
   for key in ${(k)parameters}; do
     [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
     bridge_env_unset+=(-u "$key")
+    case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
     [[ "${parameters[$key]}" == scalar || "${parameters[$key]}" == scalar-export ]] || continue
     declaration=$(typeset -p "$key" 2>/dev/null) || continue
     [[ "$declaration" == "typeset -g "* || "$declaration" == "export "* ]] || continue
@@ -674,21 +689,18 @@ __lmline_zsh_bridge() {
   # child's reload identity so it does not re-apply settings files over a
   # session value that the user changed after that load.
   bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_PROJECT_FILES_APPLIED=${__LMLINE_PROJECT_FILES_APPLIED-0}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
-  # Caller-shell function names only (never bodies), carried into the Bash
-  # child only to be snapshotted and unset there before sourcing context.
-  # The child passes them only on its engine command for this (zsh) target;
-  # context and Copilot subprocesses never inherit them, while same-process
-  # Copilot validation still sees the non-exported snapshot.
+  # Carry keys only. Snapshot and unset the transports before any Bash child
+  # of the bridge (including the async identity worker or the Copilot client).
   caller_functions=$(print -l -- ${(ok)functions} 2>/dev/null) || caller_functions=
-  bridge_env+=("LMLINE_SHELL_FUNCTIONS=${caller_functions}")
+  caller_aliases=$(__lmline_zsh_alias_names) || return 1
+  bridge_env+=("LMLINE_SHELL_FUNCTIONS=${caller_functions}" "LMLINE_SHELL_ALIASES=${caller_aliases}")
   "${bridge_command[@]}" env "${__lmline_bridge_scrub[@]}" "${bridge_env[@]}" bash -p -c '
+    source "$LMLINE_DIR/validation-boundary.bash" || exit 1
+    LMLINE_EXPORTED_FUNCTIONS=
+    __lmline_snapshot_entry_namespace || exit 1
     __lmline_bridge_main() {
       set -u
       set -o pipefail
-      __LMLINE_CALLER_FUNCTIONS=${LMLINE_SHELL_FUNCTIONS-}
-      __LMLINE_EXPORTED_FUNCTIONS=
-      export -n __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS 2>/dev/null || true
-      unset LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS
       source "$LMLINE_DIR/context.bash"
       source "$LMLINE_DIR/policy.bash"
       source "$LMLINE_DIR/actions.bash"
@@ -708,7 +720,7 @@ __lmline_zsh_bridge() {
           else
             printf "%s" "$line" >"$tmp/line"
             __lmline_context_file "$tmp/context" "$line" "$mode"
-            LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" "$LMLINE_ENGINE" --mode "$mode" --shell zsh --cwd "$PWD" --point "$point" --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT" >"$engine_file" || status=$?
+            LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" "$LMLINE_ENGINE" --mode "$mode" --shell zsh --cwd "$PWD" --point "$point" --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT" >"$engine_file" || status=$?
           fi
           grep "^lmline-candidate: " "$engine_file" || true
           if [[ "$status" == 0 && "$mode" == rewrite ]]; then
@@ -794,7 +806,7 @@ __lmline_zsh_bridge() {
 # Component entry points below share this path for focused identity checks.
 __lmline_zsh_identity_key() {
   setopt localoptions pipefail noxtrace noallexport
-  local action=$1 mode=${2-} line=${3-} point=${4-} async_file=${5-} frame= caller_functions
+  local action=$1 mode=${2-} line=${3-} point=${4-} async_file=${5-} frame= caller_functions caller_aliases
   local -a key_command
   local +x __lmline_env_record __lmline_env_name __lmline_env_status
   local -a __lmline_env_unset=()
@@ -826,6 +838,7 @@ __lmline_zsh_identity_key() {
   # Avoid changing shell command resolution when there is nothing to remove.
   (( ${#__lmline_env_unset} == 0 )) || __lmline_env_unset=(/usr/bin/env "${__lmline_env_unset[@]}")
   caller_functions=$(print -l -- ${(ok)functions} 2>/dev/null) || caller_functions=
+  caller_aliases=$(__lmline_zsh_alias_names) || return 1
   if [[ -n "$async_file" ]]; then
     frame=$("${__lmline_env_unset[@]}" mktemp "$async_file.frame.XXXXXX") || return 1
     if ! "${__lmline_env_unset[@]}" chmod 0600 "$frame" || ! __lmline_zsh_identity_frame >"$frame"; then
@@ -837,7 +850,10 @@ __lmline_zsh_identity_key() {
     set -o pipefail
     IFS= read -r -d "" logical_pwd &&
       IFS= read -r -d "" path_set && IFS= read -r -d "" caller_path &&
-      IFS= read -r -d "" caller_functions && IFS= read -r -d "" prompt_version || exit 1
+      IFS= read -r -d "" caller_functions &&
+      IFS= read -r -d "" __LMLINE_CALLER_ALIASES && IFS= read -r -d "" prompt_version || exit 1
+    export -n __LMLINE_CALLER_ALIASES || exit 1
+    unset LMLINE_SHELL_ALIASES || exit 1
     settings=()
     while :; do
       IFS= read -r -d "" key || exit 1
@@ -892,10 +908,10 @@ __lmline_zsh_identity_key() {
     suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] || exit 1
     project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] || exit 1
     git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] || exit 1
-    function_key=$(printf "%s\n" "$caller_functions" | __lmline_hash_stdin) || exit 1
+    names_key=$(printf "%s\0%s\0" "$caller_functions" "$__LMLINE_CALLER_ALIASES" | __lmline_hash_stdin) || exit 1
     request_key=$(__lmline_request_key "$3" "$4") || exit 1
-    [[ -n "$request_key" && -n "$function_key" ]] || exit 1
-    printf "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$function_key" "$5" "$6" "$7" \
+    [[ -n "$request_key" && -n "$names_key" ]] || exit 1
+    printf "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$names_key" "$5" "$6" "$7" \
       "$settings_key" "$suggested_key" "$project_key" "$git_key" "$path_key"
   ' _ "$LMLINE_DIR" "$action" "$mode" "$line" "$point" "$__LMLINE_ZSH_SETTINGS_CKSUM" "${LMLINE_CANDIDATE_COUNT-}")
   if [[ -n "$async_file" ]]; then
@@ -912,12 +928,12 @@ __lmline_zsh_identity_key() {
 __lmline_zsh_identity_frame() {
   local key
   # Preserve logical PWD even if Bash resets it after a directory rename.
-  printf '%s\0' "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "${LMLINE_PROMPT_VERSION:-3}"
+  printf '%s\0' "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}"
   # The parameter type includes "local" for dynamically scoped locals, so
   # these exact types select global scalars without a child per declaration.
   for key in ${(ok)parameters}; do
     [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
-    [[ "$key" == LMLINE_SHELL_FUNCTIONS || "$key" == LMLINE_EXPORTED_FUNCTIONS ]] && continue
+    case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
     [[ "${parameters[$key]}" == scalar || "${parameters[$key]}" == scalar-export ]] || continue
     printf '%s\0%s\0' "$key" "${(P)key}"
   done

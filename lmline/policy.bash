@@ -3409,6 +3409,7 @@ __lmline_extract_literal_eval_words() {
 __lmline_extract_literal_trap_words() {
   local remaining=$1 shell=$2 functions=${3:-} inner rest after
   local literal_trap_words literal_trap_functions trap_without_callers="" trap_active_callers="" trap_name trap_probe_words
+  local __lmline_delayed_action=1
   local prefix="^[[:blank:]]+'([^']*)'"
   # Only plain EXIT/0 triggers are known to run after the candidate. Mixed,
   # dynamic or other signal lists are conservatively early; no scheduling.
@@ -3490,7 +3491,7 @@ __lmline_extract_literal_shell_c_words() {
     fi
   done <<<"$inherited_exports"
   # A new shell has no transported caller bindings, including in its traps.
-  local __lmline_trap_caller_functions="" __lmline_candidate_defined_functions=""
+  local __lmline_trap_caller_functions="" __lmline_candidate_defined_functions="" __lmline_available_aliases=""
   local bash_literal="^([[:blank:]]+-[euvx]+)*[[:blank:]]+-c[[:blank:]]+'([^']*)'[[:blank:]]*($|[;&|)])"
   local bash_comment="^([[:blank:]]+-[euvx]+)*[[:blank:]]+-c[[:blank:]]+'([^']*)'[[:blank:]]+#"
   local zsh_literal="^[[:blank:]]+-f[[:blank:]]+-c[[:blank:]]+'([^']*)'[[:blank:]]*($|[;&|)"$'\n'"])"

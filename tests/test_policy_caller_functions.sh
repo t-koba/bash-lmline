@@ -285,8 +285,10 @@ ok "collector emits names only"
 # still validates.
 LMLINE_SHELL_FUNCTIONS='lmline_snapshot_probe_fn'
 LMLINE_EXPORTED_FUNCTIONS='lmline_export_snapshot_probe_fn'
-__lmline_snapshot_caller_functions
-[[ -z ${LMLINE_SHELL_FUNCTIONS-} && -z ${LMLINE_EXPORTED_FUNCTIONS-} ]] || fail "snapshot left a transport set"
+LMLINE_SHELL_ALIASES='lmline_alias_snapshot_probe'
+__lmline_snapshot_entry_namespace
+[[ ! -v LMLINE_SHELL_FUNCTIONS && ! -v LMLINE_EXPORTED_FUNCTIONS && ! -v LMLINE_SHELL_ALIASES ]] || fail "snapshot left a transport set"
+[[ ${__LMLINE_CALLER_ALIASES-} == lmline_alias_snapshot_probe ]] || fail "snapshot lost the alias list"
 [[ ${__LMLINE_EXPORTED_FUNCTIONS-} == lmline_export_snapshot_probe_fn ]] || fail "snapshot lost the exported list"
 [[ ${__LMLINE_CALLER_FUNCTIONS-} == 'lmline_snapshot_probe_fn' ]] || fail "snapshot lost the list"
 actual=$(__lmline_candidate_rejection_reason 'lmline_snapshot_probe_fn; unset -f lmline_snapshot_probe_fn; lmline_snapshot_probe_fn' rewrite bash)
@@ -297,8 +299,8 @@ actual=$(__lmline_candidate_rejection_reason 'lmline_snapshot_probe_fn' rewrite 
 unset __LMLINE_CALLER_FUNCTIONS
 actual=$(__lmline_candidate_rejection_reason 'lmline_snapshot_probe_fn' rewrite bash)
 [[ "$actual" == command-not-found ]] || fail "unset snapshot still validates: $actual"
-unset __LMLINE_EXPORTED_FUNCTIONS
-ok "snapshot captures and unsets both transports"
+unset __LMLINE_EXPORTED_FUNCTIONS __LMLINE_CALLER_ALIASES
+ok "snapshot captures and unsets the caller namespace transports"
 
 # Imported Bash exports must follow scan-local lifetime, not be resurrected
 # by the validator's own lookup or a fresh Bash probe. Each check uses a real

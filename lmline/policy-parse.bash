@@ -1107,7 +1107,7 @@ __lmline_extract_command_words() {
   if (( scan_substitutions )) && __lmline_has_path_prefix "$cmd" "$shell"; then
     return 1
   fi
-  local enable_query=0 disable_query=0 expect_redirection_operand literal lookup_context command_options time_options
+  local enable_query=0 disable_query=0 expect_redirection_operand literal lookup_context command_options time_options raw_word alias_eligible
   local -a tokens
   local assignment_prefix='^[A-Za-z_][A-Za-z0-9_]*(\[[^]]+\])?\+?='
   # Bash documents these no-name forms as builtin-list queries; `-n NAME`
@@ -1166,6 +1166,7 @@ __lmline_extract_command_words() {
     lookup_context=""
     command_options=0
     time_options=0
+    alias_eligible=1
     expect_redirection_operand=0
     read -r -a tokens <<<"$segment"
     for token in "${tokens[@]}"; do
@@ -1232,13 +1233,27 @@ __lmline_extract_command_words() {
         esac
         command_options=0
       fi
-      if [[ "$lookup_context" != external ]]; then
+      if [[ "$lookup_context" != external && ( "$token" == command || "$token" == env ) ]] ||
+        { [[ -z "$lookup_context" ]] && __lmline_word_is_command_prefix "$token"; }; then
         case "$token" in
-          command) lookup_context='command'; command_options=1; continue ;;
-          env) lookup_context=external; continue ;;
+          '!'|if|then|elif|else|while|until|do|time|'{') ;;
+          *)
+            # Grammar is never shadowed here, even if configured as a prefix.
+            # An ordinary wrapper itself can expand, but its operands cannot.
+            if (( alias_eligible )) && [[ -z "$lookup_context" && -n ${__lmline_available_aliases-} && ${__lmline_delayed_action-} != 1 ]]; then
+              case "$shell:$token" in
+                *:case|*:coproc|*:done|*:esac|*:fi|*:for|*:function|*:in|*:select|*:'[['|*:']]'|*:'}') ;;
+                zsh:declare|zsh:end|zsh:export|zsh:float|zsh:foreach|zsh:integer|zsh:local|zsh:nocorrect|zsh:readonly|zsh:repeat|zsh:typeset) ;;
+                *) __lmline_alias_name_in "$token" "$__lmline_available_aliases" && break ;;
+              esac
+            fi
+            alias_eligible=0
+            ;;
         esac
-      fi
-      if [[ -z "$lookup_context" ]] && __lmline_word_is_command_prefix "$token"; then
+        case "$token" in
+          command) lookup_context=command; command_options=1 ;;
+          env) lookup_context=external ;;
+        esac
         continue
       fi
       case "$token" in
@@ -1248,6 +1263,7 @@ __lmline_extract_command_words() {
       esac
       # A standalone `$` is the existing splitter's command-substitution
       # boundary; the following segment contains its command words.
+      raw_word=$token
       if [[ "$token" != '$' && ( "$token" == */* || "$token" == *$'\001'* || "$token" == '$'* ) ]]; then
         if [[ "$token" == */* ]]; then
           # Slash paths retain the stricter whole-literal path grammar.
@@ -1291,6 +1307,16 @@ __lmline_extract_command_words() {
         fi
         # Availability was proved in the wrapper's namespace, not the
         # validator's ambient function namespace or its syntax skip list.
+        break
+      fi
+      # Only the exact unquoted command word can expand as a caller alias.
+      # Unshadowed wrappers have already checked their own namespace above.
+      if [[ -n ${__lmline_available_aliases-} ]] && __lmline_alias_name_in "$token" "$__lmline_available_aliases"; then
+        if (( ! alias_eligible )) || [[ ${__lmline_delayed_action-} == 1 || "$raw_word" != "$token" ]]; then
+          # Check the real fallback now: a recursive scan can re-emit words
+          # without their original quoting or wrapper into its outer copy.
+          __lmline_word_available_without_functions "$token" "$shell" || return 1
+        fi
         break
       fi
       [[ -z "$token" || "$token" == '$'* ]] || extracted_words+="$token"$'\n'
@@ -1390,18 +1416,6 @@ __lmline_caller_functions_data() {
     # shellcheck disable=SC2031 # Read the frontend's current-process transport.
     printf '%s' "${LMLINE_SHELL_FUNCTIONS-}"
   fi
-}
-
-# Snapshot both transports. Entry points do this inline before subprocesses;
-# this helper is for trusted initialization/tests, not the validation boundary.
-__lmline_snapshot_caller_functions() {
-  # shellcheck disable=SC2031 # Snapshot the caller transport in this process.
-  __LMLINE_CALLER_FUNCTIONS=${LMLINE_SHELL_FUNCTIONS-}
-  export -n __LMLINE_CALLER_FUNCTIONS 2>/dev/null || true
-  # shellcheck disable=SC2031 # Snapshot the export transport in this process.
-  __LMLINE_EXPORTED_FUNCTIONS=${LMLINE_EXPORTED_FUNCTIONS-}
-  export -n __LMLINE_EXPORTED_FUNCTIONS 2>/dev/null || true
-  unset LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS
 }
 
 # Inspect only command-prefix positions. The shared splitter hides quoted
@@ -1732,7 +1746,7 @@ __lmline_has_relative_cwd_risk() {
 __lmline_validate_commands_available() {
   local cmd=$1 shell=${2:-bash}
   local word words line caller_list functions="" __lmline_trap_caller_functions __lmline_candidate_defined_functions=""
-  local __lmline_exported_functions
+  local __lmline_exported_functions __lmline_available_aliases="" path_prefix=0
   local -a zsh_words=()
   __lmline_exported_functions=$(__lmline_exported_function_names)
   caller_list=$(__lmline_caller_functions_data)
@@ -1745,8 +1759,13 @@ __lmline_validate_commands_available() {
   # Dynamically scoped context: fresh shell -c clears the caller transport
   # and filters inherited exports against the position-local surviving list.
   __lmline_trap_caller_functions=$functions
-  words=$(__lmline_extract_command_words "$cmd" "$shell" 0 "$functions") || return 1
   if __lmline_has_path_prefix "$cmd" "$shell"; then
+    path_prefix=1
+  else
+    __lmline_available_aliases=${__LMLINE_CALLER_ALIASES-}
+  fi
+  words=$(__lmline_extract_command_words "$cmd" "$shell" 0 "$functions") || return 1
+  if (( path_prefix )); then
     __lmline_validate_path_prefix "$cmd" "$shell" "$words"
     return $?
   fi

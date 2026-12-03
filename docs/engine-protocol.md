@@ -73,41 +73,67 @@ U+200E–U+200F, U+202A–U+202E, and U+2066–U+2069; syntax invalid for the ta
 shell (checked with `bash -p -n` or `zsh -f -n`),
 environment-assignment-only command segments, selected direct directory file
 operands, and command words unavailable in the target shell. The frontend for
-the target shell passes its own shell-function names (names only, never bodies)
-in `LMLINE_SHELL_FUNCTIONS`. Bash exported function names are a separate list,
-`LMLINE_EXPORTED_FUNCTIONS`. Both transports are snapshotted into non-exported
-internal variables and unset before context/provider subprocesses. Bash
-frontends collect names using builtin `compgen -A function` and `declare -Fx`;
-no function definition listing is used. The zsh bridge passes all zsh function
-names for its editing namespace and an empty Bash-export list (zsh does not
-export Bash functions). The Bash fix path carries the same two lists only on
-its engine command. The newline-delimited names use the validator's bounded
-literal command alphabet
-and are matched as exact lines; a slash-containing word skips executable-path
-lookup only when its exact name is present. Those names are accepted only in
-the target shell's command context. Literal delayed trap actions are checked
-conservatively: transported names alone do not satisfy their command positions.
-An explicit, still-active candidate definition does, even when its name also
-appears in the transport. Early literal removals of transported bindings
-invalidate later checks;
-action-local definitions do not become outer bindings. Literal nested
-`bash -c`/`zsh -f -c` scripts are checked with the invoked shell's syntax and
-command vocabulary and never inherit the transported list. Bash functions
-exported by the caller are tracked separately by name: an active inherited
-binding is available directly and in literal nested
-Bash scripts, but a modeled removal cannot be undone by an ambient lookup or
-a lookup child importing the original environment. Removed names can still
-resolve to real builtins or PATH executables. Literal identifier assignments
-and Bash `time` (optionally `-p`) preserve this position-local lookup, including
-literal nested Bash validation; they do not make wrapped removals eligible for
-standalone effect inference. Other Bash `time` options are refused.
-`command name` bypasses functions;
-`env name` requires an external executable, not a function or builtin. The
-`command -v` and `command -V` query operands are not invocations. No candidate
-text, function body or resolved executable runs during these checks, and the
-inherited environment is not cleared. If the zsh syntax validator is unavailable,
-zsh candidates are rejected rather than checked with a different shell.
+the target shell passes newline-delimited, names-only command bindings:
+
+| Transport | Contents |
+| --- | --- |
+| `LMLINE_SHELL_FUNCTIONS` | Caller-shell function names |
+| `LMLINE_EXPORTED_FUNCTIONS` | Bash exported function names (empty for the Zsh bridge) |
+| `LMLINE_SHELL_ALIASES` | Caller-shell alias names (ordinary aliases only in Zsh; only when the editing shell would expand them: Bash `expand_aliases`, Zsh `aliases` option; otherwise empty) |
+
+The receiver snapshots the transports in non-exported variables and unsets
+them before validation, context or provider subprocesses. Bash inventories
+names with builtin `compgen -A function`, `declare -Fx` and `compgen -A alias`
+(gated on `expand_aliases`, probed via `BASHOPTS` so the safe POSIX enumeration
+subshell does not mask the caller's true state);
+Zsh enumerates keys in its function and ordinary alias tables (gated on the
+`aliases` option). The same
+names-only data is used for synchronous and asynchronous generation, fix
+candidates and Copilot validation. It is not loaded into the shell that reruns
+a failed command for fix or executes an opt-in `command_run` request.
+
+The validator matches exact lines within its bounded literal command alphabet.
+A slash-containing word skips executable-path lookup only for a matching
+function binding. Alias names satisfy availability for exact, unquoted command
+words in the caller shell, not wrapper operands or direct `PATH=` lookups,
+and only when the editing shell would actually expand ordinary aliases (Bash
+`shopt -u expand_aliases` or Zsh `unsetopt aliases` makes alias names
+unavailable for validation, suggested commands, discovery tools and request
+identity). Alias values are never read, expanded or provided to the risk classifier;
+risk annotations cover the literal candidate only. Transported function or
+alias names alone do not satisfy literal delayed trap actions. An explicit,
+still-active candidate function definition does, even when its name also
+appears in the transport. Early literal removals of function bindings
+invalidate later checks; action-local definitions do not become outer bindings.
+
+Literal nested `bash -c` and `zsh -f -c` scripts use the invoked shell's syntax
+and command vocabulary, not the caller's alias or function list. Bash exports
+are modeled separately: an active inherited binding is available directly and
+in literal nested Bash scripts, but an ambient lookup cannot undo a modeled
+removal. Removed names can still resolve to real builtins or PATH executables.
+Literal identifier assignments and Bash `time` (optionally `-p`) preserve this
+position-local lookup, including literal nested Bash validation; they do not
+make wrapped removals eligible for standalone effect inference. Other Bash
+`time` options are refused. `command name` bypasses functions and aliases;
+`env name` requires an external executable. `command -v` and `command -V` are
+queries, not invocations. No candidate text, function body, alias expansion
+or resolved executable runs during these checks, and the inherited environment
+is not cleared. If the Zsh syntax validator is unavailable, Zsh candidates
+are rejected rather than checked with a different shell.
 Frontends only parse, display, and insert.
+
+Alias names may reach the provider through the configured suggested-command
+list and enabled `commands`, `command_exists` or `command_info` tools. Those
+tools return alias names or kind, never alias definitions. The transport is
+not added to Copilot requests or sent as a full inventory. Async request
+identity and the engine's candidate response cache include alias names:
+changing membership invalidates the relevant identity; editing a definition
+without renaming it does not. Toggling ordinary-alias expansion (Bash
+`expand_aliases`, Zsh `aliases`) likewise invalidates the identity. The
+suggested-commands key helper snapshots the caller's true alias state before
+its temporary `shopt -u expand_aliases` isolation probe, so that isolation
+does not erase the identity or validation input. Cached candidates still undergo current
+validation and risk classification.
 
 ### Validation process boundary
 
@@ -177,9 +203,9 @@ retroactively sandbox the invoking shell or its startup. A supported executable
 invocation through the protected shebang automatically recovers exported
 function names opaquely from the environment when `LMLINE_EXPORTED_FUNCTIONS`
 is absent; unexported caller names remain unavailable unless supplied in
-`LMLINE_SHELL_FUNCTIONS`. Explicit `bash -p lmline/...` also starts protected
-and auto-recovers exported names, but skips the shebang and requires the caller
-to select Bash 4.2+; unexported names still need `LMLINE_SHELL_FUNCTIONS`.
+`LMLINE_SHELL_FUNCTIONS`, and aliases are unavailable unless supplied in
+`LMLINE_SHELL_ALIASES`. Explicit `bash -p lmline/...` has the same behavior,
+but skips the shebang and requires the caller to select Bash 4.2+.
 Plain unprotected `bash lmline/...` is unsupported for the boundary guarantee.
 Unsupported/dynamic nested-shell
 forms remain outside the bounded literal nested-script model. Caller-function

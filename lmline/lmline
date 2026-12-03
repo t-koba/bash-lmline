@@ -44,20 +44,7 @@ __lmline_privileged_dir=${__lmline_entry_path%/*}
 # shellcheck source=lmline/validation-boundary.bash
 source "$__lmline_privileged_dir/validation-boundary.bash" || exit 1
 unset __lmline_privileged_dir
-# shellcheck disable=SC2031 # Capture the frontend transport before child validation.
-__LMLINE_CALLER_FUNCTIONS=${LMLINE_SHELL_FUNCTIONS-}
-# shellcheck disable=SC2031 # Capture the export transport before child validation.
-__LMLINE_EXPORTED_FUNCTIONS=${LMLINE_EXPORTED_FUNCTIONS-}
-# shellcheck disable=SC2031 # Check whether the frontend set the export transport.
-if [[ -z ${LMLINE_EXPORTED_FUNCTIONS+x} ]]; then
-  __lmline_inherited_exported=
-  export -n __lmline_inherited_exported 2>/dev/null || true
-  __lmline_inherited_exported=$(__lmline_collect_inherited_exported_functions) || exit 1
-  __LMLINE_EXPORTED_FUNCTIONS=$__lmline_inherited_exported
-  unset __lmline_inherited_exported
-fi
-export -n __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS
-unset LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS
+__lmline_snapshot_entry_namespace || exit 1
 set -euo pipefail
 
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) )); then
@@ -1576,7 +1563,7 @@ case "$cmd" in
     __lmline_mktemp_dir tmp "$(__lmline_tmp_root)/lmline-payload.XXXXXX"
     printf '%s' "$line" >"$tmp/line"
     __lmline_context_file "$tmp/context" "$line" "$mode"
-    LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" "$(engine_path)" --dry-run-payload --mode "$mode" --shell bash --cwd "$PWD" --point "${#line}" --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT"
+    LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" "$(engine_path)" --dry-run-payload --mode "$mode" --shell bash --cwd "$PWD" --point "${#line}" --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT"
     ;;
   sandbox)
     sub=${2-}

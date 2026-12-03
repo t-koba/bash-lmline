@@ -429,7 +429,7 @@ set -e
 source "$1/lmline/init.bash"
 inherited_names=$(__lmline_collect_exported_functions)
 [[ $'\n'$inherited_names$'\n' == *$'\n'foo%bar$'\n'* ]]
-if __lmline_async_function_names_key generate >/dev/null 2>&1; then
+if __lmline_async_caller_names_key generate >/dev/null 2>&1; then
   exit 1
 fi
 [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
@@ -439,7 +439,7 @@ cat >"$widget_tmp/function-names/protected-name-collision-check.bash" <<'EOF'
 set -e
 source "$1/lmline/init.bash"
 foo%bar() { :; }
-for helper in __lmline_async_function_names_key __lmline_path_key; do
+for helper in __lmline_async_caller_names_key __lmline_path_key; do
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
   if "$helper" >/dev/null 2>&1; then exit 1; fi
   [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
@@ -476,7 +476,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-hash" bash --norc -e -i -c '
     [[ "$unset_key" != "$empty_key" && "$value_key" != "$newline_key" ]]
   )
   ( export PATH="$2/fail-hash-bin"; ! __lmline_async_settings_key >/dev/null )
-  __lmline_async_function_names_key() { printf names; }
+  __lmline_async_caller_names_key() { printf names; }
   __lmline_hint() { :; }
   __lmline_async_cleanup() { :; }
   __lmline_async_start() { rm -f "$4"; __LMLINE_ASYNC_KEY=$5; __LMLINE_ASYNC_PID=$$; starts=$((starts + 1)); }
@@ -513,22 +513,22 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config" \
   source "$1/lmline/init.bash"
   lmline_function_hash_privacy_probe() { :; }
   export -f lmline_function_hash_privacy_probe
-  first=$(__lmline_async_function_names_key)
+  first=$(__lmline_async_caller_names_key)
   [[ -n "$first" ]]
   declare -Fx lmline_function_hash_privacy_probe >/dev/null
   lmline_function_hash_privacy_probe() { printf changed; }
   export -f lmline_function_hash_privacy_probe
-  same_names=$(__lmline_async_function_names_key)
+  same_names=$(__lmline_async_caller_names_key)
   [[ "$first" == "$same_names" ]]
   declare -Fx lmline_function_hash_privacy_probe >/dev/null
   export -nf -- lmline_function_hash_privacy_probe
-  different_export_state=$(__lmline_async_function_names_key)
+  different_export_state=$(__lmline_async_caller_names_key)
   [[ "$first" != "$different_export_state" ]]
   [[ -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
   [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
   saved_hash=$(declare -f __lmline_hash_stdin)
   __lmline_hash_stdin() { return 1; }
-  if __lmline_async_function_names_key >/dev/null 2>&1; then exit 1; fi
+  if __lmline_async_caller_names_key >/dev/null 2>&1; then exit 1; fi
   eval "$saved_hash"
 ' _ "$repo_dir" || fail "async function identity hides bodies from hash subprocesses"
 # Use a non-shell hasher so inherited function entries reach the environment
@@ -727,7 +727,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
     fi
   done <<< "$exported_probe_names"
   [[ $exported_probe_found == 1 ]]
-  helpers=(__lmline_async_function_names_key __lmline_async_settings_key
+  helpers=(__lmline_async_caller_names_key __lmline_async_settings_key
     __lmline_async_frontend_key __lmline_context_settings_key
     __lmline_suggested_commands_key __lmline_project_markers_key
     __lmline_git_context_key __lmline_path_key __lmline_request_key)
@@ -755,8 +755,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
     # captured lists and sanitize just this reference hasher, not its inputs.
     shell_functions=$(__lmline_collect_shell_functions)
     exported_functions=$(__lmline_collect_exported_functions)
-    expected_keys[0]=$(printf "shell-functions\n%s\nexported-functions\n%s\n" \
-      "$shell_functions" "$exported_functions" | (
+    expected_keys[0]=$(printf "shell-functions\n%s\nexported-functions\n%s\nshell-aliases\n%s\n" \
+      "$shell_functions" "$exported_functions" "$(__lmline_collect_shell_aliases)" | (
         POSIXLY_CORRECT=1
         \export -nf "$shadow" lmline_sibling_hash_privacy_probe foo%bar
         __lmline_hash_stdin
@@ -776,7 +776,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
       (
         # Only the function-name identity key needs the full function list;
         # other helpers use exported names solely to scrub child environments.
-        if [[ ${helpers[i]} == __lmline_async_function_names_key ]]; then
+        if [[ ${helpers[i]} == __lmline_async_caller_names_key ]]; then
           __lmline_collect_shell_functions() { return 1; }
         else
           __lmline_collect_exported_functions() { return 1; }
@@ -786,12 +786,12 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
         [[ ! -e "$LMLINE_TEST_REQUEST_KEY_DIR/checked" ]]
         [[ ! -e "$LMLINE_TEST_REQUEST_KEY_DIR/leak" ]]
       )
-      if [[ ${helpers[i]} == __lmline_async_function_names_key ]]; then
+      if [[ ${helpers[i]} == __lmline_async_caller_names_key ]]; then
         # Both function-name snapshots are identity inputs and must fail closed.
         rm -f "$LMLINE_TEST_REQUEST_KEY_DIR/leak" "$LMLINE_TEST_REQUEST_KEY_DIR/checked"
         (
           __lmline_collect_exported_functions() { return 1; }
-          failed=$(__lmline_async_function_names_key generate) && exit 1
+          failed=$(__lmline_async_caller_names_key generate) && exit 1
           [[ -z "$failed" ]]
           [[ ! -e "$LMLINE_TEST_REQUEST_KEY_DIR/checked" ]]
           [[ ! -e "$LMLINE_TEST_REQUEST_KEY_DIR/leak" ]]
@@ -861,8 +861,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   # are already fixed; the checksum needs no exported-function or POSIX-mode
   # manipulation in this subshell.
   expected=$(
-    printf "shell-functions\\n%s\\nexported-functions\\n%s\\n" \
-      "$shell_functions" "$exported_functions" | cksum
+    printf "shell-functions\\n%s\\nexported-functions\\n%s\\nshell-aliases\\n%s\\n" \
+      "$shell_functions" "$exported_functions" "$(__lmline_collect_shell_aliases)" | cksum
   )
   expected=${expected%% *}
   for state in unset value exported posix; do (
@@ -880,7 +880,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     [[ $state != exported ]] || LMLINE_TEST_EXPECT_POSIX=x:original
     declare -x LMLINE_TEST_EXPECT_POSIX
     stage 5
-    [[ "$(__lmline_async_function_names_key)" == "$expected" ]]
+    [[ "$(__lmline_async_caller_names_key)" == "$expected" ]]
     stage 6
     after=$(declare -p POSIXLY_CORRECT 2>/dev/null || :; set +o)
     stage 7
@@ -907,12 +907,12 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     LMLINE_TEST_EXPECT_POSIX=:
     [[ $state != readonly-exported ]] || LMLINE_TEST_EXPECT_POSIX=x:1
     declare -x LMLINE_TEST_EXPECT_POSIX
-    helpers=(__lmline_async_function_names_key __lmline_async_settings_key
+    helpers=(__lmline_async_caller_names_key __lmline_async_settings_key
       __lmline_async_frontend_key __lmline_context_settings_key
       __lmline_suggested_commands_key __lmline_project_markers_key
       __lmline_git_context_key __lmline_path_key __lmline_request_key)
     # The protected-shell variant only adds the inherited-name collector.
-    [[ $state != readonly-privileged ]] || helpers=(__lmline_async_function_names_key)
+    [[ $state != readonly-privileged ]] || helpers=(__lmline_async_caller_names_key)
     state_exported_functions=$(__lmline_collect_exported_functions)
     expected_keys=()
     stage 21
@@ -941,7 +941,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
       rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
       (
         __lmline_collect_exported_functions() { printf "%s\n" __lmline_unimported_probe; }
-        ! __lmline_async_function_names_key generate >/dev/null 2>&1
+        ! __lmline_async_caller_names_key generate >/dev/null 2>&1
         [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
         [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
       )
@@ -955,7 +955,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     readonly POSIXLY_CORRECT
     [[ ! -o posix && ! -v POSIXLY_CORRECT ]]
     before=$(declare -p POSIXLY_CORRECT; set +o)
-    ! __lmline_async_function_names_key >/dev/null 2>&1
+    ! __lmline_async_caller_names_key >/dev/null 2>&1
     ! __lmline_async_frontend_key generate >/dev/null 2>&1
     ! __lmline_path_key >/dev/null 2>&1
     ! __lmline_request_key generate input >/dev/null 2>&1
@@ -1914,7 +1914,7 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   [[ "$(__lmline_suggested_commands_key)" == disabled ]]
   # Failure or empty output from the PATH digest must never reuse pending work.
   __lmline_generate_widget >/dev/null 2>&1
-  [[ -n "$__LMLINE_ASYNC_KEY" && "$__LMLINE_ASYNC_KEY" != function-context-unavailable ]]
+  [[ -n "$__LMLINE_ASYNC_KEY" && "$__LMLINE_ASYNC_KEY" != caller-context-unavailable ]]
   __lmline_path_key() { return 1; }
   failed_pid=$__LMLINE_ASYNC_PID
   __lmline_generate_widget >/dev/null 2>&1
@@ -1927,13 +1927,14 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
 # Availability changes inside an existing PATH directory invalidate pending work.
 mkdir "$widget_tmp/availability" "$widget_tmp/availability/bin"
 printf 'lmline-availability-external\nlmline-availability-alias\n' >"$widget_tmp/availability/list"
-for phase in absent external; do mkfifo "$widget_tmp/availability/$phase.gate"; done
+for phase in absent external alias; do mkfifo "$widget_tmp/availability/$phase.gate"; done
 cat >"$widget_tmp/engine-availability" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 while (($#)); do case "$1" in --context-file) context=$2; shift 2;; *) shift;; esac; done
 phase=absent
 if grep -qx lmline-availability-external "$context"; then phase=external; fi
+if grep -qx lmline-availability-alias "$context"; then phase=alias; fi
 grep -E '^lmline-availability-(external|alias)$' "$context" >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.members" || true
 trap 'printf stopped >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.stopped"; exit 143' TERM
 printf ready >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.ready"
@@ -1947,7 +1948,7 @@ LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widg
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_AVAILABILITY_DIR/list
   export PATH="$LMLINE_TEST_AVAILABILITY_DIR/bin:$PATH"
   cleanup_availability_probe() {
-    for phase in absent external; do ( exec 3<>"$LMLINE_TEST_AVAILABILITY_DIR/$phase.gate"; printf "release\n" >&3 ) 2>/dev/null || true; done
+    for phase in absent external alias; do ( exec 3<>"$LMLINE_TEST_AVAILABILITY_DIR/$phase.gate"; printf "release\n" >&3 ) 2>/dev/null || true; done
     __lmline_async_cleanup
   }
   trap cleanup_availability_probe EXIT
@@ -1985,24 +1986,28 @@ LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widg
   for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]]
   [[ "$(cat "$LMLINE_TEST_AVAILABILITY_DIR/external.members")" == lmline-availability-external ]]
-  # Caller aliases remain visible to foreground context rendering, but do not
-  # invalidate an async key whose background worker cannot see them.
+  # Add an alias while the worker waits: both context membership and caller
+  # availability must invalidate the pending result, without hashing a body.
   key=$(__lmline_suggested_commands_key)
   first=$second; first_key=$__LMLINE_ASYNC_KEY
   alias lmline-availability-alias=true
-  alias lmline-availability-alias >/dev/null && shopt -q expand_aliases
   ( __lmline_context_file "$LMLINE_TEST_AVAILABILITY_DIR/foreground.context" "# availability" generate )
   grep -qx lmline-availability-alias "$LMLINE_TEST_AVAILABILITY_DIR/foreground.context"
   [[ "$PATH" == "$initial_path" && "$(cksum <"$LMLINE_SUGGESTED_COMMANDS_FILE")" == "$list_bytes" ]]
-  [[ "$key" == "$(__lmline_suggested_commands_key)" ]]
+  [[ "$key" != "$(__lmline_suggested_commands_key)" ]]
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" == "$first" && "$__LMLINE_ASYNC_KEY" == "$first_key" && "$READLINE_LINE" == "# availability" ]]
-  [[ ! -s "$LMLINE_TEST_AVAILABILITY_DIR/external.stopped" ]]
-  [[ "$(cat "$LMLINE_TEST_AVAILABILITY_DIR/external.members")" == lmline-availability-external ]]
-  printf "release\n" >"$LMLINE_TEST_AVAILABILITY_DIR/external.gate"
-  wait "$first"
+  third=$__LMLINE_ASYNC_PID; third_key=$__LMLINE_ASYNC_KEY
+  [[ "$third" != "$first" && "$third_key" != "$first_key" && "$READLINE_LINE" == "# availability" ]]
+  for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/alias.ready" ]] && break; sleep 0.05; done
+  [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/alias.ready" ]]
+  grep -qx lmline-availability-alias "$LMLINE_TEST_AVAILABILITY_DIR/alias.members"
+  alias lmline-availability-alias=false
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$READLINE_LINE" == "echo external" ]]
+  [[ "$__LMLINE_ASYNC_PID" == "$third" && "$__LMLINE_ASYNC_KEY" == "$third_key" ]]
+  printf "release\n" >"$LMLINE_TEST_AVAILABILITY_DIR/alias.gate"
+  wait "$third"
+  __lmline_generate_widget >/dev/null 2>&1
+  [[ "$READLINE_LINE" == "echo alias" ]]
 ' _ "$repo_dir" || fail "bash suggested-command availability identity"
 mkdir "$widget_tmp/settings-change"
 mkdir "$widget_tmp/settings-change/config"

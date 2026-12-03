@@ -6,6 +6,14 @@
 
 Do not enable a remote provider unless you are comfortable sending shell context to that provider. By default, file contents and shell history are not sent.
 
+Candidate validation recognizes exact, unquoted caller alias names only when
+ordinary alias expansion is enabled in the editing shell (Bash `expand_aliases`,
+Zsh `aliases` option), without reading or expanding their definitions. Names can
+appear in suggestion context and command lookup tool results, but definitions
+are not sent. Risk annotations cover the literal candidate, not the alias body.
+Neither fix reruns nor `command_run` import aliases into their clean execution
+shells.
+
 Remote-provider requests use the host's installed `curl` and its linked TLS and protocol libraries. Keep
 this transport stack security-patched through your operating system or package manager; distributions may
 backport fixes, so check vendor advisories rather than relying only on upstream version numbers. For

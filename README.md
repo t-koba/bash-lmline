@@ -721,18 +721,23 @@ The engine filters candidates before printing them:
 - no direct directory operands for simple file readers such as `cat`
 - command words available locally, except configured shell syntax words and
   command prefixes (for zsh, its builtins count); matching interactive-shell
-  function names are recognized at top-level command positions
+  function and ordinary alias names are recognized at caller-shell command positions
+  (ordinary aliases only when the editing shell would expand them: Bash `expand_aliases`,
+  Zsh `aliases` option; otherwise alias names are unavailable)
 - command words containing `/` available only as literal paths to regular executable files (filesystem `-f`/`-x` metadata only, symlinks followed). The supported subset is a whitespace-free word using ASCII letters, digits, `_/:.+@-`, optionally enclosed in one whole pair of single or double quotes. Dynamic, escaped, concatenated and other opaque command spellings fail closed without expansion. Relative slash paths after a possible directory change fail closed even with an all-absolute inherited `PATH`; absolute paths stay independent of cwd. Direct `PATH=...` command prefixes use the same file check
 - deduplicated
 - truncated to `LMLINE_MAX_CANDIDATE_BYTES` when needed
 
-Only caller-function names cross the validator boundary; candidate text is
-parsed but never executed, and function bodies are never transferred. A literal
-nested `bash -c` or `zsh -f -c` script uses the child shell's lookup rather than
-the parent's full function list: unexported parent functions do not authorize
-child commands, while Bash exports normally inherited by a child Bash are
-modeled. `command` and external `env` do not dispatch shell functions, so their
-operands need a real builtin or PATH fallback.
+Only names cross the validator boundary: candidate text is parsed but never
+executed, and caller function bodies and alias definitions are not transferred.
+Aliases count only as exact, unquoted command words in the caller shell when that
+shell would expand them (`shopt -u expand_aliases` in Bash or `unsetopt aliases`
+in Zsh makes them unavailable); their
+expansions are not inspected or covered by risk annotation. Literal nested
+`bash -c` and `zsh -f -c` scripts use their own lookup. They never inherit caller
+aliases or unexported functions; active exported Bash functions are modeled for
+nested Bash only. `command` and external `env` do not dispatch shell functions
+or aliases, so their operands need a real builtin or PATH fallback as appropriate.
 
 For candidate-defined functions, availability checking tracks direct literal
 `unset -f NAME...` (Bash/Zsh) and `unfunction NAME...` (Zsh), where each `NAME` is
@@ -1275,14 +1280,15 @@ explain_brief.txt explain_normal.txt explain_detailed.txt
 The user line is always sent because it is the request being completed or
 rewritten. Other user-environment context is controlled by settings.
 
-In Zsh, the async identity bridge invokes local Bash hash utilities. If Zsh
-inherits Bash-exported function entries (`BASH_FUNC_*`), those entries can be
-visible to these local processes. This is process-environment exposure only:
-function bodies are not included in prompts or sent to the provider. The bridge
-does not currently filter these entries. To limit exposure, avoid exporting Bash
-functions into the environment used to start lmline from Zsh. In the parent Bash,
-`export -n -f function_name` removes a function’s export attribute without
-removing the function from that shell.
+Caller alias definitions and function bodies are not included in prompts or
+sent to the provider. Alias names can appear in the configured suggested-command
+list or in enabled command discovery and lookup tool results, but only when the
+editing shell would expand ordinary aliases (Bash `expand_aliases`, Zsh `aliases`
+option). The complete
+alias list is used locally for candidate validation and request identity; it
+is not sent as a separate inventory. Toggling alias expansion invalidates the
+request identity; the suggested-commands key helper preserves the caller's true
+alias state across its temporary `shopt -u expand_aliases` isolation.
 
 Default context collection includes:
 

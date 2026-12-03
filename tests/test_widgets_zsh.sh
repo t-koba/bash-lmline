@@ -394,18 +394,18 @@ case ${LMLINE_TEST_IDENTITY_FAILURE-} in
   path-empty) __lmline_hash_stdin() { return 0; } ;;
 esac
 EOF
-  for file in policy.bash actions.bash; do
+  for file in policy.bash actions.bash validation-boundary.bash; do
     ln -s "$repo_dir/lmline/$file" "$zsh_tmp/fail-components/$file"
   done
   # The request bridge loads context without the Bash widget or policy first.
   LMLINE_CONFIG_DIR="$zsh_tmp/config-context" bash --norc -ec '
     source "$1/lmline/context.bash"
-    ! declare -F __lmline_collect_shell_functions >/dev/null
+    ! declare -F __lmline_validate_commands_available >/dev/null
     key=$(__lmline_request_key generate input)
     [[ -n "$key" ]]
     expected=$(source "$1/lmline/policy.bash"; __lmline_request_key generate input)
     [[ "$key" == "$expected" ]]
-    ! declare -F __lmline_collect_shell_functions >/dev/null
+    ! declare -F __lmline_validate_commands_available >/dev/null
   ' _ "$repo_dir" || fail "context-only request key loads policy privately"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-context-declare" bash --norc -ec '
     source "$1/lmline/context.bash"
@@ -413,12 +413,12 @@ EOF
     export -f declare
     before_options=$-
     before_exports=$(builtin declare -Fx)
-    ! builtin declare -F __lmline_collect_shell_functions >/dev/null
+    ! builtin declare -F __lmline_validate_commands_available >/dev/null
     key=$(__lmline_request_key generate input)
     [[ -n "$key" ]]
     expected=$(source "$1/lmline/policy.bash"; __lmline_request_key generate input)
     [[ "$key" == "$expected" ]]
-    ! builtin declare -F __lmline_collect_shell_functions >/dev/null
+    ! builtin declare -F __lmline_validate_commands_available >/dev/null
     [[ $- == "$before_options" ]]
     [[ $(builtin declare -Fx) == "$before_exports" ]]
     declare
