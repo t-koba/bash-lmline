@@ -3959,7 +3959,7 @@ function has_keep_flag(rule, flag,   j) {
   return 0
 }
 # Zsh split flags can create multiple operands even inside double quotes.
-# Skip each argument-bearing flag before inspecting the remaining flag letters.
+# Skip padding and join data before scanning the remaining modifier flags.
 function credential_zsh_expansion_splits(inner,   i, c, delimiter, delimiter_end) {
   if (substr(inner, 1, 1) == "=") return 1
   if (substr(inner, 1, 1) != "(") return 0
@@ -3972,7 +3972,7 @@ function credential_zsh_expansion_splits(inner,   i, c, delimiter, delimiter_end
         delimiter_end = index(substr(inner, i + 2), delimiter)
         if (!delimiter_end) return 1
         i += delimiter_end + 1
-        if (substr(inner, i + 1, 1) == delimiter) {
+        while (substr(inner, i + 1, 1) == delimiter) {
           delimiter_end = index(substr(inner, i + 2), delimiter)
           if (!delimiter_end) return 1
           i += delimiter_end + 1
