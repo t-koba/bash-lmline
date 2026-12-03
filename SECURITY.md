@@ -74,15 +74,14 @@ time. `lmline history show` displays the seven most recent entries;
 `lmline history show --all` displays every retained entry, including IDs.
 `lmline history tendencies` summarizes modes. Use `lmline history forget ID`
 with a displayed ID to remove one uniquely matching active record. Missing or
-duplicate IDs fail without a change. The command passes only the ID, never the
-saved command text, and serializes with readers and writers under the history
-lock. Set `LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this
-does not delete existing history.
+duplicate IDs fail without a change. Use `lmline history clear` to remove all
+retained suggestions. Neither command displays saved command text, and both
+serialize with readers and writers under the history lock. Set
+`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this does not
+delete existing history, and clearing does not stop future recording.
 
-Forgetting removes a record from active history but is not guaranteed physical
-secure erasure. Filesystem snapshots, journals, backups, or storage media may
-retain old bytes. To clear all history, stop processes using the directory and
-remove the entire directory as described below.
+Neither forgetting nor clearing guarantees physical erasure. Filesystem
+snapshots, journals, backups, or storage media may retain old bytes.
 
 The history directory must be real, non-symlink, user-owned and mode `0700`.
 The stable `.suggestions.log.lock`, the fixed-size `.suggestions.log.root`,
@@ -93,16 +92,18 @@ represents byte and segment counters through `999999999999999`; a larger
 `LMLINE_HISTORY_MAX_BYTES` value is invalid and uses the 4,194,304-byte default.
 Readers reject an unsafe root or any unsafe segment they need, without falling
 back to legacy data. `history show` does not check older segments it doesn't
-need; `history show --all`, `history tendencies`, and `history forget` check the
-entire live range.
+need; `history show --all`, `history tendencies`, `history forget`, and
+`history clear` check the entire live range.
 
-Only the atomic root replacement makes a save or forget operation visible. The
-root selects the live segment IDs and bounds the committed tail bytes; an empty
-root represents no active records. Sealed older segments have an end marker. A
-save may stage a trimmed head in an inactive slot; forgetting stages a filtered
-segment range. Retired files are removed after publication. The next writer
-removes leftovers from an interrupted operation and truncates uncommitted tail
-bytes. This protects against process interruption, not power loss.
+Only the atomic root replacement makes a save, forget, or clear operation
+visible. The root selects the live segment IDs and bounds the committed tail
+bytes; an empty root represents no active records. Sealed older segments have
+an end marker. A save may stage a trimmed head in an inactive slot; forgetting
+stages a filtered segment range, and clearing publishes an empty root only
+after validating the live history. Retired files are removed after publication.
+The next writer removes leftovers from an interrupted operation and truncates
+uncommitted tail bytes. This protects against process interruption, not power
+loss.
 
 During migration, lmline also locks the legacy `suggestions.log` inode after
 the stable lock. It validates a previous segmented index and its committed
@@ -113,9 +114,9 @@ same inode and the backup is private and complete. After root publication,
 lmline empties the legacy log in place and removes the backup and owner link;
 a later successful history mutation finishes interrupted flat-log cleanup.
 
-To clear history, first stop all shells and other processes using the
-history directory and wait for in-flight operations to finish. Then remove
-the **entire** directory: `~/.config/lmline/history/` by default, or the
+If validation fails and you want to discard the damaged store, first stop all
+shells and other processes using the history directory and wait for in-flight
+operations to finish. Then remove the **entire** directory: `~/.config/lmline/history/` by default, or the
 directory configured with `LMLINE_HISTORY_DIR`. Removing only the legacy log
 or root leaves records in segments or recovery files. Never remove or replace
 history files or the lock while history is in use.

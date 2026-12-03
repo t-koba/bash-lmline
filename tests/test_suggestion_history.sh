@@ -1779,8 +1779,10 @@ check_forget_migration() (
 )
 check_forget_migration
 
-check_forget_transaction() (
-  local dir=$tmp/forget-transaction stem=$tmp/forget-transaction/.suggestions.log
+check_delete_transaction() (
+  local operation=$1 dir=$tmp/$1-transaction
+  local stem=$dir/.suggestions.log
+  shift
   local deleter='' reader='' writer='' fault lock_inode
   trap 'for pid in "$deleter" "$reader" "$writer"; do
           [[ -z $pid ]] || { kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
@@ -1788,50 +1790,59 @@ check_forget_transaction() (
   mkdir -m 700 "$dir"
   { sized_record keep-first 9000; sized_record remove 9000; } >"$dir/suggestions.log"
   sized_record keep-last 9000 >"$dir/input"
-  save_fixture "$dir" "$dir/input" || fail 'could not seed a multi-segment forget transaction'
+  save_fixture "$dir" "$dir/input" || fail 'could not seed a multi-segment deletion transaction'
   history_perl show-all "$dir" >"$dir/before" || fail 'could not read the seeded history'
-  { sized_record keep-first 9000; sized_record keep-last 9000; } >"$dir/filtered"
+  : >"$dir/filtered"
+  if [[ $operation == forget ]]; then
+    { sized_record keep-first 9000; sized_record keep-last 9000; } >"$dir/filtered"
+  fi
   sized_record appended 500 >"$dir/input"
   cat "$dir/filtered" "$dir/input" >"$dir/after-append"
   lock_inode=$(private_inode "$stem.lock")
   for fault in rename committed; do
     HISTORY_FAULT=$fault HISTORY_READY="$dir/$fault" with_history_fault \
-      exec perl -- "$repo_dir/lmline/history.pl" forget "$dir" remove &
+      exec perl -- "$repo_dir/lmline/history.pl" "$operation" "$dir" "$@" >"$dir/delete.out" &
     deleter=$!
-    await_file "$dir/$fault" || fail "forget did not reach the $fault barrier"
+    await_file "$dir/$fault" || fail "$operation did not reach the $fault barrier"
+    perl "$tmp/lock-contended" "$dir/suggestions.log" || fail "$operation did not hold the legacy inode lock"
+    [[ ! -s $dir/delete.out ]] || fail "$operation exposed history text"
     HISTORY_WAIT="$dir/$fault.reader" with_history_fault \
       exec perl -- "$repo_dir/lmline/history.pl" show-all "$dir" >"$dir/read" &
     reader=$!
     await_file "$dir/$fault.reader" && [[ $(<"$dir/$fault.reader") == "$lock_inode" && ! -s $dir/read ]] ||
-      fail 'show-all did not wait on the forget lock'
+      fail "show-all did not wait for $operation"
     if [[ $fault == committed ]]; then
       HISTORY_WAIT="$dir/writer.wait" with_history_fault \
         exec perl -- "$repo_dir/lmline/history.pl" write "$dir" 500 27000 <"$dir/input" &
       writer=$!
       await_file "$dir/writer.wait" && [[ $(<"$dir/writer.wait") == "$lock_inode" ]] ||
-        fail 'append did not wait on the forget lock'
+        fail "append did not wait for $operation"
     fi
     kill -KILL "$deleter"
-    wait "$deleter" 2>/dev/null && fail 'interrupted forget reported success'
+    wait "$deleter" 2>/dev/null && fail "interrupted $operation reported success"
     deleter=''
-    wait "$reader" || fail 'concurrent show-all failed after forget interrupted'
+    wait "$reader" || fail "concurrent show-all failed after $operation interrupted"
     reader=''
     if [[ $fault == rename ]]; then
       cmp "$dir/before" "$dir/read" || fail 'reader saw a pre-publication deletion'
-      [[ -s $stem.root.stage && -s $stem.seg.4 && -s $stem.seg.5 ]] || fail 'expected private uncommitted rewrite stages'
+      [[ -s $stem.root.stage ]] || fail 'expected a staged root'
+      if [[ $operation == forget ]]; then
+        [[ -s $stem.seg.4 && -s $stem.seg.5 ]] || fail 'expected uncommitted rewrite segments'
+      fi
     else
-      wait "$writer" || fail 'concurrent append failed after forget interrupted'
+      wait "$writer" || fail "concurrent append failed after $operation interrupted"
       writer=''
       cmp -s "$dir/filtered" "$dir/read" || cmp "$dir/after-append" "$dir/read" ||
         fail 'reader saw deleted data or a partial append after publication'
     fi
   done
-  assert_history_all "$dir" "$dir/after-append" 'after concurrent forget and append'
-  [[ ! -e $stem.root.stage && ! -e $stem.seg.1 && ! -e $stem.seg.2 && ! -e $stem.seg.3 ]] ||
-    fail 'forget and append did not clean up interrupted stages'
-  ok 'pre-commit interruption leaves old history; post-commit readers and writers use only filtered history'
+  assert_history_all "$dir" "$dir/after-append" "after concurrent $operation and append"
+  [[ ! -e $stem.root.stage && ! -e $stem.seg.1 && ! -e $stem.seg.2 &&
+    ( $operation == clear || ! -e $stem.seg.3 ) ]] || fail "$operation and append left retired files"
+  ok "$operation serializes with readers and writers across pre- and post-commit interruptions"
 )
-check_forget_transaction
+check_delete_transaction forget remove
+check_delete_transaction clear
 
 check_forget_last() (
   local dir stem layout deleter=''
@@ -1872,3 +1883,127 @@ check_forget_last() (
   ok 'deleting the sole record commits an empty root across interruption and later saves'
 )
 check_forget_last
+
+check_clear_layouts() (
+  local dir=$tmp/clear-missing stem layout inode i
+  [[ $(history_cli "$dir" history clear) == 'history cleared' && ! -e $dir ]] ||
+    fail 'clear did not leave a nonexistent history directory alone'
+  for layout in empty legacy backup index root; do
+    dir=$tmp/clear-$layout stem=$tmp/clear-$layout/.suggestions.log
+    mkdir -m 700 "$dir"
+    : >"$dir/suggestions.log"
+    case $layout in
+      legacy) append_history_record legacy fix >"$dir/suggestions.log" ;;
+      backup)
+        append_history_record recovered fix >"$stem.backup"
+        printf 'torn' >"$dir/suggestions.log"
+        ln "$dir/suggestions.log" "$stem.backup.owner"
+        ;;
+      index)
+        sized_record indexed 500 >"$stem.seg.9"
+        printf 'uncommitted' >>"$stem.seg.9"
+        printf 'lmline-history-v1\n9 500\n' >"$stem.index"
+        if HISTORY_FAULT=rename with_history_fault history_perl clear "$dir" >"$dir/out"; then
+          fail 'indexed clear reported success without publishing a root'
+        fi
+        sized_record indexed 500 >"$dir/expected"
+        assert_history_all "$dir" "$dir/expected" 'indexed after a failed clear'
+        [[ ! -e $stem.root && -s $stem.upgrade && ! -s $dir/out ]] || fail 'clear lost the indexed recovery plan'
+        ;;
+      root)
+        for i in {1..5}; do
+          sized_record "$i" 4000 >"$dir/input"
+          save_fixture "$dir" "$dir/input" 20000 || fail 'could not fill a segmented store'
+        done
+        sized_record trim 500 >"$dir/input"
+        save_fixture "$dir" "$dir/input" 20000 || fail 'could not trim a populated head'
+        [[ -s $stem.head.1 ]] || fail 'clear fixture has no alternate head'
+        printf 'uncommitted' >>"$stem.seg.2"
+        ;;
+    esac
+    inode=$(private_inode "$dir/suggestions.log")
+    [[ $(LMLINE_RECORD_SUGGESTIONS=0 history_cli "$dir" history clear 2>"$dir/err") == 'history cleared' &&
+       ! -s $dir/err ]] || fail "clear failed or exposed text in the $layout store"
+    assert_history_all "$dir" /dev/null "$layout cleared"
+    [[ $(history_cli "$dir" history tendencies) == total=0 && $(private_mode "$stem.root") == 600 &&
+       ! -s $dir/suggestions.log && $(private_inode "$dir/suggestions.log") == "$inode" &&
+       ! -e $stem.index && ! -e $stem.upgrade && ! -e $stem.backup && ! -e $stem.backup.owner ]] ||
+      fail "clear did not publish an empty private root or clean up $layout"
+    if compgen -G "$stem.seg.*" >/dev/null || compgen -G "$stem.head.*" >/dev/null; then
+      fail "clear left retired $layout segments"
+    fi
+    inode=$(private_inode "$stem.root")
+    [[ $(history_cli "$dir" history clear) == 'history cleared' && $(private_inode "$stem.root") == "$inode" ]] ||
+      fail 'repeated clear did not leave the empty root in place'
+    sized_record fresh 500 >"$dir/input"
+    save_fixture "$dir" "$dir/input" 500 || fail "could not save after clearing $layout"
+    assert_history_all "$dir" "$dir/input" "fresh after clearing $layout"
+  done
+  ok 'clear retires flat, backed-up, indexed and segmented data and permits later writes'
+)
+check_clear_layouts
+
+check_clear_rejections() (
+  local dir=$tmp/clear-rejections stem=$tmp/clear-rejections/.suggestions.log layout status
+  mkdir -m 700 "$dir"
+  [[ $(history_cli "$dir" history clear --help) == 'usage: lmline history clear'* &&
+     $(history_cli "$dir" complete subcommands history) == $'show\ntendencies\nforget\nclear' ]] ||
+    fail 'history clear missing from help or the completion catalog'
+  for layout in extra empty-arg help-extra; do
+    case $layout in
+      extra) set -- synthetic-extra ;;
+      empty-arg) set -- '' ;;
+      help-extra) set -- --help synthetic-extra ;;
+    esac
+    status=0
+    history_cli "$dir" history clear "$@" >"$tmp/clear.out" 2>&1 || status=$?
+    [[ $status == 2 && ! -e $stem.lock ]] || fail 'clear accepted extra arguments or opened the store'
+  done
+  : >"$stem.lock"
+  append_history_record fallback fix >"$dir/suggestions.log"
+  for layout in malformed-legacy torn-legacy invalid-index corrupt-prefix corrupt-older-segment invalid-root; do
+    status=0
+    case $layout in
+      malformed-legacy) printf 'unmatched\n' >>"$dir/suggestions.log" ;;
+      torn-legacy) printf 'torn' >>"$dir/suggestions.log" ;;
+      invalid-index) printf 'lmline-history-v1\ninvalid\n' >"$stem.index" ;;
+      corrupt-prefix)
+        printf 'lmline-history-v1\n1 500\n' >"$stem.index"
+        sized_record bad 500 | sed 's/^mode=/oops=/' >"$stem.seg.1"
+        ;;
+      corrupt-older-segment)
+        rm "$stem.index" "$stem.seg.1"
+        append_history_record fallback fix >"$dir/suggestions.log"
+        sized_record original 9000 >"$dir/input"
+        save_fixture "$dir" "$dir/input"
+        save_fixture "$dir" "$dir/input"
+        append_history_record fallback fix >"$dir/suggestions.log"
+        cp "$stem.seg.1" "$tmp/valid-segment"
+        cp "$stem.root" "$tmp/valid-root"
+        perl -pi -e 's/^mode=/oops=/' "$stem.seg.1"
+        : >"$stem.root.stage"
+        ;;
+      invalid-root) printf 'invalid\n' >"$stem.root" ;;
+    esac
+    cp -R "$dir" "$dir.before-$layout"
+    history_cli "$dir" history clear >"$tmp/clear.out" 2>"$tmp/clear.err" || status=$?
+    if [[ $layout == torn-legacy ]]; then
+      [[ $status == 76 && $(<"$tmp/clear.err") == 'lmline: cannot clear history with an unterminated log' ]] ||
+        fail 'clear did not refuse an unrecoverable torn log'
+    else
+      [[ $status == 2 && $(<"$tmp/clear.err") == 'lmline: could not update suggestion history' ]] ||
+        fail "clear did not reject $layout with a static diagnostic"
+    fi
+    [[ ! -s $tmp/clear.out ]] && diff -qr "$dir.before-$layout" "$dir" || fail "clear changed or exposed $layout"
+  done
+  cp "$tmp/valid-root" "$stem.root"
+  cp "$tmp/valid-segment" "$stem.seg.1"
+  cp -R "$dir" "$dir.before"
+  ln -s "$dir" "$dir.link"
+  status=0
+  history_cli "$dir.link/" history clear >"$tmp/clear.out" 2>"$tmp/clear.err" || status=$?
+  [[ $status == 2 && ! -s $tmp/clear.out ]] && diff -qr "$dir.before" "$dir" ||
+    fail 'clear followed a symlink at the final directory component'
+  ok 'clear rejects extra arguments and damaged or unsafe stores without publishing or printing records'
+)
+check_clear_rejections

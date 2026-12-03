@@ -168,7 +168,7 @@ sub record_text { return join("\n", reverse @{$_[0]}) . "\n"; }
 
 # The root commits an inclusive range of IDs and the tail's visible length.
 # Only the current head may live outside that range's ordinary filenames.
-# An empty root has zero bytes and anchors cleanup at the former sole segment.
+# An empty root has zero bytes and anchors cleanup at the former tail.
 sub root_text {
     my ($root) = @_;
     return $root_header . sprintf("%015d %015d %015d %015d %d\n",
@@ -549,10 +549,17 @@ sub forget_history {
     }) or return 2;
     # A missing or ambiguous ID must not prepare or publish a change.
     return 1 unless $matches == 1;
+    # Do not reapply the write cap: forget removes only the requested record.
+    return replace_history($dir, $stem, $log, $log_path, $root, $index, \@kept, $total);
+}
+
+sub replace_history {
+    my ($dir, $stem, $log, $log_path, $root, $index, $kept, $total) = @_;
     return 2 if $root && !finish_upgrade($dir, $stem, $root);
     return 2 if !$index && !cleanup_stages($stem, $root);
-    # Do not reapply the write cap: forget removes only the requested record.
-    my $next = stage_history($dir, $stem, $root, $index, \@kept, $total);
+    # Clearing a committed empty root only retries interrupted cleanup.
+    return discard_legacy($log, $log_path, $stem) ? 0 : 2 if $root && !$root->{total} && !$total;
+    my $next = stage_history($dir, $stem, $root, $index, $kept, $total);
     return publish_history($dir, $stem, $log, $log_path, $root, $index, $next);
 }
 
@@ -618,11 +625,14 @@ sub scan_root {
 my ($mode, $dir, $argument, $setting) = @ARGV;
 exit 2 unless defined($mode) && defined($dir);
 if ($mode eq 'limit') { print byte_limit($dir); exit 0; }
-exit 2 unless $mode =~ /\A(?:write|forget|show|show-all|tendencies)\z/;
+exit 2 unless $mode =~ /\A(?:write|forget|clear|show|show-all|tendencies)\z/;
 my $forget = $mode eq 'forget';
+my $clear = $mode eq 'clear';
 exit 2 if $forget && @ARGV != 3;
-my $writing = $mode eq 'write' || $forget;
+exit 2 if $clear && @ARGV != 2;
+my $writing = $mode eq 'write' || $forget || $clear;
 my @st = lstat($dir);
+exit 0 if $clear && !@st && $!{ENOENT};
 exit($writing ? 2 : 0) unless @st && S_ISDIR($st[2]) && ($st[2] & 07777) == 0700 && $st[4] == $>;
 umask 0077;
 my $log_path = "$dir/suggestions.log";
@@ -660,10 +670,19 @@ if ($index) {
 } elsif ($root) {
     $scan = sub { scan_root($stem, $root, $_[0], $all) };
 } else {
-    exit($forget ? 1 : 0) unless $log;
-    my ($result, $source, $size) = legacy_source($log, $stem, $forget);
+    exit($forget ? 1 : 0) unless $log || $clear;
+    my ($result, $source, $size) = legacy_source($log, $stem, $writing);
     exit $result if $result;
-    $scan = sub { scan_records($source, $size, $_[0]) };
+    if ($clear) {
+        my $more = 1;
+        $scan = sub { scan_complete($source, $size, $_[0], \$more) };
+    } else {
+        $scan = sub { scan_records($source, $size, $_[0]) };
+    }
 }
 exit forget_history($dir, $stem, $log, $log_path, $root, $index, $argument, $scan) if $forget;
+if ($clear) {
+    $scan->(sub { 0 }) or exit 2;
+    exit replace_history($dir, $stem, $log, $log_path, $root, $index, [], 0);
+}
 exit report_history($mode, $scan);

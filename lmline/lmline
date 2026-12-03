@@ -135,6 +135,7 @@ case "${1-}:${2-}:${3-}" in
   model:refresh:-h|model:refresh:--help|\
   history:show:-h|history:show:--help|\
   history:forget:-h|history:forget:--help|\
+  history:clear:-h|history:clear:--help|\
   debug:trace:-h|debug:trace:--help|\
   payload:generate:-h|payload:generate:--help) : ;;
   config:defaults:*|complete:commands:*|complete:subcommands:*|complete:settings:*) : ;;
@@ -143,7 +144,7 @@ case "${1-}:${2-}:${3-}" in
     ;;
   config:get:*|config:set:*|config:unset:*|\
   config:project-get:*|config:project-set:*|config:project-unset:*|\
-  complete:clipboard-providers:*) __lmline_load_all_config ;;
+  complete:clipboard-providers:*|history:clear:*) __lmline_load_all_config ;;
   endpoint:*:*|model:add:*|model:list:*|model:remove:*|use:*:*|current:*:*|complete:endpoints:*|complete:models:*)
     __lmline_load_all_config
     # shellcheck source=lmline/profiles.bash
@@ -239,6 +240,7 @@ commands:
   history show [--all]    show recent or all retained recorded suggestions
   history tendencies      summarize recorded suggestions by mode
   history forget ID       remove one uniquely identified suggestion
+  history clear           remove all retained suggestions
   risk COMMAND...         show risk level and reason
   help [TOPIC...]         show lmline CLI help
   debug bindings          show lmline Readline bindings
@@ -274,7 +276,7 @@ __lmline_cli_subcommands() {
     copilot) printf '%s\n' setup update login status logout restart remove ;;
     chatgpt) printf '%s\n' login status refresh reauth logout ;;
     complete) printf '%s\n' commands subcommands settings setting-values endpoints models clipboard-providers ;;
-    history) printf '%s\n' show tendencies forget ;;
+    history) printf '%s\n' show tendencies forget clear ;;
     debug) printf '%s\n' bindings on off trace ;;
     *) return 1 ;;
   esac
@@ -891,9 +893,10 @@ EOF
 usage: lmline history show [--all]
        lmline history tendencies
        lmline history forget ID
+       lmline history clear
 
-Show recent or all recorded suggestions, summarize their modes, or remove one
-uniquely identified entry. Use `history show --all` to find any retained ID.
+Show recorded suggestions, summarize their modes, or remove one entry or all
+entries. Use `history show --all` to find any retained ID.
 EOF
       ;;
     history:show) cat <<'EOF'
@@ -914,6 +917,13 @@ usage: lmline history forget ID
 
 Remove the uniquely matching retained suggestion ID shown by `history show`
 or `history show --all`. Command text is never accepted as an argument.
+EOF
+      ;;
+    history:clear) cat <<'EOF'
+usage: lmline history clear
+
+Remove all retained suggestions from local history without displaying them.
+This does not disable future recording or securely erase old bytes.
 EOF
       ;;
     risk:) cat <<'EOF'
@@ -1803,12 +1813,21 @@ case "$cmd" in
           command perl -- "$script_dir/history.pl" tendencies "$log_dir" 2>/dev/null
         fi
         ;;
-      forget)
-        [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history forget; exit 0; }
-        [[ $# == 3 && -n ${3-} ]] || { usage; exit 2; }
+      forget|clear)
+        if [[ $2 == forget ]]; then
+          [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history forget; exit 0; }
+          [[ $# == 3 && -n ${3-} ]] || { usage; exit 2; }
+        else
+          [[ $# == 3 && ( $3 == -h || $3 == --help ) ]] && { print_cli_help history clear; exit 0; }
+          [[ $# == 2 ]] || { usage; exit 2; }
+        fi
         __lmline_path_has_traversal_after_component "$log_dir" && exit 2
-        if command perl -- "$script_dir/history.pl" forget "$log_dir" "$3" 2>/dev/null; then
-          printf '%s\n' 'history entry forgotten'
+        if command perl -- "$script_dir/history.pl" "$2" "$log_dir" "${@:3}" 2>/dev/null; then
+          if [[ $2 == clear ]]; then
+            printf '%s\n' 'history cleared'
+          else
+            printf '%s\n' 'history entry forgotten'
+          fi
           exit 0
         else
           status=$?
@@ -1816,7 +1835,7 @@ case "$cmd" in
         case $status in
           1) printf '%s\n' 'lmline: history ID was not found exactly once' >&2 ;;
           75) printf '%s\n' 'lmline: timed out waiting to update suggestion history' >&2 ;;
-          76) printf '%s\n' 'lmline: cannot forget history with an unterminated log' >&2 ;;
+          76) printf 'lmline: cannot %s history with an unterminated log\n' "$2" >&2 ;;
           *) printf '%s\n' 'lmline: could not update suggestion history' >&2 ;;
         esac
         exit "$status"

@@ -166,7 +166,7 @@ __lmline_cli_complete() {
   elif [[ $command == complete && $COMP_CWORD == 3 && ${sub} == setting-values ]]; then
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
   elif [[ $command == history && $COMP_CWORD == 2 ]]; then
-    __lmline_compgen_bash "show tendencies" "$cur"
+    __lmline_compgen_bash "show tendencies forget clear" "$cur"
   elif [[ $command == debug && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "bindings on off trace" "$cur"
   elif [[ $command == debug && $COMP_CWORD == 3 && $sub == trace ]]; then

@@ -66,7 +66,7 @@ _lmline() {
         model) compadd -- add list refresh remove ;;
         config) compadd -- get defaults effective describe set unset project-get project-set project-unset ;;
         complete) compadd -- commands subcommands settings setting-values endpoints models clipboard-providers ;;
-        history) compadd -- show tendencies ;;
+        history) compadd -- show tendencies forget clear ;;
         debug) compadd -- bindings on off trace ;;
         doctor) compadd -- --check-api --help ;;
       esac
