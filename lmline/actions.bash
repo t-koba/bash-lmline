@@ -287,13 +287,17 @@ function pem_begin(s, pos,   tmp, lbl) {
   pem_end_str = "-----END" lbl "-----"
   return 1
 }
-# Plain PEM footers end at line end; an active shell quote may carry a tail.
-function pem_footer_at(s, at, quoted,   e, p, c) {
+# Plain PEM footers end at line end; quoted tails need a distinct boundary.
+function pem_footer_at(s, at, quote,   e, p, c) {
   if (at > 1 && substr(s, at - 1, 1) != "\n") return 0
   e = pem_end_str
   if (substr(s, at, length(e)) != e) return 0
-  if (quoted) return 1
-  for (p = at + length(e); p <= length(s); p++) {
+  p = at + length(e)
+  if (quote != "") {
+    c = substr(s, p, 1)
+    return p > length(s) || c == quote || c == " " || c == "\t" || c == "\n" || c == "\r"
+  }
+  for (; p <= length(s); p++) {
     c = substr(s, p, 1)
     if (c == " " || c == "\t") continue
     return c == "\n" || c == "\r"
@@ -896,13 +900,13 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
   } else hit_end = e
   return 1
 }
-function try_pem(s, pos, quoted,   rest, epos) {
+function try_pem(s, pos, quote,   rest, epos) {
   if (!pem_begin(s, pos)) return 0
   rest = substr(s, pos)
   epos = index(rest, pem_end_str)
   if (epos) {
     epos = pos + epos - 1
-    if (pem_footer_at(s, epos, quoted)) {
+    if (pem_footer_at(s, epos, quote)) {
       hit_text = "***REDACTED PRIVATE KEY***"
       hit_end = epos + length(pem_end_str)
       return 1
@@ -3427,7 +3431,7 @@ function try_already(s, pos,   tmp) {
   }
   return 0
 }
-function redact_span_step(s, d, child,   out, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start) {
+function redact_span_step(s, d, child,   out, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote) {
   out = frame[d, "out"] child frame[d, "close"]
   frame[d, "close"] = ""
   pos = frame[d, "pos"]
@@ -3445,7 +3449,12 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, was_esc, rule, e, 
       esc = 0
       continue
     }
-    if (try_pem(s, pos, ((in_s || in_d) && !pem_comment))) {
+    pem_quote = ""
+    if (!pem_comment) {
+      if (in_s) pem_quote = sq
+      else if (in_d) pem_quote = "\""
+    }
+    if (try_pem(s, pos, pem_quote)) {
       out = out hit_text
       pos = hit_end
       esc = 0

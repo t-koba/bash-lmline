@@ -2460,6 +2460,24 @@ expect_redaction_failure 'plain PEM footer rejects text after horizontal whitesp
   "$pem_begin"$'\nfixture\n'"${pem_end} SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 expect_redaction_failure 'plain PEM footer rejects glued punctuation and text' \
   "$pem_begin"$'\nfixture\n'"${pem_end})SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
+for pem_quote in single double; do
+  if [[ $pem_quote == single ]]; then
+    pem_quote_format="echo '%s\n%s\n%s%s\n%s'"
+  else
+    pem_quote_format='echo "%s\n%s\n%s%s\n%s"'
+  fi
+  for suffix_kind in text punctuation; do
+    if [[ $suffix_kind == text ]]; then
+      glued_suffix=GLUED_SUFFIX_SECRET
+    else
+      glued_suffix=')GLUED_SUFFIX_SECRET'
+    fi
+    quoted_pem=$(printf "$pem_quote_format" "$pem_begin" SYNTHETIC_KEY_BODY \
+      "$pem_end" "$glued_suffix" SYNTHETIC_REMAINING_KEY_BODY)
+    expect_redaction_failure "$pem_quote-quoted PEM footer rejects glued $suffix_kind" \
+      "$quoted_pem"
+  done
+done
 expect_redaction_failure 'comment quote does not enable a non-plain PEM footer' \
   "# \" comment $pem_begin"$'\nfixture\n'"${pem_end} SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 for glued_prefix in A _ - / + =; do
