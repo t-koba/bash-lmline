@@ -48,6 +48,16 @@ for command in 'npm config set' 'npm set'; do
   expect_stable "$command registry https://registry.example.test/" \
     "$command registry https://registry.example.test/"
   expect_no_output "$command registry=https://example.test \"\$KEY\" SYNTHETIC_VALUE"
+  expect_no_output "$command registry \$VALUE SYNTHETIC_UNQUOTED_VALUE_SPLIT"
+  expect_no_output "$command registry=\$VALUE SYNTHETIC_ATTACHED_VALUE_SPLIT"
+  expect_no_output "$command registry * SYNTHETIC_GLOB_VALUE_SPLIT"
+  expect_no_output "$command registry {left,right} SYNTHETIC_BRACE_VALUE_SPLIT"
+  expect_no_output "$command registry {1..3} SYNTHETIC_BRACE_RANGE_SPLIT"
+  expect_stable "$command registry \*" "$command registry \*"
+  expect_stable "$command registry '\$VALUE'" "$command registry '\$VALUE'"
+  expect_stable "$command registry foo{bar}" "$command registry foo{bar}"
+  expect_no_output "$command --location \$VALUE SYNTHETIC_OPTION_VALUE_SPLIT"
+  expect_no_output "$command --location=\$VALUE SYNTHETIC_ATTACHED_OPTION_VALUE_SPLIT"
   expect_no_output "$command --location project \"\$KEY\" SYNTHETIC_LOCATION_KEY"
   expect_no_output "$command --location=project \"\$KEY\" SYNTHETIC_LOCATION_KEY_EQ"
   expect_no_output "$command --location project registry=https://example.test \"\$KEY\" SYNTHETIC_AFTER_LOCATION_SETTING"
@@ -82,6 +92,10 @@ expect_no_output 'npm set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY'
 expect_no_output 'echo $(npm config set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY); echo KEEP_TAIL'
 expect_no_output 'echo $(npm set "$REGISTRY:_password" SYNTHETIC_DYNAMIC_VALUE); echo KEEP_TAIL'
 expect_no_output 'echo "$(npm set registry=https://example.test "$KEY" SYNTHETIC_NESTED_VALUE)"; echo KEEP_TAIL'
+expect_no_output 'echo "$(npm set registry $VALUE SYNTHETIC_NESTED_VALUE_SPLIT)"; echo KEEP_TAIL'
+expect_no_output 'npm set registry `echo SYNTHETIC` SYNTHETIC_BACKTICK_VALUE'
+expect_no_output 'npm set registry "$@" SYNTHETIC_MULTIPLE_POSITIONAL_VALUE'
+expect_no_output 'npm set registry "${values[@]}" SYNTHETIC_MULTIPLE_ARRAY_VALUE'
 expect_no_output 'echo "$(npm set --location project "$KEY" SYNTHETIC_NESTED_LOCATION)"; echo KEEP_TAIL'
 expect_no_output 'npm config set registry=https://example.test "${KEY}"=SYNTHETIC_ASSIGNED_VALUE'
 expect_no_output 'npm set registry "$VALUE" "$KEY" SYNTHETIC_AFTER_SEPARATE_VALUE'

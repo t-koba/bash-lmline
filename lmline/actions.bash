@@ -3958,8 +3958,63 @@ function has_keep_flag(rule, flag,   j) {
   }
   return 0
 }
+# Return true when an unquoted expansion or pattern can create extra operands.
+# Quoted scalar expansions remain one argument; quoted $@ and array [@] do not.
+function credential_unquoted_value_splits(s, pos, end, in_s, in_d,   i, c, nextc, q, j, depth, has_list, has_range, inner, d) {
+  q = in_s ? sq : (in_d ? "\"" : "")
+  for (i = pos; i < end; i++) {
+    c = scan_slice(s, i, 1)
+    nextc = scan_slice(s, i + 1, 1)
+    if (q == sq) {
+      if (c == sq) q = ""
+      continue
+    }
+    if (q == "ansi") {
+      if (c == "\\") { i++; continue }
+      if (c == sq) q = ""
+      continue
+    }
+    if (q == "\"") {
+      if (c == "\\") { i++; continue }
+      if (c == "\"") { q = ""; continue }
+      if (c == "$" && nextc == "@") return 1
+      if (c == "$" && nextc == "{") {
+        j = i + 2
+        while (j < end && scan_slice(s, j, 1) != "}") j++
+        if (j < end) {
+          inner = scan_slice(s, i + 2, j - i - 2)
+          if (inner ~ /\[@\]/ || inner ~ /@$/) return 1
+        }
+      }
+      continue
+    }
+    if (c == "\\") { i++; continue }
+    if (scan_slice(s, i, 14) == "***REDACTED***") { i += 13; continue }
+    if (c == "$" && nextc == sq) { q = "ansi"; i++; continue }
+    if (c == sq) { q = sq; continue }
+    if (c == "\"") { q = "\""; continue }
+    if (c == "$" || c == "`" || c == "*" || c == "?" || c == "[") return 1
+    if (c == "{") {
+      depth = 1
+      has_list = has_range = 0
+      for (j = i + 1; j < end; j++) {
+        d = scan_slice(s, j, 1)
+        if (d == "\\") { j++; continue }
+        if (d == "{") depth++
+        else if (d == "}") {
+          depth--
+          if (depth == 0) break
+        } else if (depth == 1 && d == ",") has_list = 1
+        else if (depth == 1 && d == "." && scan_slice(s, j + 1, 1) == ".") has_range = 1
+      }
+      if (depth == 0 && (has_list || has_range)) return 1
+    }
+  }
+  return 0
+}
 # A setting with an attached value leaves the next operand in a key position.
-# A separate value may be dynamic, but its key must be known without expansion.
+# Unquoted value expansions may split or glob into hidden key/value operands;
+# quoted scalar values stay one argument and remain safe to preserve.
 # Leave the actual redaction (including nested commands in values) to the caller.
 function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, raw, key, eq, c, rule, opt, p, ve, c2) {
   e = credential_long_value_end(d, pos, in_s, in_d, nested_double)
@@ -3973,18 +4028,21 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
   if (!frame[d, "options_end"] && (eq || c !~ /[{}]/)) {
     if (!eq && key == "--") { frame[d, "options_end"] = 1; return }
     if (key ~ /^--?[A-Za-z0-9_-]+$/) {
-      if (!eq) {
-        rule = frame[d, "cred"]
-        opt = key
-        sub(/^--?/, "", opt)
-        opt = length(opt) == 1 ? opt : tolow(opt)
-        if ((rule, opt) in rule_option_arg) {
-          p = credential_arg_start(d, e)
-          if (p <= view_size[d]) {
-            c2 = scan_slice(d, p, 1)
-            if (c2 != "" && c2 !~ /[;|&()<>#\n\r]/ && c2 != "-") {
-              ve = credential_prefix_word_end(d, p, in_s, in_d, nested_double)
-              if (ve && ve > p) frame[d, "scoped_arg_end"] = ve
+      rule = frame[d, "cred"]
+      opt = key
+      sub(/^--?/, "", opt)
+      opt = length(opt) == 1 ? opt : tolow(opt)
+      if (eq) {
+        if (credential_unquoted_value_splits(d, pos, e, in_s, in_d)) credential_invalid = 1
+      } else if ((rule, opt) in rule_option_arg) {
+        p = credential_arg_start(d, e)
+        if (p <= view_size[d]) {
+          c2 = scan_slice(d, p, 1)
+          if (c2 != "" && c2 !~ /[;|&()<>#\n\r]/ && c2 != "-") {
+            ve = credential_prefix_word_end(d, p, in_s, in_d, nested_double)
+            if (ve && ve > p) {
+              if (credential_unquoted_value_splits(d, p, ve, in_s, in_d)) credential_invalid = 1
+              else frame[d, "scoped_arg_end"] = ve
             }
           }
         }
@@ -3992,7 +4050,12 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
       return
     }
   }
-  if (frame[d, "scoped_value"]) { delete frame[d, "scoped_value"]; return }
+  if (frame[d, "scoped_value"]) {
+    delete frame[d, "scoped_value"]
+    if (credential_unquoted_value_splits(d, pos, e, in_s, in_d)) credential_invalid = 1
+    return
+  }
+  if (eq && credential_unquoted_value_splits(d, pos, e, in_s, in_d)) { credential_invalid = 1; return }
   if (key ~ /[$`*?{~\\"\r\n]|\[/ || index(key, sq) || (!eq && c ~ /[{}]/)) {
     credential_invalid = 1
     return
