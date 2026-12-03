@@ -2462,9 +2462,9 @@ expect_redaction_failure 'plain PEM footer rejects glued punctuation and text' \
   "$pem_begin"$'\nfixture\n'"${pem_end})SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 for pem_quote in single double; do
   if [[ $pem_quote == single ]]; then
-    pem_quote_format="echo '%s\n%s\n%s%s\n%s'"
+    pem_delimiter="'"
   else
-    pem_quote_format='echo "%s\n%s\n%s%s\n%s"'
+    pem_delimiter='"'
   fi
   for suffix_kind in text punctuation; do
     if [[ $suffix_kind == text ]]; then
@@ -2472,8 +2472,8 @@ for pem_quote in single double; do
     else
       glued_suffix=')GLUED_SUFFIX_SECRET'
     fi
-    quoted_pem=$(printf "$pem_quote_format" "$pem_begin" SYNTHETIC_KEY_BODY \
-      "$pem_end" "$glued_suffix" SYNTHETIC_REMAINING_KEY_BODY)
+    printf -v quoted_pem 'echo %s%s\n%s\n%s%s\n%s%s' "$pem_delimiter" "$pem_begin" \
+      SYNTHETIC_KEY_BODY "$pem_end" "$glued_suffix" SYNTHETIC_REMAINING_KEY_BODY "$pem_delimiter"
     expect_redaction_failure "$pem_quote-quoted PEM footer rejects glued $suffix_kind" \
       "$quoted_pem"
   done
@@ -3041,6 +3041,10 @@ expect_exact 'nested subst unrelated inner stays intact' \
 expect_exact 'nested subst unrelated inner second pass' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
+# A generic value can start before a nested block and end beyond its opener.
+expect_stable_redaction 'generic value lookahead reaches a nested block across the span join' \
+  'kubectl --token SYNTHBLOCK API_KEY= $(echo SYNTHBLKVAL) keep' \
+  'kubectl --token ***REDACTED*** API_KEY= ***REDACTED*** keep'
 # A previous nested block must not suppress generic redaction in a later command.
 expect_exact 'generic secret after earlier nested command stays masked' \
   'kubectl --token SYNTHBLOCKOUT1 $(kubectl --token SYNTHBLOCKIN1 get pods; echo LONG_TAIL_ALPHA_BETA) API_KEY=SYNTHBLOCKAPI1; kubectl --token SYNTHBLOCKOUT2 API_KEY=SYNTHBLOCKLEAK; echo KEEP' \

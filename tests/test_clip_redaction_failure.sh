@@ -34,9 +34,8 @@ real_awk=$(command -v awk)
 cat >"$cfg_tmp/bin/awk" <<'EOF'
 #!/usr/bin/env bash
 for arg; do
-  # Match the actual clipboard span classifier, not the policy file reader
-  # or a tool the pipeline no longer runs.
-  if [[ $arg == *'function redact_spans('* ]]; then
+  # This setting goes to the span classifier, not the policy file reader.
+  if [[ $arg == userinfo_min=* ]]; then
     : >"${LMLINE_TEST_CLASSIFIER_CALLED:?}"
     if [[ ${LMLINE_TEST_FAILURE:?} == nonemptyfail ]]; then
       printf '%s\n' 'REDACTIONFAILNONEMPTY=unredacted-line'
