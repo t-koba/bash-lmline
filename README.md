@@ -1453,7 +1453,9 @@ lmline config set LMLINE_TOOL_MODE none
 `LMLINE_ASYNC=1` makes the first generate key start a background request; press
 the same key again to insert the result when ready. While the request runs the
 hint shows elapsed seconds, and a generation that outlives
-`LMLINE_ENGINE_TIMEOUT` (+5s) is killed with a timeout message.
+`LMLINE_ENGINE_TIMEOUT` (+5s) is killed with a timeout message. The timeout is
+a positive decimal capped at 2,147,483,642 seconds so the grace period fits
+portable async arithmetic; invalid values use the default of 60 seconds.
 `LMLINE_ASYNC_NOTIFY=1` additionally prints a one-line "suggestion ready"
 notice at the next prompt (via `PROMPT_COMMAND` / `precmd`).
 
@@ -1663,7 +1665,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_CHATGPT_BROWSER_COMMAND` | empty | command that opens the ChatGPT authorization page |
 | `LMLINE_CHATGPT_NO_BROWSER` | `0` | skip the browser during the ChatGPT sign-in (`0` opens it, `1` skips it) |
 | `LMLINE_WEB_SEARCH` | `0` | native provider web search (`0` disables, `1` enables; Responses format only) |
-| `LMLINE_ENGINE_TIMEOUT` | `60` | seconds per provider request |
+| `LMLINE_ENGINE_TIMEOUT` | `60` | seconds per provider request; positive decimal capped at `2147483642` for portable async tracking, invalid values use the default |
 | `LMLINE_HTTP_RETRIES` | `1` | transient HTTP-status and curl retries (0 by default on ChatGPT or native-search routes; a positive explicit value enables them) |
 | `LMLINE_RETRY_DELAY` | `1` | seconds between retries |
 | `LMLINE_CACHE_TTL` | `600` | response cache TTL in seconds (0 disables) |
@@ -1779,7 +1781,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_TOOL_COMMAND_RUN_TIMEOUT` | `3` | seconds per `command_run` call |
 | `LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT` | `12000` | stdout/stderr byte limit for `command_run` |
 | `LMLINE_TOOL_COMMAND_RUN_MAX_RISK` | `medium` | highest risk level allowed for sandbox-backed `command_run` |
-| `LMLINE_MAX_PIPELINE_COMMANDS` | `30` | command words summarized from a pipeline |
+| `LMLINE_MAX_PIPELINE_COMMANDS` | `30` | command words summarized from a pipeline and maximum command-existence/info results; positive decimal capped at `2147483647`, invalid values use the default |
 | `LMLINE_TOOL_INFO_LINES` | `40` | lines kept per command-info block |
 | `LMLINE_TOOL_INFO_LINE_BYTES` | `240` | bytes kept per command-info line |
 | `LMLINE_TOOL_INFO_TIMEOUT` | `2` | seconds per command-info probe |

@@ -1232,7 +1232,7 @@ __lmline_execute_tool_round() {
 }
 
 __lmline_tool_output() {
-  local name=$1 args_json=$2 commands_arg query path command_line invalid_reason=
+  local name=$1 args_json=$2 commands_arg query path command_line invalid_reason='' command_limit
   if ! __lmline_tool_enabled "$name"; then
     printf 'tool disabled by configuration: %s\n' "$name"
     return 0
@@ -1259,9 +1259,12 @@ __lmline_tool_output() {
       commands_arg=$(printf '%s' "$args_json" | jq -r '
         if (.commands | type) == "array" then .commands[] else (.commands // empty) end
       ' 2>/dev/null || true)
+      command_limit=${LMLINE_MAX_PIPELINE_COMMANDS:-30}
+      __lmline_clamp_int command_limit 30 2147483647 1
+      [[ $command_limit != 0 ]] || command_limit=30
       { __lmline_tool_command_exists "$commands_arg" 2>/dev/null || true; } |
         tr '\t' ' ' |
-        __lmline_tool_data_block "COMMAND_EXISTS" "${LMLINE_MAX_PIPELINE_COMMANDS:-30}" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
+        __lmline_tool_data_block "COMMAND_EXISTS" "$command_limit" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
       ;;
     commands)
       query=$(printf '%s' "$args_json" | jq -r '.query // empty' 2>/dev/null || true)

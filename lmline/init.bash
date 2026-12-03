@@ -851,7 +851,7 @@ __lmline_generate_async_widget() {
     async_file=$__LMLINE_ASYNC_FILE
     if kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null; then
       local async_elapsed=$(( $(date +%s) - __LMLINE_ASYNC_STARTED ))
-      if (( __LMLINE_ASYNC_STARTED > 0 && async_elapsed > ${LMLINE_ENGINE_TIMEOUT:-60} + 5 )); then
+      if __lmline_async_request_timed_out "$__LMLINE_ASYNC_STARTED" "$async_elapsed"; then
         __lmline_hint show "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"
         __lmline_async_cleanup
         return 0

@@ -990,6 +990,20 @@ __lmline_zsh_async_prompt_check() {
   return 0
 }
 
+# Match the Bash engine's positive-decimal timeout clamp without evaluating
+# the raw setting as a Zsh arithmetic expression. The +5 grace must fit the
+# portable signed 32-bit range used by async elapsed-time arithmetic.
+__lmline_zsh_async_request_timed_out() {
+  local started=$1 elapsed=$2 timeout=${LMLINE_ENGINE_TIMEOUT:-60} LC_ALL=C
+  if [[ ! "$timeout" =~ '^[1-9][0-9]*$' ]]; then
+    timeout=60
+  elif (( ${#timeout} > 10 )) ||
+      { (( ${#timeout} == 10 )) && [[ "$timeout" > 2147483642 ]]; }; then
+    timeout=2147483642
+  fi
+  (( started > 0 && elapsed > timeout + 5 ))
+}
+
 __lmline_zsh_generate_async() {
   local original=$1 mode=$2 point=$3 async_file current_key async_status_file err_msg async_elapsed spool_base
   local -i async_key_ready=0
@@ -1011,7 +1025,7 @@ __lmline_zsh_generate_async() {
       # is still required before reuse/insertion, so waiting is safe even if
       # inputs changed; exact revalidation after publication will reject.
       async_elapsed=$(( $(date +%s) - __LMLINE_ZSH_ASYNC_STARTED ))
-      if (( __LMLINE_ZSH_ASYNC_STARTED > 0 && async_elapsed > ${LMLINE_ENGINE_TIMEOUT:-60} + 5 )); then
+      if __lmline_zsh_async_request_timed_out "$__LMLINE_ZSH_ASYNC_STARTED" "$async_elapsed"; then
         __lmline_zsh_hint "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"
         __lmline_zsh_async_cleanup
         zle redisplay 2>/dev/null || true
@@ -1029,7 +1043,7 @@ __lmline_zsh_generate_async() {
     async_file=$__LMLINE_ZSH_ASYNC_FILE
     if kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
       async_elapsed=$(( $(date +%s) - __LMLINE_ZSH_ASYNC_STARTED ))
-      if (( __LMLINE_ZSH_ASYNC_STARTED > 0 && async_elapsed > ${LMLINE_ENGINE_TIMEOUT:-60} + 5 )); then
+      if __lmline_zsh_async_request_timed_out "$__LMLINE_ZSH_ASYNC_STARTED" "$async_elapsed"; then
         __lmline_zsh_hint "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"
         __lmline_zsh_async_cleanup
         zle redisplay 2>/dev/null || true

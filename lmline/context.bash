@@ -26,7 +26,8 @@ if [[ ${__LMLINE_DIR-} != "$__LMLINE_CONTEXT_DIR" ]]; then
   __LMLINE_CONTEXT_DIR=$(cd -- "$__LMLINE_CONTEXT_DIR" && pwd -P)
 fi
 if ! declare -F __lmline_resolve_data_file >/dev/null 2>&1 ||
-   ! declare -F __lmline_tmp_root >/dev/null 2>&1; then
+   ! declare -F __lmline_tmp_root >/dev/null 2>&1 ||
+   ! declare -F __lmline_clamp_int >/dev/null 2>&1; then
   # shellcheck source=lmline/config.bash
   source "$__LMLINE_CONTEXT_DIR/config.bash"
 fi
@@ -524,8 +525,18 @@ __lmline_probe_command() {
   rm -f "$tmp"
 }
 
+# The shell integrations add a five-second grace to this timeout. Keep the
+# effective value within portable signed 32-bit arithmetic before comparing it.
+__lmline_async_request_timed_out() {
+  local started=${1-0} elapsed=${2-0} timeout=${LMLINE_ENGINE_TIMEOUT:-60}
+  __lmline_clamp_int timeout 60 2147483642
+  (( started > 0 && elapsed > timeout + 5 ))
+}
+
 __lmline_tool_command_info() {
   local line=${1-} word clean path kind flag count=0 max_commands=${LMLINE_MAX_PIPELINE_COMMANDS:-30}
+  __lmline_clamp_int max_commands 30 2147483647 1
+  [[ $max_commands != 0 ]] || max_commands=30
   __lmline_validate_tool_info_timeout || return $?
   __lmline_validate_tool_info_limits || return $?
   for word in $line; do
@@ -1121,6 +1132,8 @@ __lmline_command_words_for_line() {
 __lmline_collect_command_summaries() {
   local line=${1-}
   local words word count=0 max_commands=${LMLINE_MAX_PIPELINE_COMMANDS:-30}
+  __lmline_clamp_int max_commands 30 2147483647 1
+  [[ $max_commands != 0 ]] || max_commands=30
   [[ -n "$line" ]] || return 0
   words=$(__lmline_command_words_for_line "$line")
   while IFS= read -r word; do
