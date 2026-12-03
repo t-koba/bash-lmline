@@ -49,6 +49,15 @@ for command in 'npm config set' 'npm set'; do
     "$command registry https://registry.example.test/"
   expect_no_output "$command registry=https://example.test \"\$KEY\" SYNTHETIC_VALUE"
   expect_no_output "$command registry \$VALUE SYNTHETIC_UNQUOTED_VALUE_SPLIT"
+  expect_no_output "$command registry \"\${(@)values}\" SYNTHETIC_ZSH_ARRAY_SPLIT"
+  expect_no_output "$command registry \"\${(s: :)VALUE}\" SYNTHETIC_ZSH_SPLIT_FLAG"
+  expect_no_output "$command registry \"\${(f)VALUE}\" SYNTHETIC_ZSH_NEWLINE_SPLIT"
+  expect_no_output "$command registry \"\${(z)VALUE}\" SYNTHETIC_ZSH_WORD_SPLIT"
+  expect_no_output "$command registry \"\${(Z+c+)VALUE}\" SYNTHETIC_ZSH_ZWORD_SPLIT"
+  expect_no_output "$command registry \"\${=VALUE}\" SYNTHETIC_ZSH_EQUALS_SPLIT"
+  expect_no_output "$command registry \"\${(=)VALUE}\" SYNTHETIC_ZSH_EQUALS_FLAG_SPLIT"
+  expect_stable "$command registry \"\${(U)VALUE}\"" "$command registry \"\${(U)VALUE}\""
+  expect_stable "$command registry \"\${(j:z:)values}\"" "$command registry \"\${(j:z:)values}\""
   expect_no_output "$command registry=\$VALUE SYNTHETIC_ATTACHED_VALUE_SPLIT"
   expect_no_output "$command registry * SYNTHETIC_GLOB_VALUE_SPLIT"
   expect_no_output "$command registry {left,right} SYNTHETIC_BRACE_VALUE_SPLIT"
@@ -96,6 +105,8 @@ expect_no_output 'echo "$(npm set registry $VALUE SYNTHETIC_NESTED_VALUE_SPLIT)"
 expect_no_output 'npm set registry `echo SYNTHETIC` SYNTHETIC_BACKTICK_VALUE'
 expect_no_output 'npm set registry "$@" SYNTHETIC_MULTIPLE_POSITIONAL_VALUE'
 expect_no_output 'npm set registry "${values[@]}" SYNTHETIC_MULTIPLE_ARRAY_VALUE'
+expect_no_output 'echo "$(npm set registry "${(@)values}" SYNTHETIC_NESTED_ZSH_ARRAY_SPLIT)"; echo KEEP_TAIL'
+expect_no_output 'echo "$(npm set registry "${(s: :)VALUE}" SYNTHETIC_NESTED_ZSH_SPLIT_FLAG)"; echo KEEP_TAIL'
 expect_no_output 'echo "$(npm set --location project "$KEY" SYNTHETIC_NESTED_LOCATION)"; echo KEEP_TAIL'
 expect_no_output 'npm config set registry=https://example.test "${KEY}"=SYNTHETIC_ASSIGNED_VALUE'
 expect_no_output 'npm set registry "$VALUE" "$KEY" SYNTHETIC_AFTER_SEPARATE_VALUE'
@@ -106,4 +117,4 @@ expect_no_output 'npm set -- registry --value "$KEY" SYNTHETIC_AFTER_DASH_VALUE'
 expect_stable 'npm config set "registry=$VALUE"' 'npm config set "registry=$VALUE"'
 expect_stable "npm set registry \"\$VALUE:_authToken\" $registry:_auth SYNTHETIC_AFTER_DYNAMIC_VALUE" \
   "npm set registry \"\$VALUE:_authToken\" $registry:_auth $marker"
-ok 'npm clipboard redaction masks registry credentials, rejects dynamic keys, and preserves ordinary values'
+ok 'npm clipboard redaction masks credentials, rejects ambiguous splits, and preserves ordinary values'

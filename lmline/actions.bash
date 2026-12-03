@@ -3958,9 +3958,30 @@ function has_keep_flag(rule, flag,   j) {
   }
   return 0
 }
-# Return true when an unquoted expansion or pattern can create extra operands.
-# Quoted scalar expansions remain one argument; quoted $@ and array [@] do not.
-function credential_unquoted_value_splits(s, pos, end, in_s, in_d,   i, c, nextc, q, j, depth, has_list, has_range, inner, d) {
+# Zsh split flags can create multiple operands even inside double quotes.
+# Ignore the delimiter of (j:...:) because join is scalar, not splitting.
+function credential_zsh_expansion_splits(inner,   closing, flags, i, c) {
+  if (substr(inner, 1, 1) == "=") return 1
+  if (substr(inner, 1, 1) != "(") return 0
+  closing = index(inner, ")")
+  if (!closing) return 0
+  flags = substr(inner, 2, closing - 2)
+  for (i = 1; i <= length(flags); i++) {
+    c = substr(flags, i, 1)
+    if (c == "j" && substr(flags, i + 1, 1) == ":") {
+      i += 2
+      while (i <= length(flags) && substr(flags, i, 1) != ":") i++
+      i++
+      continue
+    }
+    if (c == "@" || c == "=" || c == "f" || c == "z" || c == "Z") return 1
+    if (c == "s" && substr(flags, i + 1, 1) == ":") return 1
+  }
+  return 0
+}
+# Return true when a value may expand to multiple argv operands.
+# Quoted scalars stay one word; positional, array, and Zsh split forms do not.
+function credential_value_may_split(s, pos, end, in_s, in_d,   i, c, nextc, q, j, depth, has_list, has_range, inner, d) {
   q = in_s ? sq : (in_d ? "\"" : "")
   for (i = pos; i < end; i++) {
     c = scan_slice(s, i, 1)
@@ -3983,7 +4004,7 @@ function credential_unquoted_value_splits(s, pos, end, in_s, in_d,   i, c, nextc
         while (j < end && scan_slice(s, j, 1) != "}") j++
         if (j < end) {
           inner = scan_slice(s, i + 2, j - i - 2)
-          if (inner ~ /\[@\]/ || inner ~ /@$/) return 1
+          if (inner ~ /\[@\]/ || inner ~ /@$/ || credential_zsh_expansion_splits(inner)) return 1
         }
       }
       continue
@@ -4033,7 +4054,7 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
       sub(/^--?/, "", opt)
       opt = length(opt) == 1 ? opt : tolow(opt)
       if (eq) {
-        if (credential_unquoted_value_splits(d, pos, e, in_s, in_d)) credential_invalid = 1
+        if (credential_value_may_split(d, pos, e, in_s, in_d)) credential_invalid = 1
       } else if ((rule, opt) in rule_option_arg) {
         p = credential_arg_start(d, e)
         if (p <= view_size[d]) {
@@ -4041,7 +4062,7 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
           if (c2 != "" && c2 !~ /[;|&()<>#\n\r]/ && c2 != "-") {
             ve = credential_prefix_word_end(d, p, in_s, in_d, nested_double)
             if (ve && ve > p) {
-              if (credential_unquoted_value_splits(d, p, ve, in_s, in_d)) credential_invalid = 1
+              if (credential_value_may_split(d, p, ve, in_s, in_d)) credential_invalid = 1
               else frame[d, "scoped_arg_end"] = ve
             }
           }
@@ -4052,10 +4073,10 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
   }
   if (frame[d, "scoped_value"]) {
     delete frame[d, "scoped_value"]
-    if (credential_unquoted_value_splits(d, pos, e, in_s, in_d)) credential_invalid = 1
+    if (credential_value_may_split(d, pos, e, in_s, in_d)) credential_invalid = 1
     return
   }
-  if (eq && credential_unquoted_value_splits(d, pos, e, in_s, in_d)) { credential_invalid = 1; return }
+  if (eq && credential_value_may_split(d, pos, e, in_s, in_d)) { credential_invalid = 1; return }
   if (key ~ /[$`*?{~\r\n]|\[/ || index(key, "\\") || index(key, "\"") || index(key, sq) || (!eq && c ~ /[{}]/)) {
     credential_invalid = 1
     return
