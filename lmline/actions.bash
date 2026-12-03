@@ -2625,7 +2625,7 @@ function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, 
     return ""
   }
   flat = raw
-  if (in_d || nested_double) gsub(/\\\"/, "", flat)
+  if (in_d || nested_double) gsub(/\\["]/, "", flat)
   if (substr(flat, 1, 3) == "\\--") flat = substr(flat, 2)
   if (index(flat, "\\") > 0) {
     option_fragment_unresolved = (flat ~ /^--/ || flat ~ /^-[A-Za-z0-9]/)
