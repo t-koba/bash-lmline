@@ -3009,7 +3009,7 @@ function contains_credential_command(s, start, end, nested_double,   text, p, be
   return 0
 }
 function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, flag, token, q, ansi) {
-  if (rule_last_arg[rule]) return 1
+  if (rule_last_arg[rule] || rule_scoped_pos[rule]) return 1
   while (i < end) {
     if (credential_pos_key_end(rule, s, i, 0, 0, nested_double)) return 1
     c = scan_slice(s, i, 1)
@@ -3182,6 +3182,10 @@ function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
   if (has_cred_flag(rule, name)) return 0
   if (has_keep_flag(rule, name)) return 0
   return 1
+}
+function credential_arg_start(s, p,   step) {
+  while ((step = auth_continuation(s, p = skip_spaces(s, p), ""))) p += step
+  return p
 }
 function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double,   e) {
   # A double-quoted command can contain an escaped pair enclosing one value.
@@ -3476,12 +3480,17 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       i += step
       continue
     }
-    if (rule_scoped_pos[cur_rule] && c != " " && c != "\t" && c != "\n" && c != "\r" && c != ";" && c != "&" && c != "|" && c != "(" && c != ")" && c != "#" && c != "-" && c != ">" && c != "<" && c != "=") {
-      if (scoped_dynamic_key_invalid(cur_rule, s, i, shell_in_s, shell_in_d, nested_double, !frame[d, "arg"])) {
-        credential_invalid = 1
-        return 1
+    if (rule_scoped_pos[cur_rule] && i >= frame[d, "scoped_arg_end"]) {
+      if (c ~ /[<>]/ && scan_slice(s, i + 1, 1) != "(") {
+        # Redirection targets do not occupy setting positions.
+        p = i + 1
+        while (scan_slice(s, p, 1) == c) p++
+        p = credential_arg_start(s, p)
+        frame[d, "scoped_arg_end"] = credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double)
+      } else if (c !~ /[ \t\n\r;&|()<>#]/ && (i == 1 || scan_slice(s, i - 1, 1) ~ /[ \t\n\r]/)) {
+        credential_scoped_setting_arg(d, i, shell_in_s, shell_in_d, nested_double)
       }
-      if (!frame[d, "arg"]) frame[d, "arg"] = 1
+      if (credential_invalid) return 1
     }
     if (!shell_in_s && !shell_in_d) {
       open_len = 0
@@ -3534,11 +3543,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       }
     }
     if ((p = credential_pos_key_end(cur_rule, s, i, shell_in_s, shell_in_d, nested_double))) {
-      do {
-        p = skip_spaces(s, p)
-        step = auth_continuation(s, p, "")
-        p += step
-      } while (step)
+      delete frame[d, "scoped_value"]
+      p = credential_arg_start(s, p)
       out_seg = out_seg scan_slice(s, i, p - i)
       i = p
       if (scan_slice(s, i, 1) !~ /[;,&|()<>#\n\r]/) {
@@ -3952,45 +3958,46 @@ function has_keep_flag(rule, flag,   j) {
   }
   return 0
 }
-# Fail closed for registry-scoped keys that are dynamic or ambiguous and could
-# resolve to a scoped auth key. Static scoped keys are masked by the caller;
-# normal settings have no dynamic markers and are preserved. Expansions are
-# never executed: any $ or backtick in the key fails closed.
-function scoped_dynamic_key_invalid(rule, s, pos, in_s, in_d, nested_double, is_first,   e, raw, keypart, eq, flat, low, has_dynamic) {
-  if (!rule_scoped_pos[rule]) return 0
-  if (!(pos == 1 || scan_slice(s, pos - 1, 1) ~ /[ \t\n\r]/)) return 0
-  if (scan_slice(s, pos, 1) == "-" || scan_slice(s, pos, 1) == ">" || scan_slice(s, pos, 1) == "<" || scan_slice(s, pos, 1) == "=") return 0
-  e = credential_prefix_word_end(s, pos, in_s, in_d, nested_double)
-  has_dynamic = prefix_word_invalid
-  if (e <= pos) {
-    if (in_s || in_d || nested_double) {
-      e = credential_prefix_word_end(s, pos, 0, 0, 0)
-      has_dynamic = has_dynamic || prefix_word_invalid
-      if (e <= pos) return 0
-    } else return 0
-  }
-  raw = scan_slice(s, pos, e - pos)
+# A setting with an attached value leaves the next operand in a key position.
+# A separate value may be dynamic, but its key must be known without expansion.
+# Leave the actual redaction (including nested commands in values) to the caller.
+function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, raw, key, eq, c, rule, opt, p, ve, c2) {
+  e = credential_long_value_end(d, pos, in_s, in_d, nested_double)
+  if (credential_invalid || e <= pos) { credential_invalid = 1; return }
+  frame[d, "scoped_arg_end"] = e
+  raw = scan_slice(d, pos, e - pos)
+  c = scan_slice(d, e, 1)
+  if (c ~ /[<>]/ && raw ~ /^[0-9]+$/) return  # Redirection file descriptor.
   eq = index(raw, "=")
-  if (eq > 0) {
-    keypart = substr(raw, 1, eq - 1)
-    if (keypart == "") return 0
-  } else {
-    keypart = raw
+  key = credential_argument_prefix(eq ? substr(raw, 1, eq - 1) : raw, in_d || nested_double)
+  if (!frame[d, "options_end"] && (eq || c !~ /[{}]/)) {
+    if (!eq && key == "--") { frame[d, "options_end"] = 1; return }
+    if (key ~ /^--?[A-Za-z0-9_-]+$/) {
+      if (!eq) {
+        rule = frame[d, "cred"]
+        opt = key
+        sub(/^--?/, "", opt)
+        opt = length(opt) == 1 ? opt : tolow(opt)
+        if ((rule, opt) in rule_option_arg) {
+          p = credential_arg_start(d, e)
+          if (p <= view_size[d]) {
+            c2 = scan_slice(d, p, 1)
+            if (c2 != "" && c2 !~ /[;|&()<>#\n\r]/ && c2 != "-") {
+              ve = credential_prefix_word_end(d, p, in_s, in_d, nested_double)
+              if (ve && ve > p) frame[d, "scoped_arg_end"] = ve
+            }
+          }
+        }
+      }
+      return
+    }
   }
-  flat = credential_argument_prefix(keypart, in_d || nested_double)
-  if (flat == "") return 0
-  if (!has_dynamic) {
-    if (index(keypart, "$") > 0 || index(keypart, "`") > 0) has_dynamic = 1
-    else if (index(keypart, "*") > 0 || index(keypart, "?") > 0 || index(keypart, "[") > 0) has_dynamic = 1
-    else if (index(keypart, "{") > 0 || index(keypart, "~") > 0 || index(keypart, "\\") > 0) has_dynamic = 1
-    else if (index(flat, "\"") > 0 || index(flat, sq) > 0) has_dynamic = 1
+  if (frame[d, "scoped_value"]) { delete frame[d, "scoped_value"]; return }
+  if (key ~ /[$`*?{~\\"\r\n]|\[/ || index(key, sq) || (!eq && c ~ /[{}]/)) {
+    credential_invalid = 1
+    return
   }
-  if (!has_dynamic) return 0
-  if (is_first) return 1
-  low = tolow(flat)
-  if (index(flat, ":") > 0 || index(flat, "//") > 0) return 1
-  if (index(low, "_auth") > 0 || index(low, "_password") > 0) return 1
-  return 0
+  if (!eq && key != "") frame[d, "scoped_value"] = 1
 }
 # Return the end of the source key so registry paths and quotes survive masking.
 function credential_pos_key_end(rule, s, pos, in_s, in_d, nested_double,   w, e, q) {
@@ -4671,7 +4678,7 @@ function redact_spans(input,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice splice_len splice_leading cmd_len leading leading_tail quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
+  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice splice_len splice_leading cmd_len leading leading_tail quote blen arg options_end option_value_start option_value_end scoped_arg_end scoped_value", frame_fields, " ")
   sq = sprintf("%c", 39)
   input = ++text_count
   rule_count = 0

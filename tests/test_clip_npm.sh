@@ -47,6 +47,14 @@ for command in 'npm config set' 'npm set'; do
     "$command $registry:username KEEP_USER; echo KEEP_TAIL"
   expect_stable "$command registry https://registry.example.test/" \
     "$command registry https://registry.example.test/"
+  expect_no_output "$command registry=https://example.test \"\$KEY\" SYNTHETIC_VALUE"
+  expect_no_output "$command --location project \"\$KEY\" SYNTHETIC_LOCATION_KEY"
+  expect_no_output "$command --location=project \"\$KEY\" SYNTHETIC_LOCATION_KEY_EQ"
+  expect_no_output "$command --location project registry=https://example.test \"\$KEY\" SYNTHETIC_AFTER_LOCATION_SETTING"
+  expect_stable "$command --location project registry \"\$VALUE\"" "$command --location project registry \"\$VALUE\""
+  expect_stable "$command registry \"\$VALUE\"" "$command registry \"\$VALUE\""
+  expect_stable "$command registry=https://example.test username \"\$VALUE\"" \
+    "$command registry=https://example.test username \"\$VALUE\""
 done
 
 expect_stable "echo \$(npm set $scoped:_password SYNTHETIC_VALUE); echo KEEP_TAIL" \
@@ -73,4 +81,15 @@ expect_no_output 'npm config set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY'
 expect_no_output 'npm set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY'
 expect_no_output 'echo $(npm config set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY); echo KEEP_TAIL'
 expect_no_output 'echo $(npm set "$REGISTRY:_password" SYNTHETIC_DYNAMIC_VALUE); echo KEEP_TAIL'
-ok 'npm clipboard redaction masks separated registry credentials and preserves other shell text'
+expect_no_output 'echo "$(npm set registry=https://example.test "$KEY" SYNTHETIC_NESTED_VALUE)"; echo KEEP_TAIL'
+expect_no_output 'echo "$(npm set --location project "$KEY" SYNTHETIC_NESTED_LOCATION)"; echo KEEP_TAIL'
+expect_no_output 'npm config set registry=https://example.test "${KEY}"=SYNTHETIC_ASSIGNED_VALUE'
+expect_no_output 'npm set registry "$VALUE" "$KEY" SYNTHETIC_AFTER_SEPARATE_VALUE'
+expect_no_output 'npm set registry=https://example.test [a-z]* SYNTHETIC_GLOB_KEY'
+expect_no_output 'sshpass -p SYNTHETIC_OUTER npm set registry=https://example.test "$KEY" SYNTHETIC_WRAPPED_KEY'
+expect_no_output 'npm set registry=https://example.test 2> out "$KEY" SYNTHETIC_AFTER_REDIRECTION'
+expect_no_output 'npm set -- registry --value "$KEY" SYNTHETIC_AFTER_DASH_VALUE'
+expect_stable 'npm config set "registry=$VALUE"' 'npm config set "registry=$VALUE"'
+expect_stable "npm set registry \"\$VALUE:_authToken\" $registry:_auth SYNTHETIC_AFTER_DYNAMIC_VALUE" \
+  "npm set registry \"\$VALUE:_authToken\" $registry:_auth $marker"
+ok 'npm clipboard redaction masks registry credentials, rejects dynamic keys, and preserves ordinary values'
