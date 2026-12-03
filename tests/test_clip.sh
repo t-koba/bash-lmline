@@ -5883,6 +5883,22 @@ expect_stable_redaction 'Helm recognizes quoted options in nested commands' \
 expect_stable_redaction 'Helm joins credential option fragments across quotes' \
   $'helm registry login "--pass"word SYNTH_SPLIT_PASSWORD\nhelm registry login --pass"word" SYNTH_MID_PASSWORD\nhelm registry login "--pass"word=SYNTH_SPLIT_EQ_PASSWORD\nhelm registry login --pa"ss"word"="SYNTH_QUOTED_EQ_PASSWORD\nhelm registry login --pa\'ss\'word\'=\'SYNTH_SINGLE_QUOTED_EQ_PASSWORD\nhelm registry login --password"="SYNTH_QUOTED_EQUALS_PASSWORD\nhelm registry login --namespace"="demo -p SYNTH_QUOTED_NAMESPACE_PASSWORD\nhelm list "--kube-"token SYNTH_SPLIT_KUBE\nhelm list --kube-"token" SYNTH_MID_KUBE\nhelm list "--kube-"token=SYNTH_SPLIT_EQ_KUBE\necho "$(helm registry login "--pass"word SYNTH_NESTED_PASSWORD)"\necho "$(helm registry login --pa"ss"word"="SYNTH_NESTED_QUOTED_EQ_PASSWORD)"' \
   $'helm registry login "--pass"word ***REDACTED***\nhelm registry login --pass"word" ***REDACTED***\nhelm registry login "--pass"word=***REDACTED***\nhelm registry login --pa"ss"word"="***REDACTED***\nhelm registry login --pa\'ss\'word\'=\'***REDACTED***\nhelm registry login --password"="***REDACTED***\nhelm registry login --namespace"="demo -p ***REDACTED***\nhelm list "--kube-"token ***REDACTED***\nhelm list --kube-"token" ***REDACTED***\nhelm list "--kube-"token=***REDACTED***\necho "$(helm registry login "--pass"word ***REDACTED***)"\necho "$(helm registry login --pa"ss"word"="***REDACTED***)"'
+expect_stable_redaction 'Helm preserves mixed quote spelling when masking passwords' \
+  $'helm registry login --pa"ss"\'word\' SYNTH_VALUE; echo KEEP\nhelm registry login --pa\'ss\'"word"=SYNTH_VALUE --username demo\nhelm registry login --pa"ss"\'word=SYNTH_VALUE\' registry.example.test' \
+  $'helm registry login --pa"ss"\'word\' ***REDACTED***; echo KEEP\nhelm registry login --pa\'ss\'"word"=***REDACTED*** --username demo\nhelm registry login --pa"ss"\'word=***REDACTED***\' registry.example.test'
+expect_stable_redaction 'Helm masks mixed quote options in nested shell text' \
+  $'echo "$(helm registry login --pa"ss"\'word\'=SYNTH_VALUE)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm registry login \\"--pa\\"\'ss\'word SYNTH_VALUE"' \
+  $'echo "$(helm registry login --pa"ss"\'word\'=***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm registry login \\"--pa\\"\'ss\'word ***REDACTED***"'
+helm_mixed_keep=$'helm registry login --pa"ss"\'word-stdin\' --us\'er\'"name"=demo\nhelm registry login --pa"ss" \'word\' SYNTH_KEEP'
+expect_stable_redaction 'Helm preserves mixed quote noncredential options and separate words' "$helm_mixed_keep" "$helm_mixed_keep"
+expect_redaction_failure 'Helm mixed quote option with a dynamic name fails closed' \
+  $'helm registry login --pa"$part"\'word\' SYNTH_VALUE'
+expect_redaction_failure 'Helm mixed quote option with an unclosed fragment fails closed' \
+  $'helm registry login --pa"ss"\'word SYNTH_VALUE'
+expect_redaction_failure 'Helm mixed quote option with a literal quote in the name fails closed' \
+  $'helm registry login --pa"ss\'word" SYNTH_VALUE'
+expect_redaction_failure 'Helm mixed quote option with an unterminated expansion fails closed' \
+  $'helm registry login --pa"ss"\'word\'${ -p SYNTHETIC_DYNAMIC'
 expect_stable_redaction 'Helm preserves option-looking values assembled from fragments' \
   $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm list --namespace"="--kube-token\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p SYNTH_LOGIN_PASSWORD\nhelm registry login -n"demo" -p SYNTH_SHORT_NAMESPACE_PASSWORD' \
   $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm list --namespace"="--kube-token\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p ***REDACTED***\nhelm registry login -n"demo" -p ***REDACTED***'

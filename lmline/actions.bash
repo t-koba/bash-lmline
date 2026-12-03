@@ -2569,7 +2569,7 @@ function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
 # Resolve literal Helm option words across adjacent shell quote fragments.
 # Dynamic expansions and attached short fragments we cannot span fail closed at
 # the caller rather than being mistaken for unrelated text.
-function credential_option_quote_at(s, p, stop, in_d, nested_double,   i, c, q) {
+function credential_option_quote_at(s, p, stop, in_d, nested_double, literal_only,   i, c, q) {
   q = ""
   for (i = p; i < stop; i++) {
     c = scan_slice(s, i, 1)
@@ -2577,16 +2577,16 @@ function credential_option_quote_at(s, p, stop, in_d, nested_double,   i, c, q) 
       if ((in_d || nested_double) && scan_slice(s, i, 2) == "\\\"") { q = "\\\""; i++; continue }
       if (scan_slice(s, i, 2) == "$'") { q = "$'"; i++; continue }
       if (c == sq || (c == "\"" && !in_d)) { q = c; continue }
+      if (literal_only && (c == "\"" || c ~ /[[:space:];&|<>(){}]/)) return "?"
       if (c == "\\") { i++; continue }
-    } else if (q == "$'" && c == sq) {
+    } else if (c == (q == "$'" ? sq : q)) {
       q = ""
     } else if (q == "\\\"" && scan_slice(s, i, 2) == "\\\"") {
       q = ""
       i++
-    } else if (q == sq && c == sq) {
-      q = ""
-    } else if (q == "\"" && c == "\"") {
-      q = ""
+    } else if (literal_only && (c == sq || c == "\"" || c == "\\")) {
+      # A quote inside another fragment is not a delimiter we can strip.
+      return "?"
     } else if (q == "\"" && c == "\\") {
       i++
     }
@@ -2606,25 +2606,52 @@ function credential_option_attached_value(s, p, raw_eq, in_d, nested_double,   q
     }
   }
 }
-function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, flat, candidate, dynamic, eq, name, raw_eq) {
+function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, flat, candidate, dynamic, eq, name, raw_eq, saved, mixed_end, mixed_c, mixed_raw, mixed_flat) {
   option_fragments = option_short_ambiguous = option_fragment_unresolved = 0
   option_attached = option_value_start = 0
   option_short_flag = ""
   if (in_s) return ""
+  saved = credential_invalid
   e = credential_long_value_end(s, p, in_s, in_d, nested_double)
-  if (!e || e <= p) return ""
+  if (!e || e <= p) {
+    # An unterminated ${ after an otherwise closed mixed-quote option word
+    # leaves no glued end. Fail closed when the visible prefix is mixed.
+    if (!e && !in_s) {
+      for (mixed_end = p; mixed_end <= view_size[s]; mixed_end++) {
+        mixed_c = scan_slice(s, mixed_end, 1)
+        if (mixed_c ~ /[[:space:];,&|()<>]/) break
+        if (mixed_c == "\\") { mixed_end++; continue }
+      }
+      mixed_raw = scan_slice(s, p, mixed_end - p)
+      if (index(mixed_raw, sq) && index(mixed_raw, "\"") && index(mixed_raw, "${")) {
+        mixed_flat = mixed_raw
+        if (in_d || nested_double) gsub(/\\["]/, "", mixed_flat)
+        sub(/^\$'/, "", mixed_flat)
+        gsub(/["']/, "", mixed_flat)
+        if (mixed_flat ~ /^--/ || mixed_flat ~ /^-[A-Za-z0-9]/)
+          option_fragment_unresolved = 1
+      }
+    }
+    return ""
+  }
   raw = scan_slice(s, p, e - p)
   if (index(raw, sq) == 0 && index(raw, "\"") == 0 && index(raw, "\\") == 0) return ""
   option_fragments = 1
-  candidate = raw
-  gsub(/["']/ , "", candidate)
-  if (raw ~ /'[^']*"/ || raw ~ /"[^"]*'/) {
-    option_fragment_unresolved = (candidate ~ /^--/ || candidate ~ /^-[A-Za-z0-9]/)
-    return ""
-  }
   flat = raw
   if (in_d || nested_double) gsub(/\\["]/, "", flat)
   if (substr(flat, 1, 3) == "\\--") flat = substr(flat, 2)
+  # Strip mixed quote delimiters only when they form separate, closed fragments.
+  if (index(raw, sq) && index(raw, "\"")) {
+    if (index(flat, "\\") || credential_option_quote_at(s, p, e, in_d, nested_double, 1) != "") {
+      candidate = flat
+      sub(/^\$'/, "", candidate)
+      gsub(/["']/, "", candidate)
+      option_fragment_unresolved = (candidate ~ /^--/ || candidate ~ /^-[A-Za-z0-9]/)
+      return ""
+    }
+    # An escaped opening quote need not enclose the entire word.
+    credential_invalid = saved
+  }
   if (index(flat, "\\") > 0) {
     option_fragment_unresolved = (flat ~ /^--/ || flat ~ /^-[A-Za-z0-9]/)
     return ""
