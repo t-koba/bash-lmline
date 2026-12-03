@@ -335,6 +335,8 @@ set timeout $((spinner_gate_seconds + 5))
 source "$repo_dir/tests/pty-expect-helpers.exp"
 log_user 1
 spawn bash --norc -i
+# Preserve transient progress text when repeated spinner frames exceed Expect's default buffer.
+match_max 16384
 expect_required "\\$ "
 send "export LMLINE_CONFIG_DIR=$pty_tmp/bash-spinner-config LMLINE_ENGINE=$pty_tmp/engine-slow LMLINE_ASYNC=0 LMLINE_SPINNER=1 LMLINE_SPINNER_INTERVAL=0.1\r"
 expect_required "\\$ "
