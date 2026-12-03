@@ -5783,6 +5783,16 @@ expect_redaction_failure 'Vault login rejects a quoted unknown dash-leading argu
 expect_redaction_failure 'Vault login rejects an ambiguous separated option value' \
   'vault login -namespace -unknown SYNTH_VAULT_TOKEN'
 
+expect_stable_redaction 'Helm registry login redacts short and long password flags' \
+  $'helm registry login registry.example.test --username demo -p SYNTH_HELM_SHORT\nhelm registry login -u demo -p=SYNTH_HELM_SHORT_EQ registry.example.test\nhelm registry login --password SYNTH_HELM_LONG registry.example.test\nhelm registry login --password=SYNTH_HELM_LONG_EQ registry.example.test' \
+  $'helm registry login registry.example.test --username demo -p ***REDACTED***\nhelm registry login -u demo -p=***REDACTED*** registry.example.test\nhelm registry login --password ***REDACTED*** registry.example.test\nhelm registry login --password=***REDACTED*** registry.example.test'
+expect_stable_redaction 'Helm registry login redacts nested short passwords' \
+  'echo "$(helm registry login registry.example.test --username user -p SYNTH_HELM_NESTED)"; echo KEEP' \
+  'echo "$(helm registry login registry.example.test --username user -p ***REDACTED***)"; echo KEEP'
+expect_stable_redaction 'Helm registry login preserves username, stdin and unrelated -p values' \
+  $'helm registry login registry.example.test -u demo --password-stdin\notherctl -p SYNTH_UNRELATED' \
+  $'helm registry login registry.example.test -u demo --password-stdin\notherctl -p SYNTH_UNRELATED'
+
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.
 custom_policy="$cfg_tmp/credential_arguments.tsv"

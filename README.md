@@ -1052,8 +1052,8 @@ Adjacent keyed assignments preserve `;`, `,`, `&` and `|` only when the next fie
 Authorization: <scheme> <value> headers, custom token schemes excluding `*` and quote delimiters, or bare values (case-insensitive)
 Authorization: <scheme><sep> <value> headers, custom token schemes excluding `*` and quote delimiters with `:` or `=` before spaces, quoted or unquoted (case-insensitive; shell separators after the closing quote are kept)
 Unquoted Authorization values with backslash-escaped spaces are masked whole, keeping the following shell command; a known scheme and its separator are kept, while a custom scheme with a plain whitespace separator is canonicalized to `Authorization: ***REDACTED***`
-Command-line auth flags `-u`/`--user` with `user:password`, glued `-uuser:password` (quoted or unquoted), `-u=SECRET`/`--user=SECRET`, and `--password` values (quoted or unquoted); usernames, quote characters and glued `;`, `,`, `&` and `|` operators are kept; unquoted glued redirects are preserved and quoted or escaped angle brackets stay masked; unrelated `-p` flags, `--url` and numeric `--user=1000` are left alone
-Attached `-pPASSWORD` and `-p"PASSWORD"` values used by database clients are masked; standalone `-p` and spaced `-p` arguments are preserved.
+Command-line auth flags `-u`/`--user` with `user:password`, glued `-uuser:password` (quoted or unquoted), `-u=SECRET`/`--user=SECRET`, and `--password` values (quoted or unquoted); usernames, quote characters and glued `;`, `,`, `&` and `|` operators are kept; unquoted glued redirects are preserved and quoted or escaped angle brackets stay masked; unrelated `-p` flags, `--url` and numeric `--user=1000` are left alone unless a command-specific rule identifies the value as a credential
+Attached `-pPASSWORD` and `-p"PASSWORD"` values used by database clients are masked; standalone `-p` and spaced `-p` arguments outside command-specific credential rules are preserved.
 Attached and spaced `-u`/`--u`/`--user` flags and `=`-form user flags mask a glued `user:password` value that continues in adjacent quoted pieces, `$()`, `${}` or backtick substitutions, keeping the username, following argument and command tail
 A configured command credential flag whose value starts as a plain run and continues with adjacent quoted pieces is masked as one value, including escaped quotes and line continuations; following arguments are preserved.
 Glued Authorization scheme values followed by a separate word are masked while that word and the command tail survive
@@ -1113,7 +1113,9 @@ or `flag=value` for an option value beginning with `-`.
 
 The default `vault login` rule masks operand 1 but preserves standalone `-`
 (the stdin sentinel). Its `-mfa` value is also treated as a credential and redacted
-in separated and equals-attached forms. For example, `-method`, `-path`,
+in separated and equals-attached forms. The default `helm registry login` rule
+redacts `-p` and `--password` values while preserving `-u`/`--username` and
+`--password-stdin`. For example, `-method`, `-path`,
 `-address`, and `-namespace` consume a separate value (or accept `=value`), while
 `-no-store`, `-no-print`, `-non-interactive`, and `-token-only` do not consume a
 separate value. Generic redaction still applies to recognized credential fields
