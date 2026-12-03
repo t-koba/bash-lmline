@@ -54,6 +54,10 @@ for command in 'npm config set' 'npm set'; do
   expect_no_output "$command registry \"\${(s| |)VALUE}\" SYNTHETIC_ZSH_ALT_PIPE_SPLIT"
   expect_stable "$command registry \"\${(j|)|)values}\"" "$command registry \"\${(j|)|)values}\""
   expect_no_output "$command registry \"\${(s|)|)VALUE}\" SYNTHETIC_ZSH_PAREN_SPLIT"
+  expect_stable "$command registry \"\${(l:0::j:)VALUE}\"" "$command registry \"\${(l:0::j:)VALUE}\""
+  expect_no_output "$command registry \"\${(l:0::j:s: :)VALUE}\" SYNTHETIC_ZSH_PADDING_SPLIT"
+  expect_stable "$command registry \"\${(r:0::j:)VALUE}\"" "$command registry \"\${(r:0::j:)VALUE}\""
+  expect_no_output "$command registry \"\${(r:0::j:s: :)VALUE}\" SYNTHETIC_ZSH_RIGHT_PADDING_SPLIT"
   expect_no_output "$command registry \"\${(s/ /)VALUE}\" SYNTHETIC_ZSH_ALT_SLASH_SPLIT"
   expect_stable "$command registry \"\${(j|s|)values}\"" "$command registry \"\${(j|s|)values}\""
   expect_no_output "$command registry \"\${(f)VALUE}\" SYNTHETIC_ZSH_NEWLINE_SPLIT"
@@ -114,6 +118,7 @@ expect_no_output 'echo "$(npm set registry "${(@)values}" SYNTHETIC_NESTED_ZSH_A
 expect_no_output 'echo "$(npm set registry "${(s: :)VALUE}" SYNTHETIC_NESTED_ZSH_SPLIT_FLAG)"; echo KEEP_TAIL'
 expect_no_output 'echo "$(npm set registry "${(s| |)VALUE}" SYNTHETIC_NESTED_ZSH_ALT_SPLIT)"; echo KEEP_TAIL'
 expect_no_output 'echo "$(npm set registry "${(s|)|)VALUE}" SYNTHETIC_NESTED_ZSH_PAREN_SPLIT)"; echo KEEP_TAIL'
+expect_no_output 'echo "$(npm set registry "${(l:0::j:s: :)VALUE}" SYNTHETIC_NESTED_ZSH_PADDING_SPLIT)"; echo KEEP_TAIL'
 expect_no_output 'echo "$(npm set --location project "$KEY" SYNTHETIC_NESTED_LOCATION)"; echo KEEP_TAIL'
 expect_no_output 'npm config set registry=https://example.test "${KEY}"=SYNTHETIC_ASSIGNED_VALUE'
 expect_no_output 'npm set registry "$VALUE" "$KEY" SYNTHETIC_AFTER_SEPARATE_VALUE'
