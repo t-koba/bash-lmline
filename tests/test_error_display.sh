@@ -130,7 +130,7 @@ ENGINE
 chmod +x "$work/engine"
 # Isolate context/clipboard collection from terminal error presentation.
 __lmline_context_file() { : >"$1"; }
-__lmline_risk_match() { printf 'low\ttest\n'; }
+__lmline_risk_match() { printf '%s\n' "${2-}" >"$work/risk-shell"; printf 'low\ttest\n'; }
 __lmline_collect_command_summaries() { :; }
 __lmline_clipboard_read() { printf 'clipboard' >"$1"; }
 # shellcheck disable=SC2031
@@ -138,8 +138,11 @@ before_options=$- before_set=$(set +o) before_shopt=$(shopt -p) before_locale=$L
 for stream in 0 1; do
   for action in explain clip; do
     status=0
+    shell_name=bash
+    [[ $stream != 0 ]] || shell_name=zsh
     if [[ "$action" == explain ]]; then
-      LMLINE_STREAM=$stream __lmline_print_explanation "$work/engine" bash 'echo hi' 7 "$prefix" >"$work/frontend" 2>&1 || status=$?
+      LMLINE_STREAM=$stream __lmline_print_explanation "$work/engine" "$shell_name" 'echo hi' 7 "$prefix" >"$work/frontend" 2>&1 || status=$?
+      [[ $(<"$work/risk-shell") == "$shell_name" ]] || fail 'explanation risk check used the wrong shell namespace'
     else
       LMLINE_STREAM=$stream __lmline_print_clip "$work/engine" bash 'question' "$prefix" >"$work/frontend" 2>&1 || status=$?
     fi

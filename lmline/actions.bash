@@ -41,7 +41,7 @@ __lmline_copilot_candidates() {
 
 # Runs only in the clean validation child, once per provider batch.
 __lmline_copilot_filter_candidates() {
-  local shell_name=$1 mode=$2 entry token candidate rejection risk reason
+  local shell_name=$1 mode=$2 entry token candidate rejection risk_match risk reason
   while IFS= read -r entry || [[ -n "$entry" ]]; do
     [[ "$entry" == *$'\t'* ]] || continue
     token=${entry%%$'\t'*}
@@ -53,8 +53,10 @@ __lmline_copilot_filter_candidates() {
       [[ "${LMLINE_DEBUG:-0}" == 1 ]] && printf 'lmline-copilot: rejected candidate: %s\n' "$rejection" >&2
       continue
     }
-    risk=$(__lmline_risk_level "$candidate")
-    reason=$(__lmline_risk_reason "$candidate")
+    risk_match=$(__lmline_risk_match "$candidate" "$shell_name") || risk_match=$'high\trisk rules unavailable'
+    risk=${risk_match%%$'\t'*}
+    reason=${risk_match#*$'\t'}
+    [[ -n "$risk_match" ]] || { risk=low; reason='no matching risk rule'; }
     reason=${reason//$'\t'/ }
     printf 'lmline-candidate: %s\t%s\tcopilot:%s\t%s\n' "$risk" "${reason:--}" "${token:--}" "$candidate"
   done
@@ -4968,7 +4970,7 @@ __lmline_print_explanation() {
     printf '%scontext error\n' "$prefix"
     return 1
   }
-  risk_match=$(__lmline_risk_match "$line") || {
+  risk_match=$(__lmline_risk_match "$line" "$shell_name") || {
     rm -rf "$tmp"
     printf '%spolicy error\n' "$prefix"
     return 1

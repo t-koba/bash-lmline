@@ -34,7 +34,7 @@ while IFS= read -r candidate; do printf 'synthetic\t%s\n' "$candidate"; done <"$
 STUB
 chmod +x "$work/bin/"{curl,node}
 cat >"$work/candidates" <<'CANDIDATES'
-lmline-demo-alias --synthetic
+lmline-demo-alias
 lmline-missing-alias
 lmline-global-alias
 lmline-suffix-alias
@@ -113,7 +113,10 @@ BASH
 assert_candidates() {
   local output=$1 count=$2
   awk -F '\t' -v count="$count" '
-    /^lmline-candidate: / { if ($NF != "lmline-demo-alias --synthetic") exit 1; seen++ }
+    /^lmline-candidate: / {
+      if ($1 != "lmline-candidate: high" || $2 !~ /^caller alias invocation/ || $NF != "lmline-demo-alias") exit 1
+      seen++
+    }
     END { if (seen != count) exit 1 }
   ' "$output" || fail "unexpected alias candidates in ${output##*/}"
 }
@@ -170,6 +173,10 @@ alias lmline_alias_disabled_probe='printf SYNTHETIC_DISABLED_MARKER >"$ALIAS_FIX
 [[ $(__lmline_caller_alias_names) == *lmline_alias_disabled_probe* ]] || exit 1
 [[ $(__lmline_candidate_rejection_reason 'lmline_alias_disabled_probe' rewrite bash) == ok ]] || exit 1
 [[ $(__lmline_candidate_rejection_reason 'lmline_alias_disabled_probe' rewrite zsh) == ok ]] || exit 1
+# A real fallback keeps the candidate valid even with alias expansion off.
+alias true='printf SYNTHETIC_DISABLED_MARKER'
+annotate_true() { __lmline_validation_run copilot bash rewrite <<< $'fixture\ttrue'; }
+[[ $(annotate_true) == 'lmline-candidate: high'* ]] || exit 1
 __lmline_tool_command_exists lmline_alias_disabled_probe | grep -q $'^lmline_alias_disabled_probe\tfound\talias$' || exit 1
 __lmline_collect_suggested_commands | grep -qx lmline_alias_disabled_probe || exit 1
 on_names=$(__lmline_async_caller_names_key) || exit 1
@@ -184,6 +191,7 @@ shopt -u expand_aliases
 unset __LMLINE_CALLER_ALIASES
 export -n __LMLINE_CALLER_ALIASES 2>/dev/null || true
 [[ $(__lmline_caller_alias_names) != *lmline_alias_disabled_probe* ]] || exit 1
+[[ $(annotate_true) == 'lmline-candidate: low'* ]] || exit 1
 [[ $(__lmline_candidate_rejection_reason 'lmline_alias_disabled_probe' rewrite bash) == command-not-found ]] || exit 1
 [[ $(__lmline_candidate_rejection_reason 'lmline_alias_disabled_probe' rewrite zsh) == command-not-found ]] || exit 1
 __lmline_tool_command_exists lmline_alias_disabled_probe | grep -q $'^lmline_alias_disabled_probe\tmissing$' || exit 1
@@ -201,7 +209,7 @@ shopt -s expand_aliases
 BASH
 "${sandbox[@]}" LMLINE_CONFIG_DIR="$work/config-bash-expansion" bash --noprofile --norc -ie "$work/bash-client-expansion" "$repo_dir" >"$work/bash-expansion.out" 2>"$work/bash-expansion.err" || { cat "$work/bash-expansion.err" >&2; fail "Bash alias expansion gating"; }
 [[ ! -e "$work/executed-expansion" ]] || fail "Bash disabled alias executed"
-ok "Bash alias names gate on expand_aliases with stable identity"
+ok "Bash gates alias availability, risk and request identity on expand_aliases"
 
 if command -v zsh >/dev/null; then
   printf '%s\n' lmline_zsh_disabled_probe lmline-missing-expansion-zsh >"$work/suggested-expansion-zsh"
@@ -210,7 +218,12 @@ source "$1/lmline/init.zsh"
 export LMLINE_SUGGESTED_COMMANDS_FILE="$ALIAS_FIXTURE_ROOT/suggested-expansion-zsh"
 alias lmline_zsh_disabled_probe='printf SYNTHETIC_ZSH_DISABLED >"$ALIAS_FIXTURE_ROOT/executed-expansion-zsh"'
 alias -g lmline_zsh_global_probe='printf SYNTHETIC_ZSH_GLOBAL'
+alias true='printf SYNTHETIC_ZSH_DISABLED'
+annotate_true() {
+  LMLINE_SHELL_ALIASES="$(__lmline_zsh_alias_names)" bash -p "$1/lmline/validate" copilot zsh rewrite <<< $'fixture\ttrue'
+}
 setopt aliases
+[[ $(annotate_true "$1") == 'lmline-candidate: high'* ]] || exit 1
 [[ $(__lmline_zsh_alias_names) == *lmline_zsh_disabled_probe* ]] || exit 1
 [[ $(__lmline_zsh_alias_names) != *lmline_zsh_global_probe* ]] || exit 1
 on_key=$(__lmline_zsh_request_key generate '# synthetic expansion' 9) || exit 1
@@ -218,6 +231,7 @@ on_key=$(__lmline_zsh_request_key generate '# synthetic expansion' 9) || exit 1
 on_sug=$(__lmline_zsh_suggested_commands_key) || exit 1
 [[ -n $on_sug ]] || exit 1
 setopt noaliases
+[[ $(annotate_true "$1") == 'lmline-candidate: low'* ]] || exit 1
 [[ $(__lmline_zsh_alias_names) != *lmline_zsh_disabled_probe* ]] || exit 1
 [[ -z $(__lmline_zsh_alias_names) || $(__lmline_zsh_alias_names) != *lmline_zsh_disabled_probe* ]] || exit 1
 off_key=$(__lmline_zsh_request_key generate '# synthetic expansion' 9) || exit 1
@@ -231,5 +245,5 @@ setopt aliases
 ZSH
   "${sandbox[@]}" LMLINE_CONFIG_DIR="$work/config-zsh-expansion" zsh -fie "$work/zsh-client-expansion" "$repo_dir" >"$work/zsh-expansion.out" 2>"$work/zsh-expansion.err" || { cat "$work/zsh-expansion.err" >&2; fail "Zsh alias expansion gating"; }
   [[ ! -e "$work/executed-expansion-zsh" ]] || fail "Zsh disabled alias executed"
-  ok "Zsh alias names gate on aliases option with stable identity"
+  ok "Zsh gates alias availability, risk and request identity on the aliases option"
 fi

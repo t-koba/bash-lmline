@@ -45,9 +45,10 @@ lmline-candidate: <risk>\t<reason>\t<flags>\t<candidate>
 
 - `risk`: `high`, `medium`, or `low`, classified by the engine using
   `risk_patterns.tsv` and structural fallbacks. The bundled engine treats
-  potentially active default-character interactive history references as
-  structural risk (`LMLINE_RISK_HISTORY_EXPANSION_LEVEL`, default `high`);
-  replacement engines should preserve that policy. Frontends render `high`
+  recognized caller alias invocations and potentially active default-character
+  interactive history references as structural risks (`LMLINE_RISK_ALIAS_LEVEL`
+  and `LMLINE_RISK_HISTORY_EXPANSION_LEVEL`, both default `high`). Replacement
+  engines should preserve that policy. Frontends render `high`
   candidates as `# REVIEW REQUIRED:` comments on every application, including
   async completion and candidate cycling, and must not re-classify.
 - `reason`: human-readable rule reason; tabs are replaced by spaces; `-` when
@@ -99,9 +100,14 @@ words in the caller shell, not wrapper operands or direct `PATH=` lookups,
 and only when the editing shell would actually expand ordinary aliases (Bash
 `shopt -u expand_aliases` or Zsh `unsetopt aliases` makes alias names
 unavailable for validation, suggested commands, discovery tools and request
-identity). Alias values are never read, expanded or provided to the risk classifier;
-risk annotations cover the literal candidate only. Transported function or
-alias names alone do not satisfy literal delayed trap actions. An explicit,
+identity). When the parser recognizes an active caller alias as an unquoted
+command word, including a wrapper name itself, that invocation is a structural
+risk. Names used only as arguments or as quoted command words do not trigger it.
+`LMLINE_RISK_ALIAS_LEVEL` accepts `low`, `medium`, or `high` (default `high`,
+also used for empty or invalid values). With shipped risk rules the higher
+level wins; a matching replacement rule takes precedence. Alias definitions
+are never read, expanded, or sent to the classifier or provider. Transported
+function or alias names alone do not satisfy literal delayed trap actions. An explicit,
 still-active candidate function definition does, even when its name also
 appears in the transport. Early literal removals of function bindings
 invalidate later checks; action-local definitions do not become outer bindings.

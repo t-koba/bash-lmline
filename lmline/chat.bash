@@ -1577,7 +1577,7 @@ __lmline_cache_emit() {
     [[ -n "$flags" ]] || flags='-'
     rejection=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
     [[ "$rejection" == ok ]] || continue
-    if ! risk_match=$(__lmline_risk_match "$candidate"); then
+    if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
       risk_match=$'high\trisk rules unavailable'
     fi
     if [[ -n "$risk_match" ]]; then
@@ -1839,7 +1839,7 @@ __lmline_print_candidate() {
     printf '%s\n' "$candidate" >>"$emitted_file"
     return 0
   fi
-  if ! risk_match=$(__lmline_risk_match "$candidate"); then
+  if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
     # Risk rules unreadable: fail safe so frontends comment the candidate out.
     risk_match=$'high\trisk rules unavailable'
   fi

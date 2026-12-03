@@ -1036,7 +1036,14 @@ __lmline_case_command_copy() {
           # Removed names retain ordinary builtin/PATH/explicit-path lookup.
           # Keep wrappers such as `command name` unchanged.
           if (( command_start )) && [[ $'\n'"$functions"$'\n' == *$'\n'"$command_word"$'\n'* ]]; then
-            out+=':'
+            # For risk, preserve an exact bare alias that could shadow the
+            # function. Otherwise insert an inert placeholder, not an alias.
+            if [[ -n ${__lmline_alias_risk_fd-} && "$token" == "$command_word" && ${__lmline_delayed_action-} != 1 ]] &&
+              __lmline_alias_name_in "$token" "${__lmline_available_aliases-}"; then
+              out+=$token
+            else
+              out+="':'"
+            fi
           else
             out+=$token
           fi
@@ -1120,7 +1127,9 @@ __lmline_extract_command_words() {
   [[ "$shell" != zsh ]] || coproc_compound_keywords+='|repeat'
   local coproc_named_keywords='coproc[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]+('"$coproc_compound_keywords"')([[:space:];]|$)'
   local arithmetic_pattern='\(\([^()]*\)\)' array_pattern='[a-zA-Z_][a-zA-Z0-9_]*=\([^()]*\)'
-  if [[ -n "$functions" || "$cmd" == *case* || "$cmd" == *function* || "$cmd" == *coproc* || "$cmd" =~ $function_definition || ( "$shell" == zsh && ( "$cmd" == *for* || "$cmd" == *repeat* ) ) ]] || (( scan_substitutions )); then
+  if [[ -n "$functions" || "$cmd" == *case* || "$cmd" == *function* || "$cmd" == *coproc* || "$cmd" =~ $function_definition || ( "$shell" == zsh && ( "$cmd" == *for* || "$cmd" == *repeat* ) ) ]] || (( scan_substitutions )) ||
+    # Use the recursive scanner for substitutions even within double quotes.
+    [[ -n ${__lmline_alias_risk_fd-} && ( "$cmd" == *'$('* || "$cmd" == *'`'* ) ]]; then
     if [[ -n ${5:-} ]]; then
       __lmline_case_command_copy "$cmd" "$shell" 0 "$functions" 0 extracted_copy extracted_functions || return 1
       cmd=$extracted_copy
@@ -1244,7 +1253,12 @@ __lmline_extract_command_words() {
               case "$shell:$token" in
                 *:case|*:coproc|*:done|*:esac|*:fi|*:for|*:function|*:in|*:select|*:'[['|*:']]'|*:'}') ;;
                 zsh:declare|zsh:end|zsh:export|zsh:float|zsh:foreach|zsh:integer|zsh:local|zsh:nocorrect|zsh:readonly|zsh:repeat|zsh:typeset) ;;
-                *) __lmline_alias_name_in "$token" "$__lmline_available_aliases" && break ;;
+                *)
+                  if __lmline_alias_name_in "$token" "$__lmline_available_aliases"; then
+                    __lmline_note_caller_alias_use || return 1
+                    break
+                  fi
+                  ;;
               esac
             fi
             alias_eligible=0
@@ -1312,7 +1326,9 @@ __lmline_extract_command_words() {
       # Only the exact unquoted command word can expand as a caller alias.
       # Unshadowed wrappers have already checked their own namespace above.
       if [[ -n ${__lmline_available_aliases-} ]] && __lmline_alias_name_in "$token" "$__lmline_available_aliases"; then
-        if (( ! alias_eligible )) || [[ ${__lmline_delayed_action-} == 1 || "$raw_word" != "$token" ]]; then
+        if (( alias_eligible )) && [[ ${__lmline_delayed_action-} != 1 && "$raw_word" == "$token" ]]; then
+          __lmline_note_caller_alias_use || return 1
+        else
           # Check the real fallback now: a recursive scan can re-emit words
           # without their original quoting or wrapper into its outer copy.
           __lmline_word_available_without_functions "$token" "$shell" || return 1

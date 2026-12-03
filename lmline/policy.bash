@@ -3083,12 +3083,26 @@ __lmline_risk_generated_script_source() {
   return 1
 }
 
-# Risk precedence: structural recognition (piped shell, generated shell script
-# source, interactive history, unresolved variable command, capped brace
-# expansion, recursive remove) is mechanism only; its levels are configuration
-# (LMLINE_RISK_*_LEVEL, defaults high/high/medium/medium/high; the generated
-# script source shares the piped-shell level; unknown or empty falls back to
-# the default).
+# Collect a boolean from the availability parser, including its recursive
+# command substitutions. Keep it off stdout so it cannot become a command
+# word in an analysis copy. No alias definitions are available to the parser.
+__lmline_note_caller_alias_use() {
+  if [[ -n ${__lmline_alias_risk_fd-} ]]; then
+    printf '1' >&"$__lmline_alias_risk_fd"
+  fi
+}
+
+__lmline_risk_uses_caller_alias() {
+  local __lmline_alias_risk_fd='' uses_alias
+  if uses_alias=$({ __lmline_validate_commands_available "$@" >/dev/null; } {__lmline_alias_risk_fd}>&1); then
+    [[ -n "$uses_alias" ]]
+  else
+    return 2 # The caller treats an unclassifiable alias scan as a policy failure.
+  fi
+}
+
+# Structural recognition is mechanism only; LMLINE_RISK_*_LEVEL configures
+# its levels. Unknown or empty values fall back to the documented defaults.
 # A replacement risk_patterns file overrides shipped patterns and structural
 # defaults: with a user or explicit file, the first matching rule wins and
 # structural fallbacks apply only when no rule matched. With the shipped
@@ -3102,7 +3116,7 @@ __lmline_risk_nested_best() {
   local depth=$1 payload match level rank best_level="" best_reason="" best_rank=0
   while IFS= read -r payload || [[ -n $payload ]]; do
     [[ -n $payload ]] || continue
-    match=$(__lmline_risk_match "$payload" $((depth + 1))) || return 1
+    match=$(__lmline_risk_match "$payload" bash $((depth + 1))) || return 1
     [[ -n $match ]] || continue
     level=${match%%$'\t'*}
     rank=$(__lmline_risk_level_rank "$level")
@@ -3119,8 +3133,8 @@ __lmline_risk_nested_best() {
 }
 
 __lmline_risk_match() {
-  local cmd=$1 depth=${2:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
-  local brace_capped=0 best_level="" best_reason="" piped_found=0 generated_found=0 history_found=0
+  local cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
+  local brace_capped=0 best_level="" best_reason="" piped_found=0 generated_found=0 history_found=0 alias_status
   local removal_found=0 removal_reason="recursive remove"
   local shipped_defaults=0
   local struct_level="" struct_reason="" struct_rank=0 rank candidate_level best_rank=0
@@ -3308,6 +3322,23 @@ __lmline_risk_match() {
       struct_rank=$rank
       struct_level=$candidate_level
       struct_reason=$removal_reason
+    fi
+  fi
+  # Only the top-level candidate has the caller's alias namespace. Scan
+  # its original syntax, not canonicalized words or extracted script data.
+  if (( depth == 0 )) && [[ -n ${__LMLINE_CALLER_ALIASES-} ]] &&
+    { (( shipped_defaults )) || [[ -z "$best_level" ]]; }; then
+    candidate_level=$(__lmline_risk_structural_level "${LMLINE_RISK_ALIAS_LEVEL-}" high)
+    rank=$(__lmline_risk_level_rank "$candidate_level")
+    if (( rank > struct_rank )); then
+      if __lmline_risk_uses_caller_alias "$cmd" "$target_shell"; then
+        struct_rank=$rank
+        struct_level=$candidate_level
+        struct_reason="caller alias invocation (expansion not inspected)"
+      else
+        alias_status=$?
+        (( alias_status == 1 )) || return 1
+      fi
     fi
   fi
   if [[ "$shipped_defaults" == 1 ]]; then

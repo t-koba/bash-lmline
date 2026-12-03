@@ -732,8 +732,9 @@ Only names cross the validator boundary: candidate text is parsed but never
 executed, and caller function bodies and alias definitions are not transferred.
 Aliases count only as exact, unquoted command words in the caller shell when that
 shell would expand them (`shopt -u expand_aliases` in Bash or `unsetopt aliases`
-in Zsh makes them unavailable); their
-expansions are not inspected or covered by risk annotation. Literal nested
+in Zsh makes them unavailable). Recognized alias invocations are high risk by
+default because their expansions are not inspected. Alias names used only as
+arguments or quoted command words do not trigger this rule. Literal nested
 `bash -c` and `zsh -f -c` scripts use their own lookup. They never inherit caller
 aliases or unexported functions; active exported Bash functions are modeled for
 nested Bash only. `command` and external `env` do not dispatch shell functions
@@ -785,13 +786,15 @@ retain their existing availability behavior. This is conservative recognition,
 not a complete shell interpreter or sandbox.
 
 Each accepted candidate is classified with the configured `risk_patterns.tsv`
-and structural pipe-to-shell, interactive history expansion, unresolved
-variable, capped brace, and recursive remove recognition. High-risk candidates
-are inserted as comments prefixed with `# REVIEW REQUIRED:`. The marker follows
+and structural checks for caller alias invocations, pipe-to-shell, interactive
+history expansion, unresolved variables, capped braces, and recursive removes.
+High-risk candidates are inserted as comments prefixed with
+`# REVIEW REQUIRED:`. The marker follows
 the candidate's stored risk on every application, including async completion
 and cycling with the candidate widgets. Medium-risk candidates are inserted
 with a warning. Low-risk candidates are inserted directly. Structural levels are
-configuration (`LMLINE_RISK_PIPED_SHELL_LEVEL` default `high`,
+configuration (`LMLINE_RISK_ALIAS_LEVEL` default `high`,
+`LMLINE_RISK_PIPED_SHELL_LEVEL` default `high`,
 `LMLINE_RISK_HISTORY_EXPANSION_LEVEL` default `high`,
 `LMLINE_RISK_UNRESOLVED_VAR_LEVEL` default `medium`,
 `LMLINE_RISK_BRACE_CAPPED_LEVEL` default `medium`,
@@ -1221,6 +1224,7 @@ risk-classification section above, the first matching rule decides each brace
 alternative after whitespace is squeezed and the command is wrapped with one
 leading and trailing space; the highest level across those alternatives becomes
 the pattern level. Structural fallbacks use
+`LMLINE_RISK_ALIAS_LEVEL` (default `high`),
 `LMLINE_RISK_PIPED_SHELL_LEVEL` (default `high`),
 `LMLINE_RISK_HISTORY_EXPANSION_LEVEL` (default `high`),
 `LMLINE_RISK_UNRESOLVED_VAR_LEVEL` (default `medium`),
@@ -1835,6 +1839,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_COMMAND_PREFIX_WORDS_FILE` | user override or installed default | command prefixes ignored before command extraction |
 | `LMLINE_SHELL_WORDS_FILE` | user override or installed default | programs that run a command string given to them |
 | `LMLINE_RISK_PATTERNS_FILE` | user override or installed default | candidate risk rules |
+| `LMLINE_RISK_ALIAS_LEVEL` | `high` | level for recognized caller alias invocations (`low`, `medium`, `high`; invalid/empty uses `high`) |
 | `LMLINE_RISK_PIPED_SHELL_LEVEL` | `high` | level for pipe-to-shell structural risk |
 | `LMLINE_RISK_HISTORY_EXPANSION_LEVEL` | `high` | level for default-character interactive history references (`low`, `medium`, `high`; invalid/empty uses `high`) |
 | `LMLINE_RISK_UNRESOLVED_VAR_LEVEL` | `medium` | level for unresolved variable command structural risk |

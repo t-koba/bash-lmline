@@ -10,9 +10,14 @@ Candidate validation recognizes exact, unquoted caller alias names only when
 ordinary alias expansion is enabled in the editing shell (Bash `expand_aliases`,
 Zsh `aliases` option), without reading or expanding their definitions. Names can
 appear in suggestion context and command lookup tool results, but definitions
-are not sent. Risk annotations cover the literal candidate, not the alias body.
-Neither fix reruns nor `command_run` import aliases into their clean execution
-shells.
+are not sent. A recognized alias invocation, including a wrapper name that is
+itself an alias, is high risk by default because its expansion is unknown.
+`LMLINE_RISK_ALIAS_LEVEL` can lower that structural level, and a matching
+replacement risk rule takes precedence. This is not an assessment of the alias
+body. Alias names in arguments or quoted command words do not trigger the rule,
+and clean nested `bash -c` and `zsh -f -c` scripts do not inherit the caller's
+aliases. Neither fix reruns nor `command_run` import aliases into their clean
+execution shells.
 
 Remote-provider requests use the host's installed `curl` and its linked TLS and protocol libraries. Keep
 this transport stack security-patched through your operating system or package manager; distributions may
