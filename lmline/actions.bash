@@ -4056,7 +4056,7 @@ function credential_scoped_setting_arg(d, pos, in_s, in_d, nested_double,   e, r
     return
   }
   if (eq && credential_unquoted_value_splits(d, pos, e, in_s, in_d)) { credential_invalid = 1; return }
-  if (key ~ /[$`*?{~\\"\r\n]|\[/ || index(key, sq) || (!eq && c ~ /[{}]/)) {
+  if (key ~ /[$`*?{~\r\n]|\[/ || index(key, "\\") || index(key, "\"") || index(key, sq) || (!eq && c ~ /[{}]/)) {
     credential_invalid = 1
     return
   }
