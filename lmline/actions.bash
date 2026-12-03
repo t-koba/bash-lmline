@@ -2568,11 +2568,101 @@ function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
   prev = pos == 1 ? "" : scan_slice(s, pos - 1, 1)
   return user_flag(s, pos, prev, shell_in_s, shell_in_d)
 }
+# Resolve literal Helm option words across adjacent shell quote fragments.
+# Dynamic expansions and attached short fragments we cannot span fail closed at
+# the caller rather than being mistaken for unrelated text.
+function credential_option_quote_at(s, p, stop, in_d, nested_double,   i, c, q) {
+  q = ""
+  for (i = p; i < stop; i++) {
+    c = scan_slice(s, i, 1)
+    if (q == "") {
+      if ((in_d || nested_double) && scan_slice(s, i, 2) == "\\\"") { q = "\\\""; i++; continue }
+      if (scan_slice(s, i, 2) == "$'") { q = "$'"; i++; continue }
+      if (c == sq || (c == "\"" && !in_d)) { q = c; continue }
+      if (c == "\\") { i++; continue }
+    } else if (q == "$'" && c == sq) {
+      q = ""
+    } else if (q == "\\\"" && scan_slice(s, i, 2) == "\\\"") {
+      q = ""
+      i++
+    } else if (q == sq && c == sq) {
+      q = ""
+    } else if (q == "\"" && c == "\"") {
+      q = ""
+    } else if (q == "\"" && c == "\\") {
+      i++
+    }
+  }
+  return q == "$'" ? sq : q
+}
+function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, flat, candidate, dynamic, eq, name, raw_eq) {
+  option_fragments = option_short_ambiguous = option_fragment_unresolved = 0
+  option_short_flag = ""
+  if (in_s) return ""
+  e = credential_long_value_end(s, p, in_s, in_d, nested_double)
+  if (!e || e <= p) return ""
+  raw = scan_slice(s, p, e - p)
+  if (index(raw, sq) == 0 && index(raw, "\"") == 0 && index(raw, "\\") == 0) return ""
+  option_fragments = 1
+  candidate = raw
+  gsub(/["']/ , "", candidate)
+  if (raw ~ /'[^']*"/ || raw ~ /"[^"]*'/) {
+    option_fragment_unresolved = (candidate ~ /^--/ || candidate ~ /^-[A-Za-z0-9]/)
+    return ""
+  }
+  flat = raw
+  if (in_d || nested_double) gsub(/\\\"/, "", flat)
+  if (substr(flat, 1, 3) == "\\--") flat = substr(flat, 2)
+  if (index(flat, "\\") > 0) {
+    option_fragment_unresolved = (flat ~ /^--/ || flat ~ /^-[A-Za-z0-9]/)
+    return ""
+  }
+  if (substr(flat, 1, 2) == "$'") flat = substr(flat, 3)
+  gsub(/["']/ , "", flat)
+  eq = index(flat, "=")
+  name = eq ? substr(flat, 1, eq - 1) : flat
+  dynamic = name
+  if (index(dynamic, "$") || index(dynamic, "`")) {
+    option_fragment_unresolved = (name ~ /^--/ || name ~ /^-[A-Za-z0-9]/)
+    return ""
+  }
+  if (name ~ /^--[A-Za-z0-9][A-Za-z0-9_-]*$/) {
+    raw_eq = eq ? index(raw, "=") : 0
+    option_name_end = raw_eq ? p + raw_eq - 1 : e
+    option_quote = credential_option_quote_at(s, p, option_name_end, in_d, nested_double)
+    return tolow(name)
+  }
+  if (name ~ /^-[A-Za-z0-9]$/) {
+    if (eq) {
+      raw_eq = index(raw, "=")
+      option_name_end = raw_eq ? p + raw_eq - 1 : e
+      option_quote = credential_option_quote_at(s, p, option_name_end, in_d, nested_double)
+      return name
+    }
+    if (length(flat) == 2) {
+      option_name_end = e
+      option_quote = credential_option_quote_at(s, p, e, in_d, nested_double)
+      return name
+    }
+  }
+  if (!eq && flat ~ /^-[A-Za-z0-9][A-Za-z0-9_-]+$/) {
+    option_short_ambiguous = 1
+    option_short_flag = substr(flat, 2, 1)
+  }
+  return ""
+}
 # Read a literal option name while retaining raw offsets for the renderer.
 # The quote can enclose just the option name or also an attached value.
-function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, name, cclose) {
+function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, name, cclose, c, qclose) {
   option_quote = ""
-  if (scan_slice(s, p, 1) == "\\" && scan_slice(s, p + 1, 1) == "-") {
+  option_fragments = option_short_ambiguous = option_fragment_unresolved = 0
+  option_short_flag = ""
+  c = scan_slice(s, p, 1)
+  if (c == sq || c == "\"" || scan_slice(s, p, 2) == "$'" || c == "\\") {
+    name = credential_option_composite(s, p, in_s, in_d, nested_double)
+    if (name != "" || option_fragment_unresolved) return name
+  }
+  if (c == "\\" && scan_slice(s, p + 1, 1) == "-") {
     if (in_s) return ""
     start = p + 1
     e = start + 1
@@ -2585,9 +2675,10 @@ function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, 
       name = scan_slice(s, start, e - start)
     }
     option_name_end = e
+    option_fragments = 1
     return name
   }
-  if (scan_slice(s, p, 1) != "-") {
+  if (c != "-") {
     q = credential_argument_quote(scan_slice(s, p, 2), in_d || nested_double)
     if (q == "") return ""
     if (q == "$'") {
@@ -2604,6 +2695,10 @@ function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, 
   } else {
     if (scan_slice(s, e, 1) ~ /[A-Za-z0-9]/) e++
     name = scan_slice(s, start, e - start)
+  }
+  if (scan_slice(s, e, 1) == sq || scan_slice(s, e, 1) == "\"" || scan_slice(s, e, 1) == "\\") {
+    qclose = credential_option_composite(s, p, in_s, in_d, nested_double)
+    if (qclose != "" || option_fragment_unresolved) return qclose
   }
   cclose = (q == "$'") ? sq : q
   if (q != "" && scan_slice(s, e, length(cclose)) == cclose) e += length(cclose)
@@ -2674,6 +2769,7 @@ function helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_dou
       pending = 0
     } else {
       opt = credential_option_name(s, p, in_s, in_d, nested_double)
+      if (option_short_ambiguous || option_fragment_unresolved) return 1
       if (opt == "--" || (opt != "" && ((helm_login_rule, opt) in rule_leading))) return 0
       if (opt == "" && !pending) return 0
       e = credential_prefix_word_end(s, p, in_s, in_d, nested_double)
@@ -2963,11 +3059,16 @@ function credential_mask_word(word, escaped,   q, close_q) {
 function credential_quoted_flag(s, p, rule, in_s, in_d, nested_double,   name, c, flag) {
   if (rule_word[rule, 1] != "helm") return 0
   c = scan_slice(s, p, 1)
-  if (c == sq || c == "\"" || c == "\\") { }
+  if (c == sq || c == "\"" || c == "\\" || c == "-") { }
   else if (c == "$" && scan_slice(s, p + 1, 1) == sq) { }
   else return 0
   name = credential_option_name(s, p, in_s, in_d, nested_double)
-  if (name == "") return 0
+  if (option_fragment_unresolved) { credential_invalid = 1; return 0 }
+  if (option_short_ambiguous) {
+    if (option_short_flag != "" && has_cred_flag(rule, option_short_flag)) credential_invalid = 1
+    return 0
+  }
+  if (name == "" || !option_fragments) return 0
   if (substr(name, 1, 2) == "--") {
     flag = substr(name, 3)
     if (flag == "" || !has_cred_flag(rule, flag)) return 0

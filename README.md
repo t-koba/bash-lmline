@@ -1132,8 +1132,10 @@ after Helm subcommands. The more specific `helm registry login` rule also masks
 `-p` and `--password`, preserves `-u`/`--username` and `--password-stdin`, and
 recognizes inherited options such as `--debug`, `--kube-context`, and
 `--namespace` before `registry login`. Single, double, or ANSI-C quotes around these
-option tokens are preserved, as is a backslash-escaped leading dash;
-quoting or escaping an option does not prevent redaction.
+option tokens are preserved, as is a backslash-escaped leading dash. Adjacent
+quoted and unquoted literal fragments that form one option word are recognized
+without changing their source syntax; quoting or escaping an option does not
+prevent redaction.
 Set the variable to a readable TSV path to override the defaults; unreadable or
 invalid policy files fail closed so no pasted text is sent.
 

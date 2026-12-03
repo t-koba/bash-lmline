@@ -5829,7 +5829,13 @@ expect_stable_redaction 'Helm masks quoted global tokens before and after other 
 expect_stable_redaction 'Helm recognizes quoted options in nested commands' \
   $'echo "$(helm list "--kube-token" SYNTH_TOKEN)"\nsshpass -p SYNTH_OUTER helm list \'--kube-token\' SYNTH_TOKEN\nsshpass -p SYNTH_OUTER ssh host "helm \\"--debug\\" \'--kube-token=SYNTH_TOKEN\' registry login -p SYNTH_PASS"' \
   $'echo "$(helm list "--kube-token" ***REDACTED***)"\nsshpass -p ***REDACTED*** helm list \'--kube-token\' ***REDACTED***\nsshpass -p ***REDACTED*** ssh host "helm \\"--debug\\" \'--kube-token=***REDACTED***\' registry login -p ***REDACTED***"'
-helm_quoted_keep=$'helm "--namespace" "registry login" -p SYNTH_KEEP\nhelm \'--unknown\' "registry login" package -p SYNTH_KEEP\nhelm "--unknown"; registry login -p SYNTH_KEEP\nhelm \'-x\'\nregistry login -p SYNTH_KEEP\nhelm list "--kube-token" | echo SYNTH_KEEP\nhelm list \'--kube-token\'\necho SYNTH_KEEP\notherctl "--kube-token" SYNTH_KEEP'
+expect_stable_redaction 'Helm joins credential option fragments across quotes' \
+  $'helm registry login "--pass"word SYNTH_SPLIT_PASSWORD\nhelm registry login --pass"word" SYNTH_MID_PASSWORD\nhelm registry login "--pass"word=SYNTH_SPLIT_EQ_PASSWORD\nhelm list "--kube-"token SYNTH_SPLIT_KUBE\nhelm list --kube-"token" SYNTH_MID_KUBE\nhelm list "--kube-"token=SYNTH_SPLIT_EQ_KUBE\necho "$(helm registry login "--pass"word SYNTH_NESTED_PASSWORD)"' \
+  $'helm registry login "--pass"word ***REDACTED***\nhelm registry login --pass"word" ***REDACTED***\nhelm registry login "--pass"word=***REDACTED***\nhelm list "--kube-"token ***REDACTED***\nhelm list --kube-"token" ***REDACTED***\nhelm list "--kube-"token=***REDACTED***\necho "$(helm registry login "--pass"word ***REDACTED***)"'
+expect_stable_redaction 'Helm preserves option-looking values assembled from fragments' \
+  $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p SYNTH_LOGIN_PASSWORD\nhelm registry login -n"demo" -p SYNTH_SHORT_NAMESPACE_PASSWORD' \
+  $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p ***REDACTED***\nhelm registry login -n"demo" -p ***REDACTED***'
+helm_quoted_keep=$'helm "--namespace" "registry login" -p SYNTH_KEEP\nhelm \'--unknown\' "registry login" package -p SYNTH_KEEP\nhelm "--unknown"; registry login -p SYNTH_KEEP\nhelm \'-x\'\nregistry login -p SYNTH_KEEP\nhelm list "--kube-token" | echo SYNTH_KEEP\nhelm list \'--kube-token\'\necho SYNTH_KEEP\notherctl "--kube-token" SYNTH_KEEP\nhelm list "$\'--kube-token\'" SYNTH_LITERAL_KEEP'
 expect_stable_redaction 'Helm quoted values and shell boundaries do not identify a command or token value' "$helm_quoted_keep" "$helm_quoted_keep"
 expect_stable_redaction 'Helm preserves option-looking namespace values' \
   $'helm list --namespace "--kube-token" SYNTH_NAMESPACE
@@ -5872,6 +5878,8 @@ expect_redaction_failure 'Helm single-quoted unknown short prefix fails closed i
 expect_redaction_failure 'Helm double-quoted unknown long prefix fails closed in nested command text' \
   'sshpass -p SYNTH_OUTER ssh host "helm \"--unknown\" registry login -p SYNTH_PASS"'
 
+expect_redaction_failure 'Helm rejects unknown options assembled from quote fragments' \
+  'helm "--unk"nown registry login -p SYNTH_HELM_FRAGMENT_UNKNOWN'
 expect_stable_redaction 'Helm masks quoted short and long password flags' \
   $'helm registry login \'-p\' SYNTH_QSHORT_SINGLE\nhelm registry login "-p" SYNTH_QSHORT_DOUBLE\nhelm registry login \'-p=SYNTH_QSHORT_SINGLE_EQ\'\nhelm registry login "-p=SYNTH_QSHORT_DOUBLE_EQ"\nhelm registry login \'--password\' SYNTH_QLONG_SINGLE\nhelm registry login "--password" SYNTH_QLONG_DOUBLE\nhelm registry login \'--password=SYNTH_QLONG_SINGLE_EQ\'\nhelm registry login "--password=SYNTH_QLONG_DOUBLE_EQ"' \
   $'helm registry login \'-p\' ***REDACTED***\nhelm registry login "-p" ***REDACTED***\nhelm registry login \'-p=***REDACTED***\'\nhelm registry login "-p=***REDACTED***"\nhelm registry login \'--password\' ***REDACTED***\nhelm registry login "--password" ***REDACTED***\nhelm registry login \'--password=***REDACTED***\'\nhelm registry login "--password=***REDACTED***"'
