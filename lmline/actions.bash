@@ -3144,6 +3144,16 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         }
         if (scan_slice(s, e, 1) == "=") {
           tail = scan_slice(s, e + 1, 1)
+          if (has_cred_flag(cur_rule, flagname)) {
+            out_seg = out_seg "-" flagname "=***REDACTED***"
+            i = e + 1
+            ve = credential_glued_end(s, i, shell_in_s, shell_in_d)
+            if (ve && ve > i) i = ve
+            else {
+              while (i <= n && scan_slice(s, i, 1) !~ /[[:space:];,&|()\n\r]/) i++
+            }
+            continue
+          }
           if (has_cred_flag(cur_rule, substr(flagname, 1, 1))) {
             out_seg = out_seg "-" substr(flagname, 1, 1) "="
             if (length(flagname) > 1) out_seg = out_seg substr(flagname, 2)

@@ -1112,10 +1112,12 @@ dash-leading separated option value fails closed. Use `--` to end option parsing
 or `flag=value` for an option value beginning with `-`.
 
 The default `vault login` rule masks operand 1 but preserves standalone `-`
-(the stdin sentinel). For example, `-method`, `-path`, `-address`, and `-namespace`
-consume a separate value (or accept `=value`), while `-no-store`, `-no-print`,
-`-non-interactive`, and `-token-only` do not consume a separate value. Generic
-redaction still applies to recognized credential fields such as `password=value`.
+(the stdin sentinel). Its `-mfa` value is also treated as a credential and redacted
+in separated and equals-attached forms. For example, `-method`, `-path`,
+`-address`, and `-namespace` consume a separate value (or accept `=value`), while
+`-no-store`, `-no-print`, `-non-interactive`, and `-token-only` do not consume a
+separate value. Generic redaction still applies to recognized credential fields
+such as `password=value`.
 Set the variable to a readable TSV path to override the defaults; unreadable or
 invalid policy files fail closed so no pasted text is sent.
 

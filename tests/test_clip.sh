@@ -5750,6 +5750,12 @@ expect_stable_redaction 'Vault login nested in another credential rule' \
 expect_stable_redaction 'Vault login preserves separate and equals option values' \
   'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test SYNTH_VAULT_TOKEN' \
   'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test ***REDACTED***'
+expect_stable_redaction 'Vault login redacts separated and attached MFA values' \
+  $'vault login -mfa method:SYNTH_MFA_CODE\nvault login -mfa=method:SYNTH_MFA_CODE\nvault login --mfa=method:SYNTH_MFA_CODE' \
+  $'vault login -mfa ***REDACTED***\nvault login -mfa=***REDACTED***\nvault login --mfa=***REDACTED***'
+expect_stable_redaction 'Vault login redacts nested MFA values' \
+  'echo "$(vault login -mfa method:SYNTH_NESTED_MFA)"' \
+  'echo "$(vault login -mfa ***REDACTED***)"'
 expect_stable_redaction 'Vault login redacts nested credentials in option values' \
   'vault login -address $(vault login SYNTH_NESTED_OPTION) SYNTH_OUTER; echo KEEP' \
   'vault login -address $(vault login ***REDACTED***) ***REDACTED***; echo KEEP'
