@@ -261,13 +261,30 @@ __lmline_redact_clip_text() {
     function invalid(value) {
       return index(value, "|") > 0 || index(value, ":") > 0
     }
+    function flag_key(flag) {
+      return length(flag) == 1 ? flag : tolower(flag)
+    }
     /^#/ || /^[[:space:]]*$/ { next }
-    $1 == "" { next }
-    NF > 5 || ($5 != "" && $5 != "generic") { exit 2 }
+    $1 == "" || NF > 7 || ($5 != "" && $5 != "generic") { exit 2 }
     {
-      for (column = 1; column <= 5; column++)
+      for (column = 1; column <= 7; column++)
         if (invalid($column)) exit 2
-      printf "%s%s:%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4, $5
+      if ($6 != "" && $6 !~ /^[1-9][0-9]*(,[1-9][0-9]*)*$/) exit 2
+      if ($7 != "") {
+        if ($7 !~ /^[A-Za-z0-9][A-Za-z0-9_-]*(,[A-Za-z0-9][A-Za-z0-9_-]*)*$/) exit 2
+        n = split($3, names, ",")
+        for (i = 1; i <= n; i++) keep[NR, flag_key(names[i])] = 1
+        n = split($2, names, ",")
+        for (i = 1; i <= n; i++) delete keep[NR, flag_key(names[i])]
+        n = split($7, names, ",")
+        for (i = 1; i <= n; i++) {
+          name = flag_key(names[i])
+          if (!((NR, name) in keep)) exit 2
+          option_flags = option_flags (i == 1 ? "" : ",") name
+        }
+      }
+      printf "%s%s:%s:%s:%s:%s:%s:%s", (count++ ? "|" : ""), $1, $2, $3, $4, $5, $6, option_flags
+      option_flags = ""
     }
   ' "$credential_arguments_file") || {
     printf 'lmline: credential arguments file has an invalid row: %s\n' \
@@ -2567,6 +2584,7 @@ function contains_credential_command(s,   r) {
   return 0
 }
 function credential_segment_has_flag(s, pos, clen, end, rule,   i, j, e, c, flag, token, q, ansi) {
+  if (rule_last_arg[rule]) return 1
   i = pos + clen
   while (i < end) {
     if (has_pos_key(rule, s, i)) return 1
@@ -2755,6 +2773,108 @@ function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double, 
   }
   return credential_glued_end(s, p, shell_in_s, shell_in_d)
 }
+function credential_argument_quote(word, escaped,   c) {
+  if (escaped && substr(word, 1, 2) == "\\\"") return "\\\""
+  if (substr(word, 1, 2) == "$'") return "$'"
+  c = substr(word, 1, 1)
+  return (c == "\"" || c == sq) ? c : ""
+}
+function credential_argument_prefix(word, escaped,   q, close_q) {
+  while ((q = credential_argument_quote(word, escaped)) != "") {
+    close_q = q == "$'" ? sq : q
+    word = substr(word, length(q) + 1)
+    if (substr(word, 1, length(close_q)) == close_q) {
+      word = substr(word, length(close_q) + 1)
+      continue
+    }
+    if (substr(word, length(word) - length(close_q) + 1) == close_q)
+      word = substr(word, 1, length(word) - length(close_q))
+    break
+  }
+  if (substr(word, 1, 2) == "\\-") word = substr(word, 2)
+  return word
+}
+# Leave credential flags (including legacy short clusters) to the flag scanner.
+function positional_credential_flag(rule, name, long_flag,   short, j) {
+  if (long_flag) return has_cred_flag(rule, name)
+  if (name ~ /^[A-Za-z0-9]+$/ && has_cred_flag(rule, name)) return 1
+  if (match(name, /^[A-Za-z0-9]+/)) {
+    short = substr(name, 1, RLENGTH)
+    for (j = 1; j <= length(short); j++)
+      if (has_cred_flag(rule, substr(short, j, 1))) return 1
+  }
+  return 0
+}
+# Classify one argument for a rule that has numbered credential operands. The
+# ordinary flag scanner still owns credential flags and their values.
+function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pending, e, word, q, prefix, name, long_flag, keep_flag, p, ve, value, close_q, step) {
+  if (frame[d, "option_value_end"] && i >= frame[d, "option_value_end"]) {
+    delete frame[d, "option_value_start"]
+    delete frame[d, "option_value_end"]
+  }
+  if (frame[d, "option_value_start"] && i >= frame[d, "option_value_start"] && i < frame[d, "option_value_end"]) return 0
+  pending = frame[d, "arg"] < rule_last_arg[rule]
+  if ((step = auth_continuation(d, i, ""))) {
+    positional_end = i + step
+    positional_text = scan_slice(d, i, step)
+    return 1
+  }
+  e = credential_long_value_end(d, i, in_s, in_d, nested_double)
+  if (!e || e <= i) {
+    if (!e || pending) credential_invalid = 1
+    return 0
+  }
+  positional_end = e
+  positional_text = word = scan_slice(d, i, e - i)
+  q = credential_argument_quote(word, in_d || nested_double)
+  prefix = credential_argument_prefix(word, in_d || nested_double)
+  if (!frame[d, "options_end"] && prefix ~ /^-./) {
+    if (prefix == "--") { frame[d, "options_end"] = 1; return 1 }
+    name = prefix
+    sub(/^--?/, "", name)
+    sub(/=.*/, "", name)
+    long_flag = substr(prefix, 1, 2) == "--"
+    keep_flag = has_keep_flag(rule, name)
+    if ((long_flag || !keep_flag) && positional_credential_flag(rule, name, long_flag)) {
+      if (word != prefix) credential_invalid = 1
+      return 0
+    }
+    if (!keep_flag) {
+      if (pending) credential_invalid = 1
+      return 1
+    }
+    if (index(prefix, "=") || !((rule, length(name) == 1 ? name : tolower(name)) in rule_option_arg)) return 1
+    p = e
+    do {
+      p = skip_spaces(d, p)
+      step = auth_continuation(d, p, "")
+      p += step
+    } while (step)
+    if (scan_slice(d, p, 1) ~ /[;|&()<>#\n\r]/) return 1
+    ve = credential_long_value_end(d, p, in_s, in_d, nested_double)
+    if (!ve) { credential_invalid = 1; return 1 }
+    value = scan_slice(d, p, ve - p)
+    if (pending && credential_argument_prefix(value, in_d || nested_double) ~ /^-/)
+      credential_invalid = 1
+    frame[d, "option_value_start"] = p
+    frame[d, "option_value_end"] = ve
+    positional_end = e
+    positional_text = word
+    return 1
+  }
+  if (!pending) return frame[d, "options_end"] && prefix ~ /^-/
+  if (has_pos_key(rule, d, i)) return 0
+  if (prefix ~ /^[A-Za-z_][A-Za-z0-9_.-]*=/) return 1
+  if (word ~ /^[0-9]+$/ && scan_slice(d, e, 1) ~ /[<>]/) {
+    credential_invalid = 1
+    return 1
+  }
+  if (!((rule, ++frame[d, "arg"]) in rule_arg) || prefix == "-") return 1
+  close_q = q == "$'" ? sq : q
+  if (close_q != "" && substr(word, length(word) - length(close_q) + 1) != close_q) q = close_q = ""
+  positional_text = q "***REDACTED***" close_q
+  return 1
+}
 # Resume after a child at the same boundary used to slice its input.
 function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, inner, nested_len, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global) {
   s = d
@@ -2798,6 +2918,16 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       text_append(result, out_seg)
       hit_end = i
       return 1
+    }
+    if (rule_last_arg[cur_rule] && c !~ /[ \t\n\r;&|()]/) {
+      if (c == "#") { text_append(result, out_seg); hit_end = i; return 1 }
+      matched = credential_positional_arg(d, i, cur_rule, shell_in_s, shell_in_d, nested_double)
+      if (credential_invalid) return 1
+      if (matched) {
+        out_seg = out_seg positional_text
+        i = positional_end
+        continue
+      }
     }
     if (!shell_in_s && !shell_in_d) {
       open_len = 0
@@ -3475,7 +3605,7 @@ function redact_hit(result, s, plain, pos) {
   text_append(result, hit_text)
   return hit_end
 }
-function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote) {
+function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_positional, start) {
   s = d
   result = frame[d, "result"]
   text_link(result, child, 1, text_size[child])
@@ -3549,16 +3679,21 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
         continue
       }
     }
-    if (!esc && c == "`") {
-      e = tick_end(s, pos)
+    # A command inside a double-quoted substitution has its own argument quotes.
+    # Use that context when a numbered-operand rule starts the substitution.
+    quoted_positional = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "(" &&
+                        rule_last_arg[credential_command_rule(s, skip_spaces(s, pos + 2))]
+    if ((!esc && c == "`") || quoted_positional) {
+      start = pos + (quoted_positional ? 2 : 1)
+      e = quoted_positional ? subst_end(s, pos + 1) : tick_end(s, pos)
       if (!e) {
-        if (contains_credential_command(scan_slice(s, pos))) { credential_invalid = 1; return 1 }
+        if (quoted_positional || contains_credential_command(scan_slice(s, pos))) { credential_invalid = 1; return 1 }
         pos++
         continue
       }
-      redact_push(d, pos + 1, e - pos - 1, frame[d, "double"])
-      scan_link(result, s, plain, pos - plain + 1)
-      frame[d, "close"] = "`"
+      redact_push(d, start, e - start, quoted_positional ? 0 : frame[d, "double"])
+      scan_link(result, s, plain, start - plain)
+      frame[d, "close"] = scan_slice(s, e, 1)
       frame[d, "pos"] = e + 1
       frame[d, "in_s"] = in_s
       frame[d, "in_d"] = in_d
@@ -3929,7 +4064,7 @@ function redact_spans(input,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice operand quote blen", frame_fields, " ")
+  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice operand quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
   sq = sprintf("%c", 39)
   input = ++text_count
   rule_count = 0
@@ -3937,7 +4072,7 @@ BEGIN {
   for (r = 1; r <= nspec; r++) {
     if (rows[r] == "") continue
     nf = split(rows[r], cols, ":")
-    for (pad = nf + 1; pad <= 5; pad++) cols[pad] = ""
+    for (pad = nf + 1; pad <= 7; pad++) cols[pad] = ""
     rule_count++
     rule_cmd[rule_count] = tolow(cols[1])
     rule_initial[substr(rule_cmd[rule_count], 1, 1)] = 1
@@ -3945,6 +4080,14 @@ BEGIN {
     rule_keep[rule_count] = "," cols[3] ","
     rule_pos[rule_count] = "," tolow(cols[4]) ","
     rule_generic[rule_count] = (cols[5] == "generic")
+    n_args = split(cols[6], tmp, ",")
+    for (j = 1; j <= n_args; j++) {
+      ordinal = tmp[j] + 0
+      rule_arg[rule_count, ordinal] = 1
+      if (ordinal > rule_last_arg[rule_count]) rule_last_arg[rule_count] = ordinal
+    }
+    n_option_args = split(cols[7], tmp, ",")
+    for (j = 1; j <= n_option_args; j++) rule_option_arg[rule_count, tmp[j]] = 1
     cred_n[rule_count] = split(cols[2], tmp, ",")
     for (j = 1; j <= cred_n[rule_count]; j++) cred_f[rule_count, j] = tmp[j]
     keep_n[rule_count] = split(cols[3], tmp, ",")

@@ -1096,8 +1096,28 @@ flag stays protected, while any other dash-led separated value fails closed
 with no redacted output; use the equals form (for example
 `--token=-VALUE`) for values with leading hyphens. An optional fifth column
 set to `generic` also applies the general classifiers to the command, as the
-default `kubectl` rule does. Set the variable to a readable TSV path to override
-the defaults; an unreadable explicit path fails closed so no pasted text is sent.
+`kubectl` and `vault login` defaults do.
+
+Two more optional columns follow `mode`: `positional_args` and
+`option_value_flags`. Leave `mode` empty if you do not want generic redaction.
+Existing four- and five-column files still work. `positional_args` lists
+comma-separated positive 1-based operand numbers (for example `1,3`, with no
+leading zeros). Options, their values, and `key=value` auth fields do not count
+as operands. `option_value_flags` lists the `value_flags` that take a value in
+their next argument if no `=` is present. Use comma-separated flag names without
+leading dashes; credential flags cannot appear in this list. A recognized keep
+flag absent from this list does not consume the next argument. Before the last
+configured operand is reached, an unknown dash-leading argument or an ambiguous
+dash-leading separated option value fails closed. Use `--` to end option parsing,
+or `flag=value` for an option value beginning with `-`.
+
+The default `vault login` rule masks operand 1 but preserves standalone `-`
+(the stdin sentinel). For example, `-method`, `-path`, `-address`, and `-namespace`
+consume a separate value (or accept `=value`), while `-no-store`, `-no-print`,
+`-non-interactive`, and `-token-only` do not consume a separate value. Generic
+redaction still applies to recognized credential fields such as `password=value`.
+Set the variable to a readable TSV path to override the defaults; unreadable or
+invalid policy files fail closed so no pasted text is sent.
 
 ```bash
 lmline clip --status

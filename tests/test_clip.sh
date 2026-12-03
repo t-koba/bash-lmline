@@ -5738,22 +5738,67 @@ expect_exact 'openssl key file stays intact' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161'
 
+expect_stable_redaction 'Vault login positional token' \
+  'vault login SYNTH_VAULT_TOKEN; echo KEEP' \
+  'vault login ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Vault login nested in a command substitution' \
+  'echo "$(vault login -no-store "SYNTH VAULT TOKEN")"; echo KEEP' \
+  'echo "$(vault login -no-store "***REDACTED***")"; echo KEEP'
+expect_stable_redaction 'Vault login nested in another credential rule' \
+  'sshpass -p SYNTH_OUTER vault login SYNTH_INNER; echo KEEP' \
+  'sshpass -p ***REDACTED*** vault login ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Vault login preserves separate and equals option values' \
+  'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test SYNTH_VAULT_TOKEN' \
+  'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test ***REDACTED***'
+expect_stable_redaction 'Vault login redacts nested credentials in option values' \
+  'vault login -address $(vault login SYNTH_NESTED_OPTION) SYNTH_OUTER; echo KEEP' \
+  'vault login -address $(vault login ***REDACTED***) ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Vault login redacts nested credentials in quoted option values' \
+  'vault login -namespace "$(vault login SYNTH_NESTED_QUOTED)" SYNTH_OUTER' \
+  'vault login -namespace "$(vault login ***REDACTED***)" ***REDACTED***'
+expect_stable_redaction 'Vault login preserves no-token commands and the stdin sentinel' \
+  $'vault login\nvault login -method token -no-store\nvault login -token-only - < fixture.txt' \
+  $'vault login\nvault login -method token -no-store\nvault login -token-only - < fixture.txt'
+expect_stable_redaction 'Vault login preserves a continued option value and masks the token' \
+  $'vault login -method \\\n  token "SYNTH VAULT TOKEN"' \
+  $'vault login -method \\\n  token "***REDACTED***"'
+expect_stable_redaction 'Vault login skips key=value auth fields but still redacts credentials' \
+  $'vault login -method=userpass username=demo password=SYNTH_PASSWORD\nvault login username="demo user" SYNTH_VAULT_TOKEN' \
+  $'vault login -method=userpass username=demo password=***REDACTED***\nvault login username="demo user" ***REDACTED***'
+expect_stable_redaction 'Vault login recognizes option termination' \
+  'vault login -no-store -- -SYNTH_VAULT_TOKEN; vault login -- -' \
+  'vault login -no-store -- ***REDACTED***; vault login -- -'
+expect_stable_redaction 'Other Vault commands have no positional redaction' \
+  'vault status SYNTH_ORDINARY_ARG' 'vault status SYNTH_ORDINARY_ARG'
+expect_redaction_failure 'Vault login rejects an unknown dash-leading argument before the token' \
+  'echo KEEP; vault login -unknown SYNTH_VAULT_TOKEN'
+expect_redaction_failure 'Vault login rejects a quoted unknown dash-leading argument' \
+  'vault login "-unknown" SYNTH_VAULT_TOKEN'
+expect_redaction_failure 'Vault login rejects an ambiguous separated option value' \
+  'vault login -namespace -unknown SYNTH_VAULT_TOKEN'
+
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.
 custom_policy="$cfg_tmp/credential_arguments.tsv"
-printf 'clip-demo login\tx\t\t\nwrap-demo\tpasscode\t\t\n' >"$custom_policy"
+printf 'clip-demo login\tx\t\t\nwrap-demo\tpasscode\t\t\tgeneric\npolicy-demo\tsecret\tprofile,verbose\t\tgeneric\t2,4\tprofile\n' >"$custom_policy"
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
   "clip-demo login -x ${custom1}; echo KEEP152" \
   'clip-demo login -x ***REDACTED***; echo KEEP152'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'nested credential rules use only the explicit policy' \
   'wrap-demo --passcode=SYNTH_OUTER "clip-demo login -x SYNTH_INNER" "kubectl --token SYNTH_ARG"; echo KEEP' \
   'wrap-demo --passcode=***REDACTED*** "clip-demo login -x ***REDACTED***" "kubectl --token SYNTH_ARG"; echo KEEP'
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_stable_redaction 'custom ordinals count only operands' \
+  'policy-demo --secret SYNTH_FLAG --profile work first -verbose SYNTH_SECOND role=demo third -- SYNTH_FOURTH fifth' \
+  'policy-demo --secret ***REDACTED*** --profile work first -verbose ***REDACTED*** role=demo third -- ***REDACTED*** fifth'
 if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$cfg_tmp/missing-credential-arguments.tsv" \
    redact_clip_line "$docker_attached" >/dev/null 2>&1; then
   fail 'unreadable credential arguments file did not fail closed'
 fi
 invalid_policy="$cfg_tmp/invalid-credential-arguments.tsv"
-for invalid_row in $'mytool\tx|y' $'mytool\tx\t\t\tunknown'; do
+for invalid_row in $'mytool\tx|y' $'mytool\tx\t\t\tunknown' \
+  $'mytool\t\t\t\t\t0' $'mytool\t\t\t\t\t1,,2' $'mytool\t\t\t\t\t1.5' \
+  $'mytool\t\tkeep\t\t\t1\tkeep,' $'mytool\t\tkeep\t\t\t1\tunknown' \
+  $'mytool\tsecret\t\t\t\t1\tsecret' $'mytool\t\tkeep\t\t\t1\tkeep\textra'; do
   printf '%s\n' "$invalid_row" >"$invalid_policy"
   LMLINE_CREDENTIAL_ARGUMENTS_FILE="$invalid_policy" \
     expect_redaction_failure 'invalid credential arguments row fails closed' "$docker_attached"
