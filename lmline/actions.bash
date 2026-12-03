@@ -287,11 +287,17 @@ function pem_begin(s, pos,   tmp, lbl) {
   pem_end_str = "-----END" lbl "-----"
   return 1
 }
-function pem_footer_at(s, at,   e) {
+# Plain PEM footers end at line end; an active shell quote may carry a tail.
+function pem_footer_at(s, at, quoted,   e, p, c) {
   if (at > 1 && substr(s, at - 1, 1) != "\n") return 0
   e = pem_end_str
   if (substr(s, at, length(e)) != e) return 0
-  if (substr(s, at + length(e), 1) ~ /[A-Za-z0-9_+=\/-]/) return 0
+  if (quoted) return 1
+  for (p = at + length(e); p <= length(s); p++) {
+    c = substr(s, p, 1)
+    if (c == " " || c == "\t") continue
+    return c == "\n" || c == "\r"
+  }
   return 1
 }
 function tick_end(s, p,   i, c) {
@@ -890,13 +896,13 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
   } else hit_end = e
   return 1
 }
-function try_pem(s, pos,   rest, epos) {
+function try_pem(s, pos, quoted,   rest, epos) {
   if (!pem_begin(s, pos)) return 0
   rest = substr(s, pos)
   epos = index(rest, pem_end_str)
   if (epos) {
     epos = pos + epos - 1
-    if (pem_footer_at(s, epos)) {
+    if (pem_footer_at(s, epos, quoted)) {
       hit_text = "***REDACTED PRIVATE KEY***"
       hit_end = epos + length(pem_end_str)
       return 1
@@ -3421,12 +3427,13 @@ function try_already(s, pos,   tmp) {
   }
   return 0
 }
-function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_d, generic_rule, remove_text, remove_start) {
+function redact_span_step(s, d, child,   out, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start) {
   out = frame[d, "out"] child frame[d, "close"]
   frame[d, "close"] = ""
   pos = frame[d, "pos"]
   in_s = frame[d, "in_s"]
   in_d = frame[d, "in_d"]
+  pem_comment = frame[d, "pem_comment"]
   generic_rule = frame[d, "generic"]
   n = length(s)
   esc = 0
@@ -3438,7 +3445,7 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_
       esc = 0
       continue
     }
-    if (try_pem(s, pos)) {
+    if (try_pem(s, pos, ((in_s || in_d) && !pem_comment))) {
       out = out hit_text
       pos = hit_end
       esc = 0
@@ -3476,6 +3483,7 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_
       }
     }
     c = substr(s, pos, 1)
+    was_esc = esc
     if (c == "\n" || c == "\r") auth_sensitive_chain = 0
     if (!esc && c == "-" && pos <= n - 1) {
       if (try_user(s, pos)) {
@@ -3507,6 +3515,8 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_
       frame[d, "pos"] = e + 1
       frame[d, "in_s"] = in_s
       frame[d, "in_d"] = in_d
+      frame[d, "pem_comment"] = pem_comment
+      frame[d + 1, "pem_comment"] = pem_comment
       return 0
     }
     if (!generic_rule && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
@@ -3515,6 +3525,7 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_
       frame[d + 1, "cred"] = rule
       frame[d + 1, "in_s"] = frame[d, "in_s"] = in_s
       frame[d + 1, "in_d"] = frame[d, "in_d"] = in_d
+      frame[d + 1, "pem_comment"] = frame[d, "pem_comment"] = pem_comment
       frame[d, "out"] = out
       return 0
     }
@@ -3588,6 +3599,13 @@ function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_
         in_d = 1
       }
     }
+    # Quotes in comments are not shell context for PEM footer tails.
+    if (pem_comment) {
+      if (c == "\n" || c == "\r") pem_comment = 0
+    } else if (!in_s && !in_d && !was_esc && c == "#" &&
+               (pos == 1 || substr(s, pos - 1, 1) ~ /[[:space:];|&(){}<>]/)) {
+      pem_comment = 1
+    }
     pos++
   }
   hit_text = out
@@ -3606,6 +3624,7 @@ function redact_push(d, first, size, nested_double) {
   frame[d + 1, "size"] = size
   frame[d + 1, "pos"] = 1
   frame[d + 1, "double"] = nested_double
+  frame[d + 1, "pem_comment"] = 0
 }
 function redact_block(d, pos, end) {
   blk[d, pos] = end
@@ -3711,6 +3730,7 @@ function redact_spans(s,   d, rule, child, done, generic_frame) {
   build_gmatch(s)
   redact_source(1, s)
   frame[1, "pos"] = 1
+  frame[1, "pem_comment"] = 0
   d = 1
   while (d) {
     s = substr(frame[d, "source"], frame[d, "first"], frame[d, "size"])
@@ -3731,6 +3751,7 @@ function redact_spans(s,   d, rule, child, done, generic_frame) {
         frame[d, "pos"] = 1
         frame[d, "in_s"] = frame[d - 1, "in_s"]
         frame[d, "in_d"] = frame[d - 1, "in_d"]
+        frame[d, "pem_comment"] = frame[d - 1, "pem_comment"]
         frame[d, "generic"] = rule
         continue
       }
@@ -3741,7 +3762,7 @@ function redact_spans(s,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("source first size pos double out close in_s in_d cred generic orig_end splice operand quote blen", frame_fields, " ")
+  split("source first size pos double out close in_s in_d pem_comment cred generic orig_end splice operand quote blen", frame_fields, " ")
   sq = sprintf("%c", 39)
   all = ""
   rule_count = 0

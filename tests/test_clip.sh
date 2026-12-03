@@ -2355,8 +2355,10 @@ grep -Fq 'clip answer' <<<"$clip_mismatch_out" 2>/dev/null || status=$?
 (( status == 1 )) || fail 'forced clip assertion mismatch success-answer check'
 # Behavioral checks exercise the shipped redactor only; no source text is rewritten.
 redact_clip_line() {
-  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
-    "$repo_dir/lmline/actions.bash" "$1"
+  local terminator=$'\n'
+  [[ ${2:-} == raw ]] && terminator=''
+  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s%s" "$2" "$3" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
+    "$repo_dir/lmline/actions.bash" "$1" "$terminator"
 }
 # Compiling and running the production classifier must not emit AWK warnings.
 classifier_stderr="$clip_test_dir/classifier-stderr"
@@ -2366,15 +2368,15 @@ redact_clip_line 'Authorization: Basic synthetic-warning-probe' >/dev/null \
 ok 'clipboard classifier runs without warnings'
 
 expect_exact() {
-  local label=$1 fixture=$2 expected=$3 actual
-  actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
+  local label=$1 fixture=$2 expected=$3 mode=${4:-line} actual
+  actual=$(redact_clip_line "$fixture" "$mode") || fail "$label: redaction failed"
   [[ $actual == "$expected" ]] || fail "$label: redacted output mismatch"
 }
 
 # Check byte preservation and a second pass through the production redactor.
 expect_stable_redaction() {
-  expect_exact "$1" "$2" "$3"
-  expect_exact "$1 (second pass)" "$3" "$3"
+  expect_exact "$1" "$2" "$3" "${4:-line}"
+  expect_exact "$1 (second pass)" "$3" "$3" "${4:-line}"
 }
 expect_redaction_failure() {
   local label=$1 fixture=$2 actual status=0
@@ -2437,6 +2439,15 @@ expect_stable_redaction 'complete PEM preserves an adjacent shell quote' \
 expect_stable_redaction 'complete PEM preserves surrounding CRLF' \
   $'before\r\n'"$pem_begin"$'\r\nfixture\r\n'"$pem_end"$'\r\nafter' \
   $'before\r\n'"$pem_mask"$'\r\nafter'
+expect_stable_redaction 'plain PEM footer allows trailing horizontal whitespace' \
+  "$pem_begin"$'\nfixture\n'"$pem_end"$' \t\necho tail' \
+  "$pem_mask"$' \t\necho tail'
+expect_stable_redaction 'plain PEM footer allows horizontal whitespace at EOF' \
+  "$pem_begin"$'\nfixture\n'"$pem_end"$' \t' \
+  "$pem_mask"$' \t' raw
+expect_stable_redaction 'double-quoted PEM preserves its shell tail' \
+  "echo \"before $pem_begin"$'\nfixture\n'"$pem_end after\"; echo tail" \
+  "echo \"before $pem_mask after\"; echo tail"
 expect_redaction_failure 'unterminated PEM with independent shell tail fails closed' \
   $'echo before;\n'"$pem_begin"$'\nfixture\nsecond body line\n'"echo KEEP"
 expect_redaction_failure 'malformed PEM opener and footer fail closed' \
@@ -2445,6 +2456,12 @@ expect_redaction_failure 'mismatched PEM footer does not close an unterminated b
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\necho KEEP'
 expect_redaction_failure 'inline matching PEM footer fails closed even before a valid footer' \
   "$pem_begin"$'\nfixture\nprefix'"$pem_end"$'INLINE_TAIL_SECRET\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'"$pem_end"
+expect_redaction_failure 'plain PEM footer rejects text after horizontal whitespace' \
+  "$pem_begin"$'\nfixture\n'"${pem_end} SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
+expect_redaction_failure 'plain PEM footer rejects glued punctuation and text' \
+  "$pem_begin"$'\nfixture\n'"${pem_end})SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
+expect_redaction_failure 'comment quote does not enable a non-plain PEM footer' \
+  "# \" comment $pem_begin"$'\nfixture\n'"${pem_end} SYNTH_FOOTER_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 for glued_prefix in A _ - / + =; do
   expect_redaction_failure "PEM footer glued to $glued_prefix suffix fails closed" \
     "$pem_begin"$'\nfixture\n'"${pem_end}${glued_prefix}GLUED_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
