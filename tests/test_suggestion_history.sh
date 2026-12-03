@@ -1994,7 +1994,8 @@ check_clear_rejections() (
       [[ $status == 2 && $(<"$tmp/clear.err") == 'lmline: could not update suggestion history' ]] ||
         fail "clear did not reject $layout with a static diagnostic"
     fi
-    [[ ! -s $tmp/clear.out ]] && diff -qr "$dir.before-$layout" "$dir" || fail "clear changed or exposed $layout"
+    [[ ! -s $tmp/clear.out ]] || fail "clear printed records for $layout"
+    diff -qr "$dir.before-$layout" "$dir" || fail "clear changed $layout"
   done
   cp "$tmp/valid-root" "$stem.root"
   cp "$tmp/valid-segment" "$stem.seg.1"
@@ -2002,8 +2003,9 @@ check_clear_rejections() (
   ln -s "$dir" "$dir.link"
   status=0
   history_cli "$dir.link/" history clear >"$tmp/clear.out" 2>"$tmp/clear.err" || status=$?
-  [[ $status == 2 && ! -s $tmp/clear.out ]] && diff -qr "$dir.before" "$dir" ||
+  [[ $status == 2 && ! -s $tmp/clear.out ]] ||
     fail 'clear followed a symlink at the final directory component'
+  diff -qr "$dir.before" "$dir" || fail 'clear changed the symlinked history store'
   ok 'clear rejects extra arguments and damaged or unsafe stores without publishing or printing records'
 )
 check_clear_rejections
