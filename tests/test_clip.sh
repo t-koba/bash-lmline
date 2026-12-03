@@ -4052,6 +4052,47 @@ expect_exact 'quoted flag username' 'curl -u="user:SYNTHQ01" https://x; echo KEE
 expect_exact 'flag separator tail' 'curl -u=SYNTHFLAG928&&echo KEEPFLAG928' \
   'curl -u=***REDACTED***&&echo KEEPFLAG928'
 
+# Dense credential options at the clipboard limit must not rescan every prefix.
+dense_user_count=1024
+dense_user_fixture=
+dense_user_expected=
+for ((dense_user_index = 1; dense_user_index <= dense_user_count; dense_user_index++)); do
+  printf -v dense_user_id '%04d' "$dense_user_index"
+  case $((dense_user_index % 4)) in
+    0)
+      dense_user_fixture+="curl --user=alice:SYNTHDENSE${dense_user_id}; "
+      dense_user_expected+="curl --user=alice:***REDACTED***; "
+      ;;
+    1)
+      dense_user_fixture+="curl -u alice:SYNTHDENSE${dense_user_id}; "
+      dense_user_expected+="curl -u alice:***REDACTED***; "
+      ;;
+    2)
+      dense_user_fixture+="curl -uuser:SYNTHDENSE${dense_user_id}; "
+      dense_user_expected+="curl -uuser:***REDACTED***; "
+      ;;
+    3)
+      dense_user_fixture+="curl --useralice:SYNTHDENSE${dense_user_id}; "
+      dense_user_expected+="curl --useralice:***REDACTED***; "
+      ;;
+  esac
+done
+dense_user_padding=$((65535 - ${#dense_user_fixture}))
+((dense_user_padding >= 0)) || fail 'dense credential fixture exceeds clipboard limit'
+printf -v dense_user_prefix '%*s' "$dense_user_padding" ''
+dense_user_fixture=$dense_user_prefix$dense_user_fixture
+dense_user_expected=$dense_user_prefix$dense_user_expected
+[[ ${#dense_user_fixture} == 65535 ]] || fail 'dense credential fixture is not max-sized'
+bash -n <<<"$dense_user_fixture" || fail 'dense credential fixture is not valid shell'
+dense_user_start=$SECONDS
+dense_user_actual=$(redact_clip_line "$dense_user_fixture") || fail 'dense credential redaction failed'
+dense_user_elapsed=$((SECONDS - dense_user_start))
+((dense_user_elapsed < 20)) || fail "dense credential redaction took ${dense_user_elapsed}s"
+[[ $dense_user_actual == "$dense_user_expected" ]] || fail 'dense credential masks or shell text changed'
+bash -n <<<"$dense_user_actual" || fail 'dense credential output is not valid shell'
+expect_exact 'dense credential second pass' "$dense_user_actual" "$dense_user_actual"
+ok 'dense max-size curl credentials redact exactly without repeated prefix scans'
+
 # Glued -u arguments mask only the password, keeping the flag, user, quotes and tail.
 glued_u_fixtures=(
   'curl -uuser:SYNTHGLUE1 https://x; echo KEEP1'

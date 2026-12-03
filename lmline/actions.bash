@@ -2136,9 +2136,16 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
   return 1
 }
 function quoted_password(s, start, prefix,   p, q, end, c) {
-  if (!match(scan_slice(s, start), /^[^[:space:]"':;,&|<>=]+:["']/)) return 0
-  p = start + RLENGTH - 1
+  p = start
+  while (p <= view_size[s]) {
+    c = scan_slice(s, p, 1)
+    if (c ~ /[[:space:]]/ || c == "\"" || c == sq || c ~ /[;:,&|<>=]/) break
+    p++
+  }
+  if (p == start || scan_slice(s, p, 1) != ":") return 0
+  p++
   q = scan_slice(s, p, 1)
+  if (q != "\"" && q != sq) return 0
   for (end = p + 1; end <= view_size[s]; end++) {
     c = scan_slice(s, end, 1)
     if (q == "\"" && c == "\\") { end++; continue }
@@ -2209,12 +2216,21 @@ function glued_password(s, start, prefix, preserve_user,   p, c, end, head) {
   mask_end = end
   return 1
 }
-function shell_group_depth(s, pos, opener, closer,   depth, i, c, in_s, in_d, esc) {
-  depth = 0
-  in_s = 0
-  in_d = 0
-  esc = 0
-  for (i = 1; i < pos; i++) {
+function shell_group_depth(s, pos, opener, closer,   target, start, i, c, in_s, in_d, esc, paren_depth, brace_depth) {
+  target = pos - 1
+  if (target < group_scan_pos[s]) {
+    start = 1
+    paren_depth = brace_depth = 0
+    in_s = in_d = esc = 0
+  } else {
+    start = group_scan_pos[s] + 1
+    paren_depth = group_paren[s] + 0
+    brace_depth = group_brace[s] + 0
+    in_s = group_in_s[s] + 0
+    in_d = group_in_d[s] + 0
+    esc = group_esc[s] + 0
+  }
+  for (i = start; i <= target; i++) {
     c = scan_slice(s, i, 1)
     if (esc) { esc = 0; continue }
     if (c == "\\" && !in_s) { esc = 1; continue }
@@ -2222,10 +2238,20 @@ function shell_group_depth(s, pos, opener, closer,   depth, i, c, in_s, in_d, es
     if (in_d) { if (c == "\"") in_d = 0; continue }
     if (c == sq) { in_s = 1; continue }
     if (c == "\"") { in_d = 1; continue }
-    if (c == opener) depth++
-    else if (c == closer && depth > 0) depth--
+    if (c == "(") paren_depth++
+    else if (c == ")" && paren_depth > 0) paren_depth--
+    if (c == "{") brace_depth++
+    else if (c == "}" && brace_depth > 0) brace_depth--
   }
-  return depth
+  if (target >= group_scan_pos[s]) {
+    group_scan_pos[s] = target
+    group_paren[s] = paren_depth
+    group_brace[s] = brace_depth
+    group_in_s[s] = in_s
+    group_in_d[s] = in_d
+    group_esc[s] = esc
+  }
+  return opener == "(" ? paren_depth : brace_depth
 }
 function shell_closer_count(s, pos, closer,   count, i, c, in_s, in_d, esc) {
   count = 0
@@ -2466,7 +2492,7 @@ function emit_continued_user_option(s, start, prefix,   p, token_start, end, val
   return 0
 }
 
-function user_flag(line, i, prev,   flag, p, c, start, prefix, q, attached, attached_eq, attached_colon) {
+function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, prefix, q, attached_end, attached_pos, attached_char, attached_eq, attached_colon) {
   if (prev ~ /[A-Za-z0-9_-]/) return 0
   if (scan_slice(line, i, 6) == "--user") flag = 6
   else if (scan_slice(line, i, 3) == "--u") flag = 3
@@ -2475,9 +2501,14 @@ function user_flag(line, i, prev,   flag, p, c, start, prefix, q, attached, atta
   p = i + flag
   c = scan_slice(line, p, 1)
   if ((flag == 6 || flag == 3) && c != "=" && c !~ /[[:space:]]/ && c != "") {
-    attached = scan_slice(line, p)
-    attached_eq = index(attached, "=")
-    attached_colon = index(attached, ":")
+    attached_end = credential_glued_end(line, p, shell_in_s, shell_in_d)
+    if (!attached_end) { credential_invalid = 1; return 0 }
+    attached_eq = attached_colon = 0
+    for (attached_pos = p; attached_pos < attached_end; attached_pos++) {
+      attached_char = scan_slice(line, attached_pos, 1)
+      if (attached_char == "=" && !attached_eq) attached_eq = attached_pos
+      if (attached_char == ":" && !attached_colon) attached_colon = attached_pos
+    }
     if (attached_eq && (!attached_colon || attached_eq < attached_colon)) return 0
     if (emit_masked(line, p, c, scan_slice(line, i, flag), 1)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
@@ -2512,9 +2543,9 @@ function user_flag(line, i, prev,   flag, p, c, start, prefix, q, attached, atta
   if (emit_masked(line, p, c, scan_slice(line, i, flag), 1)) { hit_text = mask_out; hit_end = mask_end; return 1 }
   return 0
 }
-function try_user(s, pos,   prev) {
+function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
   prev = pos == 1 ? "" : scan_slice(s, pos - 1, 1)
-  return user_flag(s, pos, prev)
+  return user_flag(s, pos, prev, shell_in_s, shell_in_d)
 }
 function credential_command_rule(s, pos, allow_equals,   r, clen, after, best, best_rule) {
   best = 0
@@ -3505,7 +3536,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
     was_esc = esc
     if (c == "\n" || c == "\r") auth_sensitive_chain = 0
     if (!esc && c == "-" && pos <= n - 1) {
-      if (try_user(s, pos)) {
+      if (try_user(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
         esc = 0
         continue
@@ -3737,6 +3768,12 @@ function scan_link(id, s, pos, size,   left) {
   text_link(id, view_source[s], view_first[s] + pos - 1, size < left ? size : left)
 }
 function redact_source(d, source, is_root) {
+  delete group_scan_pos[d]
+  delete group_paren[d]
+  delete group_brace[d]
+  delete group_in_s[d]
+  delete group_in_d[d]
+  delete group_esc[d]
   view_source[d] = source
   view_first[d] = 1
   view_size[d] = text_size[source]
@@ -3765,6 +3802,12 @@ function redact_clear_blocks(d,   i, pos) {
 }
 function redact_pop(d,   f) {
   for (f in frame_fields) delete frame[d, frame_fields[f]]
+  delete group_scan_pos[d]
+  delete group_paren[d]
+  delete group_brace[d]
+  delete group_in_s[d]
+  delete group_in_d[d]
+  delete group_esc[d]
   delete view_source[d]
   delete view_first[d]
   delete view_size[d]
