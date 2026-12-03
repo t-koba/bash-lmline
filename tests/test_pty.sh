@@ -165,16 +165,24 @@ else
 fi
 
 if command -v expect >/dev/null 2>&1; then
-  if expect <<EOF >/dev/null 2>&1
+  pty_required_out=$(mktemp "${TMPDIR:-/tmp}/lmline-pty-required.XXXXXX")
+  if expect <<EOF >"$pty_required_out" 2>&1
 set timeout 1
 source "$repo_dir/tests/pty-expect-helpers.exp"
 spawn sh -c {printf 'lmline-progress: tool files\n'; read line}
 expect_required "echo pty-suppressed"
 EOF
   then
+    rm -f "$pty_required_out"
     fail "PTY required-candidate negative control accepted suppressed output"
   fi
-  ok "PTY required-candidate assertion rejects suppressed output"
+  if ! grep -Fq 'timed out waiting for required PTY output: {echo pty-suppressed}' "$pty_required_out"; then
+    cat "$pty_required_out" >&2
+    rm -f "$pty_required_out"
+    fail "PTY required-candidate timeout omitted the expected pattern"
+  fi
+  rm -f "$pty_required_out"
+  ok "PTY required-candidate assertion rejects suppressed output with a diagnostic"
   pty_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-pty.XXXXXX")
   printf '#!/usr/bin/env bash\nprintf "lmline-candidate: low\\tno matching risk rule\\t-\\techo pty-ok\\n"\n' >"$pty_tmp/engine"
   chmod +x "$pty_tmp/engine"

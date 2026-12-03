@@ -1,4 +1,8 @@
 # Make required PTY output matches fail closed on timeout or early EOF.
+proc expect_required_failure {reason pattern} {
+  puts stderr "$reason: [list $pattern]"
+  exit 1
+}
 proc expect_required {args} {
   set exact 0
   if {[llength $args] == 2 && [lindex $args 0] eq "-exact"} {
@@ -10,8 +14,8 @@ proc expect_required {args} {
     error {expect_required accepts one pattern, optionally preceded by -exact}
   }
 
-  set timeout_action {puts stderr {timed out waiting for required PTY output}; exit 1}
-  set eof_action {puts stderr {PTY process exited before required output}; exit 1}
+  set timeout_action [list expect_required_failure {timed out waiting for required PTY output} $pattern]
+  set eof_action [list expect_required_failure {PTY process exited before required output} $pattern]
   if {$exact} {
     expect -exact $pattern {} timeout $timeout_action eof $eof_action
   } else {
