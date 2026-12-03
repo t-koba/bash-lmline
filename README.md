@@ -155,8 +155,10 @@ catalog.
 lmline can spend a ChatGPT Plus or Pro subscription instead of a metered API
 key, using OpenAI's documented "Sign in with ChatGPT" token sharing flow for
 open-source and locally hosted apps. The subscription path is a separate
-authentication mode: it never falls back to an API key, and it never sends
-the subscription token to a host other than the OpenAI API.
+authentication mode and never falls back to an API key. By default it sends
+the bearer token to `https://api.openai.com/v1` over HTTPS. An explicitly
+configured loopback proxy is also accepted, but it receives the bearer token;
+configure only a proxy whose operator you trust with that credential.
 
 The sign-in needs Node.js (the client is a Node script without npm
 dependencies) and a browser:
@@ -231,13 +233,16 @@ Compatibility, validation, and empty-answer retries remain disabled. Local
 tools are off, so there are no tool rounds that would spend another plan
 request.
 
-The subscription token is sent only to the OpenAI API, and only over
-`https`. A loopback proxy (`http://127.0.0.1:PORT/v1`,
-`http://localhost:PORT/v1`, or `http://[::1]:PORT/v1`) is accepted, because
-its traffic stays on the machine; any other host, a cleartext base to the
-OpenAI API, a base URL without an explicit scheme, and a base URL that embeds
-credentials are refused before a request is sent. Scheme and host names are
-compared case-insensitively.
+By default, the subscription bearer token goes to `https://api.openai.com`
+over HTTPS. An explicitly configured loopback proxy is also accepted, using
+`http` or `https` (for example, `http://127.0.0.1:PORT/v1`,
+`http://localhost:PORT/v1`, or `http://[::1]:PORT/v1`). The proxy receives
+the bearer token: loopback limits the network destination, not how the proxy
+handles the credential. Its operator can inspect the token and decide whether
+to forward or retain it, so configure only a proxy you trust with this
+credential. Other hosts, cleartext HTTP to the OpenAI API, a base URL without
+an explicit scheme, and a base URL that embeds credentials are refused before
+a request is sent. Scheme and host names are compared case-insensitively.
 
 ### Plan failures
 
@@ -1256,8 +1261,10 @@ stderr, exit status, and execution backend from the command it runs.
 Native web search is provider-side: the provider retrieves the pages, and
 the retrieved content is untrusted data that the request marks as such. The
 provider bills those search calls. A ChatGPT subscription sign-in keeps its
-credential in an owner-only file and sends it only to the OpenAI API; it
-never mixes with the API-key path.
+credential in an owner-only file and never mixes with the API-key path. Its
+default inference destination is the OpenAI API over HTTPS; if you explicitly
+configure a loopback proxy, that proxy also receives the bearer token and must
+be trusted with it (see ChatGPT subscription authentication).
 
 <details>
 <summary>Accuracy-oriented setup</summary>

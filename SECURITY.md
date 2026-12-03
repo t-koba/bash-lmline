@@ -148,7 +148,14 @@ lmline chatgpt login
 
 The credential lives in `~/.config/lmline/chatgpt/credentials.json` (file mode `0600`, directory mode `0700`) next to a stable host identifier in `~/.config/lmline/chatgpt/host-id`. The file holds the access token, the refresh token, and the ID token. The client refuses to use a credential file that other users can read and says how to fix it, and `lmline chatgpt status` never prints a token.
 
-The subscription token is sent only to the OpenAI API. A loopback proxy is accepted, and it forwards the token to whoever runs it. The token is never written to a trace file, a log, or a prompt, and it never appears in a process listing.
+By default, the subscription bearer token is sent directly to
+`https://api.openai.com/v1` over HTTPS. An explicitly configured loopback
+proxy is also accepted, but the proxy process receives the bearer token and
+can inspect it or decide how to forward or retain it. Treat that process as a
+credential recipient and configure only a proxy whose operator you trust;
+loopback does not make proxy behavior private or trustworthy. `lmline` itself
+does not write the token to its trace files, logs, or prompts, or place it in
+the process listing; that guarantee does not constrain the proxy.
 
 `lmline chatgpt logout` revokes the refresh token at the provider and then clears the local tokens. When the revocation cannot be confirmed, the local tokens are still cleared and the command says so. If the machine is compromised, run `lmline chatgpt logout`, revoke the session in the ChatGPT account, and delete `~/.config/lmline/chatgpt/`.
 
