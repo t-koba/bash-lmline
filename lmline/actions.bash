@@ -306,23 +306,17 @@ function tick_end(s, p,   i, c) {
   }
   return 0
 }
-function subst_end(s, p, open, closer,   i, c, n, e, q, depth) {
-  depth = 1
-  q = ""
+function subst_end(s, p,   i, c, n, e, q, level, opens) {
+  opens[level = 1] = substr(s, p, 1)
   for (i = p + 1; i <= length(s); i++) {
     c = substr(s, i, 1)
-    if (q != "") {
-      if (c == "\\") {
-        if (substr(s, i + 1, 1) == "\r" && substr(s, i + 2, 1) == "\n") i += 2
-        else i++
-        continue
-      }
-      if (c == q) q = ""
-      continue
-    }
     if (c == "\\") {
       if (substr(s, i + 1, 1) == "\r" && substr(s, i + 2, 1) == "\n") i += 2
       else i++
+      continue
+    }
+    if (q != "") {
+      if (c == q) q = ""
       continue
     }
     if (c == "\"" || c == sq) { q = c; continue }
@@ -332,26 +326,16 @@ function subst_end(s, p, open, closer,   i, c, n, e, q, depth) {
       i = e
       continue
     }
-    if (c == "$" && i < length(s)) {
+    if (c == "$") {
       n = substr(s, i + 1, 1)
-      if (n == "(") {
-        e = subst_end(s, i + 1, "(", ")")
-        if (!e) return 0
-        i = e
-        continue
-      }
-      if (n == "{") {
-        e = subst_end(s, i + 1, "{", "}")
-        if (!e) return 0
-        i = e
+      if (n == "(" || n == "{") {
+        opens[++level] = n
+        i++
         continue
       }
     }
-    if (c == open) depth++
-    else if (c == closer) {
-      depth--
-      if (depth == 0) return i
-    }
+    if (c == opens[level]) opens[++level] = c
+    else if (c == (opens[level] == "(" ? ")" : "}") && --level == 0) return i
   }
   return 0
 }
@@ -369,16 +353,9 @@ function glued_end(s, p, url_context, url_query, keep_commas,   c, n, q, d, e, a
     }
     if (c == "$" && p < length(s)) {
       n = substr(s, p + 1, 1)
-      if (n == "(") {
+      if (n == "(" || n == "{") {
         glued_pieces++
-        e = subst_end(s, p + 1, "(", ")")
-        if (!e) return 0
-        p = e + 1
-        continue
-      }
-      if (n == "{") {
-        glued_pieces++
-        e = subst_end(s, p + 1, "{", "}")
+        e = subst_end(s, p + 1)
         if (!e) return 0
         p = e + 1
         continue
@@ -691,8 +668,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
         ((ch == "\n" || ch == "\r") && !shell_in_s && !shell_in_d) || (ch == "," && !join_commas) ||
         ((ch == " " || ch == "\t") && !shell_in_s && !shell_in_d && !join_commas)) return e
     if (ch == "$" && e < length(s) && (substr(s, e + 1, 1) == "(" || substr(s, e + 1, 1) == "{")) {
-      if (substr(s, e + 1, 1) == "(") nested_end = subst_end(s, e + 1, "(", ")")
-      else nested_end = subst_end(s, e + 1, "{", "}")
+      nested_end = subst_end(s, e + 1)
       if (nested_end) { e = nested_end + 1; continue }
       return length(s) + 1
     }
@@ -2590,7 +2566,7 @@ function credential_segment_has_flag(s, pos, clen, end, rule,   i, j, e, c, flag
   }
   return 0
 }
-function credential_segment_end(s, pos, shell_in_s, shell_in_d,   i, c, q, ansi, e) {
+function credential_segment_end(s, pos, first, shell_in_s, shell_in_d,   i, c, q, ansi, e, R, e_global) {
   q = shell_in_s ? sq : (shell_in_d ? "\"" : "")
   ansi = 0
   for (i = pos; i <= length(s); i++) {
@@ -2603,23 +2579,48 @@ function credential_segment_end(s, pos, shell_in_s, shell_in_d,   i, c, q, ansi,
     if (c == "\\") { i++; continue }
     if (c == "$" && substr(s, i + 1, 1) == sq) { q = sq; ansi = 1; i++; continue }
     if (c == "\"" || c == sq) { q = c; continue }
-    if (c == "$" && substr(s, i + 1, 1) == "(") {
-      e = subst_end(s, i + 1, "(", ")")
+    if ((c == "$" || c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
+      if (first) {
+        R = first + i
+        if (R in G_match) {
+          e_global = G_match[R]
+          if (!e_global) return i
+          e = e_global - first + 1
+          i = e
+          continue
+        }
+      }
+      e = subst_end(s, i + 1)
       if (e) { i = e; continue }
       return i
     }
     if (c == "`") {
+      if (first) {
+        R = first + i - 1
+        if (R in G_tick) {
+          e_global = G_tick[R]
+          if (!e_global) return i
+          e = e_global - first + 1
+          i = e
+          continue
+        }
+      }
       e = tick_end(s, i)
       if (e) { i = e; continue }
       return i
     }
-    if ((c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
-      e = subst_end(s, i + 1, "(", ")")
-      if (e) { i = e; continue }
-      return i
-    }
     if (c == "(") {
-      e = subst_end(s, i, "(", ")")
+      if (first) {
+        R = first + i - 1
+        if (R in G_match) {
+          e_global = G_match[R]
+          if (!e_global) return i
+          e = e_global - first + 1
+          i = e
+          continue
+        }
+      }
+      e = subst_end(s, i)
       if (e) { i = e; continue }
       return i
     }
@@ -2709,13 +2710,39 @@ function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double, 
   }
   return credential_glued_end(s, p, shell_in_s, shell_in_d)
 }
-function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_double,   i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, tail, matched, k, f, rest, ee, eee, ch, inner, masked_inner, nested_len, nested_end, nested_rule, nested_piece, orig_end, saw_credential, adjacent_q, pos_key_end, pos_val_start, sub_inner, sub_masked) {
-  clen = length(rule_cmd[cur_rule])
-  out_seg = substr(s, pos, clen)
-  i = pos + clen
+# Resume after a child at the same boundary used to slice its input.
+function redact_cred_args(s, d, child,   i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, inner, nested_len, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global) {
+  i = frame[d, "pos"]
+  out_seg = frame[d, "out"]
+  shell_in_s = frame[d, "in_s"]
+  shell_in_d = frame[d, "in_d"]
+  nested_double = frame[d, "double"]
+  cur_rule = frame[d, "cred"]
+  orig_end = frame[d, "orig_end"]
+  if (!orig_end) {
+    frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "source"] == G_root ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
+    clen = length(rule_cmd[cur_rule])
+    out_seg = substr(s, i, clen)
+    i += clen
+  } else {
+    q = frame[d, "close"]
+    if (frame[d, "splice"]) {
+      s = substr(s, 1, i - 1) child substr(s, frame[d, "splice"])
+      redact_source(d, s)
+      clen = length(rule_cmd[frame[d, "operand"]])
+      out_seg = out_seg substr(child, 1, clen)
+      i += clen
+      frame[d, "splice"] = 0
+    } else {
+      out_seg = out_seg child q
+      if (frame[d, "blen"] != "") redact_block(d, frame[d, "blen"] + 1, length(out_seg))
+      frame[d, "blen"] = ""
+      if (frame[d, "quote"] && substr(child, length(child) - 13) == "***REDACTED***")
+        i = adjacent_quote_tail_end(s, i, q)
+      frame[d, "quote"] = 0
+    }
+  }
   n = length(s)
-  orig_end = credential_segment_end(s, pos, shell_in_s, shell_in_d)
-  saw_credential = 0
   while (i <= n) {
     c = substr(s, i, 1)
     if ((shell_in_s && c == sq) || (shell_in_d && c == "\"")) {
@@ -2724,41 +2751,33 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
       return 1
     }
     if (!shell_in_s && !shell_in_d) {
-      if (substr(s, i, 2) == "$(") {
-        e = subst_end(s, i + 1, "(", ")")
-        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
-        sub_inner = substr(s, i + 2, e - i - 2)
-        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
-        out_seg = out_seg "$(" sub_masked ")"
-        i = e + 1
-        continue
-      }
-      if (substr(s, i, 1) == "`") {
-        e = tick_end(s, i)
-        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
-        sub_inner = substr(s, i + 1, e - i - 1)
-        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
-        out_seg = out_seg "`" sub_masked "`"
-        i = e + 1
-        continue
-      }
-      if (substr(s, i, 2) == "<(" || substr(s, i, 2) == ">(") {
-        e = subst_end(s, i + 1, "(", ")")
-        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
-        sub_inner = substr(s, i + 2, e - i - 2)
-        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
-        out_seg = out_seg substr(s, i, 2) sub_masked ")"
-        i = e + 1
-        continue
-      }
-      if (substr(s, i, 1) == "(") {
-        e = subst_end(s, i, "(", ")")
-        if (!e) { credential_invalid = 1; hit_text = out_seg; hit_end = orig_end; return 1 }
-        sub_inner = substr(s, i + 1, e - i - 1)
-        sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
-        out_seg = out_seg "(" sub_masked ")"
-        i = e + 1
-        continue
+      open_len = 0
+      if ((c == "$" || c == "<" || c == ">") && substr(s, i + 1, 1) == "(") open_len = 2
+      else if (c == "(" || c == "`") open_len = 1
+      if (open_len) {
+        if (frame[d, "source"] == G_root) {
+          R = frame[d, "first"] + i + open_len - 2
+          if (c == "`") {
+            if (R in G_tick) {
+              e_global = G_tick[R]
+              if (!e_global) { credential_invalid = 1; return 1 }
+              e = e_global - frame[d, "first"] + 1
+            } else e = tick_end(s, i)
+          } else {
+            if (R in G_match) {
+              e_global = G_match[R]
+              if (!e_global) { credential_invalid = 1; return 1 }
+              e = e_global - frame[d, "first"] + 1
+            } else e = subst_end(s, i + open_len - 1)
+          }
+        } else e = c == "`" ? tick_end(s, i) : subst_end(s, i + open_len - 1)
+        if (!e) { credential_invalid = 1; return 1 }
+        frame[d, "blen"] = length(out_seg)
+        redact_push(d, i + open_len, e - i - open_len, nested_double)
+        frame[d, "pos"] = e + 1
+        frame[d, "out"] = out_seg substr(s, i, open_len)
+        frame[d, "close"] = substr(s, e, 1)
+        return 0
       }
     }
     if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") {
@@ -2770,14 +2789,14 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
       nested_rule = credential_command_rule(s, i)
       if (nested_rule) {
         nested_len = length(rule_cmd[nested_rule])
-        nested_end = credential_segment_end(s, i, shell_in_s, shell_in_d)
+        nested_end = credential_segment_end(s, i, (frame[d, "source"] == G_root ? frame[d, "first"] : 0), shell_in_s, shell_in_d)
         if (credential_segment_has_flag(s, i, nested_len, nested_end, nested_rule)) {
-          nested_piece = redact_spans(substr(s, i, nested_end - i), 0, 0, 0, nested_double)
-          s = substr(s, 1, i - 1) nested_piece substr(s, nested_end)
-          n = length(s)
-          out_seg = out_seg substr(nested_piece, 1, nested_len)
-          i += nested_len
-          continue
+          redact_push(d, i, nested_end - i, nested_double)
+          frame[d, "pos"] = i
+          frame[d, "out"] = out_seg
+          frame[d, "splice"] = nested_end
+          frame[d, "operand"] = nested_rule
+          return 0
         }
       }
     }
@@ -2796,20 +2815,15 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
           if (ch == q) break
         i++
       }
-      if (i > n) {
-        inner = substr(s, qs + 1)
-        masked_inner = redact_spans(inner, 0, 0, 0, q == "\"")
-        hit_text = out_seg q masked_inner
-        hit_end = orig_end
-        return 1
-      }
       inner = substr(s, qs + 1, i - qs - 1)
-      if (contains_credential_command(inner)) {
-        masked_inner = redact_spans(inner, 0, 0, 0, q == "\"")
-        out_seg = out_seg q masked_inner q
-        i++
-        if (substr(masked_inner, length(masked_inner) - 13) == "***REDACTED***") i = adjacent_quote_tail_end(s, i, q)
-        continue
+      if (i > n || contains_credential_command(inner)) {
+        frame[d, "blen"] = length(out_seg)
+        redact_push(d, qs + 1, length(inner), q == "\"")
+        frame[d, "pos"] = i + 1
+        frame[d, "out"] = out_seg q
+        frame[d, "close"] = i <= n ? q : ""
+        frame[d, "quote"] = i <= n
+        return 0
       }
       out_seg = out_seg substr(s, qs, i - qs + 1)
       i++
@@ -2824,7 +2838,6 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
         if (eq) {
           val_start = e + 1
           if (has_cred_flag(cur_rule, flagname)) {
-            saw_credential = 1
             ve = ansi_quote_end(s, val_start)
             if (ve) {
               out_seg = out_seg substr(s, i, val_start - i) "$'***REDACTED***'"
@@ -2886,7 +2899,6 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
           }
         } else {
           if (has_cred_flag(cur_rule, flagname)) {
-            saw_credential = 1
             out_seg = out_seg substr(s, i, e - i)
             i = e
             while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) { out_seg = out_seg substr(s, i, 1); i++ }
@@ -2954,7 +2966,6 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
         if (substr(s, e, 1) == "=") {
           tail = substr(s, e + 1, 1)
           if (has_cred_flag(cur_rule, substr(flagname, 1, 1))) {
-            saw_credential = 1
             out_seg = out_seg "-" substr(flagname, 1, 1) "="
             if (length(flagname) > 1) out_seg = out_seg substr(flagname, 2)
             out_seg = out_seg "***REDACTED***"
@@ -2968,7 +2979,6 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
           }
         }
         if (has_cred_flag(cur_rule, flagname)) {
-          saw_credential = 1
           out_seg = out_seg substr(s, i, e - i)
           i = e
           while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) { out_seg = out_seg substr(s, i, 1); i++ }
@@ -3026,7 +3036,6 @@ function redact_cred_args(s, pos, shell_in_s, shell_in_d, cur_rule, nested_doubl
         for (k = 1; k <= length(flagname); k++) {
           f = substr(flagname, k, 1)
           if (has_cred_flag(cur_rule, f)) {
-            saw_credential = 1
             out_seg = out_seg "-" substr(flagname, 1, k)
             rest = substr(flagname, k + 1)
             if (rest != "") {
@@ -3412,12 +3421,23 @@ function try_already(s, pos,   tmp) {
   }
   return 0
 }
-function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,   out, pos, n, c, prev, esc, ch, rule, e, sub_inner, sub_masked) {
-  out = ""
-  pos = 1
+function redact_span_step(s, d, child,   out, pos, n, c, esc, rule, e, in_s, in_d, generic_rule, remove_text, remove_start) {
+  out = frame[d, "out"] child frame[d, "close"]
+  frame[d, "close"] = ""
+  pos = frame[d, "pos"]
+  in_s = frame[d, "in_s"]
+  in_d = frame[d, "in_d"]
+  generic_rule = frame[d, "generic"]
   n = length(s)
   esc = 0
   while (pos <= n) {
+    if (generic_rule && ((d, pos) in blk)) {
+      e = blk[d, pos]
+      out = out substr(s, pos, e - pos + 1)
+      pos = e + 1
+      esc = 0
+      continue
+    }
     if (try_pem(s, pos)) {
       out = out hit_text
       pos = hit_end
@@ -3458,7 +3478,6 @@ function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,  
     c = substr(s, pos, 1)
     if (c == "\n" || c == "\r") auth_sensitive_chain = 0
     if (!esc && c == "-" && pos <= n - 1) {
-      prev = pos == 1 ? "" : substr(s, pos - 1, 1)
       if (try_user(s, pos)) {
         out = out hit_text
         pos = hit_end
@@ -3467,38 +3486,37 @@ function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,  
       }
     }
     if (!esc && c == "-" && tolow(substr(s, pos, 10)) == "--password") {
-      if (try_password_flag(s, pos, policy_rule)) {
+      if (try_password_flag(s, pos, generic_rule)) {
         out = out hit_text
         pos = hit_end
         esc = 0
         continue
       }
     }
-    if (!esc && substr(s, pos, 1) == "`") {
+    if (!esc && c == "`") {
       e = tick_end(s, pos)
       if (!e) {
-        if (contains_credential_command(substr(s, pos))) { credential_invalid = 1; return out }
+        if (contains_credential_command(substr(s, pos))) { credential_invalid = 1; return 1 }
         out = out c
         pos++
-        if (esc) esc = 0
-        else if (c == "\\" && !in_s) esc = 1
         continue
       }
-      sub_inner = substr(s, pos + 1, e - pos - 1)
-      sub_masked = redact_spans(sub_inner, 0, 0, 0, nested_double)
-      out = out "`" sub_masked "`"
-      pos = e + 1
-      esc = 0
-      continue
+      redact_push(d, pos + 1, e - pos - 1, frame[d, "double"])
+      frame[d, "out"] = out "`"
+      frame[d, "close"] = "`"
+      frame[d, "pos"] = e + 1
+      frame[d, "in_s"] = in_s
+      frame[d, "in_d"] = in_d
+      return 0
     }
-    if (!generic_only && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
-      redact_cred_args(s, pos, in_s, in_d, rule, nested_double)
-      pos = hit_end
-      # A rule can add masks without suppressing the generic classifiers.
-      if (rule_generic[rule]) out = out redact_spans(hit_text, 1, in_s, in_d, 0, rule)
-      else out = out hit_text
-      esc = 0
-      continue
+    if (!generic_rule && (tolow(c) in rule_initial) && (rule = credential_rule_at(s, pos))) {
+      redact_push(d, 1, n, frame[d, "double"])
+      frame[d + 1, "pos"] = pos
+      frame[d + 1, "cred"] = rule
+      frame[d + 1, "in_s"] = frame[d, "in_s"] = in_s
+      frame[d + 1, "in_d"] = frame[d, "in_d"] = in_d
+      frame[d, "out"] = out
+      return 0
     }
     if (!esc && (c == ":" || c == "/")) {
       if (try_url(s, pos, in_s, in_d)) {
@@ -3572,9 +3590,158 @@ function redact_spans(s, generic_only, in_s, in_d, nested_double, policy_rule,  
     }
     pos++
   }
-  return out
+  hit_text = out
+  return 1
+}
+# Frames share the unsliced source while suspended. Only the active step
+# materializes its view, so nested substitutions do not retain nested copies.
+function redact_source(d, s) {
+  frame[d, "source"] = s
+  frame[d, "first"] = 1
+  frame[d, "size"] = length(s)
+}
+function redact_push(d, first, size, nested_double) {
+  frame[d + 1, "source"] = frame[d, "source"]
+  frame[d + 1, "first"] = frame[d, "first"] + first - 1
+  frame[d + 1, "size"] = size
+  frame[d + 1, "pos"] = 1
+  frame[d + 1, "double"] = nested_double
+}
+function redact_block(d, pos, end) {
+  blk[d, pos] = end
+  blk_pos[d, ++blk_count[d]] = pos
+}
+function redact_clear_blocks(d,   i, pos) {
+  for (i = 1; i <= blk_count[d]; i++) {
+    pos = blk_pos[d, i]
+    delete blk[d, pos]
+    delete blk_pos[d, i]
+  }
+  delete blk_count[d]
+}
+function redact_pop(d,   f) {
+  for (f in frame_fields) delete frame[d, frame_fields[f]]
+}
+function build_gmatch(s,   n, i, c, q, level, opens, open_pos, k, e, j, cc, n2) {
+  split("", G_match)
+  split("", G_tick)
+  n = length(s)
+  q = ""
+  level = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") {
+      if (substr(s, i + 1, 1) == "\r" && substr(s, i + 2, 1) == "\n") i += 2
+      else i++
+      continue
+    }
+    if (q != "") {
+      if (c == q) q = ""
+      continue
+    }
+    if (c == "\"" || c == sq) { q = c; continue }
+    if (c == "`") {
+      e = 0
+      for (j = i + 1; j <= n; j++) {
+        cc = substr(s, j, 1)
+        if (cc == "\\") {
+          if (substr(s, j + 1, 1) == "\r" && substr(s, j + 2, 1) == "\n") j += 2
+          else j++
+          continue
+        }
+        if (cc == "`") { e = j; break }
+      }
+      if (e) {
+        G_tick[i] = e
+        i = e
+        continue
+      } else {
+        G_tick[i] = 0
+        if (level > 0) {
+          for (k = 1; k <= level; k++) G_match[open_pos[k]] = 0
+          level = 0
+        }
+        continue
+      }
+    }
+    if (c == "$") {
+      n2 = substr(s, i + 1, 1)
+      if (n2 == "(" || n2 == "{") {
+        level++
+        opens[level] = n2
+        open_pos[level] = i + 1
+        i++
+        continue
+      }
+    }
+    if (level > 0 && c == opens[level]) {
+      level++
+      opens[level] = c
+      open_pos[level] = i
+      continue
+    }
+    if (level == 0) {
+      if (c == "(" || c == "{") {
+        level++
+        opens[level] = c
+        open_pos[level] = i
+        continue
+      }
+      continue
+    } else {
+      if (c == (opens[level] == "(" ? ")" : "}")) {
+        G_match[open_pos[level]] = i
+        level--
+        continue
+      }
+      continue
+    }
+  }
+  while (level > 0) {
+    G_match[open_pos[level]] = 0
+    level--
+  }
+}
+# Step functions yield when they push a child and resume with its result.
+function redact_spans(s,   d, rule, child, done, generic_frame) {
+  split("", blk)
+  split("", blk_pos)
+  split("", blk_count)
+  G_root = s
+  build_gmatch(s)
+  redact_source(1, s)
+  frame[1, "pos"] = 1
+  d = 1
+  while (d) {
+    s = substr(frame[d, "source"], frame[d, "first"], frame[d, "size"])
+    rule = frame[d, "cred"]
+    if (rule) done = redact_cred_args(s, d, child)
+    else done = redact_span_step(s, d, child)
+    child = ""
+    if (pem_invalid || credential_invalid) return ""
+    if (!done) { d++; continue }
+    generic_frame = frame[d, "generic"]
+    redact_pop(d--)
+    if (generic_frame) redact_clear_blocks(d + 1)
+    if (rule) {
+      frame[d, "pos"] = hit_end
+      # A rule can add masks without suppressing the generic classifiers.
+      if (rule_generic[rule]) {
+        redact_source(++d, hit_text)
+        frame[d, "pos"] = 1
+        frame[d, "in_s"] = frame[d - 1, "in_s"]
+        frame[d, "in_d"] = frame[d - 1, "in_d"]
+        frame[d, "generic"] = rule
+        continue
+      }
+      redact_clear_blocks(d + 1)
+    }
+    child = hit_text
+  }
+  return child
 }
 BEGIN {
+  split("source first size pos double out close in_s in_d cred generic orig_end splice operand quote blen", frame_fields, " ")
   sq = sprintf("%c", 39)
   all = ""
   rule_count = 0

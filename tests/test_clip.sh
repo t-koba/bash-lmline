@@ -2904,12 +2904,117 @@ for case_index in "${!nested_subst_fixtures[@]}"; do
   [[ $actual != *'))'* ]] || fail "nested subst $case_index duplicated a closing parenthesis"
   [[ $actual != *'(kubectl --token SYNTH'* ]] || fail "nested subst $case_index leaked inner command"
 done
+# Deep command and process substitutions must not use the AWK call stack.
+for depth in 32 64; do
+  fixture='kubectl --token SYNTHDEEP0 get pods'
+  expected='kubectl --token ***REDACTED*** get pods'
+  for ((level = 1; level <= depth; level++)); do
+    opener='$('
+    if (( depth == 64 )); then
+      case $((level % 3)) in
+        1) opener='<(' ;;
+        2) opener='>(' ;;
+      esac
+    fi
+    fixture="kubectl --token SYNTHDEEP$level $opener$fixture) keep-$level"
+    expected="kubectl --token ***REDACTED*** $opener$expected) keep-$level"
+  done
+  expect_redaction_failure "depth $depth with missing delimiter fails closed" "${fixture%)*}"
+  fixture+='; echo KEEPDEEP'
+  expected+='; echo KEEPDEEP'
+  bash -n <<<"$fixture" || fail "depth $depth fixture is not valid shell"
+  actual=$(redact_clip_line "$fixture") || fail "depth $depth redaction failed"
+  # Exact output checks every mask and all original delimiters and tails.
+  [[ $actual == "$expected" ]] || fail "depth $depth masks or shell text changed"
+  bash -n <<<"$actual" || fail "depth $depth output is not valid shell"
+  expect_exact "depth $depth second pass" "$actual" "$actual"
+done
+ok 'deep clipboard substitutions preserve shell text and mask every credential once'
+# Bound redaction time at increasing nesting depths and assert exact masks,
+# delimiters, tails, idempotence and fail-closed malformed inputs.
+for depth in 128 256; do
+  fixture='kubectl --token SYNTHDEEP0 get pods'
+  expected='kubectl --token ***REDACTED*** get pods'
+  for ((level = 1; level <= depth; level++)); do
+    fixture="kubectl --token SYNTHDEEP$level \$($fixture) keep-$level"
+    expected="kubectl --token ***REDACTED*** \$($expected) keep-$level"
+  done
+  expect_redaction_failure "depth $depth with missing delimiter fails closed" "${fixture%)*}"
+  fixture+='; echo KEEPDEEP'
+  expected+='; echo KEEPDEEP'
+  bash -n <<<"$fixture" || fail "depth $depth fixture is not valid shell"
+  depth_start=$SECONDS
+  actual=$(redact_clip_line "$fixture") || fail "depth $depth redaction failed"
+  depth_elapsed=$((SECONDS - depth_start))
+  # Use portable Bash seconds with generous bounds to avoid timing flakiness.
+  if (( depth == 128 )); then
+    (( depth_elapsed < 5 )) || fail "depth 128 took ${depth_elapsed}s, exceeds 5s bound"
+  else
+    (( depth_elapsed < 10 )) || fail "depth 256 took ${depth_elapsed}s, exceeds 10s bound"
+  fi
+  [[ $actual == "$expected" ]] || fail "depth $depth masks or shell text changed"
+  bash -n <<<"$actual" || fail "depth $depth output is not valid shell"
+  expect_exact "depth $depth second pass" "$actual" "$actual"
+done
+ok 'deep depth-128/256 substitutions stay within runtime bounds with exact masks and tails'
+# Nested substitutions in quoted arguments must preserve every quote and tail.
+for depth in 128; do
+  fixture='kubectl --token SYNTHQUOTE0 get pods'
+  expected='kubectl --token ***REDACTED*** get pods'
+  for ((level = 1; level <= depth; level++)); do
+    fixture="kubectl --token SYNTHQUOTE$level \"\$( $fixture )\" keep-$level"
+    expected="kubectl --token ***REDACTED*** \"\$( $expected )\" keep-$level"
+  done
+  fixture+='; echo KEEPQUOTE'
+  expected+='; echo KEEPQUOTE'
+  bash -n <<<"$fixture" || fail "quoted depth $depth fixture is not valid shell"
+  actual=$(redact_clip_line "$fixture") || fail "quoted depth $depth redaction failed"
+  [[ $actual == "$expected" ]] || fail "quoted depth $depth masks or shell text changed"
+  bash -n <<<"$actual" || fail "quoted depth $depth output is not valid shell"
+  expect_exact "quoted depth $depth second pass" "$actual" "$actual"
+done
+ok 'deep quoted substitutions preserve masks, delimiters, and tails'
+# Deep nesting at the 65,536-byte clipboard input limit must not exhaust
+# the AWK call stack and must mask every credential once.
+for depth in 1024; do
+  fixture='kubectl --token SYNTHDEEP0 get pods'
+  expected='kubectl --token ***REDACTED*** get pods'
+  for ((level = 1; level <= depth; level++)); do
+    fixture="kubectl --token SYNTHDEEP$level \$($fixture) keep-$level"
+    expected="kubectl --token ***REDACTED*** \$($expected) keep-$level"
+  done
+  expect_redaction_failure "depth $depth with missing delimiter fails closed" "${fixture%)*}"
+  fixture+='; echo KEEPDEEP'
+  expected+='; echo KEEPDEEP'
+  # The helper appends one newline, so keep the full input at exactly 65,536 bytes.
+  pad_length=$((65535 - ${#fixture}))
+  (( pad_length >= 0 )) || fail "depth $depth fixture exceeds the clipboard input limit"
+  printf -v padding '%*s' "$pad_length" ''
+  fixture+=$padding
+  expected+=$padding
+  bash -n <<<"$fixture" || fail "depth $depth fixture is not valid shell"
+  depth_start=$SECONDS
+  actual=$(redact_clip_line "$fixture") || fail "depth $depth redaction failed"
+  depth_elapsed=$((SECONDS - depth_start))
+  (( depth_elapsed < 20 )) || fail "depth $depth took ${depth_elapsed}s, exceeds 20s bound"
+  [[ $actual == "$expected" ]] || fail "depth $depth masks or shell text changed"
+  bash -n <<<"$actual" || fail "depth $depth output is not valid shell"
+  expect_exact "depth $depth second pass" "$actual" "$actual"
+done
+ok 'deeper nesting within clipboard input limit masks every credential without stack exhaustion'
 expect_exact 'nested subst unrelated inner stays intact' \
   'kubectl --token SYNTHNESTOUT10 $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
 expect_exact 'nested subst unrelated inner second pass' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
+# A previous nested block must not suppress generic redaction in a later command.
+expect_exact 'generic secret after earlier nested command stays masked' \
+  'kubectl --token SYNTHBLOCKOUT1 $(kubectl --token SYNTHBLOCKIN1 get pods; echo LONG_TAIL_ALPHA_BETA) API_KEY=SYNTHBLOCKAPI1; kubectl --token SYNTHBLOCKOUT2 API_KEY=SYNTHBLOCKLEAK; echo KEEP' \
+  'kubectl --token ***REDACTED*** $(kubectl --token ***REDACTED*** get pods; echo LONG_TAIL_ALPHA_BETA) API_KEY=***REDACTED***; kubectl --token ***REDACTED*** API_KEY=***REDACTED***; echo KEEP'
+expect_exact 'generic secret after earlier nested command is idempotent' \
+  'kubectl --token ***REDACTED*** $(kubectl --token ***REDACTED*** get pods; echo LONG_TAIL_ALPHA_BETA) API_KEY=***REDACTED***; kubectl --token ***REDACTED*** API_KEY=***REDACTED***; echo KEEP' \
+  'kubectl --token ***REDACTED*** $(kubectl --token ***REDACTED*** get pods; echo LONG_TAIL_ALPHA_BETA) API_KEY=***REDACTED***; kubectl --token ***REDACTED*** API_KEY=***REDACTED***; echo KEEP'
 expect_exact 'basic-auth value at end of input is masked' \
   'curl -u alice:SYNTH_CURL_EOF' \
   'curl -u alice:***REDACTED***'
