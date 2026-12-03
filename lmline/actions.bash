@@ -2760,26 +2760,193 @@ function credential_leading_end(s, p, rule, in_s, in_d, nested_double,   e, name
   if (leading_close != "" && (e <= leading_value || scan_slice(s, e - length(leading_close), length(leading_close)) != leading_close)) return 0
   return (e && scan_slice(s, e, 1) ~ /[ \t]/) ? e : 0
 }
-# Only bare registry login words identify the target. An unknown option may
-# take a separated value, but a quoted value is never the command phrase.
-function helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_double,   p, after, e, c, saw_unknown, pending, opt) {
-  if (helm_login_rule == 0) return 0
-  if (pos > 1) {
-    c = scan_slice(s, pos - 1, 1)
-    if (!credential_argument_separator(c) && c != sq && c != ":") return 0
+# Read exactly one command word, keeping its raw end for the renderer. Do not
+# evaluate expansions: use them only to reject a plausible but uncertain match.
+# Unquoted bracket globs and valid brace expansions are consumed as uncertain
+# units without reading the filesystem.
+function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, outer, c, nextc, e, ansi, wild, uncertain, literal, pattern, cc, depth, class_content, has_comma, has_range) {
+  command_literal = command_pattern = ""
+  outer = in_s ? sq : (in_d ? "\"" : "")
+  for (; p < limit; p++) {
+    c = scan_slice(s, p, 1)
+    if (c == "\n" || c == "\r" || c == outer) break
+    nextc = p + 1 < limit ? scan_slice(s, p + 1, 1) : ""
+    if (q == "" && c ~ /[ \t;&|()<>]/) break
+    if ((in_d || nested_double) && c == "\\" && nextc == "\"" && (q == "" || q == "\\\"")) {
+      q = q == "" ? "\\\"" : ""
+      p++
+      continue
+    }
+    if (c == q) { q = ""; ansi = 0; continue }
+    if (q == "" && (c == sq || c == "\"" || (c == "$" && nextc == sq))) {
+      ansi = (c == "$")
+      q = ansi ? sq : c
+      p += ansi
+      continue
+    }
+    # The enclosing double-quoted text can escape an inner expansion marker.
+    if ((in_d || nested_double) && c == "\\" && nextc ~ /[$`]/) {
+      c = nextc
+      p++
+      nextc = p + 1 < limit ? scan_slice(s, p + 1, 1) : ""
+    }
+    wild = ""
+    if (c == "\\" && (q != sq || ansi)) {
+      if (nextc == "" || nextc ~ /[\n\r]/) return 0
+      if (ansi) {
+        # Keep the whole escape uncertain (including any digits it consumes).
+        wild = ".*"
+        if (nextc ~ /[xuU0-7]/) {
+          e = nextc ~ /[0-7]/ ? p + 1 : p + 2
+          while (e < limit && scan_slice(s, e, 1) ~ /[0-9A-Fa-f]/) e++
+          p = e - 2
+        } else if (nextc == "c" && p + 2 < limit) p++
+      } else if (q == "" || nextc ~ /[\"\\$`]/) c = nextc
+      else return 0
+      p++
+    } else if (q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
+      wild = ".*"
+      if (c == "`" || nextc == "(" || nextc == "{") {
+        e = c == "`" ? tick_end(s, p) : subst_end(s, p + 1)
+        p = e && e < limit ? e : limit - 1
+      } else {
+        p++
+        if (nextc ~ /[A-Za-z_]/)
+          while (p + 1 < limit && scan_slice(s, p + 1, 1) ~ /[A-Za-z_0-9]/) p++
+      }
+    } else if (q == "" && (c == "*" || c == "?")) {
+      wild = c == "*" ? ".*" : "."
+    } else if (q == "" && c == "[") {
+      e = p + 1
+      while (e < limit) {
+        cc = scan_slice(s, e, 1)
+        if (cc == "\\") { e += 2; continue }
+        if (cc == "]") break
+        if (cc == "\n" || cc == "\r" || cc == outer) break
+        if (cc ~ /[ \t;&|()<>]/) break
+        e++
+      }
+      if (e < limit && scan_slice(s, e, 1) == "]") {
+        class_content = scan_slice(s, p + 1, e - p - 1)
+        if (class_content == "" || class_content ~ /[^A-Za-z0-9_.!^-]/) wild = ".*"
+        else {
+          if (substr(class_content, 1, 1) == "!") class_content = "^" substr(class_content, 2)
+          wild = "[" class_content "]"
+        }
+        p = e
+      }
+    } else if (q == "" && c == "{") {
+      e = p + 1
+      depth = 1
+      has_comma = has_range = 0
+      while (e < limit) {
+        cc = scan_slice(s, e, 1)
+        if (cc == "\\") { e += 2; continue }
+        if (cc == "{") depth++
+        else if (cc == "}") {
+          depth--
+          if (depth == 0) break
+        } else if (cc == ",") has_comma = 1
+        else if (cc == "." && scan_slice(s, e + 1, 1) == ".") has_range = 1
+        if (cc == "\n" || cc == "\r" || cc == outer) break
+        if (cc ~ /[ \t;&|()<>]/) break
+        e++
+      }
+      if (e < limit && scan_slice(s, e, 1) == "}" && (has_comma || has_range)) {
+        wild = ".*"
+        p = e
+      }
+    }
+    if (wild != "") {
+      uncertain = 1
+      if (wild != ".*" || substr(pattern, length(pattern) - 1) != ".*") pattern = pattern wild
+    } else {
+      # A quoted or escaped blank is argv data, not a phrase separator.
+      if (c ~ /[[:space:]]/ || length(literal) >= command_word_max) return 0
+      c = tolow(c)
+      literal = literal c
+      pattern = pattern (index("\\.^$|()[]*+?{}", c) ? "\\" : "") c
+    }
   }
-  if (tolow(scan_slice(s, pos, 4)) != "helm" || scan_slice(s, pos + 4, 1) !~ /[ \t]/) return 0
-  p = skip_spaces(s, pos + 4)
-  while (p <= view_size[s]) {
+  command_literal = literal
+  if (q != "" || (p == limit && pattern == "")) return 0
+  if (uncertain) command_pattern = "^" pattern "$"
+  return p
+}
+function credential_command_word_matches(word) {
+  return command_pattern != "" ? word ~ command_pattern : command_literal == word
+}
+function credential_command_initial(c) {
+  return (tolow(c) in rule_initial) || c == sq || c == "\"" || c == "\\" || c == "$" || c == "*" || c == "?" || c == "[" || c == "{"
+}
+function credential_command_rule(s, pos, in_s, in_d, nested_double, limit, at_start,   r, p, i, word, after, before, best_rule, prefix, first_end, first_literal, first_pattern, uncertain, anchored, ambiguous, subcommand) {
+  credential_match_end = credential_prefix_start = 0
+  if (!credential_command_initial(scan_slice(s, pos, 1))) return 0
+  if (pos > 1 && !at_start) {
+    before = scan_slice(s, pos - 1, 1)
+    if (before !~ /[[:space:];&|()=<>`]/ && before != ":" && !(in_s && before == sq) && !(in_d && before == "\"")) return 0
+    if (!in_s && scan_slice(s, pos - 2, 1) == "\\") {
+      after = pos - 2
+      while (after > 0 && scan_slice(s, after, 1) == "\\") after--
+      if ((pos - 2 - after) % 2) return 0
+    }
+  }
+  if (!limit) limit = view_size[s] + 1
+  first_end = credential_command_word(s, pos, limit, in_s, in_d, nested_double)
+  if (first_end <= pos) return 0
+  first_literal = command_literal
+  first_pattern = command_pattern
+  for (r = 1; r <= rule_count; r++) {
+    word = rule_word[r, 1]
+    if (first_pattern != "" ? word !~ first_pattern : first_literal != word) continue
+    uncertain = first_pattern != ""
+    anchored = first_literal != ""
+    p = first_end
+    prefix = 0
+    for (i = 2; i <= rule_word_count[r]; i++) {
+      after = skip_spaces(s, p)
+      if (after == p || after >= limit) break
+      p = after
+      if (i == 2 && rule_has_leading[r]) {
+        subcommand = p
+        while ((after = credential_leading_end(s, p, r, in_s, in_d, nested_double)) && after < limit)
+          p = skip_spaces(s, after)
+        if (p != subcommand) prefix = subcommand
+      }
+      after = credential_command_word(s, p, limit, in_s, in_d, nested_double)
+      if (after <= p || !credential_command_word_matches(rule_word[r, i])) break
+      uncertain = uncertain || command_pattern != ""
+      anchored = anchored || command_literal != ""
+      p = after
+    }
+    if (i <= rule_word_count[r]) {
+      if (r == helm_login_rule && !first_pattern && i == 2 &&
+          helm_unknown_login_invalid(s, p, limit, in_s, in_d, nested_double)) ambiguous = 1
+      continue
+    }
+    if (uncertain) {
+      if (anchored) ambiguous = 1
+      continue
+    }
+    if (p <= credential_match_end) continue
+    credential_match_end = p
+    credential_prefix_start = prefix
+    best_rule = r
+  }
+  if (ambiguous) credential_invalid = 1
+  return best_rule
+}
+# Unknown Helm leading options can take a separated value. Only two separate
+# command words (not one quoted value) identify the registry-login phrase.
+function helm_unknown_login_invalid(s, p, limit, in_s, in_d, nested_double,   after, e, c, saw_unknown, pending, opt) {
+  while (p < limit) {
     c = scan_slice(s, p, 1)
     if (c ~ /[\n\r;&|()<>#`]/ || (in_s && c == sq) || (in_d && c == "\"")) return 0
-    if (c == "$" && scan_slice(s, p + 1, 1) ~ /[(\{]/) return 0
-    if (tolow(scan_slice(s, p, 8)) == "registry" && scan_slice(s, p + 8, 1) ~ /[ \t]/) {
-      after = skip_spaces(s, p + 8)
-      if (tolow(scan_slice(s, after, 5)) == "login") {
-        c = scan_slice(s, after + 5, 1)
-        if (c == "" || c == sq || (credential_argument_separator(c) && (allow_equals || c != "="))) return saw_unknown
-      }
+    e = credential_command_word(s, p, limit, in_s, in_d, nested_double)
+    if (e > p && credential_command_word_matches("registry")) {
+      after = skip_spaces(s, e)
+      if (after > e && after < limit && credential_command_word(s, after, limit, in_s, in_d, nested_double) > after &&
+          credential_command_word_matches("login")) return saw_unknown
       if (!pending) return 0
     }
     e = credential_leading_end(s, p, helm_login_rule, in_s, in_d, nested_double)
@@ -2793,7 +2960,7 @@ function helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_dou
       if (opt == "" && !pending) return 0
       e = credential_prefix_word_end(s, p, in_s, in_d, nested_double)
       if (!e) return 1
-      if (e <= p || scan_slice(s, e, 1) !~ /[ \t]/) return 0
+      if (e <= p || e >= limit || scan_slice(s, e, 1) !~ /[ \t]/) return 0
       pending = opt != "" && !index(scan_slice(s, p, e - p), "=")
       if (opt != "") saw_unknown = 1
     }
@@ -2801,55 +2968,16 @@ function helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_dou
   }
   return 0
 }
-function credential_command_rule(s, pos, allow_equals, in_s, in_d, nested_double,   r, p, i, word, len, after, before, best_rule, prefix, first_end) {
-  credential_match_end = credential_prefix_start = 0
-  if (pos > 1) {
-    before = scan_slice(s, pos - 1, 1)
-    if (!credential_argument_separator(before) && before != sq && before != ":") return 0
-  }
-  for (r = 1; r <= rule_count; r++) {
-    p = pos
-    prefix = 0
-    for (i = 1; i <= rule_word_count[r]; i++) {
-      if (i > 1) {
-        after = skip_spaces(s, p)
-        if (after == p) break
-        p = after
-      }
-      if (i == 2 && rule_has_leading[r]) {
-        first_end = p
-        while ((after = credential_leading_end(s, p, r, in_s, in_d, nested_double)))
-          p = skip_spaces(s, after)
-        if (p != first_end) prefix = first_end
-      }
-      word = rule_word[r, i]
-      len = length(word)
-      if (tolow(scan_slice(s, p, len)) != word) break
-      p += len
-    }
-    if (i <= rule_word_count[r] || p <= credential_match_end) continue
-    after = scan_slice(s, p, 1)
-    if (after == "" || after == sq || (credential_argument_separator(after) && (allow_equals || after != "="))) {
-      credential_match_end = p
-      credential_prefix_start = prefix
-      best_rule = r
-    }
-  }
-  if (best_rule != helm_login_rule && helm_unknown_login_invalid(s, pos, allow_equals, in_s, in_d, nested_double)) credential_invalid = 1
-  return best_rule
-}
-function contains_credential_command(s, start, end, nested_double,   text, words, r, p, offset) {
-  text = words = tolow(scan_slice(s, start, end - start))
-  gsub(/[ \t]+/, " ", words)
-  for (r = 1; r <= rule_count; r++) {
-    if (index(words, rule_cmd[r])) return 1
-    if (!rule_has_leading[r]) continue
-    p = 1
-    while ((offset = index(substr(text, p), rule_word[r, 1]))) {
-      p += offset - 1
-      if (credential_command_rule(s, start + p - 1, 0, 0, 0, nested_double) && credential_match_end <= end) return 1
-      p += length(rule_word[r, 1])
-    }
+function contains_credential_command(s, start, end, nested_double,   text, p, before, rule, invalid, saved) {
+  text = scan_slice(s, start, end - start)
+  saved = credential_invalid
+  for (p = 1; p <= length(text); p++) {
+    if (!credential_command_initial(substr(text, p, 1))) continue
+    before = p > 1 ? substr(text, p - 1, 1) : ""
+    rule = credential_command_rule(s, start + p - 1, before == sq, before == "\"", nested_double, end, p == 1)
+    invalid = credential_invalid
+    credential_invalid = saved
+    if (rule || invalid) return 1
   }
   return 0
 }
@@ -3282,7 +3410,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       clen = frame[d, "splice_len"]
       # Masked leading values can change the length of the command phrase.
       if (frame[d, "splice_leading"]) {
-        if (!credential_command_rule(s, i, 0, 0, 0, nested_double)) { credential_invalid = 1; return 1 }
+        if (!credential_command_rule(s, i, 0, 0, nested_double)) { credential_invalid = 1; return 1 }
         clen = credential_match_end - i
       }
       out_seg = text_read(child, 1, clen)
@@ -3364,7 +3492,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == " " || c == "\t") { out_seg = out_seg c; i++; continue }
     if (!shell_in_s && !shell_in_d) {
-      nested_rule = credential_command_rule(s, i, 0, 0, 0, nested_double)
+      nested_rule = credential_command_rule(s, i, 0, 0, nested_double)
       if (nested_rule && !(nested_rule == cur_rule && rule_word[cur_rule, 1] == "helm")) {
         nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
         if (credential_segment_has_flag(s, credential_prefix_start ? credential_prefix_start : credential_match_end, nested_end, nested_rule, nested_double)) {
@@ -3413,8 +3541,12 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         i += 2
         continue
       }
-        if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
+        if (ch == "\n" || ch == "\r" || ch == q) break
+        # Quotes inside a substitution do not close its containing argument.
+        if (q == "\"" && ch == "$" && scan_slice(s, i + 1, 1) == "(" && (e = subst_end(s, i + 1))) {
+          i = e + 1
+          continue
+        }
         i++
       }
       if (i > n || contains_credential_command(s, qs + 1, i, q == "\"")) {
@@ -4146,7 +4278,8 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
       frame[d + 1, "pem_comment"] = pem_comment
       return 0
     }
-    if (!generic_rule && (tolow(c) in rule_initial) && (rule = credential_command_rule(s, pos, 1, in_s, in_d, frame[d, "double"]))) {
+    if (!generic_rule && !esc && credential_command_initial(c) &&
+        (rule = credential_command_rule(s, pos, in_s, in_d, frame[d, "double"]))) {
       redact_push(d, 1, n, frame[d, "double"])
       frame[d + 1, "pos"] = pos
       frame[d + 1, "cred"] = rule
@@ -4526,7 +4659,10 @@ BEGIN {
     gsub(/[ \t]+/, " ", rule_cmd[rule_count])
     rule_initial[substr(rule_cmd[rule_count], 1, 1)] = 1
     rule_word_count[rule_count] = split(rule_cmd[rule_count], tmp, / /)
-    for (j = 1; j <= rule_word_count[rule_count]; j++) rule_word[rule_count, j] = tmp[j]
+    for (j = 1; j <= rule_word_count[rule_count]; j++) {
+      rule_word[rule_count, j] = tmp[j]
+      if (length(tmp[j]) > command_word_max) command_word_max = length(tmp[j])
+    }
     rule_cred[rule_count] = "," cols[2] ","
     rule_keep[rule_count] = "," cols[3] ","
     rule_pos[rule_count] = "," tolow(cols[4]) ","

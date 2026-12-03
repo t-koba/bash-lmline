@@ -1086,7 +1086,12 @@ which defaults to the installed `credential_arguments.tsv`. The first four
 columns of a non-comment TSV row are:
 `command<TAB>credential_flags<TAB>value_flags<TAB>positional_keys`. The command
 is a whole phrase (for example `docker login`); runs of spaces or tabs between
-its words are equivalent. `credential_flags` name values to mask, and
+its words are equivalent. Literal quote fragments within a shell word are
+matched without changing their spelling: `helm reg'istry' login` matches
+`helm registry login`, but `helm 'registry login'` does not, because its two
+subcommand words occupy a single argument. A plausible command phrase that
+depends on an unresolved expansion fails closed rather than sending the pasted
+text unmasked. `credential_flags` name values to mask, and
 `value_flags` name values to preserve. `positional_keys` names keys whose
 following argument is masked. A `//*/:name` entry matches a separated
 `//host/:name` or `//host/path/:name` key without changing its spelling.

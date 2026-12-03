@@ -5751,6 +5751,57 @@ expect_exact 'openssl key file stays intact' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161'
 
+expect_stable_redaction 'Credential phrases match quoted and mixed literal shell words' \
+  $'helm \'registry\' login -p SYNTH_VALUE\nhelm reg\'istry\' lo"gin" -p SYNTH_VALUE\n\'helm\' registry login -p SYNTH_VALUE\nhelm --debug \'registry\' login -p SYNTH_VALUE\nhel""m $\'registry\' log\\in -p SYNTH_VALUE\nvault \'login\' SYNTH_VALUE; echo KEEP' \
+  $'helm \'registry\' login -p ***REDACTED***\nhelm reg\'istry\' lo"gin" -p ***REDACTED***\n\'helm\' registry login -p ***REDACTED***\nhelm --debug \'registry\' login -p ***REDACTED***\nhel""m $\'registry\' log\\in -p ***REDACTED***\nvault \'login\' ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Quote fragments in nested credential phrases preserve their spelling' \
+  $'echo "$(\'he\'lm --debug "registry" login -p SYNTH_VALUE)"; echo KEEP\nsshpass -p SYNTH_OUTER va\'ult\' "log"in SYNTH_VALUE\nsshpass -p SYNTH_OUTER ssh host "\\"helm\\" --kube-token=SYNTH_TOKEN reg\'istry\' lo\\"gin\\" -p SYNTH_VALUE"\nsshpass -p SYNTH_OUTER ssh host "$(helm "registry" login -p SYNTH_VALUE)"' \
+  $'echo "$(\'he\'lm --debug "registry" login -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** va\'ult\' "log"in ***REDACTED***\nsshpass -p ***REDACTED*** ssh host "\\"helm\\" --kube-token=***REDACTED*** reg\'istry\' lo\\"gin\\" -p ***REDACTED***"\nsshpass -p ***REDACTED*** ssh host "$(helm "registry" login -p ***REDACTED***)"'
+phrase_keep=$'helm \'registry login\' -p SYNTH_KEEP\nhelm registry\\ login -p SYNTH_KEEP\nhelm \'registry\' \'login\'extra -p SYNTH_KEEP\n\'other\'helm registry login -p SYNTH_KEEP\nhelm \'registry\' \'log$PWD\'in -p SYNTH_KEEP\nhelm --unknown \'registry login\' -p SYNTH_KEEP'
+expect_stable_redaction 'Credential phrase matching does not split or truncate shell words' "$phrase_keep" "$phrase_keep"
+expect_stable_redaction 'A quoted argument is not split into nested subcommands' \
+  'sshpass -p SYNTH_OUTER ssh host "helm '\''registry login'\'' -p SYNTH_KEEP"' \
+  'sshpass -p ***REDACTED*** ssh host "helm '\''registry login'\'' -p SYNTH_KEEP"'
+expect_redaction_failure 'Dynamic fragment in a plausible executable fails closed' \
+  'he"${middle}"lm registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Dynamic fragment in a plausible subcommand fails closed' \
+  'echo "$(helm --debug reg"$suffix" login -p SYNTH_VALUE)"'
+expect_redaction_failure 'Dynamic nested quoted subcommand fails closed' \
+  'sshpass -p SYNTH_OUTER ssh host "vault lo\"\$suffix\" SYNTH_VALUE"'
+expect_redaction_failure 'Unknown Helm prefix before quoted login words fails closed' \
+  "'helm' --unknown 'registry' 'login' -p SYNTH_VALUE"
+expect_redaction_failure 'Unterminated backtick with quote fragments fails closed' \
+  "echo \`helm 'registry' login -p SYNTH_VALUE"
+expect_redaction_failure 'Bracket glob in Helm executable fails closed' \
+  'he[ll]m registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Brace expansion in Helm executable fails closed' \
+  'he{l,}m registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Brace range in Helm executable fails closed' \
+  'he{l..l}m registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Leading wildcard in Helm executable fails closed' \
+  '?elm registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Leading bracket glob in Helm executable fails closed' \
+  '[h]elm registry login -p SYNTH_VALUE'
+expect_redaction_failure 'Bracket glob in Helm registry subcommand fails closed' \
+  'helm regi[s]try login -p SYNTH_VALUE'
+expect_redaction_failure 'Brace expansion in Helm registry subcommand fails closed' \
+  'helm reg{is,}try login -p SYNTH_VALUE'
+expect_redaction_failure 'Bracket glob in Helm login subcommand fails closed' \
+  'helm registry log[i]n -p SYNTH_VALUE'
+expect_redaction_failure 'Brace expansion in Helm login subcommand fails closed' \
+  'helm registry log{i,}n -p SYNTH_VALUE'
+expect_redaction_failure 'Bracket glob in Vault executable fails closed' \
+  'va[u]lt login SYNTH_VALUE'
+expect_redaction_failure 'Brace expansion in Vault executable fails closed' \
+  'va{u,}lt login SYNTH_VALUE'
+expect_redaction_failure 'Bracket glob in Vault subcommand fails closed' \
+  'vault log[i]n SYNTH_VALUE'
+expect_redaction_failure 'Brace expansion in Vault subcommand fails closed' \
+  'vault log{i,}n SYNTH_VALUE'
+expect_stable_redaction 'Non-expansion punctuation in command words is preserved' \
+  $'he[x]m registry login -p SYNTH_KEEP\nhe{l}m registry login -p SYNTH_KEEP\nhe~m registry login -p SYNTH_KEEP\nhe^m registry login -p SYNTH_KEEP' \
+  $'he[x]m registry login -p SYNTH_KEEP\nhe{l}m registry login -p SYNTH_KEEP\nhe~m registry login -p SYNTH_KEEP\nhe^m registry login -p SYNTH_KEEP'
+
 expect_stable_redaction 'Vault login positional token' \
   'vault login SYNTH_VAULT_TOKEN; echo KEEP' \
   'vault login ***REDACTED***; echo KEEP'
@@ -5942,6 +5993,9 @@ printf 'clip-demo login\tx,token\t\t\t\t\t\t--profile=,--token\nwrap-demo\tpassc
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
   "clip-demo --profile demo --token SYNTH_TOKEN login -x ${custom1}; echo KEEP152" \
   'clip-demo --profile demo --token ***REDACTED*** login -x ***REDACTED***; echo KEEP152'
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_stable_redaction 'Custom command phrases use the same shell word matching' \
+  'wrap-demo --passcode SYNTH_OUTER "clip-\"demo\" --profile demo lo\"gin\" -x SYNTH_VALUE"' \
+  'wrap-demo --passcode ***REDACTED*** "clip-\"demo\" --profile demo lo\"gin\" -x ***REDACTED***"'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'nested credential rules use only the explicit policy' \
   'wrap-demo --passcode=SYNTH_OUTER "clip-demo login -x SYNTH_INNER" "kubectl --token SYNTH_ARG"; echo KEEP' \
   'wrap-demo --passcode=***REDACTED*** "clip-demo login -x ***REDACTED***" "kubectl --token SYNTH_ARG"; echo KEEP'
