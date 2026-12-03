@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Prepare clipboard prompts from synthetic commands; never run npm or a model.
+# shellcheck source=tests/lib.sh
+source "$(dirname -- "$0")/lib.sh"
+# shellcheck source=lmline/actions.bash
+source "$repo_dir/lmline/actions.bash"
+unset LMLINE_CREDENTIAL_ARGUMENTS_FILE
+LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
+
+redact() {
+  local prompt
+  __lmline_next_realm_shield_prefix
+  prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 __lmline_prepare_clip_input \
+    'Check fixture' "$1" synthetic "$__LMLINE_REALM_SHIELD_PREFIX") || return 1
+  printf '%s\n' "${prompt#*$'Pasted terminal or clipboard text:\n'}"
+}
+
+expect_stable() {
+  local input=$1 expected=$2 actual
+  actual=$(redact "$input") || fail 'npm clipboard redaction failed'
+  [[ $actual == "$expected" ]] || fail "expected: $expected; got: $actual"
+  [[ $(redact "$actual") == "$actual" ]] || fail 'npm clipboard redaction changed on a second pass'
+}
+
+expect_no_output() {
+  local input=$1 actual status=0
+  actual=$(redact "$input" 2>/dev/null) || status=$?
+  (( status != 0 )) || fail "expected no-output failure for: $input"
+  [[ -z $actual ]] || fail "failed redaction emitted output for: $input"
+}
+
+marker='***REDACTED***'
+registry='//registry.example.test/'
+scoped='//registry.example.test:8443/team/npm/'
+for command in 'npm config set' 'npm set'; do
+  for key in _authToken _auth _password; do
+    expect_stable "$command $registry:$key SYNTHETIC_VALUE; echo KEEP_TAIL" \
+      "$command $registry:$key $marker; echo KEEP_TAIL"
+  done
+  expect_stable "$command '$scoped:_authToken' \"SYNTHETIC VALUE\" --global" \
+    "$command '$scoped:_authToken' \"$marker\" --global"
+  expect_stable "$command $registry:_authToken=SYNTHETIC_VALUE" \
+    "$command $registry:_authToken=$marker"
+  expect_stable "$command $registry:_authToken=SYNTHETIC_FIRST $registry:_password=SYNTHETIC_SECOND registry=https://registry.example.test/" \
+    "$command $registry:_authToken=$marker $registry:_password=$marker registry=https://registry.example.test/"
+  expect_stable "$command $registry:username KEEP_USER; echo KEEP_TAIL" \
+    "$command $registry:username KEEP_USER; echo KEEP_TAIL"
+  expect_stable "$command registry https://registry.example.test/" \
+    "$command registry https://registry.example.test/"
+done
+
+expect_stable "echo \$(npm set $scoped:_password SYNTHETIC_VALUE); echo KEEP_TAIL" \
+  "echo \$(npm set $scoped:_password $marker); echo KEEP_TAIL"
+expect_stable "sshpass -p SYNTHETIC_OUTER ssh host 'npm config set $registry:_auth SYNTHETIC_VALUE'; echo KEEP_TAIL" \
+  "sshpass -p $marker ssh host 'npm config set $registry:_auth $marker'; echo KEEP_TAIL"
+expect_stable "sshpass -p SYNTHETIC_OUTER npm set '$registry:_authToken' SYNTHETIC_VALUE" \
+  "sshpass -p $marker npm set '$registry:_authToken' $marker"
+expect_stable "npm config get $registry:_authToken; echo $registry:_authToken KEEP_TEXT" \
+  "npm config get $registry:_authToken; echo $registry:_authToken KEEP_TEXT"
+expect_stable "npm set $registry:_password >out; echo KEEP_TAIL" \
+  "npm set $registry:_password >out; echo KEEP_TAIL"
+expect_stable "npm set $registry:_password SYNTHETIC_\"VALUE\"&&echo KEEP_TAIL" \
+  "npm set $registry:_password $marker&&echo KEEP_TAIL"
+continuation=$' \\\n  '
+expect_stable "npm config set $registry:_auth${continuation}SYNTHETIC_VALUE" \
+  "npm config set $registry:_auth${continuation}$marker"
+key_continuation=$' \\\n'
+expect_stable "npm config set${key_continuation}$registry:_authToken SYNTHETIC_KEY_CONTINUATION" "npm config set${key_continuation}$registry:_authToken $marker"
+expect_no_output "npm config set${key_continuation}\"\$REGISTRY:_authToken\" SYNTHETIC_DYNAMIC_CONTINUATION"
+# Dynamic or ambiguous setting keys could resolve to a scoped auth key, so fail
+# closed without executing expansions. Synthetic REGISTRY stays literal.
+expect_no_output 'npm config set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY'
+expect_no_output 'npm set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY'
+expect_no_output 'echo $(npm config set "$REGISTRY:_authToken" SYNTHETIC_DYNAMIC_KEY); echo KEEP_TAIL'
+expect_no_output 'echo $(npm set "$REGISTRY:_password" SYNTHETIC_DYNAMIC_VALUE); echo KEEP_TAIL'
+ok 'npm clipboard redaction masks separated registry credentials and preserves other shell text'

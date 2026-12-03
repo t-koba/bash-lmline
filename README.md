@@ -1086,11 +1086,13 @@ which defaults to the installed `credential_arguments.tsv`. The first four
 columns of a non-comment TSV row are:
 `command<TAB>credential_flags<TAB>value_flags<TAB>positional_keys`. The command
 is a whole phrase (for example `docker login`); runs of spaces or tabs between
-its words are equivalent. `credential_flags` name values to
-mask, `value_flags` name values to preserve, and `positional_keys` name bare
-keys whose following argument is masked. Flag lists are comma-separated and
-cover short clusters or attached values (`-vpVALUE`), spaced values, and long
-options (`--password=VALUE` or `--password VALUE`). A separated value starting
+its words are equivalent. `credential_flags` name values to mask, and
+`value_flags` name values to preserve. `positional_keys` names keys whose
+following argument is masked. A `//*/:name` entry matches a separated
+`//host/:name` or `//host/path/:name` key without changing its spelling.
+Both flag lists and key lists are comma-separated. Flag rules cover short
+clusters or attached values (`-vpVALUE`), spaced values, and long options
+(`--password=VALUE` or `--password VALUE`). A separated flag value starting
 with `-` is ambiguous with an option: a following flag recognized as a
 credential or keep flag for the rule is treated as a missing value so the next
 flag stays protected, while any other dash-led separated value fails closed
@@ -1120,6 +1122,12 @@ Options named in `credential_flags` always take a masked value. Value options
 accept separated or equals-attached values; switches can stand alone or use
 `=value`. An unquoted dash-led separated credential value here fails closed;
 use `flag=value` for a value beginning with `-`.
+
+The default `npm config set` and `npm set` rules mask separate values for
+registry-scoped `_authToken`, `_auth`, and `_password` keys. For example,
+`npm config set //registry.example.test/:_authToken SYNTHETIC_VALUE` becomes
+`npm config set //registry.example.test/:_authToken ***REDACTED***`.
+Registry keys and non-secret settings such as `registry` and `username` are kept.
 
 The default `vault login` rule masks operand 1, except standalone `-` (stdin),
 and masks `-mfa` values. Options such as `-method`, `-path`, `-address`, and
