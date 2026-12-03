@@ -1650,7 +1650,7 @@ tool_payload_out=$(LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_MODE=openai LMLINE_CON
 grep -q '"tools":' <<<"$tool_payload_out" || fail "payload tools"
 grep -q '"name": "command_exists"' <<<"$tool_payload_out" || fail "payload command_exists tool"
 grep -q '"name": "command_info"' <<<"$tool_payload_out" || fail "payload command_info tool"
-grep -q 'runs command -v' <<<"$tool_payload_out" || fail "payload tool action"
+grep -q 'use command -v and type -a' <<<"$tool_payload_out" || fail "payload tool action"
 git_tool_payload_out=$(LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# list files")
 grep -q '"name": "git_status"' <<<"$git_tool_payload_out" || fail "payload git_status tool opt-in"
 excerpt_tool_payload_out=$(LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# inspect a config file")
