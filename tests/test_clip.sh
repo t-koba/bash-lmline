@@ -2468,6 +2468,17 @@ for pem_quote in single double; do
   else
     pem_delimiter='"'
   fi
+  printf -v quoted_pem 'echo %s%s\n%s\n%s\r%s\n%s\n%s' "$pem_delimiter" "$pem_begin" \
+    SYNTHETIC_KEY_BODY "$pem_end" SYNTH_FOOTER_SUFFIX_SECRET \
+    SYNTHETIC_REMAINING_KEY_BODY "$pem_delimiter"
+  expect_redaction_failure "$pem_quote-quoted PEM footer rejects a bare CR before text" \
+    "$quoted_pem"
+  printf -v quoted_pem 'echo %s%s\r\n%s\r\n%s\r\nafter%s; echo tail' \
+    "$pem_delimiter" "$pem_begin" SYNTHETIC_KEY_BODY "$pem_end" "$pem_delimiter"
+  printf -v quoted_expected 'echo %s%s\r\nafter%s; echo tail' \
+    "$pem_delimiter" "$pem_mask" "$pem_delimiter"
+  expect_stable_redaction "$pem_quote-quoted PEM footer preserves a CRLF tail" \
+    "$quoted_pem" "$quoted_expected"
   for suffix_kind in text punctuation; do
     if [[ $suffix_kind == text ]]; then
       glued_suffix=GLUED_SUFFIX_SECRET

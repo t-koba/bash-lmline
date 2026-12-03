@@ -318,7 +318,7 @@ function pem_footer_at(s, at, quote,   e, p, c) {
   p = at + length(e)
   if (quote != "") {
     c = scan_slice(s, p, 1)
-    return p > view_size[s] || c == quote || c == " " || c == "\t" || c == "\n" || c == "\r"
+    return p > view_size[s] || c == quote || c == " " || c == "\t" || c == "\n" || (c == "\r" && scan_slice(s, p + 1, 1) == "\n")
   }
   for (; p <= view_size[s]; p++) {
     c = scan_slice(s, p, 1)
