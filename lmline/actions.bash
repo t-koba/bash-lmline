@@ -3959,24 +3959,22 @@ function has_keep_flag(rule, flag,   j) {
   return 0
 }
 # Zsh split flags can create multiple operands even inside double quotes.
-# Skip the delimiter argument of a scalar join.
-function credential_zsh_expansion_splits(inner,   closing, flags, i, c, delimiter, delimiter_end) {
+# Delimited flags can contain `)`; skip join data before finding the flag close.
+function credential_zsh_expansion_splits(inner,   i, c, delimiter, delimiter_end) {
   if (substr(inner, 1, 1) == "=") return 1
   if (substr(inner, 1, 1) != "(") return 0
-  closing = index(inner, ")")
-  if (!closing) return 0
-  flags = substr(inner, 2, closing - 2)
-  for (i = 1; i <= length(flags); i++) {
-    c = substr(flags, i, 1)
+  for (i = 2; i <= length(inner); i++) {
+    c = substr(inner, i, 1)
+    if (c == ")") return 0
     if (c == "j") {
-      delimiter = substr(flags, i + 1, 1)
-      delimiter_end = delimiter == "" ? 0 : index(substr(flags, i + 2), delimiter)
+      delimiter = substr(inner, i + 1, 1)
+      delimiter_end = delimiter == "" ? 0 : index(substr(inner, i + 2), delimiter)
       if (delimiter_end) { i += delimiter_end + 1; continue }
     }
     if (c == "@" || c == "=" || c == "f" || c == "z" || c == "Z") return 1
     if (c == "s") {
-      delimiter = substr(flags, i + 1, 1)
-      if (delimiter != "" && index(substr(flags, i + 2), delimiter)) return 1
+      delimiter = substr(inner, i + 1, 1)
+      if (delimiter != "" && index(substr(inner, i + 2), delimiter)) return 1
     }
   }
   return 0
