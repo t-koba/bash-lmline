@@ -2595,8 +2595,22 @@ function credential_option_quote_at(s, p, stop, in_d, nested_double,   i, c, q) 
   }
   return q == "$'" ? sq : q
 }
+function credential_option_attached_value(s, p, raw_eq, in_d, nested_double,   qclose) {
+  option_attached = 1
+  option_name_end = p + raw_eq - 1
+  option_value_start = option_name_end + 1
+  option_quote = credential_option_quote_at(s, p, option_name_end, in_d, nested_double)
+  if (option_quote != "") {
+    qclose = option_quote == "$'" ? sq : option_quote
+    if (scan_slice(s, option_value_start, length(qclose)) == qclose) {
+      option_value_start += length(qclose)
+      option_quote = ""
+    }
+  }
+}
 function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, flat, candidate, dynamic, eq, name, raw_eq) {
   option_fragments = option_short_ambiguous = option_fragment_unresolved = 0
+  option_attached = option_value_start = 0
   option_short_flag = ""
   if (in_s) return ""
   e = credential_long_value_end(s, p, in_s, in_d, nested_double)
@@ -2628,15 +2642,21 @@ function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, 
   }
   if (name ~ /^--[A-Za-z0-9][A-Za-z0-9_-]*$/) {
     raw_eq = eq ? index(raw, "=") : 0
-    option_name_end = raw_eq ? p + raw_eq - 1 : e
-    option_quote = credential_option_quote_at(s, p, option_name_end, in_d, nested_double)
+    if (raw_eq) credential_option_attached_value(s, p, raw_eq, in_d, nested_double)
+    else {
+      option_name_end = e
+      option_quote = credential_option_quote_at(s, p, e, in_d, nested_double)
+    }
     return tolow(name)
   }
   if (name ~ /^-[A-Za-z0-9]$/) {
     if (eq) {
       raw_eq = index(raw, "=")
-      option_name_end = raw_eq ? p + raw_eq - 1 : e
-      option_quote = credential_option_quote_at(s, p, option_name_end, in_d, nested_double)
+      if (raw_eq) credential_option_attached_value(s, p, raw_eq, in_d, nested_double)
+      else {
+        option_name_end = e
+        option_quote = credential_option_quote_at(s, p, e, in_d, nested_double)
+      }
       return name
     }
     if (length(flat) == 2) {
@@ -2655,6 +2675,7 @@ function credential_option_composite(s, p, in_s, in_d, nested_double,   e, raw, 
 # The quote can enclose just the option name or also an attached value.
 function credential_option_name(s, p, in_s, in_d, nested_double,   q, start, e, name, cclose, c, qclose) {
   option_quote = ""
+  option_attached = option_value_start = 0
   option_fragments = option_short_ambiguous = option_fragment_unresolved = 0
   option_short_flag = ""
   c = scan_slice(s, p, 1)
@@ -3057,12 +3078,14 @@ function credential_mask_word(word, escaped,   q, close_q) {
   return q "***REDACTED***" close_q
 }
 function credential_quoted_flag(s, p, rule, in_s, in_d, nested_double,   name, c, flag) {
+  option_flag_name = ""
   if (rule_word[rule, 1] != "helm") return 0
   c = scan_slice(s, p, 1)
   if (c == sq || c == "\"" || c == "\\" || c == "-") { }
   else if (c == "$" && scan_slice(s, p + 1, 1) == sq) { }
   else return 0
   name = credential_option_name(s, p, in_s, in_d, nested_double)
+  option_flag_name = name
   if (option_fragment_unresolved) { credential_invalid = 1; return 0 }
   if (option_short_ambiguous) {
     if (option_short_flag != "" && has_cred_flag(rule, option_short_flag)) credential_invalid = 1
@@ -3110,10 +3133,20 @@ function helm_quoted_flag_is_value(s, p, rule, in_s, in_d, nested_double,   c, e
 }
 function credential_quoted_flag_value(s, p, rule, in_s, in_d, nested_double,   v, c, e, closing, attached) {
   if (helm_quoted_flag_is_value(s, p, rule, in_s, in_d, nested_double)) return 0
-  if (!credential_quoted_flag(s, p, rule, in_s, in_d, nested_double)) return 0
+  if (!credential_quoted_flag(s, p, rule, in_s, in_d, nested_double)) {
+    if (option_fragments && option_attached && (rule, option_flag_name) in rule_leading && rule_leading[rule, option_flag_name]) {
+      v = option_value_start
+      e = credential_prefix_word_end(s, v, in_s, in_d, nested_double)
+      if (prefix_word_invalid || e <= v) { credential_invalid = 1; return 0 }
+      hit_text = scan_slice(s, p, e - p)
+      hit_end = e
+      return 1
+    }
+    return 0
+  }
   closing = option_quote
-  attached = scan_slice(s, option_name_end, 1) == "="
-  v = attached ? option_name_end + 1 : skip_spaces(s, option_name_end)
+  attached = option_attached || scan_slice(s, option_name_end, 1) == "="
+  v = attached ? (option_value_start ? option_value_start : option_name_end + 1) : skip_spaces(s, option_name_end)
   if (!attached) {
     c = scan_slice(s, v, 1)
     if (c == "" || c ~ /[\r\n;&|()<>#`]/ || (in_s && c == sq) || (in_d && c == "\"")) return 0
