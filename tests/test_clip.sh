@@ -5786,12 +5786,19 @@ expect_redaction_failure 'Vault login rejects an ambiguous separated option valu
 expect_stable_redaction 'Helm registry login redacts short and long password flags' \
   $'helm registry login registry.example.test --username demo -p SYNTH_HELM_SHORT\nhelm registry login -u demo -p=SYNTH_HELM_SHORT_EQ registry.example.test\nhelm registry login --password SYNTH_HELM_LONG registry.example.test\nhelm registry login --password=SYNTH_HELM_LONG_EQ registry.example.test' \
   $'helm registry login registry.example.test --username demo -p ***REDACTED***\nhelm registry login -u demo -p=***REDACTED*** registry.example.test\nhelm registry login --password ***REDACTED*** registry.example.test\nhelm registry login --password=***REDACTED*** registry.example.test'
-expect_stable_redaction 'Helm registry login redacts nested short passwords' \
-  'echo "$(helm registry login registry.example.test --username user -p SYNTH_HELM_NESTED)"; echo KEEP' \
-  'echo "$(helm registry login registry.example.test --username user -p ***REDACTED***)"; echo KEEP'
-expect_stable_redaction 'Helm registry login preserves username, stdin and unrelated -p values' \
-  $'helm registry login registry.example.test -u demo --password-stdin\notherctl -p SYNTH_UNRELATED' \
-  $'helm registry login registry.example.test -u demo --password-stdin\notherctl -p SYNTH_UNRELATED'
+expect_stable_redaction 'Helm registry login accepts shell blanks and an inherited debug switch' \
+  $'helm  registry\t login registry.example.test -p SYNTH_HELM_SPACED; echo KEEP\nhelm --debug registry login registry.example.test -p SYNTH_HELM_DEBUG; echo KEEP' \
+  $'helm  registry\t login registry.example.test -p ***REDACTED***; echo KEEP\nhelm --debug registry login registry.example.test -p ***REDACTED***; echo KEEP'
+expect_stable_redaction 'Helm registry login redacts in substitutions and nested credential arguments' \
+  $'echo "$(helm\t registry  login registry.example.test -p SYNTH_HELM_NESTED)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm  --debug\tregistry login registry.example.test -p SYNTH_HELM_QUOTED"; echo KEEP\nsshpass -p SYNTH_OUTER helm --debug registry\tlogin registry.example.test -p SYNTH_HELM_BARE; echo KEEP' \
+  $'echo "$(helm\t registry  login registry.example.test -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm  --debug\tregistry login registry.example.test -p ***REDACTED***"; echo KEEP\nsshpass -p ***REDACTED*** helm --debug registry\tlogin registry.example.test -p ***REDACTED***; echo KEEP'
+helm_keep=$'helm registry login registry.example.test -u demo --password-stdin\nhelm --debug registry logout registry.example.test -p SYNTH_UNRELATED\nhelm  package -p SYNTH_UNRELATED\nhelm --debugger registry login registry.example.test -p SYNTH_UNRELATED\nhelm\nregistry login registry.example.test -p SYNTH_UNRELATED\notherctl -p SYNTH_UNRELATED'
+expect_stable_redaction 'Helm rule preserves username, stdin and unrelated -p values' "$helm_keep" "$helm_keep"
+expect_stable_redaction 'Helm matcher requires an executable boundary in nested commands' \
+  'vault login -namespace "fakehelm registry login registry.example.test -p SYNTH_INNER" SYNTH_VAULT' \
+  'vault login -namespace "fakehelm registry login registry.example.test -p SYNTH_INNER" ***REDACTED***'
+expect_redaction_failure 'unterminated backtick with a spaced Helm phrase fails closed' \
+  $'echo `helm --debug\tregistry  login registry.example.test -p SYNTH_UNTERMINATED'
 
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.

@@ -2564,15 +2564,30 @@ function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
   prev = pos == 1 ? "" : scan_slice(s, pos - 1, 1)
   return user_flag(s, pos, prev, shell_in_s, shell_in_d)
 }
-function credential_command_rule(s, pos, allow_equals,   r, clen, after, best, best_rule) {
-  best = 0
+function credential_command_rule(s, pos, allow_equals,   r, p, i, word, len, after, before, best_rule) {
+  credential_match_end = 0
   best_rule = 0
+  if (pos > 1) {
+    before = scan_slice(s, pos - 1, 1)
+    if (!credential_argument_separator(before) && before != sq && before != ":") return 0
+  }
   for (r = 1; r <= rule_count; r++) {
-    clen = length(rule_cmd[r])
-    if (clen <= best || tolow(scan_slice(s, pos, clen)) != rule_cmd[r]) continue
-    after = scan_slice(s, pos + clen, 1)
+    p = pos
+    for (i = 1; i <= rule_word_count[r]; i++) {
+      if (i > 1) {
+        after = skip_spaces(s, p)
+        if (after == p) break
+        p = after
+      }
+      word = rule_word[r, i]
+      len = length(word)
+      if (tolow(scan_slice(s, p, len)) != word) break
+      p += len
+    }
+    if (i <= rule_word_count[r] || p <= credential_match_end) continue
+    after = scan_slice(s, p, 1)
     if (after == "" || after == sq || (credential_argument_separator(after) && (allow_equals || after != "="))) {
-      best = clen
+      credential_match_end = p
       best_rule = r
     }
   }
@@ -2580,12 +2595,12 @@ function credential_command_rule(s, pos, allow_equals,   r, clen, after, best, b
 }
 function contains_credential_command(s,   r) {
   s = tolow(s)
+  gsub(/[ \t]+/, " ", s)
   for (r = 1; r <= rule_count; r++) if (index(s, rule_cmd[r])) return 1
   return 0
 }
-function credential_segment_has_flag(s, pos, clen, end, rule,   i, j, e, c, flag, token, q, ansi) {
+function credential_segment_has_flag(s, i, end, rule,   j, e, c, flag, token, q, ansi) {
   if (rule_last_arg[rule]) return 1
-  i = pos + clen
   while (i < end) {
     if (has_pos_key(rule, s, i)) return 1
     c = scan_slice(s, i, 1)
@@ -2735,11 +2750,7 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
 function credential_argument_separator(c) {
   return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\"" || c == "`"
 }
-function credential_rule_at(s, pos,   before) {
-  if (pos > 1) {
-    before = scan_slice(s, pos - 1, 1)
-    if (!credential_argument_separator(before) && before != sq && before != ":") return 0
-  }
+function credential_rule_at(s, pos) {
   return credential_command_rule(s, pos, 1)
 }
 function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
@@ -2876,7 +2887,7 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
   return 1
 }
 # Resume after a child at the same boundary used to slice its input.
-function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, inner, nested_len, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global) {
+function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, inner, nested_end, nested_rule, orig_end, adjacent_q, pos_key_end, pos_val_start, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global) {
   s = d
   result = frame[d, "result"]
   i = frame[d, "pos"]
@@ -2887,7 +2898,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
   orig_end = frame[d, "orig_end"]
   if (!orig_end) {
     frame[d, "orig_end"] = orig_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
-    clen = length(rule_cmd[cur_rule])
+    clen = frame[d, "cmd_len"]
     out_seg = scan_slice(s, i, clen)
     i += clen
   } else {
@@ -2898,7 +2909,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       text_link(rewritten, child, 1, text_size[child])
       scan_link(rewritten, s, frame[d, "splice"], view_size[s] - frame[d, "splice"] + 1)
       redact_source(d, rewritten)
-      clen = length(rule_cmd[frame[d, "operand"]])
+      clen = frame[d, "cmd_len"]
       out_seg = text_read(child, 1, clen)
       i += clen
       frame[d, "splice"] = 0
@@ -2967,14 +2978,13 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     if (!shell_in_s && !shell_in_d) {
       nested_rule = credential_command_rule(s, i)
       if (nested_rule) {
-        nested_len = length(rule_cmd[nested_rule])
         nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
-        if (credential_segment_has_flag(s, i, nested_len, nested_end, nested_rule)) {
+        if (credential_segment_has_flag(s, credential_match_end, nested_end, nested_rule)) {
           redact_push(d, i, nested_end - i, nested_double)
           frame[d, "pos"] = i
           text_append(result, out_seg)
           frame[d, "splice"] = nested_end
-          frame[d, "operand"] = nested_rule
+          frame[d, "cmd_len"] = credential_match_end - i
           return 0
         }
       }
@@ -3715,6 +3725,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
       redact_push(d, 1, n, frame[d, "double"])
       frame[d + 1, "pos"] = pos
       frame[d + 1, "cred"] = rule
+      frame[d + 1, "cmd_len"] = credential_match_end - pos
       frame[d + 1, "in_s"] = frame[d, "in_s"] = in_s
       frame[d + 1, "in_d"] = frame[d, "in_d"] = in_d
       frame[d + 1, "pem_comment"] = frame[d, "pem_comment"] = pem_comment
@@ -4074,7 +4085,7 @@ function redact_spans(input,   d, rule, child, done, generic_frame) {
   return child
 }
 BEGIN {
-  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice operand quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
+  split("is_root pos double result close in_s in_d pem_comment cred generic orig_end splice cmd_len quote blen arg options_end option_value_start option_value_end", frame_fields, " ")
   sq = sprintf("%c", 39)
   input = ++text_count
   rule_count = 0
@@ -4085,7 +4096,10 @@ BEGIN {
     for (pad = nf + 1; pad <= 7; pad++) cols[pad] = ""
     rule_count++
     rule_cmd[rule_count] = tolow(cols[1])
+    gsub(/[ \t]+/, " ", rule_cmd[rule_count])
     rule_initial[substr(rule_cmd[rule_count], 1, 1)] = 1
+    rule_word_count[rule_count] = split(rule_cmd[rule_count], tmp, / /)
+    for (j = 1; j <= rule_word_count[rule_count]; j++) rule_word[rule_count, j] = tmp[j]
     rule_cred[rule_count] = "," cols[2] ","
     rule_keep[rule_count] = "," cols[3] ","
     rule_pos[rule_count] = "," tolow(cols[4]) ","

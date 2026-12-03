@@ -1085,8 +1085,10 @@ Command-specific argument redaction uses `LMLINE_CREDENTIAL_ARGUMENTS_FILE`,
 which defaults to the installed `credential_arguments.tsv`. The first four
 columns of a non-comment TSV row are:
 `command<TAB>credential_flags<TAB>value_flags<TAB>positional_keys`. The command
-is a whole phrase (for example `docker login`); `credential_flags` name values
-to mask, `value_flags` name values to preserve, and `positional_keys` name bare
+is a whole phrase (for example `docker login`); runs of spaces or tabs between
+its words are equivalent. The Helm default also recognizes the inherited
+`--debug` option before `registry login`. `credential_flags` name values to
+mask, `value_flags` name values to preserve, and `positional_keys` name bare
 keys whose following argument is masked. Flag lists are comma-separated and
 cover short clusters or attached values (`-vpVALUE`), spaced values, and long
 options (`--password=VALUE` or `--password VALUE`). A separated value starting
