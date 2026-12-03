@@ -2828,7 +2828,7 @@ function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, ou
           while (e < limit && scan_slice(s, e, 1) ~ /[0-9A-Fa-f]/) e++
           p = e - 2
         } else if (nextc == "c" && p + 2 < limit) p++
-      } else if (q == "" || nextc ~ /[\"\\$`]/) c = nextc
+      } else if (q == "" || index("\"\\$`", nextc)) c = nextc
       else return 0
       p++
     } else if (q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
