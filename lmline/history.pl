@@ -106,6 +106,13 @@ sub complete_backup {
     my $backup = private_file($path, O_RDONLY) or return;
     my $size = -s $backup;
     return unless defined($size) && (last_byte($backup, $size) // '') eq "\n";
+    # An owned backup is trusted only when every byte belongs to a record.
+    my $covered = 0;
+    scan_records($backup, $size, sub {
+        $covered += length($_) + 1 for @{$_[0]};
+        return 1;
+    }) or return;
+    return unless $covered == $size;
     return ($backup, $size);
 }
 

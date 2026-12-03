@@ -1571,7 +1571,7 @@ check_migration() (
   mkdir -m 700 "$base"
   cd /
   { append_history_record one generate; append_history_record two fix; } >"$base/before"
-  for kind in complete owned replaced legacy unsafe invalid missing; do
+  for kind in complete owned replaced legacy unsafe invalid incomplete missing; do
     dir=$base/$kind log=$base/$kind/suggestions.log
     backup=$dir/.suggestions.log.backup owner=$dir/.suggestions.log.backup.owner
     root=$dir/.suggestions.log.root stage=$dir/.suggestions.log.stage
@@ -1580,26 +1580,33 @@ check_migration() (
     append_history_record replacement rewrite >"$dir/current"
     cp "$dir/current" "$log"
     case $kind in
-      complete|owned|unsafe|invalid|missing) ln "$log" "$owner" ;;
+      complete|owned|unsafe|invalid|incomplete|missing) ln "$log" "$owner" ;;
       replaced) ln "$log" "$owner"; rm "$log"; cp "$dir/current" "$log" ;;
     esac
     if [[ $kind != complete ]]; then printf torn >>"$log"; fi
     if [[ $kind == unsafe ]]; then chmod 644 "$backup"; fi
     if [[ $kind == invalid ]]; then printf torn >>"$backup"; fi
+    if [[ $kind == incomplete ]]; then
+      printf 'id=orphan-id\ntimestamp=orphan-time\n' >>"$backup"
+      cp "$backup" "$dir/backup-original"
+    fi
     printf stale >"$stage"
     inode=$(private_inode "$log")
     cp "$log" "$dir/original"
     local want=$dir/current counts=$'total=1\nrewrite=1'
     if [[ $kind == owned ]]; then want=$base/before counts=$'total=2\nfix=1\ngenerate=1'; fi
-    if [[ $kind == unsafe || $kind == invalid || $kind == missing ]]; then
+    if [[ $kind == unsafe || $kind == invalid || $kind == incomplete || $kind == missing ]]; then
       for mode in show tendencies; do
         status=0
         history_cli "$dir" history "$mode" >"$dir/out" 2>&1 || status=$?
-        [[ $status == 2 && ! -s $dir/out ]] || fail "legacy reader accepted or exposed an unsafe/invalid/missing owned backup ($mode, $kind)"
+        [[ $status == 2 && ! -s $dir/out ]] || fail "legacy reader accepted or exposed an unsafe/invalid/incomplete/missing owned backup ($mode, $kind)"
       done
     else
       [[ $(history_cli "$dir" history show) == "$(<"$want")" &&
          $(history_cli "$dir" history tendencies) == "$counts" ]] || fail "incorrect legacy reader result ($kind)"
+    fi
+    if [[ $kind == incomplete ]] && ! cmp "$dir/backup-original" "$backup"; then
+      fail 'reader altered an incomplete owned backup'
     fi
 
     if [[ $kind == complete || $kind == owned ]]; then
@@ -1627,6 +1634,9 @@ check_migration() (
       if ! [[ ! -e $root ]] || ! cmp "$dir/original" "$log"; then
         fail 'rejected migration altered legacy data'
       fi
+      if [[ $kind == incomplete ]] && ! cmp "$dir/backup-original" "$backup"; then
+        fail 'rejected migration altered the incomplete owned backup'
+      fi
       if [[ $kind != missing && ! -e $backup ]]; then fail 'rejected migration lost its backup'; fi
       if [[ $kind == missing && -e $backup ]]; then fail 'rejected migration created a missing backup'; fi
       if [[ $kind == unsafe ]]; then
@@ -1643,7 +1653,7 @@ check_migration() (
       fi
     fi
   done
-  ok "$shell migrates validated legacy history and rejects detached, unsafe, invalid, or missing owned recovery"
+  ok "$shell migrates validated legacy history and rejects detached, unsafe, invalid, incomplete, or missing owned recovery"
 )
 for shell in bash zsh; do
   if command -v "$shell" >/dev/null; then check_migration "$shell"; fi
