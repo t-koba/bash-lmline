@@ -539,7 +539,7 @@ wire format, not text-output capability: structured output modality metadata
 that identifies an audio-only model still excludes it, while free-form audio
 text alone does not disqualify an endpoint-backed candidate. Structured task
 labels that explicitly produce text, such as speech-to-text, remain eligible;
-text-to-speech alone does not. Explicit output modalities take precedence.
+text-to-speech or text-to-audio generation alone does not. Explicit output modalities take precedence.
 Without usable format metadata, refresh keeps an existing model's stored format
 and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the

@@ -921,6 +921,7 @@ cat <<'JSON'
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text"},
     {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation"},
     {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech"},
+    {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation"},
     {"id": "speech_recognition", "endpoints": ["/v1/chat/completions"], "task": "speech_recognition"},
     {"id": "asr", "endpoints": ["/v1/chat/completions"], "task": "ASR"},
     {"id": "speech-to-text-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "output_modalities": ["audio"]},
@@ -961,6 +962,7 @@ grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "cata
 grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
 grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-and-speech generation tasks"
 ! grep -q $'^catalog\ttext-to-speech\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-speech-only tasks"
+! grep -q $'^catalog\ttext-to-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-audio generation tasks"
 grep -Fxq $'catalog\tspeech_recognition\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-recognition tasks across separator variants"
 grep -Fxq $'catalog\tasr\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps ASR tasks"
 ! grep -q $'^catalog\tspeech-to-text-audio-only\t' <<<"$catalog_models" || fail "explicit audio-only output overrides task text evidence"
