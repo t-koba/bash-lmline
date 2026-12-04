@@ -286,8 +286,10 @@ ok "collector emits names only"
 LMLINE_SHELL_FUNCTIONS='lmline_snapshot_probe_fn'
 LMLINE_EXPORTED_FUNCTIONS='lmline_export_snapshot_probe_fn'
 LMLINE_SHELL_ALIASES='lmline_alias_snapshot_probe'
+__lmline_alias_risk_enabled=1
 __lmline_snapshot_entry_namespace
 [[ ! -v LMLINE_SHELL_FUNCTIONS && ! -v LMLINE_EXPORTED_FUNCTIONS && ! -v LMLINE_SHELL_ALIASES ]] || fail "snapshot left a transport set"
+[[ ! -v __lmline_alias_risk_enabled ]] || fail "snapshot retained a caller-supplied alias-risk marker"
 [[ ${__LMLINE_CALLER_ALIASES-} == lmline_alias_snapshot_probe ]] || fail "snapshot lost the alias list"
 [[ ${__LMLINE_EXPORTED_FUNCTIONS-} == lmline_export_snapshot_probe_fn ]] || fail "snapshot lost the exported list"
 [[ ${__LMLINE_CALLER_FUNCTIONS-} == 'lmline_snapshot_probe_fn' ]] || fail "snapshot lost the list"

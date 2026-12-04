@@ -1038,7 +1038,7 @@ __lmline_case_command_copy() {
           if (( command_start )) && [[ $'\n'"$functions"$'\n' == *$'\n'"$command_word"$'\n'* ]]; then
             # For risk, preserve an exact bare alias that could shadow the
             # function. Otherwise insert an inert placeholder, not an alias.
-            if [[ -n ${__lmline_alias_risk_fd-} && "$token" == "$command_word" && ${__lmline_delayed_action-} != 1 ]] &&
+            if [[ -n ${__lmline_alias_risk_enabled-} && "$token" == "$command_word" && ${__lmline_delayed_action-} != 1 ]] &&
               __lmline_alias_name_in "$token" "${__lmline_available_aliases-}"; then
               out+=$token
             else
@@ -1129,7 +1129,7 @@ __lmline_extract_command_words() {
   local arithmetic_pattern='\(\([^()]*\)\)' array_pattern='[a-zA-Z_][a-zA-Z0-9_]*=\([^()]*\)'
   if [[ -n "$functions" || "$cmd" == *case* || "$cmd" == *function* || "$cmd" == *coproc* || "$cmd" =~ $function_definition || ( "$shell" == zsh && ( "$cmd" == *for* || "$cmd" == *repeat* ) ) ]] || (( scan_substitutions )) ||
     # Use the recursive scanner for substitutions even within double quotes.
-    [[ -n ${__lmline_alias_risk_fd-} && ( "$cmd" == *'$('* || "$cmd" == *'`'* ) ]]; then
+    [[ -n ${__lmline_alias_risk_enabled-} && ( "$cmd" == *'$('* || "$cmd" == *'`'* ) ]]; then
     if [[ -n ${5:-} ]]; then
       __lmline_case_command_copy "$cmd" "$shell" 0 "$functions" 0 extracted_copy extracted_functions || return 1
       cmd=$extracted_copy
@@ -1265,7 +1265,7 @@ __lmline_extract_command_words() {
             ;;
         esac
         case "$token" in
-          command) lookup_context=command; command_options=1 ;;
+          command) lookup_context='command'; command_options=1 ;;
           env) lookup_context=external ;;
         esac
         continue

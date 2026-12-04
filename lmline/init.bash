@@ -329,8 +329,14 @@ __lmline_call_engine_raw() {
   context_file=$tmp/context
   printf '%s' "$line" >"$line_file"
   local __LMLINE_CALLER_ALIASES
-  __LMLINE_CALLER_ALIASES=$(__lmline_collect_shell_aliases) &&
-    export -n __LMLINE_CALLER_ALIASES || { rm -rf "$tmp"; return 1; }
+  if ! __LMLINE_CALLER_ALIASES=$(__lmline_collect_shell_aliases); then
+    rm -rf "$tmp"
+    return 1
+  fi
+  if ! export -n __LMLINE_CALLER_ALIASES; then
+    rm -rf "$tmp"
+    return 1
+  fi
   __lmline_context_file "$context_file" "$line" "$mode"
 
   LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" \

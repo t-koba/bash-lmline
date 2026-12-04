@@ -184,7 +184,7 @@ __lmline_suggested_commands_key() (
   caller_alias_snapshot=$(__lmline_caller_alias_names 2>/dev/null) || return 1
   # Use the names-only inventory, not alias expansion, for membership.
   shopt -u expand_aliases || return 1
-  __LMLINE_CALLER_ALIASES=$caller_alias_snapshot
+  # Pass the snapshot only to membership collectors; hash probes stay isolated.
   # The renderer's path-only cache cannot establish availability freshness.
   unset __LMLINE_SUGGESTED_COMMANDS_FILE_CACHE __LMLINE_SUGGESTED_COMMANDS_CACHE __LMLINE_SUGGESTED_COMMANDS_ALIASES_CACHE || return 1
   __lmline_check_no_function_transport 2>/dev/null || return 1
@@ -205,12 +205,13 @@ __lmline_suggested_commands_key() (
       [[ -z $hash_path || -z $system_hash_path || ! $hash_path -ef $system_hash_path ]]; then
     digest=$(__lmline_hash_stdin "${hash_command[@]}" 2>/dev/null <"$file") || return 1
     [[ -n "$digest" ]] || return 1
-    membership_digest=$(__lmline_collect_suggested_commands 2>/dev/null | __lmline_hash_stdin "${hash_command[@]}" 2>/dev/null) || return 1
+    membership_digest=$(__LMLINE_CALLER_ALIASES="$caller_alias_snapshot" __lmline_collect_suggested_commands 2>/dev/null |
+      __lmline_hash_stdin "${hash_command[@]}" 2>/dev/null) || return 1
     [[ -n "$membership_digest" ]] || return 1
     printf '%s:%s' "$digest" "$membership_digest"
     return 0
   fi
-  exec {membership_fd}< <(__lmline_collect_suggested_commands 2>/dev/null) || return 1
+  exec {membership_fd}< <(__LMLINE_CALLER_ALIASES="$caller_alias_snapshot" __lmline_collect_suggested_commands 2>/dev/null) || return 1
   producer=$!
   { exec {file_fd}<"$file"; } 2>/dev/null || {
     exec {membership_fd}<&- 2>/dev/null || :

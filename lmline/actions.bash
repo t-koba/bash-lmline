@@ -5120,8 +5120,14 @@ __lmline_fix_run() {
     if [[ -z "$caller_functions" && "$shell_name" == bash ]]; then
       caller_functions=$(__lmline_collect_shell_functions)
     fi
-    caller_aliases=$(__lmline_caller_alias_names) &&
-      export -n caller_aliases || { rm -rf "$tmp"; return 1; }
+    if ! caller_aliases=$(__lmline_caller_alias_names); then
+      rm -rf "$tmp"
+      return 1
+    fi
+    if ! export -n caller_aliases; then
+      rm -rf "$tmp"
+      return 1
+    fi
     __lmline_write_fix_input "$tmp/line" "$line" "$status" "$tmp/stdout" "$tmp/stderr" "$backend"
     __lmline_context_file "$tmp/context" "$line" fix
     LMLINE_SHELL_ALIASES="$caller_aliases" LMLINE_SHELL_FUNCTIONS="$caller_functions" LMLINE_EXPORTED_FUNCTIONS="$exported_functions" \

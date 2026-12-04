@@ -323,7 +323,7 @@ __lmline_candidate_rejection_reason() {
     __lmline_validation_run candidate "$@"
     return
   fi
-  local cmd=$1 mode=${2:-} shell=${3:-bash} syntax_status=0
+  local __lmline_alias_risk_enabled='' cmd=$1 mode=${2:-} shell=${3:-bash} syntax_status=0
   [[ -n "$cmd" ]] || return 1
   [[ "$cmd" != *$'\n'* ]] || { printf 'multiline'; return 0; }
   [[ "$cmd" != *$'\r'* ]] || { printf 'carriage-return'; return 0; }
@@ -3087,14 +3087,17 @@ __lmline_risk_generated_script_source() {
 # command substitutions. Keep it off stdout so it cannot become a command
 # word in an analysis copy. No alias definitions are available to the parser.
 __lmline_note_caller_alias_use() {
-  if [[ -n ${__lmline_alias_risk_fd-} ]]; then
-    printf '1' >&"$__lmline_alias_risk_fd"
+  if [[ ${__lmline_alias_risk_enabled-} == 1 ]]; then
+    printf '1' >&3
   fi
 }
 
 __lmline_risk_uses_caller_alias() {
-  local __lmline_alias_risk_fd='' uses_alias
-  if uses_alias=$({ __lmline_validate_commands_available "$@" >/dev/null; } {__lmline_alias_risk_fd}>&1); then
+  local uses_alias
+  if uses_alias=$({
+    local __lmline_alias_risk_enabled=1
+    __lmline_validate_commands_available "$@" >/dev/null
+  } 3>&1); then
     [[ -n "$uses_alias" ]]
   else
     return 2 # The caller treats an unclassifiable alias scan as a policy failure.
@@ -3133,7 +3136,7 @@ __lmline_risk_nested_best() {
 }
 
 __lmline_risk_match() {
-  local cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
+  local __lmline_alias_risk_enabled='' cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
   local brace_capped=0 best_level="" best_reason="" piped_found=0 generated_found=0 history_found=0 alias_status
   local removal_found=0 removal_reason="recursive remove"
   local shipped_defaults=0

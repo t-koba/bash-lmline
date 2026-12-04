@@ -153,6 +153,7 @@ __lmline_collect_exported_functions() (
 # the inherited export collector. This helper runs in the receiving shell.
 __lmline_snapshot_entry_namespace() {
   local collect_inherited=0
+  unset __lmline_alias_risk_enabled || return 1
   # shellcheck disable=SC2031 # Read the transports in this process.
   [[ ${LMLINE_EXPORTED_FUNCTIONS+x} ]] || collect_inherited=1
   # shellcheck disable=SC2031
