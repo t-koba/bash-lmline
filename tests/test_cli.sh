@@ -913,6 +913,11 @@ cat <<'JSON'
   "result": [
     {"id": "model-chat-audio", "endpoints": ["/chat/completions"], "task": "text generation"},
     {"id": "omni", "endpoints": ["/v1/chat/completions"], "description": "Text and audio input"},
+    {"id": "voice-only", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"]},
+    {"id": "voice-generic", "endpoints": ["/v1/chat/completions"], "modalities": ["audio"]},
+    {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
+    {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
+    {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
     {"id": "keep-description-responses", "description": "Produces concise responses"},
@@ -942,6 +947,11 @@ PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmli
 catalog_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list catalog)
 grep -Fxq $'catalog\tmodel-chat-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors chat endpoint metadata over the ID"
 grep -Fxq $'catalog\tomni\t0.4\t99\topenai\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint-supported multimodal models and settings"
+grep -Fxq $'catalog\ttext-audio-output\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps structured text-and-audio output models"
+grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
+! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"
+! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
+! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
 grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"

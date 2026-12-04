@@ -511,20 +511,30 @@ profile_model_catalog_url() {
   [[ -n "$override" ]] && printf '%s\n' "$override" || printf '%s/models\n' "$base"
 }
 
-# Broad catalog text is for modality filtering only, never API-format inference.
-profile_model_has_unsupported_modality() {
+profile_model_has_unsupported_non_audio_modality() {
   local signal
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   case "$signal" in
-    *image\ generation*|*image-generation*|*embedding*|*rerank*|*speech*|*audio*|*moderation*) return 0 ;;
+    *image\ generation*|*image-generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
   esac
   return 1
 }
 
-# Keep generic filter signals separate from explicit API-format evidence.
+# Broad catalog text is for modality filtering only, never API-format inference.
+profile_model_has_unsupported_modality() {
+  local signal
+  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  profile_model_has_unsupported_non_audio_modality "$signal" && return 0
+  case "$signal" in
+    *speech*|*audio*) return 0 ;;
+  esac
+  return 1
+}
+
+# Keep generic and structured modality signals separate from API-format evidence.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint signal
+  local parsed id format_hint endpoint_hint signal structured_signal text_output
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -533,6 +543,31 @@ profile_extract_model_candidates() {
       else
         tostring
       end;
+    def __lmline_modality_signal:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"modalit\"; \"i\")) and
+                  (\$path | test(\"input\"; \"i\") | not) and
+                  (\$path | test(\"description\"; \"i\") | not))
+         | \$path + \"=\" + (getpath(\$p) | tostring)]
+      else
+        []
+      end;
+    def __lmline_structured_signal:
+      if type == \"object\" then
+        ([paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"description\"; \"i\") | not) and
+                  (\$path | test(\"task|capabilit\"; \"i\")))
+         | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
+      else
+        \"\"
+      end;
+    def __lmline_text_output:
+      [__lmline_modality_signal[]
+       | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
+      | length > 0;
     def __lmline_endpoint_format:
       [(.endpoints // [])
        | if type == \"array\" then .[] elif type == \"string\" then . else empty end
@@ -550,15 +585,17 @@ profile_extract_model_candidates() {
         [((.id // .model // .name // .slug // \"\") | tostring),
          ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
          (__lmline_endpoint_format // \"infer\"),
-         __lmline_signal]
+         __lmline_signal,
+         __lmline_structured_signal,
+         (__lmline_text_output | tostring)]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", .]
+        [., \"id-only\", \"infer\", ., \"\", \"false\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint signal structured_signal text_output; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -567,18 +604,28 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$signal"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$signal" "$structured_signal" "$text_output"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint signal api_format
-  while IFS=$'\t' read -r id format_hint endpoint_hint signal; do
+  local id format_hint endpoint_hint signal structured_signal text_output api_format
+  while IFS=$'\t' read -r id format_hint endpoint_hint signal structured_signal text_output; do
     [[ -n "$id" ]] || continue
-    # A recognized endpoint route outweighs incidental modality prose.
-    if [[ "$endpoint_hint" == infer ]] && profile_model_has_unsupported_modality "$signal"; then
-      continue
+    if [[ "$endpoint_hint" == infer ]]; then
+      if profile_model_has_unsupported_modality "$signal"; then
+        continue
+      fi
+    elif profile_model_has_unsupported_modality "$structured_signal"; then
+      # A route establishes wire format, not text output; a text modality
+      # alongside audio is sufficient unless another unsupported task remains.
+      if [[ "$text_output" != true ]]; then
+        continue
+      fi
+      if profile_model_has_unsupported_non_audio_modality "$structured_signal"; then
+        continue
+      fi
     fi
     case "$format_hint" in
       chat|responses|messages) api_format=$format_hint ;;
