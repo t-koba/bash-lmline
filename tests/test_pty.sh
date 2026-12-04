@@ -314,22 +314,34 @@ case " $* " in
   printf 'explained pty\n'
   ;;
 *)
-  sleep 0.15
-  printf 'lmline-progress: tool files (openai, round 1/10)\n' >&2
   if [[ -n ${LMLINE_TEST_PTY_REWRITE_RELEASE:-} ]]; then
-    # Bash Expect releases this gate after seeing rewrite progress.
-    release=$LMLINE_TEST_PTY_REWRITE_RELEASE
     gate_seconds=${LMLINE_TEST_PTY_SPINNER_GATE_SECONDS:-10}
-    gated=0
-    for ((i = 0; i < gate_seconds * 20; i++)); do
-      if [[ -e "$release" ]]; then
-        gated=1
-        break
-      fi
-      sleep 0.05
-    done
-    printf 'gated=%s\n' "$gated" >"${release}.seen"
+    wait_for_release() {
+      local release=$1 gated=0 i
+      for ((i = 0; i < gate_seconds * 20; i++)); do
+        if [[ -e "$release" ]]; then
+          gated=1
+          break
+        fi
+        sleep 0.05
+      done
+      printf 'gated=%s\n' "$gated" >"${release}.seen"
+      (( gated == 1 ))
+    }
+    # The fallback frame is the first causal gate. Do not emit progress until
+    # Expect has observed the literal [rewrite] label.
+    rewrite_release=$LMLINE_TEST_PTY_REWRITE_RELEASE
+    wait_for_release "$rewrite_release" || exit 1
+    printf 'lmline-progress: tool files (openai, round 1/10)\n' >&2
+    # Completion is a separate edge: progress must be observed before the
+    # synthetic candidate can finish the generation.
+    progress_release=${LMLINE_TEST_PTY_REWRITE_PROGRESS_RELEASE:?}
+    wait_for_release "$progress_release" || exit 1
   else
+    # Zsh uses the same synthetic engine but its bridge owns progress display;
+    # keep its original timing path independent of the Bash Expect gates.
+    sleep 0.15
+    printf 'lmline-progress: tool files (openai, round 1/10)\n' >&2
     sleep 0.2
   fi
   printf 'lmline-candidate: low\tno matching risk rule\t-\techo pty-slow\n'
@@ -342,12 +354,13 @@ ENGINE
   [[ "$spinner_gate_seconds" =~ ^[1-9][0-9]*$ ]] || fail "invalid LMLINE_TEST_PTY_SPINNER_GATE_SECONDS"
   (( spinner_gate_seconds <= 60 )) || fail "LMLINE_TEST_PTY_SPINNER_GATE_SECONDS exceeds 60"
   bash_rewrite_release="$pty_tmp/bash-spinner-config/spinner-rewrite-release"
+  bash_rewrite_progress_release="$pty_tmp/bash-spinner-config/spinner-rewrite-progress-release"
   bash_explain_release="$pty_tmp/bash-spinner-config/spinner-release"
   bash_spinner_fail() {
     local release
     printf 'bash spinner PTY diagnostics (%s):\n' "$1" >&2
     [[ -f "$pty_tmp/bash-spinner.out" ]] && cat "$pty_tmp/bash-spinner.out" >&2
-    for release in "$bash_rewrite_release" "$bash_explain_release"; do
+    for release in "$bash_rewrite_release" "$bash_rewrite_progress_release" "$bash_explain_release"; do
       printf '%s gate observation: ' "${release##*/}" >&2
       if [[ -f "${release}.seen" ]]; then
         cat "${release}.seen" >&2
@@ -359,6 +372,7 @@ ENGINE
   }
   LMLINE_TEST_PTY_SPINNER_GATE_SECONDS=$spinner_gate_seconds \
     LMLINE_TEST_PTY_REWRITE_RELEASE=$bash_rewrite_release \
+    LMLINE_TEST_PTY_REWRITE_PROGRESS_RELEASE=$bash_rewrite_progress_release \
     expect <<EOF >"$pty_tmp/bash-spinner.out" 2>&1 || bash_spinner_fail "interaction failed"
 # The spinner redraws while the model answer arrives; the gate and Expect
 # deadlines have the same small scheduling margin on slower supported hosts.
@@ -375,10 +389,14 @@ send "source $repo_dir/lmline/init.bash\r"
 expect_required "\\$ "
 send "echo old"
 send "\030\022"
-expect_required "\\[rewrite\\]"
-expect_required "tool files"
+expect_required -exact {[rewrite]}
 if {[catch {close [open "$bash_rewrite_release" w]} err]} {
-  puts stderr "failed to release rewrite gate: \$err"
+  puts stderr "failed to release rewrite fallback gate: \$err"
+  exit 1
+}
+expect_required "tool files"
+if {[catch {close [open "$bash_rewrite_progress_release" w]} err]} {
+  puts stderr "failed to release rewrite progress gate: \$err"
   exit 1
 }
 expect_required "echo pty-slow"
@@ -388,7 +406,8 @@ expect_required_spinner_and_explanation "$bash_explain_release"
 send "\025exit\r"
 expect eof
 EOF
-  grep -qx "gated=1" "${bash_rewrite_release}.seen" || bash_spinner_fail "rewrite gate was not released before the fake engine timed out"
+  grep -qx "gated=1" "${bash_rewrite_release}.seen" || bash_spinner_fail "rewrite fallback gate was not released before the fake engine timed out"
+  grep -qx "gated=1" "${bash_rewrite_progress_release}.seen" || bash_spinner_fail "rewrite progress gate was not released before the fake engine timed out"
   grep -q "gated=1" "${bash_explain_release}.seen" || bash_spinner_fail "explain gate expired before spinner observation"
   ! grep -E '\[[0-9]+\]|終了|Done|__lmline_call_engine_raw' "$pty_tmp/bash-spinner.out" >/dev/null || bash_spinner_fail "job-control noise"
   bash_spinner_norm=$(tr '\r' '\n' <"$pty_tmp/bash-spinner.out" | sed $'s/\033\\[[0-9;]*[A-Za-z]//g')
