@@ -773,6 +773,13 @@ expect {
 send -- {lmline clip --provider customXsuffix}
 for {set i 0} {$i < 7} {incr i} { send -- "\033\[D" }
 send -- "\t"
+# Readline applies the completion after its callback returns. Wait until the
+# escaped candidate is actually displayed before sending the capture key.
+expect {
+  -re {\\ provider} {}
+  timeout { error "Bash did not display the clipboard-provider completion" }
+  eof { error "Bash exited before displaying the clipboard-provider completion" }
+}
 send -- "\024"
 wait_for_file "$work/buffer" "post-Tab Readline buffer capture"
 set buffer [read_file "$work/buffer"]
