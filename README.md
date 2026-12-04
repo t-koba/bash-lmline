@@ -531,9 +531,12 @@ lmline use ENDPOINT MODEL
 `model refresh` reads `${BASE_URL%/}/models` by default. Use `--models-url` for
 a different catalog URL, `--models-jq` for a different response shape, and
 `--models-prefix`, `--models-include`, or `--models-exclude` to filter the
-discovered candidates. Catalog metadata is used to store `chat`, `responses`,
-or `messages` in each model profile. Without usable format metadata, refresh
-keeps an existing model's stored format and defaults new models to `chat`.
+discovered candidates. A valid top-level `api_format` or an unambiguous
+`/chat/completions`, `/responses`, or `/messages` route in catalog `endpoints`
+metadata selects the model profile's request format. Model IDs, descriptions,
+and incidental text are not used to guess it. Without usable format metadata,
+refresh keeps an existing model's stored format and defaults new models to
+`chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
 default plan catalog imports only entries whose `visibility` is `list`.
 

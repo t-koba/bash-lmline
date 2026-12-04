@@ -899,6 +899,10 @@ LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog ke
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-llm --api-format responses
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-slug-responses --api-format messages
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog model-explicit-chat --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-description-responses --api-format messages
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-description-messages --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-key-messages --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-ambiguous-endpoints --api-format messages
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 url=${@: -1}
@@ -909,9 +913,16 @@ cat <<'JSON'
     {"id": "model-chat-audio", "endpoints": ["/chat/completions"], "task": "text generation"},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
+    {"id": "keep-description-responses", "description": "Produces concise responses"},
+    {"id": "keep-description-messages", "description": "Produces concise messages"},
+    {"id": "model-description-responses", "description": "Produces concise responses"},
+    {"id": "model-description-messages", "description": "Produces concise messages"},
+    {"id": "keep-key-messages", "messages": true},
+    {"id": "model-key-responses", "responses": true},
+    {"id": "keep-ambiguous-endpoints", "endpoints": ["/responses", "/messages"]},
     "keep-messages",
     {"id": "keep-llm", "capabilities": ["llm"]},
-    {"id": "model-explicit-chat", "api_format": "chat", "endpoints": ["/responses"]},
+    {"id": "model-explicit-chat", "api_format": "chat", "endpoints": ["/responses"], "description": "responses client"},
     {"id": "image-generation-explicit", "api_format": "chat"},
     {"slug": "keep-slug-responses"},
     {"slug": "model-default-responses"},
@@ -935,6 +946,13 @@ grep -Fxq $'catalog\tkeep-llm\t\t\t\tresponses' <<<"$catalog_models" || fail "ca
 grep -Fxq $'catalog\tmodel-explicit-chat\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over other hints"
 grep -Fxq $'catalog\timage-generation-explicit\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over modality-looking ID"
 grep -Fxq $'catalog\tkeep-slug-responses\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format for a slug-only ID"
+grep -Fxq $'catalog\tkeep-description-responses\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format when description mentions responses"
+grep -Fxq $'catalog\tkeep-description-messages\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format when description mentions messages"
+grep -Fxq $'catalog\tmodel-description-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer responses from a description"
+grep -Fxq $'catalog\tmodel-description-messages\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer messages from a description"
+grep -Fxq $'catalog\tkeep-key-messages\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format when an incidental key says messages"
+grep -Fxq $'catalog\tmodel-key-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer responses from an incidental key"
+grep -Fxq $'catalog\tkeep-ambiguous-endpoints\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format when endpoint metadata is ambiguous"
 grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh defaults new slug-only models to chat"
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"

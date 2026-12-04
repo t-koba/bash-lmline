@@ -511,17 +511,17 @@ profile_model_catalog_url() {
   [[ -n "$override" ]] && printf '%s\n' "$override" || printf '%s/models\n' "$base"
 }
 
-profile_model_signal_kind() {
-  [[ -n "$1" ]] || return 0
-  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
-    *chat/completions*|*chat\ completions*|*chat_completions*) printf 'chat\n' ;;
-    *responses*) printf 'responses\n' ;;
-    *messages*) printf 'messages\n' ;;
-    *text\ generation*|*text-generation*|*large\ language*|*llm*) printf 'text\n' ;;
-    *image\ generation*|*image-generation*|*embedding*|*rerank*|*speech*|*audio*|*moderation*) return 1 ;;
+# Broad catalog text is for modality filtering only, never API-format inference.
+profile_model_has_unsupported_modality() {
+  local signal
+  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  case "$signal" in
+    *image\ generation*|*image-generation*|*embedding*|*rerank*|*speech*|*audio*|*moderation*) return 0 ;;
   esac
+  return 1
 }
 
+# Keep generic filter signals separate from explicit API-format evidence.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
   local parsed id format_hint signal
@@ -533,10 +533,22 @@ profile_extract_model_candidates() {
       else
         tostring
       end;
+    def __lmline_endpoint_format:
+      [(.endpoints // [])
+       | if type == \"array\" then .[] elif type == \"string\" then . else empty end
+       | select(type == \"string\")
+       | ascii_downcase
+       | if test(\"(^|/)chat/completions(/|[?#]|\$)\") then \"chat\"
+         elif test(\"(^|/)responses(/|[?#]|\$)\") then \"responses\"
+         elif test(\"(^|/)messages(/|[?#]|\$)\") then \"messages\"
+         else empty
+         end]
+      | unique
+      | if length == 1 then .[0] else empty end;
     __lmline_items
     | if type == \"object\" then
         [((.id // .model // .name // .slug // \"\") | tostring),
-         ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
+         (((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // __lmline_endpoint_format) // \"infer\"),
          __lmline_signal]
       elif type == \"string\" then
         [., \"id-only\", .]
@@ -563,17 +575,16 @@ profile_extract_model_records() {
   local id format_hint signal api_format
   while IFS=$'\t' read -r id format_hint signal; do
     [[ -n "$id" ]] || continue
-    api_format=$(profile_model_signal_kind "$signal") || continue
-    # If API-format metadata is inconclusive, check the ID for unsupported modalities.
-    # An explicit api_format hint is authoritative and never overridden by ID text.
-    # Neither this fallback nor a bare ID can supply an API format.
-    if [[ -z "$api_format" && "$format_hint" == infer ]]; then
-      profile_model_signal_kind "$id" >/dev/null || continue
+    if profile_model_has_unsupported_modality "$signal"; then
+      continue
+    fi
+    if [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; then
+      continue
     fi
     case "$format_hint" in
-      id-only) api_format= ;;
-      infer) [[ "$api_format" != text ]] || api_format= ;;
-      *) api_format=$format_hint ;;
+      id-only|infer) api_format= ;;
+      chat|responses|messages) api_format=$format_hint ;;
+      *) continue ;;
     esac
     printf '%s\t%s\n' "$id" "$api_format"
   done < <(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude")
