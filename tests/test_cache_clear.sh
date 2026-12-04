@@ -138,10 +138,38 @@ for ((i = 0; i < 100; i++)); do
   sleep 0.05
 done
 [[ -e "$work/lock-ready" ]] || fail "cache clear lock fixture did not start"
-LMLINE_CONFIG_DIR="$held_config" "$repo_dir/lmline/lmline" cache clear >"$work/held-clear.out" 2>"$work/held-clear.err" &
+# Perl loads this only for the CLI invocation below, before compiling cache.pl.
+# Signal only after clear's own descriptor hits real contention; then forward
+# the original blocking request. Silence alone could mean clear hasn't started.
+cat >"$work/ObserveClearLock.pm" <<'PERL'
+use strict;
+use warnings;
+use Errno qw(EWOULDBLOCK);
+use Fcntl qw(LOCK_EX LOCK_NB);
+*CORE::GLOBAL::flock = sub {
+    my ($lock, $mode) = @_;
+    return CORE::flock($lock, $mode) unless $0 =~ m{/cache\.pl\z} && ($ARGV[0] // '') eq 'clear';
+    my ($dev, $ino) = stat($lock);
+    die "clear did not request the held inode exclusively" unless
+        defined($ino) && "$dev.$ino" eq $ENV{TEST_CLEAR_LOCK} && $mode == LOCK_EX;
+    die "clear lock was not contended" if CORE::flock($lock, $mode | LOCK_NB) || $! != EWOULDBLOCK;
+    open my $attempt, '>', $ENV{TEST_CLEAR_ATTEMPT} or die $!;
+    close $attempt or die $!;
+    return CORE::flock($lock, $mode);
+};
+1;
+PERL
+LMLINE_CONFIG_DIR="$held_config" PERL5LIB="$work" PERL5OPT=-MObserveClearLock \
+  TEST_CLEAR_LOCK="$held_lock" TEST_CLEAR_ATTEMPT="$work/clear-attempt" \
+  "$repo_dir/lmline/lmline" cache clear >"$work/held-clear.out" 2>"$work/held-clear.err" &
 clear_pid=$!
-sleep 0.1
-[[ ! -s "$work/held-clear.out" && ! -s "$work/held-clear.err" ]] || fail "cache clear did not wait for the writer lock"
+for ((i = 0; i < 100; i++)); do
+  [[ -e "$work/clear-attempt" || -s "$work/held-clear.out" || -s "$work/held-clear.err" ]] && break
+  sleep 0.05
+done
+[[ -e "$work/clear-attempt" ]] || fail "cache clear did not contend on the held writer lock"
+[[ ! -s "$work/held-clear.out" && ! -s "$work/held-clear.err" && -f "$held_dir/42" ]] ||
+  fail "cache clear did not wait for the writer lock"
 if "${cache_helper[@]}" store "$held_dir" 43 600 4096 16 <"$work/payload"; then
   fail "concurrent cache store bypassed the held lock"
 fi
