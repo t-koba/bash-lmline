@@ -920,6 +920,7 @@ cat <<'JSON'
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text"},
     {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation"},
+    {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation"},
     {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech"},
     {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation"},
     {"id": "speech_recognition", "endpoints": ["/v1/chat/completions"], "task": "speech_recognition"},
@@ -961,6 +962,7 @@ grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "cata
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
 grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
 grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-and-speech generation tasks"
+grep -Fxq $'catalog\ttext-generation-with-audio-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text generation in combined task scalars"
 ! grep -q $'^catalog\ttext-to-speech\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-speech-only tasks"
 ! grep -q $'^catalog\ttext-to-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-audio generation tasks"
 grep -Fxq $'catalog\tspeech_recognition\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-recognition tasks across separator variants"
