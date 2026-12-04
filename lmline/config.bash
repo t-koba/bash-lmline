@@ -7,6 +7,12 @@
 
 # Minimal config loading helpers for lmline. This file is meant to be sourced.
 
+__lmline_validate_opencode_go() {
+  case "$1" in 0|1) return 0 ;; esac
+  printf '%s: invalid LMLINE_OPENCODE_GO (expected 0 or 1)\n' "${__lmline_program_name:-lmline}" >&2
+  return 2
+}
+
 # mktemp reads a dash-leading template as options and a bare relative template
 # as a path below the current directory. Return a safe operand root without
 # changing the caller's TMPDIR: absolute values stay as they are, relative ones

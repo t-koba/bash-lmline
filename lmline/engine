@@ -71,6 +71,8 @@ __lmline_http_retries_explicit=0
 : "${LMLINE_BASE_URL:=}"
 : "${LMLINE_MODEL:=}"
 : "${LMLINE_API_FORMAT:=chat}"
+: "${LMLINE_OPENCODE_GO=0}"
+__lmline_validate_opencode_go "$LMLINE_OPENCODE_GO" || exit $?
 : "${LMLINE_AUTH_MODE:=api-key}"
 : "${LMLINE_WEB_SEARCH:=0}"
 : "${LMLINE_MODELS_URL:=}"

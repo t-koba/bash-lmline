@@ -373,7 +373,7 @@ Common endpoint bases:
 | Sakura AI Engine | `https://api.ai.sakura.ad.jp/v1` |
 | Cloudflare Workers AI | account-scoped `/ai/v1` base plus separate models URL |
 | OpenCode Console (OpenAI) | `https://opencode.ai/inference/openai/v1` |
-| OpenCode Go | See the compatibility note below; `lmline` does not meet Go’s full client guidance. |
+| OpenCode Go (OpenAI) | `https://opencode.ai/inference/go/openai/v1` with `LMLINE_OPENCODE_GO=1` |
 
 <details>
 <summary>Command example: LM Studio</summary>
@@ -469,15 +469,24 @@ for current IDs.
 </details>
 
 <details>
-<summary>OpenCode Go compatibility note</summary>
+<summary>Command example: OpenCode Go (OpenAI Responses)</summary>
 
-OpenCode Go documents routes such as
-`https://opencode.ai/inference/go/openai/v1/responses`. Its client guidance
-also asks for a stable per-conversation `x-opencode-session` header and a
-client-specific user agent. `lmline` can configure the route and API format,
-but does not currently expose those per-request headers, so it does not meet
-that full Go client guidance. The Console OpenAI endpoints shown below do not
-require those Go-specific headers.
+Replace `MODEL_ID` with the direct API ID of a Go model that uses Responses:
+
+```bash
+lmline endpoint add opencode-go https://opencode.ai/inference/go/openai/v1 \
+  --auth-header Authorization --auth-scheme Bearer
+lmline endpoint set-secret opencode-go
+lmline model add opencode-go MODEL_ID --api-format responses
+lmline use opencode-go MODEL_ID
+lmline config set LMLINE_OPENCODE_GO 1
+```
+
+With this opt-in, inference requests to the OpenCode Go HTTPS routes on
+`opencode.ai` send `User-Agent: lmline` and a generated `x-opencode-session`.
+The session stays the same for retries and tool rounds within one engine
+invocation. The setting defaults to `0` and has no effect on model catalog
+requests or other inference routes, including OpenCode Console.
 
 </details>
 
@@ -1684,6 +1693,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_ACTIVE_ENDPOINT` | empty | endpoint name last selected by `lmline use` |
 | `LMLINE_MODEL` | auto-discover | model ID; if unset, engine calls the configured model catalog except for `payload` |
 | `LMLINE_API_FORMAT` | `chat` | `chat`, `responses`, or `messages`; native local tools (`openai`/`auto`) work on `chat` and `responses`, streaming is chat-only, so `responses`/`messages` run buffered requests (`messages` without native tool calls) |
+| `LMLINE_OPENCODE_GO` | `0` | `0` or `1`; add client and per-invocation session headers only to OpenCode Go inference requests |
 | `LMLINE_MODELS_URL` | `$LMLINE_BASE_URL/models` | model catalog URL used by `model refresh` and auto-discovery |
 | `LMLINE_MODELS_JQ` | built-in | jq expression that emits candidate model items from the catalog response |
 | `LMLINE_MODELS_PREFIX` | empty | keep only discovered model IDs with this prefix |

@@ -1943,6 +1943,16 @@ __lmline_chat_run() {
   trace_id=$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf 'trace')
   trace_id=$trace_id-$$
 
+  # Discovery has already used the original headers. All inference paths
+  # share these args, including retries and subsequent tool rounds.
+  if [[ "${LMLINE_OPENCODE_GO:-0}" == 1 && "${LMLINE_AUTH_MODE:-api-key}" == api-key ]]; then
+    case "${base,,}/" in
+      https://opencode.ai/inference/go/*|https://opencode.ai/zen/go/*)
+        curl_headers+=(-H 'User-Agent: lmline' -H "x-opencode-session: $trace_id")
+        ;;
+    esac
+  fi
+
   messages_file=$work_dir/messages.json
   jq -n --arg system "$system" --arg user "$user" \
     '[{role: "system", content: $system}, {role: "user", content: $user}]' >"$messages_file"
