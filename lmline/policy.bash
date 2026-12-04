@@ -476,6 +476,19 @@ __lmline_validate_candidate() {
   [[ $(__lmline_candidate_rejection_reason "$@") == ok ]]
 }
 
+# Plain candidate protocol, with an optional output variable for cache assembly.
+__lmline_format_plain_candidate() {
+  local text=$1
+  if [[ $text == *$'\n'* ]]; then
+    text='```sh'$'\n'"$text"$'\n''```'
+  fi
+  if [[ -n ${2-} ]]; then
+    printf -v "$2" '%s\n' "$text"
+  else
+    printf '%s\n' "$text"
+  fi
+}
+
 __lmline_candidate_rejection_reason() {
   if [[ ${__LMLINE_VALIDATION_ISOLATED-} != 1 ]]; then
     __lmline_validation_run candidate "$@"

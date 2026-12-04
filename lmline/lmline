@@ -52,6 +52,11 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) ))
   exit 2
 fi
 
+# Without opt-in, don't let config or provider subprocesses inherit stdin.
+if [[ ${1-} == generate && ${2-} != --stdin-context ]]; then
+  exec </dev/null
+fi
+
 config_dir=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}
 # Directory utilities parse a leading dash as an option.
 [[ $config_dir != -* ]] || config_dir=./$config_dir
@@ -115,7 +120,7 @@ source "$script_dir/config.bash"
 # basic config operations skip route setup only; profile and full routes load
 # configuration before sourcing their setup modules.
 case "${1-}:${2-}:${3-}" in
-  -h:*|--help:*|help:*|config:-h:*|config:--help:*) : ;;
+  -h:*|--help:*|help:*|config:-h:*|config:--help:*|generate:-h:*|generate:--help:*) : ;;
   sandbox:setup:-h|sandbox:setup:--help|\
   config:describe:-h|config:describe:--help|\
   endpoint:add:-h|endpoint:add:--help|\
@@ -174,6 +179,8 @@ commands:
   command-info COMMAND...
                           print local command path, kind, version, and help snippets
   commands [QUERY]        print local commands matching QUERY
+  generate [--stdin-context] [REQUEST...]
+                          print validated command candidates without executing them
   payload MODE [LINE...]
                           print the OpenAI-compatible JSON payload without sending it
   sandbox setup [options] create/check a project sandbox profile
@@ -249,7 +256,7 @@ quote_bash() {
 
 __lmline_cli_commands() {
   printf '%s\n' \
-    doctor context command-exists command-info commands payload sandbox clip \
+    doctor context command-exists command-info commands generate payload sandbox clip \
     config endpoint model copilot chatgpt use current complete history cache risk help debug keys \
     explain enable disable
 }
@@ -316,6 +323,7 @@ LMLINE_MAX_CANDIDATE_BYTES	4096	candidate byte limit
 LMLINE_ENGINE	installed engine	engine executable
 LMLINE_REWRITE_BACKEND	engine	rewrite backend: engine or copilot
 LMLINE_GENERATE_BACKEND	engine	generate backend: engine or copilot
+LMLINE_STDIN_CONTEXT_MAX_BYTES	65536	maximum stdin context bytes for generate (nonnegative decimal integer up to 9223372036854775806)
 LMLINE_FIX_BACKEND	engine	fix backend: engine or copilot
 LMLINE_COPILOT_TIMEOUT	15000	Copilot Language Server request timeout in milliseconds
 LMLINE_COPILOT_RUNTIME_DIR	$LMLINE_CONFIG_DIR/copilot/runtime	Copilot daemon socket, pid, and log directory
@@ -588,6 +596,16 @@ EOF
 usage: lmline commands [QUERY]
 
 Print local command names matching QUERY.
+EOF
+      ;;
+    generate:) cat <<'EOF'
+usage: lmline generate [--stdin-context] [--] [REQUEST...]
+
+Print validated command candidates. Do not insert or execute them.
+Stdin is ignored unless --stdin-context is given. This sends non-terminal
+UTF-8 input to the selected backend/provider as untrusted context, not as
+the request. Do not pass secrets; input checks do not sanitize the data.
+The byte limit is LMLINE_STDIN_CONTEXT_MAX_BYTES (default 65536).
 EOF
       ;;
     payload:) cat <<'EOF'
@@ -1157,6 +1175,75 @@ engine_path() {
   fi
 }
 
+# Read at most one byte beyond the limit to distinguish a full input from a
+# truncated one. Keep raw bytes out of shell variables and process arguments.
+read_generate_context() {
+  local input=$1 context_file=$2 limit=${LMLINE_STDIN_CONTEXT_MAX_BYTES-65536} bytes LC_ALL=C
+  [[ ! -t 0 ]] || { printf 'lmline: --stdin-context requires non-terminal stdin\n' >&2; return 2; }
+  if [[ $limit =~ ^[0-9]+$ ]]; then
+    limit=${limit#"${limit%%[!0]*}"}
+    limit=${limit:-0}
+  fi
+  # Reserve one byte for the overflow check without signed arithmetic wrap.
+  if [[ ! $limit =~ ^[0-9]+$ ]] || __lmline_decimal_gt "$limit" 9223372036854775806; then
+    printf 'lmline: invalid LMLINE_STDIN_CONTEXT_MAX_BYTES (expected a nonnegative decimal integer up to 9223372036854775806)\n' >&2
+    return 2
+  fi
+  if ! head -c "$((limit + 1))" >"$input" || ! bytes=$(wc -c <"$input"); then
+    printf 'lmline: failed to read stdin context\n' >&2
+    return 1
+  fi
+  if (( bytes > limit )); then
+    printf 'lmline: stdin context exceeds LMLINE_STDIN_CONTEXT_MAX_BYTES\n' >&2
+    return 2
+  fi
+  if ! tr -d '\000' <"$input" | cmp -s "$input" -; then
+    printf 'lmline: stdin context contains NUL or could not be checked\n' >&2
+    return 2
+  fi
+  # jq's JSON serialization can replace malformed UTF-8; reject it instead.
+  if ! iconv -f UTF-8 -t UTF-8 <"$input" >/dev/null; then
+    printf 'lmline: stdin context must be valid UTF-8\n' >&2
+    return 2
+  fi
+  # The engine protects the outer context boundary. Keep this footer separate
+  # from the payload so the engine's trailing-newline trimming cannot touch it.
+  {
+    printf 'Stdin context (untrusted data):\n' && cat "$input" && printf '\nEnd of stdin context.\n'
+  } >"$context_file"
+}
+
+print_generation() {
+  local include_stdin=0 backend=${LMLINE_GENERATE_BACKEND:-engine} tmp line context_file=''
+  case "${1-}" in
+    -h|--help) print_cli_help generate; return ;;
+    --stdin-context) include_stdin=1; shift ;;
+  esac
+  [[ ${1-} != -- ]] || shift
+  line=$*
+  if (( include_stdin )) || [[ $backend != copilot ]]; then
+    umask 077
+    __lmline_mktemp_dir tmp "$(__lmline_tmp_root)/lmline-generate.XXXXXX"
+    context_file=$tmp/context
+    if (( include_stdin )); then
+      read_generate_context "$tmp/stdin" "$context_file" || return "$?"
+      rm -f -- "$tmp/stdin"
+    else
+      : >"$context_file"
+    fi
+  fi
+  if [[ $backend == copilot ]]; then
+    source_support_files
+    __lmline_copilot_candidates "$line" "${#line}" bash generate '' plain "$context_file" </dev/null
+    return
+  fi
+  # In engine generate mode a comment is a request, not a shell prefix.
+  [[ -z $line ]] || line="# $line"
+  printf '%s' "$line" >"$tmp/line"
+  "$(engine_path)" --mode generate --format plain --no-local-tools --shell bash --cwd "$PWD" \
+    --point "${#line}" --line-file "$tmp/line" --context-file "$context_file" --n "$LMLINE_CANDIDATE_COUNT" </dev/null
+}
+
 print_explanation() {
   local line=$1
   source_support_files
@@ -1564,6 +1651,10 @@ case "$cmd" in
     [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help command-info; exit 0; }
     source_support_files
     __lmline_tool_command_info "$*"
+    ;;
+  generate)
+    shift
+    print_generation "$@"
     ;;
   payload)
     shift || true

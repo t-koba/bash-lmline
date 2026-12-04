@@ -10,7 +10,7 @@ same interface.
 ```text
 engine --mode MODE --shell SHELL --cwd DIR --point N \
        --line-file FILE --context-file FILE --n COUNT \
-       [--format annotated|plain] [--dry-run-payload]
+       [--format annotated|plain] [--no-local-tools] [--dry-run-payload]
 ```
 
 | Argument | Meaning |
@@ -20,9 +20,10 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--cwd` | caller working directory; included in the prompt only when `LMLINE_INCLUDE_CWD_CONTEXT` is enabled, and always included in the response-cache identity |
 | `--point` | cursor position in the line; informational, included only when `LMLINE_INCLUDE_EDITOR_CONTEXT` is enabled |
 | `--line-file` | file containing the user line (for `fix`: line plus captured execution report; for `clip`: question plus redacted clipboard text) |
-| `--context-file` | file containing the shell context collected by `lmline context`; sections depend on `LMLINE_INCLUDE_*` and `LMLINE_TOOL_*` settings |
+| `--context-file` | file containing untrusted context, such as the output of `lmline context` or the framed input from `lmline generate --stdin-context` |
 | `--n` | requested candidate count (the engine clamps to 1..10) |
 | `--format` | `annotated` (default) or `plain` (bare single-line candidates; each multi-line candidate as one fenced ```sh block; no risk annotations) |
+| `--no-local-tools` | disable local model tools regardless of configured tool mode; used by the `lmline generate` CLI |
 | `--dry-run-payload` | print the provider request JSON to stdout and exit 0 without contacting the provider |
 
 Settings start from the process environment. The engine then loads persistent

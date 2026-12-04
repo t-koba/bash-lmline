@@ -94,7 +94,7 @@ __lmline_cli_complete() {
       cur=$raw_word
     fi
   fi
-  local subcommands="doctor context command-exists command-info commands payload sandbox clip config endpoint model copilot chatgpt use current complete history risk help debug keys explain enable disable"
+  local subcommands="doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history risk help debug keys explain enable disable"
   local command=${COMP_WORDS[1]-}
   local sub=${COMP_WORDS[2]-}
   if (( COMP_CWORD == 1 )); then
@@ -103,6 +103,8 @@ __lmline_cli_complete() {
     __lmline_complete_names_bash endpoints "" "$cur"
   elif [[ $command == use && $COMP_CWORD == 3 ]]; then
     __lmline_complete_names_bash models "${COMP_WORDS[2]}" "$cur"
+  elif [[ $command == generate && $COMP_CWORD == 2 ]]; then
+    __lmline_compgen_bash "--stdin-context --help" "$cur"
   elif [[ $command == payload && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "generate rewrite explain fix clip" "$cur"
   elif [[ $command == help && $COMP_CWORD == 2 ]]; then

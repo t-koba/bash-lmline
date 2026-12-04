@@ -28,6 +28,7 @@ function handle(message) {
   if (message.method === 'textDocument/didOpen') {
     lastOpenText = String(message.params.textDocument.text || '');
     log(lastOpenText.includes('# exit_status') ? 'didOpen-context=yes' : 'didOpen-context=no');
+    log(`didOpen-text=${JSON.stringify(lastOpenText)}`);
   }
   if (message.method === 'textDocument/didFocus') {
     log(typeof message.params?.uri === 'string' ? 'didFocus-uri=yes' : 'didFocus-uri=no');

@@ -429,14 +429,16 @@ async function runDaemon() {
     const version = 1;
     // The completion model aborts when the document is shorter than its
     // minimum prompt length, so short commands like "git st" never get
-    // suggestions. Pad the buffer with shell context comments; fix mode
-    // already carries the captured execution output as context.
-    let bufferText = line;
-    if (mode === 'fix' && request.contextText) {
-      bufferText = `${line}\n\n${String(request.contextText).split('\n').map(text => `# ${text}`).join('\n')}`;
-    } else {
-      bufferText = `${line}\n\n# pwd: ${cwd}\n# shell: ${process.env.SHELL || 'sh'}\n# os: ${process.platform}`;
+    // suggestions. Pad the buffer with shell context comments. Fix mode
+    // uses captured execution output in place of the environment comments.
+    const context = request.contextText && (mode === 'fix' || mode === 'generate')
+      ? String(request.contextText).split('\n').map(text => `# ${text}`).join('\n') : '';
+    let bufferText = `${line}\n\n`;
+    if (mode !== 'fix' || !context) {
+      bufferText += `# pwd: ${cwd}\n# shell: ${process.env.SHELL || 'sh'}\n# os: ${process.platform}`;
+      if (context) bufferText += '\n\n';
     }
+    bufferText += context;
     lsp.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'shellscript', version, text: bufferText } });
     lsp.notify('textDocument/didFocus', { uri });
     // generate completes at the cursor and must preserve the typed prefix;

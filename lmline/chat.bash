@@ -8,7 +8,7 @@
 # Chat-completion core for the lmline engine. This file is meant to be sourced
 # by the engine entry script after config.bash, http.bash, policy.bash, and
 # context.bash. The engine sets these globals before calling __lmline_chat_run:
-#   mode line original_line request_text context system user
+#   mode line original_line request_text framed_context system user
 #   n max_tokens output_format dry_run_payload
 #   base curl_headers work_dir shell_name cwd point response_language
 # plus the LMLINE_* settings.
@@ -1545,7 +1545,7 @@ __lmline_cache_emit_status() {
 # candidate remains valid under the current policy, so the caller refetches.
 __lmline_cache_emit() {
   local response=$1 cached_line body flags candidate rejection risk_match risk reason
-  local valid_count=0 valid_output='' line plain_output='' escaped decoded
+  local valid_count=0 valid_output='' line plain_output='' escaped decoded rendered
   if [[ "$output_format" != annotated ]]; then
     if [[ "$mode" != explain && "$mode" != clip ]]; then
       while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
@@ -1554,11 +1554,8 @@ __lmline_cache_emit() {
         [[ -n $decoded ]] || continue
         rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
         [[ "$rejection" == ok ]] || continue
-        if [[ "$decoded" == *$'\n'* ]]; then
-          plain_output+='```sh'$'\n'"$decoded"$'\n''```'$'\n'
-        else
-          plain_output+="$decoded"$'\n'
-        fi
+        __lmline_format_plain_candidate "$decoded" rendered
+        plain_output+=$rendered
         valid_count=$((valid_count + 1))
       done < <(__lmline_extract_response_candidates <"$response")
       (( valid_count > 0 )) || return 1
@@ -1846,13 +1843,8 @@ __lmline_print_candidate() {
   local is_multiline=0
   [[ "$candidate" == *$'\n'* ]] && is_multiline=1
   if [[ "$output_format" != annotated ]]; then
-    if (( is_multiline )); then
-      printf '```sh\n%s\n```\n' "$candidate"
-      printf '```sh\n%s\n```\n' "$candidate" >>"$emitted_file"
-    else
-      printf '%s\n' "$candidate"
-      printf '%s\n' "$candidate" >>"$emitted_file"
-    fi
+    __lmline_format_plain_candidate "$candidate"
+    __lmline_format_plain_candidate "$candidate" >>"$emitted_file"
     return 0
   fi
   if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
@@ -2005,7 +1997,8 @@ __lmline_chat_run() {
   fi
 
   messages_file=$work_dir/messages.json
-  jq -n --arg system "$system" --arg user "$user" \
+  printf '%s' "$user" >"$work_dir/user.txt"
+  jq -n --arg system "$system" --rawfile user "$work_dir/user.txt" \
     '[{role: "system", content: $system}, {role: "user", content: $user}]' >"$messages_file"
 
   __lmline_write_chat_payload "$messages_file" "$payload_file" 1
@@ -2160,12 +2153,13 @@ __lmline_chat_run() {
     if __lmline_request_repeat_allowed; then
       __lmline_retry_used=1
       rejected_summary=$(sed -n '1,20p' "$rejected_file")
+      printf '%s' "$framed_context" >"$work_dir/context.txt"
       jq -n \
         --arg system "$system" \
         --arg mode "$mode" \
         --arg original "$original_line" \
         --arg captured "$line" \
-        --arg context "$context" \
+        --rawfile context "$work_dir/context.txt" \
         --arg rejected "$rejected_summary" \
         --arg n "$n" \
         '[

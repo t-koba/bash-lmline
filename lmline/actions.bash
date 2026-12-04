@@ -23,21 +23,26 @@ __lmline_copilot_client() {
   printf '%s/copilot-client.js\n' "$__LMLINE_ACTIONS_DIR"
 }
 
-# Converts Copilot inline edits into the existing annotated candidate protocol.
+# Converts Copilot inline edits into the selected candidate output format.
 # The Language Server supplies edits; lmline retains final syntax and risk policy.
 __lmline_copilot_candidates() {
   if [[ ${__LMLINE_VALIDATION_ISOLATED-} != 1 ]]; then
     __lmline_validation_run copilot-request "$@"
     return
   fi
-  local line=$1 point=$2 shell_name=${3:-bash} mode=${4:-rewrite} context_text=${5:-} client output
+  local line=$1 point=$2 shell_name=${3:-bash} mode=${4:-rewrite} context_text=${5:-} format=${6:-annotated}
+  local client output context_file=${7:-}
+  local -a context_args=(--arg contextText "$context_text")
+  if [[ -n "$context_file" ]]; then
+    context_args=(--rawfile contextText "$context_file")
+  fi
   client=$(__lmline_copilot_client)
   command -v node >/dev/null 2>&1 || { printf 'lmline-copilot: Node.js 20.8+ is required; run: lmline copilot setup\n' >&2; return 1; }
   [[ -r "$client" ]] || { printf 'lmline-copilot: client is missing: %s\n' "$client" >&2; return 1; }
   output=$(set -o pipefail
-    jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" --arg contextText "$context_text" \
+    jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" "${context_args[@]}" \
       '{line:$line,cwd:$cwd,point:$point,mode:$mode,contextText:$contextText}' |
-      node "$client" edit-json --jsonl | __lmline_copilot_filter_candidates "$shell_name" "$mode" jsonl
+      node "$client" edit-json --jsonl | __lmline_copilot_filter_candidates "$shell_name" "$mode" jsonl "$format"
   ) || return 1
   [[ -z "$output" ]] || printf '%s\n' "$output"
 }
@@ -70,7 +75,7 @@ __lmline_copilot_candidate_fields() {
 # callers still accept token<TAB>candidate records; Node uses v1 JSONL.
 __lmline_copilot_filter_candidates() (
   set -o pipefail
-  local shell_name=$1 mode=$2 token candidate rejection risk_match risk reason copilot_flags
+  local shell_name=$1 mode=$2 format=${4:-annotated} token candidate rejection risk_match risk reason copilot_flags
   __lmline_copilot_candidate_fields "${3:-tsv}" |
   while IFS= read -r -d '' token && IFS= read -r -d '' candidate; do
     [[ "$token" != *,* && "$token" != *[[:cntrl:]]* ]] || continue
@@ -81,6 +86,10 @@ __lmline_copilot_filter_candidates() (
       [[ "${LMLINE_DEBUG:-0}" == 1 ]] && printf 'lmline-copilot: rejected candidate: %s\n' "$rejection" >&2
       continue
     }
+    if [[ $format == plain ]]; then
+      __lmline_format_plain_candidate "$candidate"
+      continue
+    fi
     risk_match=$(__lmline_risk_match "$candidate" "$shell_name") || risk_match=$'high\trisk rules unavailable'
     risk=${risk_match%%$'\t'*}
     reason=${risk_match#*$'\t'}

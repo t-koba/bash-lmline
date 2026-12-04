@@ -957,6 +957,7 @@ lmline endpoint add|list|set-secret|remove
 lmline model add|list|refresh|remove
 lmline use ENDPOINT [MODEL]
 lmline config get|defaults|effective
+lmline generate "List the ten largest files"
 lmline sandbox run -- COMMAND
 ```
 
@@ -969,6 +970,7 @@ lmline context [LINE...]
 lmline command-exists COMMAND...
 lmline command-info COMMAND...
 lmline commands [QUERY]
+lmline generate [--stdin-context] [REQUEST...]
 lmline payload MODE [LINE...]
 lmline sandbox setup [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
 lmline sandbox run [--name NAME] [--image IMAGE] [--timeout SECONDS] [--max-output BYTES] -- COMMAND
@@ -1019,6 +1021,32 @@ Every top-level command and documented subcommand or payload mode accepts
 `--help`.
 
 </details>
+
+### Print command candidates
+
+`lmline generate` prints validated candidates without inserting or running them.
+Single-line candidates are printed as-is; multiline candidates use fenced `sh`
+blocks. Review the output before running it. The engine does not run local
+model tools for this command.
+
+```bash
+lmline generate 'List the ten largest files'
+lmline generate --stdin-context 'Suggest a command to diagnose this error' < example.log
+```
+
+Stdin is not read by default. `--stdin-context` requires non-terminal input
+(such as a pipe or redirected file). It sends the UTF-8 text to the selected
+backend and its provider as untrusted reference data, separate from the
+request. Remove secrets and sensitive data yourself before passing input;
+input checks do not sanitize it, and you should not rely on secret detection.
+NUL, malformed UTF-8, read errors, and input larger than
+`LMLINE_STDIN_CONTEXT_MAX_BYTES` (65536 bytes by default) fail before a provider
+request.
+
+The engine quotes matching context boundary lines and preserves other text,
+including trailing newlines. With `LMLINE_GENERATE_BACKEND=copilot`, the
+arguments are a shell prefix for inline completion, and stdin context is sent
+as shell comments below that prefix.
 
 ## Sandbox Setup
 
@@ -1759,6 +1787,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_ENGINE` | installed engine | engine executable |
 | `LMLINE_REWRITE_BACKEND` | `engine` | rewrite provider: `engine` or `copilot` |
 | `LMLINE_GENERATE_BACKEND` | `engine` | generate provider: `engine` or `copilot` |
+| `LMLINE_STDIN_CONTEXT_MAX_BYTES` | `65536` | maximum `lmline generate --stdin-context` input bytes (nonnegative decimal integer up to 9223372036854775806) |
 | `LMLINE_FIX_BACKEND` | `engine` | fix provider: `engine` or `copilot` |
 | `LMLINE_COPILOT_TIMEOUT` | `15000` | Copilot LSP request timeout in milliseconds |
 | `LMLINE_COPILOT_RUNTIME_DIR` | `$LMLINE_CONFIG_DIR/copilot/runtime` | Copilot daemon runtime directory |

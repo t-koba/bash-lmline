@@ -541,6 +541,45 @@ env "${copilot_env[@]}" LMLINE_GENERATE_BACKEND=copilot LMLINE_ASYNC=0 bash --no
   [[ "$READLINE_LINE" == "echo hi there" ]]
 ' _ "$repo_dir" || fail "Bash Copilot generate widget"
 
+copilot_cli=(env "${copilot_env[@]}" LMLINE_GENERATE_BACKEND=copilot "$repo_dir/lmline/lmline" generate)
+copilot_input=$copilot_tmp/cli.in
+printf '%s\t%s\n\n' 'synthetic stdin: "quoted"' 'café\path' >"$copilot_input"
+last_copilot_document() {
+  sed -n 's/^didOpen-text=//p' "$copilot_tmp/lsp.log" | tail -n 1
+}
+copilot_output=$("${copilot_cli[@]}" 'echo hi ' <"$copilot_input") || fail "Copilot CLI generation"
+[[ ${copilot_output%%$'\n'*} == 'echo hi there' && $copilot_output != *'lmline-candidate:'* ]] || fail "Copilot CLI plain format"
+last_copilot_document | jq -e 'startswith("echo hi \n\n") and (contains("synthetic stdin") | not)' >/dev/null ||
+  fail "Copilot received stdin without opt-in"
+
+context_output=$("${copilot_cli[@]}" --stdin-context 'echo hi ' <"$copilot_input") || fail "Copilot CLI generation with stdin"
+[[ $context_output == "$copilot_output" ]] || fail "Copilot CLI stdin changed candidate output"
+last_copilot_document | jq -e --rawfile input "$copilot_input" '
+  ("Stdin context (untrusted data):\n" + $input + "\nEnd of stdin context.\n"
+   | split("\n") | map("# " + .) | join("\n")) as $comments
+  | startswith("echo hi \n\n") and endswith("\n\n" + $comments)
+' >/dev/null || fail "Copilot did not receive framed stdin context below the prefix"
+
+copilot_request_count() {
+  grep -Ec '^textDocument/(didOpen|inlineCompletion)$' "$copilot_tmp/lsp.log"
+}
+request_count=$(copilot_request_count)
+reject_copilot_context() {
+  local diagnostic=$1
+  if "${copilot_cli[@]}" --stdin-context 'echo hi ' >"$copilot_tmp/cli.out" 2>"$copilot_tmp/cli.err"; then
+    fail "Copilot CLI accepted invalid stdin: $diagnostic"
+  fi
+  grep -Fq "$diagnostic" "$copilot_tmp/cli.err" || fail "Copilot CLI missing stdin diagnostic: $diagnostic"
+  [[ $(copilot_request_count) == "$request_count" && ! -s "$copilot_tmp/cli.out" ]] ||
+    fail "Invalid stdin reached Copilot or produced candidates"
+}
+LMLINE_STDIN_CONTEXT_MAX_BYTES=1 reject_copilot_context 'stdin context exceeds' <"$copilot_input"
+reject_copilot_context 'failed to read stdin context' <"$copilot_tmp"
+printf 'before\0after' >"$copilot_input"
+reject_copilot_context 'stdin context contains NUL' <"$copilot_input"
+printf '\377' >"$copilot_input"
+reject_copilot_context 'stdin context must be valid UTF-8' <"$copilot_input"
+
 if command -v zsh >/dev/null 2>&1; then
   env "${copilot_env[@]}" LMLINE_REWRITE_BACKEND=copilot LMLINE_ASYNC=0 zsh -fic '
     source "$1/lmline/init.zsh"

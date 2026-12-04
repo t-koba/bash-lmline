@@ -118,6 +118,7 @@ shell_name=bash
 cwd=$PWD
 point=0
 dry_run_payload=0
+no_local_tools=0
 output_format=annotated
 
 while (($#)); do
@@ -130,6 +131,7 @@ while (($#)); do
     --cwd) cwd=${2-}; shift 2 ;;
     --point) point=${2-}; shift 2 ;;
     --format) output_format=${2-}; shift 2 ;;
+    --no-local-tools) no_local_tools=1; shift ;;
     --dry-run-payload) dry_run_payload=1; shift ;;
     *) shift ;;
   esac
@@ -209,6 +211,7 @@ case "$LMLINE_TOOL_MODE" in
     exit 2
     ;;
 esac
+if (( no_local_tools )); then LMLINE_TOOL_MODE=none; fi
 if [[ "$LMLINE_AUTH_MODE" == chatgpt ]]; then
   case "$LMLINE_TOOL_MODE" in
     openai)
@@ -370,6 +373,9 @@ if [[ -n "$context" ]]; then
     esac
   done <<<"$context")
 fi
+framed_context="BEGIN_UNTRUSTED_CONTEXT
+$bounded_context
+END_UNTRUSTED_CONTEXT"
 task_prompt=$(cat "$prompt_file")
 candidate_instruction=$(cat <<EOF
 Requested candidate limit: $n
@@ -554,9 +560,7 @@ $task_prompt
 $request_metadata
 
 Context:
-BEGIN_UNTRUSTED_CONTEXT
-$bounded_context
-END_UNTRUSTED_CONTEXT
+$framed_context
 
 User line:
 $line

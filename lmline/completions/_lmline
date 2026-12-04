@@ -51,11 +51,12 @@ _lmline() {
   fi
   case $CURRENT in
     2)
-      compadd -- doctor context command-exists command-info commands payload sandbox clip config endpoint model copilot chatgpt use current complete history risk help debug keys explain enable disable
+      compadd -- doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history risk help debug keys explain enable disable
       ;;
     3)
       case $words[2] in
         use) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
+        generate) compadd -- --stdin-context --help ;;
         payload) compadd -- generate rewrite explain fix clip ;;
         help) compadd -- "${(@f)$($cmd complete commands 2>/dev/null)}" ;;
         sandbox) compadd -- setup run check ;;
