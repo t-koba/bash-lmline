@@ -1886,6 +1886,12 @@ __lmline_emit_candidates() {
   local source_text=$1 escaped decoded candidate raw_candidate reason truncated dedup_key
   while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
     [[ -n $escaped ]] || continue
+    # The decoder reserves this control byte as a private marker; reject it
+    # with the normal control diagnostic before transport decoding.
+    if [[ "$escaped" == *$'\001'* ]]; then
+      printf 'invalid:control-character\t%s\n' "$escaped" >>"$rejected_file"
+      continue
+    fi
     __lmline_decode_candidate_from_protocol "$escaped" decoded || {
       printf 'invalid:framing\t%s\n' "$escaped" >>"$rejected_file"
       continue

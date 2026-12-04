@@ -263,51 +263,32 @@ __lmline_has_unsafe_candidate_control() {
 # Pure string surgery:
 # no eval, no execution, no decoding of expansions.
 __lmline_encode_candidate_for_protocol() {
-  local raw=$1
-  local LC_ALL=C
-  local rest=$raw ch out=""
-  while [[ -n $rest ]]; do
-    ch=${rest:0:1}
-    rest=${rest:1}
-    if [[ $ch == '\' ]]; then
-      out+='\\'
-    elif [[ $ch == $'\n' ]]; then
-      out+='\n'
-    else
-      out+="$ch"
-    fi
-  done
-  printf '%s' "$out"
+  local encoded=$1
+  encoded=${encoded//\\/\\\\}
+  encoded=${encoded//$'\n'/\\n}
+  printf '%s' "$encoded"
 }
 
-# An optional caller variable preserves trailing newlines without relying on
-# command substitution, which would strip them from the decoded script.
+# Decoding is byte-oriented and linear. The private control-byte marker cannot
+# occur in an admitted candidate; callers reject controls before insertion.
+# Validate escapes first, then use builtin replacements rather than rescanning
+# the remaining suffix once per byte. Caller-variable output preserves trailing
+# newlines that command substitution would strip.
 __lmline_decode_candidate_from_protocol() {
-  local enc=$1 outvar=${2-}
-  local LC_ALL=C
-  local rest=$enc ch nxt out=""
-  while [[ -n $rest ]]; do
-    ch=${rest:0:1}
-    rest=${rest:1}
-    if [[ $ch == '\' ]]; then
-      [[ -n $rest ]] || return 1
-      nxt=${rest:0:1}
-      rest=${rest:1}
-      if [[ $nxt == '\' ]]; then
-        out+='\'
-      elif [[ $nxt == n ]]; then
-        out+=$'\n'
-      else
-        return 1
-      fi
-    elif [[ $ch == $'\n' || $ch == $'\r' ]]; then
-      return 1
-    else
-      out+="$ch"
-    fi
-  done
+  local enc=$1 outvar=${2-} marker=$'\001' work out
   if [[ -n $outvar ]]; then
     [[ $outvar =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || return 1
+  fi
+  [[ $enc != *$'\n'* && $enc != *$'\r'* && $enc != *"$marker"* ]] || return 1
+  work=$enc
+  work=${work//\\\\/$marker}
+  work=${work//\\n/}
+  [[ $work != *\\* ]] || return 1
+  out=$enc
+  out=${out//\\\\/$marker}
+  out=${out//\\n/$'\n'}
+  out=${out//$marker/\\}
+  if [[ -n $outvar ]]; then
     printf -v "$outvar" '%s' "$out"
   else
     printf '%s' "$out"
@@ -381,7 +362,9 @@ __lmline_strip_nul_records() {
   '
 }
 
-# Splits NUL-free response text into one physical line per candidate.
+# Splits NUL-free response text into one physical line per candidate. Store
+# block lines in an array and join once at the closing fence; repeated whole-
+# block concatenation made large responses quadratic before the size check.
 # Complete fenced blocks (opening + closing ``` lines) become one escaped
 # multi-line candidate each (verbatim inner text, leading/trailing blank lines
 # removed); all other lines become one escaped single-line candidate each via
@@ -390,43 +373,37 @@ __lmline_strip_nul_records() {
 # escaped (`\\` -> `\\\\`, newline -> `\\n`) so one physical line always
 # holds one candidate. Uses only builtin reads; no eval, no execution.
 __lmline_split_fenced_and_single_lines() {
-  local line block="" in_block=0 norm enc
+  local line norm enc start end count joined
+  local in_block=0
   local -a block_lines=()
-  local idx start end joined
   while IFS= builtin read -r line || [[ -n $line ]]; do
     if __lmline_is_fence_line "$line"; then
       if (( in_block )); then
-        if [[ -n $block ]]; then
-          mapfile -t block_lines <<<"$block" || return 1
-          start=0
-          end=$((${#block_lines[@]} - 1))
-          while (( start <= end )) && [[ ${block_lines[start]} =~ ^[[:space:]]*$ ]]; do
-            start=$((start + 1))
-          done
-          while (( end >= start )) && [[ ${block_lines[end]} =~ ^[[:space:]]*$ ]]; do
-            end=$((end - 1))
-          done
-          if (( start <= end )); then
-            joined=""
-            for ((idx = start; idx <= end; idx++)); do
-              joined+="${block_lines[idx]}"$'\n'
-            done
-            joined=${joined%$'\n'}
-            enc=$(__lmline_encode_candidate_for_protocol "$joined") || return 1
-            printf '%s\n' "$enc" || return 1
-          fi
+        start=0
+        end=$((${#block_lines[@]} - 1))
+        while (( start <= end )) && [[ ${block_lines[start]} =~ ^[[:space:]]*$ ]]; do
+          start=$((start + 1))
+        done
+        while (( end >= start )) && [[ ${block_lines[end]} =~ ^[[:space:]]*$ ]]; do
+          end=$((end - 1))
+        done
+        if (( start <= end )); then
+          count=$((end - start + 1))
+          printf -v joined '%s\n' "${block_lines[@]:start:count}" || return 1
+          joined=${joined%$'\n'}
+          enc=$(__lmline_encode_candidate_for_protocol "$joined") || return 1
+          printf '%s\n' "$enc" || return 1
         fi
-        block=""
-        in_block=0
         block_lines=()
+        in_block=0
       else
         in_block=1
-        block=""
+        block_lines=()
       fi
       continue
     fi
     if (( in_block )); then
-      block+="$line"$'\n'
+      block_lines+=("$line")
     else
       if norm=$(__lmline_normalize_single_candidate_line "$line"); then
         enc=$(__lmline_encode_candidate_for_protocol "$norm") || return 1
@@ -434,13 +411,13 @@ __lmline_split_fenced_and_single_lines() {
       fi
     fi
   done
-  if (( in_block )) && [[ -n $block ]]; then
-    while IFS= builtin read -r line || [[ -n $line ]]; do
+  if (( in_block )); then
+    for line in "${block_lines[@]}"; do
       if norm=$(__lmline_normalize_single_candidate_line "$line"); then
         enc=$(__lmline_encode_candidate_for_protocol "$norm") || return 1
         printf '%s\n' "$enc" || return 1
       fi
-    done <<<"$block"
+    done
   fi
   return 0
 }

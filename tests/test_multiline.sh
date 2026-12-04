@@ -39,6 +39,12 @@ out=$(printf '%s\n' '```sh' '```' | __lmline_extract_response_candidates)
 out=$(printf '%s\n' '```sh' '' 'echo kept' '' '```' | __lmline_extract_response_candidates)
 decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 18
 [[ "$decoded" == 'echo kept' ]] || exit 19
+# Inner indentation, trailing spaces, and blank lines are payload, not framing.
+out=$(printf '%s\n' '```sh' '  printf "%s\n" "  keep"' '' '  second  ' '```' | __lmline_extract_response_candidates)
+decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 36
+expected='  printf "%s\n" "  keep"'
+expected+=$'\n\n  second  '
+[[ "$decoded" == "$expected" ]] || exit 37
 # Malformed framing rejected.
 ! __lmline_decode_candidate_from_protocol 'abc\' >/dev/null || exit 20
 ! __lmline_decode_candidate_from_protocol 'a\x' >/dev/null || exit 21
@@ -49,6 +55,13 @@ enc=$(__lmline_encode_candidate_for_protocol "$raw") || exit 23
 [[ "$enc" != *$'\n'* ]] || exit 24
 __lmline_decode_candidate_from_protocol "$enc" dec || exit 25
 [[ "$dec" == "$raw" ]] || exit 26
+__lmline_decode_candidate_from_protocol '' dec || exit 41
+[[ -z "$dec" ]] || exit 42
+raw=''
+for ((i = 0; i < 400; i++)); do raw+=$'x\\\ny'; done
+enc=$(__lmline_encode_candidate_for_protocol "$raw") || exit 38
+__lmline_decode_candidate_from_protocol "$enc" dec || exit 39
+[[ "$dec" == "$raw" ]] || exit 40
 # Caller-variable decoding preserves trailing newlines (command substitution
 # would otherwise strip them from a candidate).
 raw=$'echo final\n'
