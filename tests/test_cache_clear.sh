@@ -42,7 +42,8 @@ missing_config=$work/missing
 # Clearing an existing empty cache leaves a private stable lock in place.
 empty_config=$work/empty
 empty_dir=$empty_config/cache
-mkdir -m 700 -p "$empty_dir"
+mkdir -p "$empty_dir"
+chmod 700 "$empty_config" "$empty_dir"
 [[ $(clear_cache "$empty_config") == 'response cache cleared' ]] || fail "empty cache clear output"
 [[ $(mode_of "$empty_dir") == 0700 && $(mode_of "$empty_dir/.lock") == 0600 ]] || fail "empty cache privacy"
 empty_lock=$(identity_of "$empty_dir/.lock")
@@ -53,7 +54,8 @@ empty_lock=$(identity_of "$empty_dir/.lock")
 # then add abandoned staging bytes and an unrelated file that must be retained.
 config=$work/populated
 cache_dir=$config/cache
-mkdir -m 700 -p "$cache_dir"
+mkdir -p "$cache_dir"
+chmod 700 "$config" "$cache_dir"
 printf 'synthetic cached prompt and answer\n' >"$work/payload"
 printf 'synthetic partial response\n' >"$work/partial"
 chmod 600 "$work/payload" "$work/partial"
@@ -83,7 +85,8 @@ ok "cache clear removes private cache artifacts and preserves later writes"
 # The CLI refuses a symlink at the cache boundary and leaves its target alone.
 symlink_config=$work/symlink-config
 target=$work/target
-mkdir -m 700 -p "$symlink_config" "$target"
+mkdir -p "$symlink_config" "$target"
+chmod 700 "$symlink_config" "$target"
 printf 'synthetic target data\n' >"$target/1"
 chmod 600 "$target/1"
 ln -s "$target" "$symlink_config/cache"
@@ -98,7 +101,8 @@ ok "cache clear refuses a symlinked cache directory"
 if (( EUID != 0 )); then
   restricted_config=$work/restricted
   restricted_dir=$restricted_config/cache
-  mkdir -m 700 -p "$restricted_dir"
+  mkdir -p "$restricted_dir"
+  chmod 700 "$restricted_config" "$restricted_dir"
   "${cache_helper[@]}" store "$restricted_dir" 55 600 4096 16 <"$work/payload" || fail "restricted-cache setup"
   chmod 000 "$restricted_config"
   if LMLINE_CONFIG_DIR="$restricted_config" "$repo_dir/lmline/lmline" cache clear >"$work/restricted.out" 2>"$work/restricted.err"; then
@@ -117,7 +121,8 @@ fi
 # lock, it removes earlier entries and later writes remain possible.
 held_config=$work/held
 held_dir=$held_config/cache
-mkdir -m 700 -p "$held_dir"
+mkdir -p "$held_dir"
+chmod 700 "$held_config" "$held_dir"
 "${cache_helper[@]}" store "$held_dir" 42 600 4096 16 <"$work/payload" || fail "held-lock cache setup"
 held_lock=$(identity_of "$held_dir/.lock")
 cat >"$work/hold-lock.pl" <<'PERL'
