@@ -2,8 +2,10 @@
 
 `lmline` is a Bash/zsh line editor helper. It asks an OpenAI-compatible chat
 completion endpoint for command candidates and inserts the selected candidate
-into the current shell line buffer. It does not press Enter: generated
-candidates are inserted without executing them. It never executes a candidate
+into the current shell line buffer. Single-line candidates arrive as plain
+lines; multi-line scripts arrive as fenced ```sh blocks with each block one
+candidate. It does not press Enter: generated candidates are inserted without
+executing them, multi-line scripts included. It never executes a candidate
 on its own; the paths that run a command are `Ctrl-x Ctrl-f` (fix), which
 explicitly re-runs the current line once through `LMLINE_EXEC_BACKEND` to
 capture failure evidence (`LMLINE_EXEC_BACKEND=off` disables it), the opt-in
@@ -721,8 +723,13 @@ screen-reader behavior has not been verified.
 
 The engine filters candidates before printing them:
 
-- one line only
-- no control characters
+- single-line candidates as plain lines; multi-line scripts as fenced ```sh
+  blocks (one complete block is one candidate; unclosed fences fall back to
+  single lines)
+- no unsafe controls (tabs and newlines are allowed as shell whitespace; NUL,
+  carriage returns, other C0/DEL, C1, and Bidi_Control characters are rejected;
+  physical fence lines are rejected; whole scripts are syntax-checked with the
+  target shell)
 - valid syntax for the target shell (`bash -n` or `zsh -f -n`)
 - no environment-assignment-only command segment
 - no direct directory operands for simple file readers such as `cat`
@@ -733,7 +740,9 @@ The engine filters candidates before printing them:
   Zsh `aliases` option; otherwise alias names are unavailable)
 - command words containing `/` available only as literal paths to regular executable files (filesystem `-f`/`-x` metadata only, symlinks followed). The supported subset is a whitespace-free word using ASCII letters, digits, `_/:.+@-`, optionally enclosed in one whole pair of single or double quotes. Dynamic, escaped, concatenated and other opaque command spellings fail closed without expansion. Relative slash paths after a possible directory change fail closed even with an all-absolute inherited `PATH`; absolute paths stay independent of cwd. Direct `PATH=...` command prefixes use the same file check
 - deduplicated
-- truncated to `LMLINE_MAX_CANDIDATE_BYTES` when needed
+- truncated to `LMLINE_MAX_CANDIDATE_BYTES` when needed (decoded script size;
+  a truncated multi-line script that no longer validates is dropped rather than
+  emitted as a partially live comment)
 
 Only names cross the validator boundary: candidate text is parsed but never
 executed, and caller function bodies and alias definitions are not transferred.
@@ -796,7 +805,8 @@ Each accepted candidate is classified with the configured `risk_patterns.tsv`
 and structural checks for caller alias invocations, pipe-to-shell, interactive
 history expansion, unresolved variables, capped braces, and recursive removes.
 High-risk candidates are inserted as comments prefixed with
-`# REVIEW REQUIRED:`. The marker follows
+`# REVIEW REQUIRED:` (every physical line of a multi-line script is commented,
+so no line stays live). The marker follows
 the candidate's stored risk on every application, including async completion
 and cycling with the candidate widgets. Medium-risk candidates are inserted
 with a warning. Low-risk candidates are inserted directly. Structural levels are
@@ -806,7 +816,9 @@ configuration (`LMLINE_RISK_ALIAS_LEVEL` default `high`,
 `LMLINE_RISK_UNRESOLVED_VAR_LEVEL` default `medium`,
 `LMLINE_RISK_BRACE_CAPPED_LEVEL` default `medium`,
 `LMLINE_RISK_RECURSIVE_REMOVE_LEVEL` default `high`); the highest applicable
-structural level wins. A brace expression is expanded into alternatives before
+structural level wins. Risk aggregates at least the highest level across every
+command line of a multi-line script (joined cross-line pipes included;
+here-document bodies stay data). A brace expression is expanded into alternatives before
 matching: the first matching rule in the file decides each alternative, and the
 highest level across those alternatives becomes the pattern level (with the
 first reason at that level). With the shipped defaults the higher of that level

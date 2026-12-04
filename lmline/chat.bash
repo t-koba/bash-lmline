@@ -1545,20 +1545,22 @@ __lmline_cache_emit_status() {
 # candidate remains valid under the current policy, so the caller refetches.
 __lmline_cache_emit() {
   local response=$1 cached_line body flags candidate rejection risk_match risk reason
-  local valid_count=0 valid_output='' line plain_output=''
+  local valid_count=0 valid_output='' line plain_output='' escaped decoded
   if [[ "$output_format" != annotated ]]; then
     if [[ "$mode" != explain && "$mode" != clip ]]; then
-      # The plain format of a command mode stores the candidate text alone,
-      # so the same validation the annotated format re-applies runs here
-      # too: a candidate the engine would now refuse is not served and
-      # inserted.
-      while IFS= read -r candidate || [[ -n "$candidate" ]]; do
-        [[ -n "$candidate" ]] || continue
-        rejection=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
+      while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
+        [[ -n $escaped ]] || continue
+        __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
+        [[ -n $decoded ]] || continue
+        rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
         [[ "$rejection" == ok ]] || continue
-        plain_output+="$candidate"$'\n'
+        if [[ "$decoded" == *$'\n'* ]]; then
+          plain_output+='```sh'$'\n'"$decoded"$'\n''```'$'\n'
+        else
+          plain_output+="$decoded"$'\n'
+        fi
         valid_count=$((valid_count + 1))
-      done <"$response"
+      done < <(__lmline_extract_response_candidates <"$response")
       (( valid_count > 0 )) || return 1
     else
       plain_output=$(cat "$response")
@@ -1573,9 +1575,15 @@ __lmline_cache_emit() {
     IFS=$'\t' read -r _ _ flags candidate <<<"$body"
     [[ -n "$candidate" ]] || continue
     [[ -n "$flags" ]] || flags='-'
-    rejection=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
+    if [[ ",$flags," == *,multiline,* ]]; then
+      __lmline_decode_candidate_from_protocol "$candidate" decoded || continue
+    else
+      decoded=$candidate
+    fi
+    [[ -n "$decoded" ]] || continue
+    rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
     [[ "$rejection" == ok ]] || continue
-    if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
+    if ! risk_match=$(__lmline_risk_match "$decoded" "${shell_name:-bash}"); then
       risk_match=$'high\trisk rules unavailable'
     fi
     if [[ -n "$risk_match" ]]; then
@@ -1830,15 +1838,24 @@ __lmline_stream_loop() {
 
 # Prints one accepted candidate in the selected output format. In annotated
 # format the engine owns risk classification so frontends never re-derive it.
+# Multi-line candidates use single-physical-line framing: annotated emits one
+# `lmline-candidate:` line with backslash-escaped newlines and a `multiline`
+# flag; plain emits one fenced sh block per multi-line candidate. No eval.
 __lmline_print_candidate() {
-  local candidate=$1 truncated=$2 risk_match risk reason flags
+  local candidate=$1 truncated=$2 risk_match risk reason flags protocol_candidate escaped
+  local is_multiline=0
+  [[ "$candidate" == *$'\n'* ]] && is_multiline=1
   if [[ "$output_format" != annotated ]]; then
-    printf '%s\n' "$candidate"
-    printf '%s\n' "$candidate" >>"$emitted_file"
+    if (( is_multiline )); then
+      printf '```sh\n%s\n```\n' "$candidate"
+      printf '```sh\n%s\n```\n' "$candidate" >>"$emitted_file"
+    else
+      printf '%s\n' "$candidate"
+      printf '%s\n' "$candidate" >>"$emitted_file"
+    fi
     return 0
   fi
   if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
-    # Risk rules unreadable: fail safe so frontends comment the candidate out.
     risk_match=$'high\trisk rules unavailable'
   fi
   if [[ -n "$risk_match" ]]; then
@@ -1851,19 +1868,36 @@ __lmline_print_candidate() {
   reason=${reason//$'\t'/ }
   flags='-'
   (( truncated == 1 )) && flags=truncated
-  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$candidate"
-  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$candidate" >>"$emitted_file"
+  protocol_candidate=$candidate
+  if (( is_multiline )); then
+    escaped=$(__lmline_encode_candidate_for_protocol "$candidate") || return 1
+    protocol_candidate=$escaped
+    if [[ "$flags" == '-' ]]; then
+      flags=multiline
+    else
+      flags+=",multiline"
+    fi
+  fi
+  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$protocol_candidate"
+  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$protocol_candidate" >>"$emitted_file"
 }
 
 __lmline_emit_candidates() {
-  local source_text=$1 candidate raw_candidate reason truncated
-  while IFS= read -r candidate; do
-    if [[ -z "$candidate" ]]; then
+  local source_text=$1 escaped decoded candidate raw_candidate reason truncated dedup_key
+  while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
+    [[ -n $escaped ]] || continue
+    __lmline_decode_candidate_from_protocol "$escaped" decoded || {
+      printf 'invalid:framing\t%s\n' "$escaped" >>"$rejected_file"
+      continue
+    }
+    [[ -n $decoded ]] || continue
+    candidate=$decoded
+    raw_candidate=$candidate
+    if [[ "$candidate" == *$'\r'* ]]; then
+      printf 'invalid:carriage-return\t%s\n' "$candidate" >>"$rejected_file"
       continue
     fi
-    raw_candidate=$candidate
-    # Reject before truncation can discard a control or turn it into a comment.
-    if __lmline_has_unsafe_unicode_control "$candidate"; then
+    if __lmline_has_unsafe_candidate_control "$candidate"; then
       printf 'invalid:control-character\t%s\n' "$candidate" >>"$rejected_file"
       continue
     fi
@@ -1883,6 +1917,10 @@ __lmline_emit_candidates() {
     reason=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
     if [[ "$reason" != ok ]]; then
       if (( truncated == 1 )); then
+        if [[ "$candidate" == *$'\n'* || "$raw_candidate" == *$'\n'* ]]; then
+          printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
+          continue
+        fi
         printf 'truncated-then-commented:%s\t%s\n' "${reason:-unknown}" "$raw_candidate" >>"$rejected_file"
         candidate=$(__lmline_truncated_comment_candidate "$raw_candidate")
         reason=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
@@ -1895,7 +1933,13 @@ __lmline_emit_candidates() {
         continue
       fi
     fi
-    if grep -Fxq "$candidate" "$seen_file"; then
+    # Deduplicate the exact candidate that will be emitted, after truncation.
+    # Encode it so embedded newlines remain one record in the seen file.
+    dedup_key=$(__lmline_encode_candidate_for_protocol "$candidate") || {
+      printf 'invalid:framing\t%s\n' "$candidate" >>"$rejected_file"
+      continue
+    }
+    if grep -Fxq -- "$dedup_key" "$seen_file"; then
       printf 'duplicate\t%s\n' "$candidate" >>"$rejected_file"
       continue
     fi
@@ -1905,14 +1949,14 @@ __lmline_emit_candidates() {
       printf 'lmline-engine: candidate-truncated original_bytes=%s max_bytes=%s\n' \
         "$(LC_ALL=C printf '%s' "$raw_candidate" | wc -c | tr -d ' ')" "$LMLINE_MAX_CANDIDATE_BYTES" >&2
     fi
-    printf '%s\n' "$candidate" >>"$seen_file"
+    printf '%s\n' "$dedup_key" >>"$seen_file"
     printf '%s\n' "$candidate" >>"$accepted_file"
     __lmline_print_candidate "$candidate" "$truncated"
     count=$((count + 1))
     if (( count >= n )); then
       break
     fi
-  done < <(printf '%s\n' "$source_text" | __lmline_filter_candidates)
+  done < <(printf '%s\n' "$source_text" | __lmline_extract_response_candidates)
 }
 
 __lmline_retry_worthy_rejections() {

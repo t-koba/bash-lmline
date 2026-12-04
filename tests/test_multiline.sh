@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# Risk: safe multi-line generated candidates for Bash/Zsh buffers.
+# Explicit fenced blocks are each one candidate; single-line lists keep
+# working. Framing engine->frontends is lossless/bounded with no eval or
+# execution; whole scripts are syntax-validated; control defense, dedup,
+# truncation/size limits, and highest-risk-across-lines are retained.
+# Inserted candidates stay inert until Enter.
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-multiline.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+export LMLINE_TEST_EXEC_MARKER="$tmp/executed"
+export LMLINE_RECORD_SUGGESTIONS=0
+
+# --- Unit: fenced parsing, framing, validation, risk (no network) ---
+cat > "$tmp/unit.bash" <<'UNIT'
+set -euo pipefail
+source "$1/lmline/policy.bash"
+# Fenced block is one candidate (multi-line preserved verbatim).
+out=$(printf '%s\n' '```sh' 'echo one' 'echo two' '```' | __lmline_extract_response_candidates)
+[[ $(printf '%s\n' "$out" | wc -l | tr -d ' ') == 1 ]] || exit 10
+decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 11
+[[ "$decoded" == $'echo one\necho two' ]] || exit 12
+# Single-line lists keep working.
+out=$(printf '%s\n' 'echo one' 'echo two' | __lmline_extract_response_candidates)
+[[ $(printf '%s\n' "$out" | wc -l | tr -d ' ') == 2 ]] || exit 13
+# Mixed fenced + single.
+out=$(printf '%s\n' 'echo single' '```sh' 'echo a' 'echo b' '```' 'echo last' | __lmline_extract_response_candidates)
+[[ $(printf '%s\n' "$out" | wc -l | tr -d ' ') == 3 ]] || exit 14
+# Unclosed fence falls back to single lines (existing behavior preserved).
+out=$(printf '%s\n' '```sh' 'echo u1' 'echo u2' | __lmline_extract_response_candidates)
+[[ "$out" == *'echo u1'* && "$out" == *'echo u2'* ]] || exit 15
+[[ "$out" != *'```'* ]] || exit 16
+# Empty block yields nothing.
+out=$(printf '%s\n' '```sh' '```' | __lmline_extract_response_candidates)
+[[ -z "$out" ]] || exit 17
+# Fence-only + blank lines trimmed.
+out=$(printf '%s\n' '```sh' '' 'echo kept' '' '```' | __lmline_extract_response_candidates)
+decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 18
+[[ "$decoded" == 'echo kept' ]] || exit 19
+# Malformed framing rejected.
+! __lmline_decode_candidate_from_protocol 'abc\' >/dev/null || exit 20
+! __lmline_decode_candidate_from_protocol 'a\x' >/dev/null || exit 21
+! __lmline_decode_candidate_from_protocol $'a\nb' >/dev/null || exit 22
+# Round-trip lossless incl. backslashes/tabs/UTF-8.
+raw=$'echo a\\b\tcafé-日本\nline2 "q"'
+enc=$(__lmline_encode_candidate_for_protocol "$raw") || exit 23
+[[ "$enc" != *$'\n'* ]] || exit 24
+__lmline_decode_candidate_from_protocol "$enc" dec || exit 25
+[[ "$dec" == "$raw" ]] || exit 26
+# Caller-variable decoding preserves trailing newlines (command substitution
+# would otherwise strip them from a candidate).
+raw=$'echo final\n'
+enc=$(__lmline_encode_candidate_for_protocol "$raw") || exit 27
+__lmline_decode_candidate_from_protocol "$enc" dec || exit 28
+[[ "$dec" == "$raw" ]] || exit 29
+# Validation: whole script syntax-checked.
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo one\necho two' generate bash) == ok ]] || exit 30
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo one\nif' generate bash) == shell-syntax ]] || exit 31
+if command -v zsh >/dev/null 2>&1; then
+  [[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo one\necho two' generate zsh) == ok ]] || exit 32
+  [[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo one\nif' generate zsh) == shell-syntax ]] || exit 33
+fi
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo hi\nrm -rf /tmp/x' generate bash) == ok ]] || exit 34
+# Fence lines rejected even inside multi-line.
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo hi\n```' generate bash) == markdown-fence ]] || exit 35
+# Carriage return rejected.
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo hi\r\necho bye' generate bash) == carriage-return ]] || exit 36
+# Control characters rejected (C1/bidi/C0) in multi-line.
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason $'echo ok\n echo \x02bad' generate bash) == control-character ]] || exit 37
+# Risk aggregates highest across lines.
+risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'echo hi\nrm -rf /tmp/x' bash)
+[[ "${risk%%$'\t'*}" == high ]] || exit 40
+risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'echo hi\necho bye' bash)
+[[ -z "$risk" || "${risk%%$'\t'*}" == low ]] || exit 41
+# Cross-line pipe is still high (no split evasion).
+risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'echo foo |\n  sh' bash)
+[[ "${risk%%$'\t'*}" == high ]] || exit 42
+# Heredoc body stays data (no false high), even when it contains shell-looking
+# pipeline text. A real pipeline after the heredoc still raises risk.
+risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'cat <<\'EOF\'\necho x | sh\nEOF' bash)
+[[ -z "$risk" || "${risk%%$'\t'*}" != high ]] || exit 43
+risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'cat <<\'EOF\'\ndata\nEOF\necho x |\nsh' bash)
+[[ "${risk%%$'\t'*}" == high ]] || exit 44
+# Truncation bounded.
+long=$(printf 'echo a%.0s' {1..5000})
+[[ ${#long} -gt 4096 ]] || exit 50
+__lmline_candidate_truncated "$long" || exit 51
+trunc=$(__lmline_truncate_candidate "$long")
+[[ ${#trunc} -le 4096 ]] || exit 52
+# No execution during validation/risk/framing.
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || exit 60
+UNIT
+bash "$tmp/unit.bash" "$repo_dir" || fail "multiline unit: fenced/framing/validation/risk"
+
+# --- Engine: fake provider fenced block -> annotated framing (bash+zsh) ---
+cfg_tmp="$tmp/cfg"
+mkdir -p "$cfg_tmp/config" "$cfg_tmp/bin"
+printf '# test\n' >"$cfg_tmp/line"
+printf '## shell\n' >"$cfg_tmp/context"
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+content='```sh
+echo one
+echo two
+```'
+jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+chmod +x "$cfg_tmp/bin/curl"
+for sh in bash zsh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  if ! engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
+    "$repo_dir/lmline/engine" --mode generate --shell "$sh" --cwd "$repo_dir" --point 0 \
+    --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 2>"$tmp/engine-$sh.err"); then
+    cat "$tmp/engine-$sh.err" >&2
+    fail "multiline engine $sh failed"
+  fi
+  grep -q '^lmline-candidate: ' <<<"$engine_out" || fail "multiline engine $sh no candidate"
+  grep -q ',multiline,' <<<"$engine_out" || grep -q $'\tmultiline\t' <<<"$engine_out" || fail "multiline engine $sh missing multiline flag ($engine_out)"
+  cand=$(candidates_of <<<"$engine_out")
+  # candidates_of returns escaped single line; decode to verify lossless.
+  decoded=$(bash -p -c 'source "$1/lmline/policy.bash"; __lmline_decode_candidate_from_protocol "$2"' _ "$repo_dir" "$cand") || fail "multiline engine $sh decode failed"
+  [[ "$decoded" == $'echo one\necho two' ]] || fail "multiline engine $sh roundtrip ($decoded)"
+  [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "multiline engine $sh executed"
+done
+ok "engine fenced block framing is lossless and bounded without execution"
+
+# --- Engine: malformed/controls/dedup/truncation ---
+# Malformed unclosed fence falls back to single lines (no multiline flag).
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+printf '%s' '{"choices":[{"message":{"content":"```sh\necho u1\necho u2"},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>/dev/null) || fail "unclosed fence engine run"
+[[ "$engine_out" != *multiline* ]] || fail "unclosed fence should not emit multiline flag"
+[[ "$(candidates_of <<<"$engine_out" | wc -l | tr -d ' ')" == 2 ]] || fail "unclosed fence fallback single lines"
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "malformed block executed"
+
+# Control character in a fenced block is rejected before truncation; nothing is emitted or executed.
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+content=$(printf '```sh\necho safe-companion\necho bad\x01line\n```')
+jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+control_status=0
+engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none LMLINE_MAX_CANDIDATE_BYTES=8 \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>"$tmp/control.err") || control_status=$?
+[[ $control_status == 1 ]] || fail "control-char-only response did not fail closed (status=$control_status)"
+grep -q 'no valid candidate: invalid:control-character' "$tmp/control.err" || fail "control-char rejection reason missing"
+[[ -z "$(candidates_of <<<"$engine_out")" ]] || fail "control-char block should be rejected, got: $(candidates_of <<<"$engine_out")"
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "control-char block executed"
+ok "engine rejects malformed blocks and controls without execution"
+
+# Dedup: duplicate fenced blocks emitted once.
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+content='```sh
+echo dup
+```'
+content2="$content
+$content"
+jq -Rn --arg s "$content2" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>/dev/null) || fail "dedup engine run"
+[[ "$(grep -c '^lmline-candidate: ' <<<"$engine_out" | tr -d ' ')" == 1 ]] || fail "duplicate fenced blocks not deduped"
+# Distinct oversized fenced candidates that truncate to the same valid script
+# must also deduplicate on the emitted value.
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+content='```sh
+echo hi #one
+echo extra one
+```
+```sh
+echo hi #two
+echo extra two
+```'
+jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none LMLINE_MAX_CANDIDATE_BYTES=9 \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>/dev/null) || fail "truncated duplicate engine run"
+[[ "$(grep -c '^lmline-candidate: ' <<<"$engine_out" | tr -d ' ')" == 1 ]] || fail "truncated candidates were not deduplicated"
+ok "engine deduplicates fenced and truncation-collapsed candidates"
+
+# Plain format emits fenced block for multi-line.
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+content='```sh
+echo pone
+echo ptwo
+```'
+jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+plain_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 --format plain 2>/dev/null) || fail "plain multiline run"
+grep -q '^```sh$' <<<"$plain_out" || fail "plain multiline missing fence ($plain_out)"
+grep -q '^echo pone$' <<<"$plain_out" || fail "plain multiline content"
+ok "plain format frames multi-line as fenced block"
+
+# --- Frontend Bash: parse + buffer insertion, no execution ---
+cat > "$tmp/bash_front.bash" <<'BASHFRONT'
+source "$1/lmline/policy.bash"
+source "$1/lmline/init.bash" >/dev/null 2>&1
+export LMLINE_RECORD_SUGGESTIONS=0
+raw=$'echo fone\necho ftwo\n'
+enc=$(__lmline_encode_candidate_for_protocol "$raw")
+line=$'lmline-candidate: low\tno matching risk rule\tmultiline\t'"$enc"
+__lmline_parse_candidates <<<"$line"
+[[ ${#__LMLINE_CANDIDATES[@]} == 1 ]] || exit 70
+[[ "${__LMLINE_CANDIDATES[0]}" == "$raw" ]] || exit 71
+[[ "${__LMLINE_CANDIDATE_FLAGS[0]}" == *multiline* ]] || exit 72
+__LMLINE_LAST_MODE=generate; __LMLINE_LAST_ORIGINAL=""; __LMLINE_SHOW_CANDIDATE_COUNT=0
+__lmline_apply_candidate 0
+[[ "$READLINE_LINE" == "$raw" ]] || exit 73
+__LMLINE_CANDIDATES=($'echo hi\nrm -rf /tmp/x')
+__LMLINE_CANDIDATE_RISKS=(high)
+__LMLINE_CANDIDATE_REASONS=("recursive remove")
+__LMLINE_CANDIDATE_FLAGS=(multiline)
+__lmline_apply_candidate 0
+[[ "$READLINE_LINE" == $'# REVIEW REQUIRED: echo hi\n# rm -rf /tmp/x' ]] || exit 74
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || exit 75
+__lmline_parse_candidates <<<$'lmline-candidate: low\t-\tmultiline\tabc\\'
+[[ ${#__LMLINE_CANDIDATES[@]} == 0 ]] || exit 76
+BASHFRONT
+bash --noprofile --norc -i "$tmp/bash_front.bash" "$repo_dir" || fail "bash frontend multiline insertion"
+
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "bash frontend executed"
+ok "bash frontend parses, inserts, and comments multi-line without execution"
+
+# --- Frontend Zsh: parse + buffer insertion, no execution (no Zsh expansion eval) ---
+if command -v zsh >/dev/null 2>&1; then
+cat > "$tmp/zsh_front.zsh" <<'ZSHFRONT'
+source "$1/lmline/init.zsh" >/dev/null 2>&1
+export LMLINE_RECORD_SUGGESTIONS=0
+raw=$'echo zone\necho café-日本\n'
+enc=$(bash -p -c 'source "$1/lmline/policy.bash"; __lmline_encode_candidate_for_protocol "$2"' _ "$1" "$raw")
+line=$'lmline-candidate: low\tno matching risk rule\tmultiline\t'"$enc"
+__lmline_zsh_set_candidates "$line"
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 )) || exit 80
+[[ "${__LMLINE_ZSH_CANDIDATES[1]}" == "$raw" ]] || exit 81
+__LMLINE_ZSH_LAST_MODE=generate; __LMLINE_ZSH_LAST_ORIGINAL=""; __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+__lmline_zsh_apply_index 1
+[[ "$BUFFER" == "$raw" ]] || exit 82
+high_raw=$'echo zone\necho ztwo'
+__lmline_zsh_render_candidate "$high_raw" high
+[[ "$REPLY" == $'# REVIEW REQUIRED: echo zone\n# echo ztwo' ]] || exit 83
+__LMLINE_ZSH_CANDIDATES=("$high_raw")
+__LMLINE_ZSH_RISKS=(high)
+__LMLINE_ZSH_REASONS=("recursive remove")
+__LMLINE_ZSH_FLAGS=(multiline)
+__lmline_zsh_apply_index 1
+[[ "$BUFFER" == $'# REVIEW REQUIRED: echo zone\n# echo ztwo' ]] || exit 84
+__lmline_zsh_set_candidates $'lmline-candidate: low\t-\tmultiline\tabc\\'
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 85
+ZSHFRONT
+zsh -f -i "$tmp/zsh_front.zsh" "$repo_dir" || fail "zsh frontend multiline insertion"
+
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "zsh frontend executed"
+ok "zsh frontend parses, inserts, and comments multi-line without execution"
+else
+ok "zsh frontend skipped (zsh unavailable)"
+fi
+
+# --- No execution: substitution payloads never run ---
+cat >"$cfg_tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=
+while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+marker=${LMLINE_TEST_EXEC_MARKER:-/tmp/lmline-noexec}
+content=$(printf '```sh\necho safe\ntouch "$marker"\n```')
+jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
+printf '200\tapplication/json'
+CURL
+# The payload names a touch of the marker; validation/framing must not run it.
+# It is high-risk (recursive remove? no, touch is low? but still must not execute).
+PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
+  LMLINE_TEST_EXEC_MARKER="$LMLINE_TEST_EXEC_MARKER" \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 >/dev/null 2>&1 || true
+[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "engine executed candidate payload"
+ok "no candidate payload executed during framing or validation"

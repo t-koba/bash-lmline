@@ -78,6 +78,14 @@ with an actionable message instead of billing an API key.
 Selecting a model never enables search. The search setting is explicit
 (`LMLINE_WEB_SEARCH=1`) and off by default.
 
+## Candidate shape
+
+| Candidates | Result |
+| --- | --- |
+| single-line commands as plain lines | supported |
+| multi-line scripts as fenced ```sh blocks (one block is one candidate; unclosed fences fall back to single lines) | supported — whole-script target-shell syntax validation, control-character defense, dedup, truncation/size limits, and highest-risk-across-lines classification apply; framing is lossless and bounded with no evaluation or execution; insertion stays inert until Enter (offline fake-provider and frontend tests, no live provider needed) |
+| empty/fence-only blocks, control characters, duplicates, oversize, or syntax-invalid scripts | unsupported — rejected before emission/insertion; an unclosed fence is treated as single-line input (not a multiline candidate); truncated multiline scripts that no longer validate are dropped rather than emitted as partially live comments |
+
 ## Request budget on a paid route
 
 A repeated provider request can incur another API charge, spend plan usage,

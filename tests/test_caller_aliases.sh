@@ -28,9 +28,9 @@ STUB
 cat >"$work/bin/node" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-[[ ${2-} == edit-json && ! -v LMLINE_SHELL_ALIASES && ! -v __LMLINE_CALLER_ALIASES ]] || exit 1
+[[ ${2-} == edit-json && ${3-} == --jsonl && ! -v LMLINE_SHELL_ALIASES && ! -v __LMLINE_CALLER_ALIASES ]] || exit 1
 cat >"$ALIAS_FIXTURE_ROOT/copilot-payload"
-while IFS= read -r candidate; do printf 'synthetic\t%s\n' "$candidate"; done <"$ALIAS_FIXTURE_ROOT/candidates"
+jq -Rc '{v: 1, token: "synthetic", text: .}' <"$ALIAS_FIXTURE_ROOT/candidates"
 STUB
 chmod +x "$work/bin/"{curl,node}
 cat >"$work/candidates" <<'CANDIDATES'

@@ -56,7 +56,11 @@ function handle(message) {
         { insertText: 'there' },
         { insertText: 'hi everyone', range: { start: { line: 0, character: 5 }, end: { line: 0, character: 8 } } },
         { insertText: 'comrade', command: { title: 'Accept', command: 'github.copilot.didAcceptCompletionItem', arguments: ['fake-inline-id'] } },
-        { insertText: 'bad\nline' }
+        { insertText: 'bad\nline' },
+        { insertText: "'left\\nright\\u0000'\t'next'\nprintf '%s' done\n\n" },
+        { insertText: 'syntax\nif true; then' },
+        { insertText: 'nul\u0000\nprintf "%s" hidden' },
+        { insertText: 'escape\u001b\nprintf "%s" hidden' }
       ];
     }
     send({ jsonrpc: '2.0', id: message.id, result: { items } });

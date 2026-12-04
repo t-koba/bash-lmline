@@ -180,9 +180,11 @@ __lmline_engine_meta_status() {
 
 # Parses "lmline-candidate:" protocol lines from stdin into the candidate
 # arrays. The engine owns validation and risk classification; this keeps only
-# a control-character defense and dedupe.
+# a control-character defense and dedupe. Multi-line candidates arrive as one
+# physical line with backslash-escaped newlines and a `multiline` flag; they
+# are decoded here to their inert multi-line form (inserted, never executed).
 __lmline_parse_candidates() {
-  local payload risk reason flags candidate existing seen
+  local payload risk reason flags candidate existing seen decoded
   local LC_ALL=C
   __LMLINE_CANDIDATES=()
   __LMLINE_CANDIDATE_RISKS=()
@@ -193,8 +195,13 @@ __lmline_parse_candidates() {
     payload=${payload#lmline-candidate: }
     IFS=$'\t' read -r risk reason flags candidate <<<"$payload"
     [[ -n "$candidate" ]] || continue
-    # Reject C1 and Unicode Bidi_Control codepoints without matching ordinary
-    # UTF-8 continuation bytes.
+    [[ -n "$flags" ]] || flags='-'
+    if [[ ",$flags," == *,multiline,* ]]; then
+      __lmline_decode_candidate_from_protocol "$candidate" decoded || continue
+      [[ -n "$decoded" ]] || continue
+      candidate=$decoded
+    fi
+    [[ "$candidate" != *$'\r'* ]] || continue
     __lmline_has_unsafe_unicode_control "$candidate" && continue
     [[ "$candidate" != *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]] || continue
     case "$risk" in
@@ -747,7 +754,11 @@ __lmline_apply_candidate() {
   fi
   case "$risk" in
     high)
-      __lmline_set_line "# REVIEW REQUIRED: $cmd"
+      if [[ "$cmd" == *$'\n'* ]]; then
+        __lmline_set_line "# REVIEW REQUIRED: ${cmd//$'\n'/$'\n# '}"
+      else
+        __lmline_set_line "# REVIEW REQUIRED: $cmd"
+      fi
       __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($reason)"
       ;;
     medium)

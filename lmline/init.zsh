@@ -462,10 +462,44 @@ __lmline_zsh_meta_status() {
   print -nr -- "$__LMLINE_ZSH_STATUS_LINE"
 }
 
+# Decodes single-physical-line multi-line framing (see policy.bash): `\\`
+# becomes `\`, `\n` becomes a real newline. Fails closed on malformed framing
+# or a literal newline/carriage return. No eval, no execution.
+__lmline_zsh_decode_candidate() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local enc=$1 rest=$enc ch nxt out=""
+  rest=$enc
+  while [[ -n $rest ]]; do
+    ch=${rest[1]}
+    rest=${rest[2,-1]}
+    if [[ $ch == '\' ]]; then
+      [[ -n $rest ]] || return 1
+      nxt=${rest[1]}
+      rest=${rest[2,-1]}
+      if [[ $nxt == '\' ]]; then
+        out+='\'
+      elif [[ $nxt == n ]]; then
+        out+=$'\n'
+      else
+        return 1
+      fi
+    elif [[ $ch == $'\n' || $ch == $'\r' ]]; then
+      return 1
+    else
+      out+="$ch"
+    fi
+  done
+  REPLY=$out
+}
+
 # Parses "lmline-candidate:" protocol lines into the candidate arrays. The
-# engine owns validation and risk classification.
+# engine owns validation and risk classification. Multi-line candidates arrive
+# as one physical line with backslash-escaped newlines and a `multiline` flag;
+# they are decoded here to their inert multi-line form (inserted, never executed).
 __lmline_zsh_set_candidates() {
-  local output=$1 payload risk reason flags candidate rest
+  local output=$1 payload risk reason flags candidate rest decoded
   # Zsh needs byte matching as well as the C locale; restore options on return.
   setopt localoptions nomultibyte
   local LC_ALL=C
@@ -484,6 +518,13 @@ __lmline_zsh_set_candidates() {
     reason=${rest%%$'\t'*}; rest=${rest#*$'\t'}
     flags=${rest%%$'\t'*}; candidate=${rest#*$'\t'}
     [[ -n "$candidate" ]] || continue
+    [[ -n "$flags" ]] || flags='-'
+    if [[ ",$flags," == *,multiline,* ]]; then
+      __lmline_zsh_decode_candidate "$candidate" || continue
+      candidate=$REPLY
+      [[ -n "$candidate" ]] || continue
+    fi
+    [[ "$candidate" != *$'\r'* ]] || continue
     # C1 is C2 80..9F in UTF-8; bare continuation bytes are not controls.
     [[ "$candidate" != *$'\302'[$'\200'-$'\237']* ]] || continue
     # Unicode Bidi_Control: U+061C, U+200E/U+200F, U+202A-U+202E, U+2066-U+2069.

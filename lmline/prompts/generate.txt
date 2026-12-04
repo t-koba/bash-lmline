@@ -8,7 +8,8 @@ correctness first, then by concise, idiomatic composition: it should feel like
 a strong shell one-liner without depending on unstated fragile assumptions.
 Match the local OS and available commands. Use OS- or implementation-specific
 features only when context supports them; otherwise prefer a portable form.
-For complex processing, prefer a one-liner that composes simple commands with pipes, command substitution, and standard shell operators.
+For complex processing that fits safely on one line, prefer a one-liner that composes simple commands with pipes, command substitution, and standard shell operators.
+A multi-line candidate must be a single fenced sh block (```sh on its own line, script lines, ``` on its own line); each block is one candidate. Use fenced blocks only when a safe single line cannot express the request.
 Return fewer candidates rather than padding the result with near-duplicates.
 Alternatives must differ meaningfully in tool choice, portability, robustness,
 or readability. Preserve the best-first order across those tradeoffs.

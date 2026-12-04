@@ -22,7 +22,7 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--line-file` | file containing the user line (for `fix`: line plus captured execution report; for `clip`: question plus redacted clipboard text) |
 | `--context-file` | file containing the shell context collected by `lmline context`; sections depend on `LMLINE_INCLUDE_*` and `LMLINE_TOOL_*` settings |
 | `--n` | requested candidate count (the engine clamps to 1..10) |
-| `--format` | `annotated` (default) or `plain` (bare candidate lines, no risk annotations) |
+| `--format` | `annotated` (default) or `plain` (bare single-line candidates; each multi-line candidate as one fenced ```sh block; no risk annotations) |
 | `--dry-run-payload` | print the provider request JSON to stdout and exit 0 without contacting the provider |
 
 Settings start from the process environment. The engine then loads persistent
@@ -37,6 +37,12 @@ must treat the context file and tool outputs as untrusted data.
 
 ## Output: command modes (`generate`, `rewrite`, `fix`)
 
+Provider response text carries single-line candidates as plain lines and
+multi-line candidates as fenced blocks: an opening ```` ```sh ```` line, the
+script lines verbatim, and a closing ```` ``` ```` line. Each complete fenced
+block is one candidate; an unclosed fence falls back to single-line handling.
+Existing single-line lists keep working.
+
 stdout carries one protocol line per accepted candidate:
 
 ```text
@@ -50,11 +56,15 @@ lmline-candidate: <risk>\t<reason>\t<flags>\t<candidate>
   and `LMLINE_RISK_HISTORY_EXPANSION_LEVEL`, both default `high`). Replacement
   engines should preserve that policy. Frontends render `high`
   candidates as `# REVIEW REQUIRED:` comments on every application, including
-  async completion and candidate cycling, and must not re-classify.
+  async completion and candidate cycling, and must not re-classify. A multi-line
+  high-risk script is commented on every physical line (`# REVIEW REQUIRED: ...`
+  first, `# ...` after) so no line stays live.
 - `reason`: human-readable rule reason; tabs are replaced by spaces; `-` when
   not applicable.
 - `flags`: comma-separated markers, `-` when empty. Defined flags:
   - `truncated` — the candidate was cut to `LMLINE_MAX_CANDIDATE_BYTES`
+  - `multiline` — the candidate is a multi-line script framed as one physical
+    line (see below)
   - `original` — the user's original line appended as a cycling target
     (emitted by frontends/bridges, not the engine)
   - `copilot:<token>` — the candidate came from the Copilot route; the
@@ -62,16 +72,30 @@ lmline-candidate: <risk>\t<reason>\t<flags>\t<candidate>
     inserts the candidate tells the server the edit was accepted
     (emitted by the bundled engine on the Copilot route)
 - `candidate`: the full command text (may itself contain tabs; it is always
-  the fourth and final field).
+  the fourth and final field). Single-line candidates are carried verbatim.
+  A multi-line script is carried as one physical line: backslash becomes `\\`
+  and each newline becomes `\n` (backslash + n); all other bytes pass through.
+  The `multiline` flag marks this framing. Frontends decode only when the flag
+  is present, reject malformed framing, and insert the decoded script inertly
+  (no evaluation, no execution). The framed line stays bounded: the decoded
+  script is cut to `LMLINE_MAX_CANDIDATE_BYTES` before framing.
 
 Candidates are validated and deduplicated by the engine before emission.
+Risk aggregates at least the highest level across every command line (joined
+cross-line pipes included; here-document bodies stay data). Truncation and
+`LMLINE_MAX_CANDIDATE_BYTES` apply to the decoded script; a truncated
+multi-line script that no longer validates is dropped rather than emitted as a
+partially live comment. Inserted candidates stay inert until the user presses
+Enter; nothing is evaluated or executed during framing, validation, or insertion.
 The Bash and Zsh widgets also reject candidates containing C1 or Unicode
 Bidi_Control characters before selection or insertion. This does not rewrite
 the user's line, ordinary UTF-8 text (including RTL letters), or raw internal
-traces. Validation rejects multiline text and control characters, including
-UTF-8-encoded C1 U+0080–U+009F and Unicode Bidi_Control code points U+061C,
-U+200E–U+200F, U+202A–U+202E, and U+2066–U+2069; syntax invalid for the target
-shell (checked with `bash -p -n` or `zsh -f -n`),
+traces. Validation permits tabs and newlines as shell whitespace, and rejects
+NUL, carriage returns, other C0/DEL controls, UTF-8-encoded C1 U+0080–U+009F,
+and Unicode Bidi_Control code points U+061C, U+200E–U+200F, U+202A–U+202E,
+and U+2066–U+2069, as well as any physical fence line. A whole multi-line
+script is syntax-checked with the target shell
+(`bash -p -n` or `zsh -f -n`),
 environment-assignment-only command segments, selected direct directory file
 operands, and command words unavailable in the target shell. The frontend for
 the target shell passes newline-delimited, names-only command bindings:

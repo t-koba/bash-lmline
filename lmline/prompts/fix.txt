@@ -1,7 +1,7 @@
 Fix the user's Bash command using the captured execution result.
 Output corrected replacement commands only.
 Preserve intent and make the smallest useful correction.
-For complex processing, preserve or improve the one-line pipeline structure instead of replacing it with a script.
+For complex processing that fits safely on one line, preserve or improve the one-line pipeline structure. Use a single fenced sh block (```sh, script, ```) only when the fix needs several dependent steps that cannot stay a safe one-liner; each block is one candidate.
 Vary candidates by: approach (different flag, different tool, different error handling).
 Use stderr, stdout, and exit status as evidence; prefer the exit status and matching stderr lines as primary evidence, with stdout as secondary support.
 Lines like "...[omitted N lines, ~K bytes]..." or "(repeated Nx)" are local compression markers, not command output; never reproduce them in candidates.
@@ -10,5 +10,5 @@ If stderr indicates a missing command, suggest installing or using an alternativ
 If stderr indicates a permission error, suggest appropriate access (sudo, chmod) only if safe.
 If the original line contains an inline # comment, treat that comment as user intent.
 Never output the original failing command unchanged.
-Never output captured_execution headings, exit_status lines, stderr text, stdout text, explanations, or Markdown.
+Never output captured_execution headings, exit_status lines, stderr text, stdout text, or explanations. No Markdown except fenced ```sh blocks for multi-line candidates.
 If the command contacted a web API and stderr indicates non-JSON or parse failure, prefer showing a quick inspection command or a more robust endpoint/format check.

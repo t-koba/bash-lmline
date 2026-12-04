@@ -155,8 +155,8 @@ function utf16Offset(text, character) {
 }
 
 function applyInlineItem(line, item, position) {
-  const text = item?.insertText || '';
-  if (/[\r\n]/.test(text)) return null;
+  const text = item?.insertText;
+  if (typeof text !== 'string') return null;
   if (item.range) {
     const range = item.range.replacing || item.range;
     if (range.start?.line !== 0 || range.end?.line !== 0) return null;
@@ -583,6 +583,7 @@ async function restartDaemon() {
 
 async function main() {
   const command = process.argv[2];
+  const jsonl = command === 'edit-json' && process.argv[3] === '--jsonl';
   if (command === 'daemon') return runDaemon();
   if (command === 'restart') {
     await restartDaemon();
@@ -619,8 +620,12 @@ async function main() {
   if (!response.ok) throw new Error(response.error || 'request failed');
   if (command === 'edit' || command === 'edit-json') {
     for (const message of response.messages || []) process.stderr.write(`lmline-copilot: ${message}\n`);
-    for (const item of response.candidates || []) process.stdout.write(`${item.token}\t${item.text}\n`);
-    if (!(response.candidates || []).length) {
+    const candidates = (response.candidates || []).filter(({ text }) => jsonl || !/[\r\n\0]/.test(text));
+    for (const { token, text } of candidates) {
+      const record = jsonl ? JSON.stringify({ v: 1, token, text }) : `${token}\t${text}`;
+      process.stdout.write(`${record}\n`);
+    }
+    if (!candidates.length) {
       process.stderr.write('lmline-copilot: no candidates from Copilot. The command may be complete with nothing to suggest, or the account has no completion access; check: lmline copilot status\n');
     }
   } else if (command === 'login') {

@@ -34,18 +34,46 @@ __lmline_copilot_candidates() {
   client=$(__lmline_copilot_client)
   command -v node >/dev/null 2>&1 || { printf 'lmline-copilot: Node.js 20.8+ is required; run: lmline copilot setup\n' >&2; return 1; }
   [[ -r "$client" ]] || { printf 'lmline-copilot: client is missing: %s\n' "$client" >&2; return 1; }
-  output=$(jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" --arg contextText "$context_text" \
-    '{line:$line,cwd:$cwd,point:$point,mode:$mode,contextText:$contextText}' | node "$client" edit-json) || return 1
-  __lmline_copilot_filter_candidates "$shell_name" "$mode" <<<"$output"
+  output=$(set -o pipefail
+    jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" --arg contextText "$context_text" \
+      '{line:$line,cwd:$cwd,point:$point,mode:$mode,contextText:$contextText}' |
+      node "$client" edit-json --jsonl | __lmline_copilot_filter_candidates "$shell_name" "$mode" jsonl
+  ) || return 1
+  [[ -z "$output" ]] || printf '%s\n' "$output"
 }
 
-# Runs only in the clean validation child, once per provider batch.
-__lmline_copilot_filter_candidates() {
-  local shell_name=$1 mode=$2 entry token candidate rejection risk_match risk reason
-  while IFS= read -r entry || [[ -n "$entry" ]]; do
-    [[ "$entry" == *$'\t'* ]] || continue
-    token=${entry%%$'\t'*}
-    candidate=${entry#*$'\t'}
+# Frame both input formats as NUL-delimited pairs for read -d ''. Reject NUL
+# before that boundary; neither Bash variables nor shell syntax probes can
+# represent it. The delimiter also keeps trailing newlines out of $(...).
+__lmline_copilot_candidate_fields() {
+  local entry
+  case $1 in
+    jsonl)
+      jq -Rj '
+        select(index("\u0000") == null) | fromjson? | objects
+        | select(.v == 1 and (.token | type) == "string" and (.text | type) == "string")
+        | select((.token | index("\u0000")) == null and (.text | index("\u0000")) == null)
+        | .token, "\u0000", .text, "\u0000"
+      '
+      ;;
+    tsv)
+      __lmline_strip_nul_records | while IFS= read -r entry; do
+        [[ "$entry" == *$'\t'* ]] || continue
+        printf '%s\0%s\0' "${entry%%$'\t'*}" "${entry#*$'\t'}"
+      done
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Runs only in the clean validation child, once per provider batch. Direct
+# callers still accept token<TAB>candidate records; Node uses v1 JSONL.
+__lmline_copilot_filter_candidates() (
+  set -o pipefail
+  local shell_name=$1 mode=$2 token candidate rejection risk_match risk reason copilot_flags
+  __lmline_copilot_candidate_fields "${3:-tsv}" |
+  while IFS= read -r -d '' token && IFS= read -r -d '' candidate; do
+    [[ "$token" != *,* && "$token" != *[[:cntrl:]]* ]] || continue
     [[ -n "$candidate" ]] || continue
     __lmline_candidate_truncated "$candidate" && continue
     rejection=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "$shell_name")
@@ -58,9 +86,14 @@ __lmline_copilot_filter_candidates() {
     reason=${risk_match#*$'\t'}
     [[ -n "$risk_match" ]] || { risk=low; reason='no matching risk rule'; }
     reason=${reason//$'\t'/ }
-    printf 'lmline-candidate: %s\t%s\tcopilot:%s\t%s\n' "$risk" "${reason:--}" "${token:--}" "$candidate"
+    copilot_flags="copilot:${token:--}"
+    if [[ "$candidate" == *$'\n'* ]]; then
+      candidate=$(__lmline_encode_candidate_for_protocol "$candidate") || continue
+      copilot_flags+=",multiline"
+    fi
+    printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "${reason:--}" "$copilot_flags" "$candidate"
   done
-}
+)
 
 __lmline_copilot_accept() {
   local flags=$1 token client pid

@@ -138,99 +138,51 @@ __lmline_word_is_command_prefix() {
   [[ $'\n'"$__LMLINE_COMMAND_PREFIX_WORDS_CACHE"$'\n' == *$'\n'"$word"$'\n'* ]]
 }
 
-__lmline_normalize_candidate_line() {
-  # Shell matching preserves locale-aware whitespace/letters without asking
-  # awk/sed to decode possibly invalid multibyte input. Other bytes stay raw.
-  local line prefix
-  while IFS= builtin read -r line || [[ -n $line ]]; do
+# One-line normalization shared by the single-line filter and the fenced
+# splitter: trims whitespace, drops fence lines, strips list markers and
+# surrounding backticks. An optional output variable avoids command
+# substitution; otherwise the normalized line is printed without a newline.
+__lmline_normalize_single_candidate_line() {
+  local line=$1 prefix outvar=${2-}
+  line=${line#"${line%%[![:space:]]*}"}
+  line=${line%"${line##*[![:space:]]}"}
+  [[ -n $line ]] || return 1
+  __lmline_is_fence_line "$line" && return 1
+  if [[ $line == [-*][[:space:]]* ]]; then
+    line=${line:1}
     line=${line#"${line%%[![:space:]]*}"}
-    line=${line%"${line##*[![:space:]]}"}
-    [[ -n $line ]] || continue
-    if [[ $line == '```'* && ${line#'```'} != *[![:alpha:]]* ]]; then continue; fi
-    if [[ $line == [-*][[:space:]]* ]]; then
-      line=${line:1}
-      line=${line#"${line%%[![:space:]]*}"}
+  fi
+  prefix=${line%%[!0-9]*}
+  if [[ -n $prefix && ${line#"$prefix"} == [.\)][[:space:]]* ]]; then
+    line=${line#"$prefix"?}
+    line=${line#"${line%%[![:space:]]*}"}
+  fi
+  line=${line#\`}
+  line=${line%\`}
+  [[ -n $line ]] || return 1
+  if [[ -n $outvar ]]; then
+    [[ $outvar =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || return 1
+    printf -v "$outvar" '%s' "$line"
+  else
+    printf '%s' "$line"
+  fi
+}
+
+__lmline_normalize_candidate_line() {
+  # Keep the legacy line-list filter on the same normalization as fenced input.
+  local line normalized
+  while IFS= builtin read -r line || [[ -n $line ]]; do
+    if __lmline_normalize_single_candidate_line "$line" normalized; then
+      printf '%s\n' "$normalized" || return
     fi
-    prefix=${line%%[!0-9]*}
-    if [[ -n $prefix && ${line#"$prefix"} == [.\)][[:space:]]* ]]; then
-      line=${line#"$prefix"?}
-      line=${line#"${line%%[![:space:]]*}"}
-    fi
-    line=${line#\`}
-    line=${line%\`}
-    [[ -z $line ]] || printf '%s\n' "$line" || return
   done
 }
 
 __lmline_filter_candidates() {
-  # Drop NUL-bearing records before any byte rewrite: Bash variables
-  # cannot hold NUL, so a clean $BASH -p child records NUL delimiters
-  # with read -r -d "" without storing NUL. Each NUL taints only its
-  # newline-delimited record: first/last newline splits discard that
-  # record and emit all other bytes unchanged, including unterminated
-  # finals and arbitrary bytes. NUL-free input is emitted directly.
-  # Buffer the result so a scanner/child or downstream failure admits
-  # nothing; raw NUL never enters a Bash variable.
   local result
   result=$(
     set -o pipefail
-    "$BASH" -p -c '
-      LC_ALL=C
-      tainted=0
-      chunk=""
-      rest=""
-      tail=""
-      nl="
-"
-      process() {
-        if [[ $chunk == *"$nl"* ]]; then
-          if (( tainted )); then
-            rest=${chunk#*"$nl"}
-          else
-            rest=$chunk
-          fi
-          if [[ $rest == *"$nl"* ]]; then
-            tail=${rest##*"$nl"}
-            builtin printf "%s" "${rest:0:${#rest}-${#tail}}" || exit 1
-          else
-            tail=$rest
-          fi
-          if (( is_last )); then
-            if [[ -n $tail ]]; then
-              builtin printf "%s\n" "$tail" || exit 1
-            fi
-          else
-            tainted=1
-          fi
-        else
-          if (( is_last )); then
-            if (( ! tainted )) && [[ -n $chunk ]]; then
-              builtin printf "%s\n" "$chunk" || exit 1
-            fi
-          else
-            tainted=1
-          fi
-        fi
-      }
-      if IFS= builtin read -r -d "" chunk; then
-        is_last=0
-        process
-        while IFS= builtin read -r -d "" chunk; do
-          is_last=0
-          process
-        done
-        is_last=1
-        process
-      else
-        if [[ -n $chunk ]]; then
-          builtin printf "%s" "$chunk" || exit 1
-          if [[ $chunk != *"$nl" ]]; then
-            builtin printf "\n" || exit 1
-          fi
-        fi
-      fi
-    ' |
-      __lmline_normalize_candidate_line
+    __lmline_strip_nul_records | __lmline_normalize_candidate_line
   ) || return
   if [[ -n $result ]]; then
     printf '%s\n' "$result"
@@ -296,21 +248,244 @@ __lmline_has_unsafe_unicode_control() {
      "$1" == *$'\342\201'[$'\246'-$'\251']* ]]
 }
 
+# Control defense shared by validation and pre-truncation admission. Newline
+# and tab are allowed shell whitespace; CR is reported separately by callers.
+__lmline_has_unsafe_candidate_control() {
+  local candidate=$1
+  __lmline_has_unsafe_unicode_control "$candidate" ||
+    [[ "$candidate" == *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]]
+}
+
+# Single-physical-line framing for multi-line candidates (engine to frontends).
+# Only backslashes and newlines change: `\\` becomes `\\\\`, newline becomes
+# `\\n` (backslash + n). Tabs pass through in the final protocol field;
+# carriage returns are rejected before encoding. All other bytes pass unchanged.
+# Pure string surgery:
+# no eval, no execution, no decoding of expansions.
+__lmline_encode_candidate_for_protocol() {
+  local raw=$1
+  local LC_ALL=C
+  local rest=$raw ch out=""
+  while [[ -n $rest ]]; do
+    ch=${rest:0:1}
+    rest=${rest:1}
+    if [[ $ch == '\' ]]; then
+      out+='\\'
+    elif [[ $ch == $'\n' ]]; then
+      out+='\n'
+    else
+      out+="$ch"
+    fi
+  done
+  printf '%s' "$out"
+}
+
+# An optional caller variable preserves trailing newlines without relying on
+# command substitution, which would strip them from the decoded script.
+__lmline_decode_candidate_from_protocol() {
+  local enc=$1 outvar=${2-}
+  local LC_ALL=C
+  local rest=$enc ch nxt out=""
+  while [[ -n $rest ]]; do
+    ch=${rest:0:1}
+    rest=${rest:1}
+    if [[ $ch == '\' ]]; then
+      [[ -n $rest ]] || return 1
+      nxt=${rest:0:1}
+      rest=${rest:1}
+      if [[ $nxt == '\' ]]; then
+        out+='\'
+      elif [[ $nxt == n ]]; then
+        out+=$'\n'
+      else
+        return 1
+      fi
+    elif [[ $ch == $'\n' || $ch == $'\r' ]]; then
+      return 1
+    else
+      out+="$ch"
+    fi
+  done
+  if [[ -n $outvar ]]; then
+    [[ $outvar =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || return 1
+    printf -v "$outvar" '%s' "$out"
+  else
+    printf '%s' "$out"
+  fi
+}
+
+__lmline_is_fence_line() {
+  [[ $1 =~ ^[[:space:]]*\`\`\`[[:alpha:]]*[[:space:]]*$ ]]
+}
+
+# NUL defense factored from __lmline_filter_candidates: drops NUL-bearing
+# newline-delimited records, emits all other bytes unchanged (including
+# unterminated finals and arbitrary bytes). No NUL ever enters a Bash variable.
+# Callers buffer with pipefail so a child/downstream failure admits nothing.
+__lmline_strip_nul_records() {
+  "$BASH" -p -c '
+    LC_ALL=C
+    tainted=0
+    chunk=""
+    rest=""
+    tail=""
+    nl="
+"
+    process() {
+      if [[ $chunk == *"$nl"* ]]; then
+        if (( tainted )); then
+          rest=${chunk#*"$nl"}
+        else
+          rest=$chunk
+        fi
+        if [[ $rest == *"$nl"* ]]; then
+          tail=${rest##*"$nl"}
+          builtin printf "%s" "${rest:0:${#rest}-${#tail}}" || exit 1
+        else
+          tail=$rest
+        fi
+        if (( is_last )); then
+          if [[ -n $tail ]]; then
+            builtin printf "%s\n" "$tail" || exit 1
+          fi
+        else
+          tainted=1
+        fi
+      else
+        if (( is_last )); then
+          if (( ! tainted )) && [[ -n $chunk ]]; then
+            builtin printf "%s\n" "$chunk" || exit 1
+          fi
+        else
+          tainted=1
+        fi
+      fi
+    }
+    if IFS= builtin read -r -d "" chunk; then
+      is_last=0
+      process
+      while IFS= builtin read -r -d "" chunk; do
+        is_last=0
+        process
+      done
+      is_last=1
+      process
+    else
+      if [[ -n $chunk ]]; then
+        builtin printf "%s" "$chunk" || exit 1
+        if [[ $chunk != *"$nl" ]]; then
+          builtin printf "\n" || exit 1
+        fi
+      fi
+    fi
+  '
+}
+
+# Splits NUL-free response text into one physical line per candidate.
+# Complete fenced blocks (opening + closing ``` lines) become one escaped
+# multi-line candidate each (verbatim inner text, leading/trailing blank lines
+# removed); all other lines become one escaped single-line candidate each via
+# the single-line normalizer. An unclosed trailing fence falls back to
+# single-line handling so existing single-line lists keep working. Output is
+# escaped (`\\` -> `\\\\`, newline -> `\\n`) so one physical line always
+# holds one candidate. Uses only builtin reads; no eval, no execution.
+__lmline_split_fenced_and_single_lines() {
+  local line block="" in_block=0 norm enc
+  local -a block_lines=()
+  local idx start end joined
+  while IFS= builtin read -r line || [[ -n $line ]]; do
+    if __lmline_is_fence_line "$line"; then
+      if (( in_block )); then
+        if [[ -n $block ]]; then
+          mapfile -t block_lines <<<"$block" || return 1
+          start=0
+          end=$((${#block_lines[@]} - 1))
+          while (( start <= end )) && [[ ${block_lines[start]} =~ ^[[:space:]]*$ ]]; do
+            start=$((start + 1))
+          done
+          while (( end >= start )) && [[ ${block_lines[end]} =~ ^[[:space:]]*$ ]]; do
+            end=$((end - 1))
+          done
+          if (( start <= end )); then
+            joined=""
+            for ((idx = start; idx <= end; idx++)); do
+              joined+="${block_lines[idx]}"$'\n'
+            done
+            joined=${joined%$'\n'}
+            enc=$(__lmline_encode_candidate_for_protocol "$joined") || return 1
+            printf '%s\n' "$enc" || return 1
+          fi
+        fi
+        block=""
+        in_block=0
+        block_lines=()
+      else
+        in_block=1
+        block=""
+      fi
+      continue
+    fi
+    if (( in_block )); then
+      block+="$line"$'\n'
+    else
+      if norm=$(__lmline_normalize_single_candidate_line "$line"); then
+        enc=$(__lmline_encode_candidate_for_protocol "$norm") || return 1
+        printf '%s\n' "$enc" || return 1
+      fi
+    fi
+  done
+  if (( in_block )) && [[ -n $block ]]; then
+    while IFS= builtin read -r line || [[ -n $line ]]; do
+      if norm=$(__lmline_normalize_single_candidate_line "$line"); then
+        enc=$(__lmline_encode_candidate_for_protocol "$norm") || return 1
+        printf '%s\n' "$enc" || return 1
+      fi
+    done <<<"$block"
+  fi
+  return 0
+}
+
+# Response-level candidate splitter with NUL defense and fail-closed buffering.
+# Reads raw provider/response text, writes one escaped physical line per
+# candidate (see __lmline_split_fenced_and_single_lines). Single-line lists
+# keep working; each complete fenced block is one (possibly multi-line)
+# candidate. No NUL is ever emitted.
+__lmline_extract_response_candidates() {
+  local result
+  result=$(
+    set -o pipefail
+    __lmline_strip_nul_records |
+      __lmline_split_fenced_and_single_lines
+  ) || return
+  if [[ -n $result ]]; then
+    printf '%s\n' "$result"
+  fi
+}
+
 __lmline_valid_candidates() {
   if [[ ${__LMLINE_VALIDATION_ISOLATED-} != 1 ]]; then
     __lmline_validation_run valid-candidates "$@"
     return
   fi
-  local candidate reason
-  while IFS= read -r candidate; do
-    __lmline_has_unsafe_unicode_control "$candidate" && continue
+  local escaped decoded candidate reason
+  while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
+    [[ -n $escaped ]] || continue
+    __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
+    [[ -n $decoded ]] || continue
+    __lmline_has_unsafe_candidate_control "$decoded" && continue
+    candidate=$decoded
     if __lmline_candidate_truncated "$candidate"; then
       candidate=$(__lmline_truncate_candidate "$candidate")
       reason=$(__lmline_candidate_rejection_reason "$candidate")
-      [[ "$reason" == ok ]] || candidate=$(__lmline_truncated_comment_candidate "$candidate")
+      if [[ $reason != ok ]]; then
+        if [[ $candidate == *$'\n'* ]]; then
+          continue
+        fi
+        candidate=$(__lmline_truncated_comment_candidate "$candidate")
+      fi
     fi
     __lmline_validate_candidate "$candidate" && printf '%s\n' "$candidate"
-  done < <(__lmline_filter_candidates)
+  done < <(__lmline_extract_response_candidates)
   return 0
 }
 
@@ -325,18 +500,31 @@ __lmline_candidate_rejection_reason() {
   fi
   local __lmline_alias_risk_enabled='' cmd=$1 mode=${2:-} shell=${3:-bash} syntax_status=0
   [[ -n "$cmd" ]] || return 1
-  [[ "$cmd" != *$'\n'* ]] || { printf 'multiline'; return 0; }
   [[ "$cmd" != *$'\r'* ]] || { printf 'carriage-return'; return 0; }
-  [[ ! "$cmd" =~ ^[[:space:]]*\`\`\`[[:alpha:]]*[[:space:]]*$ ]] || { printf 'markdown-fence'; return 0; }
-  if __lmline_has_unsafe_unicode_control "$cmd" || [[ "$cmd" == *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]]; then
+  if [[ "$cmd" != *$'\n'* ]]; then
+    __lmline_is_fence_line "$cmd" && { printf 'markdown-fence'; return 0; }
+  else
+    local fence_line
+    while IFS= builtin read -r fence_line || [[ -n $fence_line ]]; do
+      __lmline_is_fence_line "$fence_line" && { printf 'markdown-fence'; return 0; }
+    done <<<"$cmd"
+  fi
+  if __lmline_has_unsafe_candidate_control "$cmd"; then
     printf 'control-character'
     return 0
   fi
   if [[ "$mode" == fix ]]; then
-    [[ "$cmd" != "## "* && "$cmd" != "### "* ]] || { printf 'fix-heading'; return 0; }
-    [[ "$cmd" != exit_status=* ]] || { printf 'fix-status'; return 0; }
+    local first_line=${cmd%%$'\n'*}
+    [[ "$first_line" != "## "* && "$first_line" != "### "* ]] || { printf 'fix-heading'; return 0; }
+    [[ "$first_line" != exit_status=* ]] || { printf 'fix-status'; return 0; }
   fi
-  [[ "$cmd" == "# TRUNCATED: "* || "$cmd" == "# REVIEW REQUIRED: "* ]] && { printf 'ok'; return 0; }
+  if [[ "$cmd" == "# TRUNCATED: "* || "$cmd" == "# REVIEW REQUIRED: "* ]]; then
+    local comment_line all_commented=1
+    while IFS= builtin read -r comment_line || [[ -n $comment_line ]]; do
+      [[ "$comment_line" == "#"* ]] || { all_commented=0; break; }
+    done <<<"$cmd"
+    (( all_commented )) && { printf 'ok'; return 0; }
+  fi
   if [[ "$shell" == zsh ]]; then
     __lmline_zsh_syntax_probe "$cmd" || syntax_status=$?
     case $syntax_status in
@@ -3135,7 +3323,54 @@ __lmline_risk_nested_best() {
   return 0
 }
 
+# Multi-line aggregation: the whole-script scan already excludes heredoc data
+# and judges each command line, but a pipeline split across physical lines
+# (`echo foo |` / `sh`) would evade the piped-shell check. Evaluate the
+# newline-joined command lines as one logical line and keep the higher risk.
+# The direct scan preserves the body-free HEREDOC_DATA before the inner
+# command substitution, so joined data never becomes a command. No eval or
+# execution.
 __lmline_risk_match() {
+  local cmd=${1-} target_shell=${2:-bash} depth=${3:-0}
+  if [[ $cmd != *$'\n'* ]]; then
+    __lmline_risk_match_inner "$cmd" "$target_shell" "$depth"
+    return
+  fi
+  local whole_match="" whole_level="" whole_reason="" whole_rank=0
+  local joined_match="" joined_level="" joined_reason="" joined_rank=0
+  local heredoc_data joined
+  # Capture the body-free scan in this shell: the inner matcher runs in a
+  # command substitution, whose global assignments cannot reach this caller.
+  __lmline_risk_heredoc_scan "$cmd" || return 1
+  heredoc_data=$__LMLINE_RISK_HEREDOC_DATA
+  if whole_match=$(__lmline_risk_match_inner "$cmd" "$target_shell" "$depth"); then
+    if [[ -n $whole_match ]]; then
+      whole_level=${whole_match%%$'\t'*}
+      whole_reason=${whole_match#*$'\t'}
+      whole_rank=$(__lmline_risk_level_rank "$whole_level")
+    fi
+  else
+    return 1
+  fi
+  joined=${heredoc_data//$'\n'/ }
+  if joined_match=$(__lmline_risk_match_inner "$joined" "$target_shell" "$depth"); then
+    if [[ -n $joined_match ]]; then
+      joined_level=${joined_match%%$'\t'*}
+      joined_reason=${joined_match#*$'\t'}
+      joined_rank=$(__lmline_risk_level_rank "$joined_level")
+    fi
+  else
+    return 1
+  fi
+  if (( joined_rank > whole_rank )); then
+    printf '%s\t%s\n' "$joined_level" "$joined_reason"
+  elif (( whole_rank > 0 )); then
+    printf '%s\t%s\n' "$whole_level" "$whole_reason"
+  fi
+  return 0
+}
+
+__lmline_risk_match_inner() {
   local __lmline_alias_risk_enabled='' cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
   local brace_capped=0 best_level="" best_reason="" piped_found=0 generated_found=0 history_found=0 alias_status
   local removal_found=0 removal_reason="recursive remove"

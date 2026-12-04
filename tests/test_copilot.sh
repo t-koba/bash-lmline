@@ -302,7 +302,7 @@ edit_out=$(env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" edi
   fail "Copilot inline edit"
 }
 grep -q $'\techo 😀 new$' <<<"$edit_out" || fail "UTF-16 edit application"
-[[ $(wc -l <<<"$edit_out" | tr -d ' ') == 2 ]] || fail "multiline edit rejected"
+[[ $(wc -l <<<"$edit_out" | tr -d ' ') == 2 ]] || fail "legacy edit output must omit multiline records"
 token=${edit_out%%$'\t'*}
 env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" accept "$token" >/dev/null || fail "Copilot acceptance"
 grep -q 'github.copilot.didAcceptCompletionItem' "$copilot_tmp/lsp.log" || fail "acceptance command forwarded"
@@ -439,7 +439,16 @@ generate_annotated=$(env "${copilot_env[@]}" bash -c '
 grep -q $'\techo hi there$' <<<"$generate_annotated" || fail "Copilot generate insertion"
 grep -q $'\techo hi everyone$' <<<"$generate_annotated" || fail "Copilot generate range edit"
 grep -q $'\techo hi comrade$' <<<"$generate_annotated" || fail "Copilot generate command item"
-! grep -q 'bad' <<<"$generate_annotated" || fail "Copilot generate multiline rejected"
+# Only the three single-line edits and one valid multiline edit may survive.
+[[ $(grep -c '^lmline-candidate: ' <<<"$generate_annotated") == 4 ]] || fail "Copilot admitted invalid multiline text"
+multiline_record=$(grep -F $',multiline\t' <<<"$generate_annotated") || fail "Copilot multiline flag"
+[[ "$multiline_record" == $'lmline-candidate: low\tno matching risk rule\tcopilot:-,multiline\t'* ]] || fail "Copilot multiline annotation"
+decoded=$(bash -p -c '
+  source "$1/policy.bash"
+  __lmline_decode_candidate_from_protocol "$2" || exit 1
+  printf .
+' _ "$repo_dir/lmline" "${multiline_record#*$',multiline\t'}") || fail "Copilot multiline protocol decode"
+[[ "$decoded" == $'echo hi \'left\\nright\\u0000\'\t\'next\'\nprintf \'%s\' done\n\n.' ]] || fail "Copilot multiline text changed in transport"
 grep -q '^textDocument/didShowCompletion$' "$copilot_tmp/lsp.log" || fail "Copilot generate show notification"
 
 fix_out=$(env "${copilot_env[@]}" LMLINE_FIX_BACKEND=copilot bash -c '
