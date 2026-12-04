@@ -573,8 +573,9 @@ profile_extract_model_candidates() {
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
-                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \"))
-                   | test(\"text.*generation|generation.*text\"; \"i\")))]
+                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \"))
+                   | test(\"text.*generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+(of|for)[-_ ]+text\"; \"i\")))]
         | length > 0
       else
         false
