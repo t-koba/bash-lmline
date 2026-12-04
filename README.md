@@ -1517,7 +1517,11 @@ bytes) and `LMLINE_CACHE_MAX_ENTRIES` (default 256 entries). Both settings take
 positive decimal integers without leading zeros; invalid values use the defaults.
 Hits do not refresh entry age. A response too large to cache is still delivered
 normally. Cache writes are optional: if another shell is writing, lmline can
-skip saving rather than wait.
+skip saving rather than wait. Run `lmline cache clear` to remove completed
+entries without unlinking the stable lock file. It waits for an active writer;
+a lookup that already opened an entry may finish, and a request that stores
+after the clear can repopulate the cache. Clearing does not physically erase
+old bytes, and a missing cache directory is left absent.
 
 <details>
 <summary>Tool modes and available tools</summary>

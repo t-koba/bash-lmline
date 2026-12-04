@@ -6,7 +6,15 @@ use File::Copy qw(copy);
 my ($action, $dir, $key, $ttl, $max_bytes, $max_entries) = @ARGV;
 # The key is either SHA-256 or the decimal cksum fallback; never a path.
 my $entry_name = qr/(?:[0-9a-f]{64}|[0-9]+)/;
-exit 1 unless $key =~ /\A$entry_name\z/;
+# Fifteen decimal digits compare exactly even on Perls using double precision.
+my $order_number = qr/[1-9][0-9]{0,14}/;
+exit 1 unless defined($action) && defined($dir);
+if ($action eq 'clear') {
+    exit 1 unless @ARGV == 2;
+} else {
+    exit 1 unless ($action eq 'lookup' || $action eq 'store') && @ARGV == 6;
+    exit 1 unless defined($key) && $key =~ /\A$entry_name\z/;
+}
 umask 077;
 
 sub private_regular {
@@ -43,6 +51,22 @@ if ($action eq 'lookup') {
     exit 1 unless @st && $st[7] > 0 && $st[7] <= $max_bytes && fresh($st[9], time);
     exit(binmode(STDOUT) && copy($entry, \*STDOUT) && close(STDOUT) ? 0 : 1);
 }
+if ($action eq 'clear') {
+    # Store writers hold this same stable inode while publishing and pruning.
+    # Waiting makes clear linearize after any writer already in progress.
+    my $lock = private_file('.lock', O_RDWR | O_CREAT) or exit 1;
+    flock($lock, LOCK_EX) or exit 1;
+    my $cache_artifact = qr/\A(?:$entry_name(?:\.tmp\.[0-9]+)?|\.stage|\.order\.$order_number\.[0-9]+\.[0-9]+\.$entry_name)\z/;
+    opendir(my $entries, '.') or exit 1;
+    my @remove = grep { $_ ne '.lock' && $_ =~ $cache_artifact } readdir($entries);
+    closedir($entries) or exit 1;
+    for my $name (@remove) {
+        my @st = lstat($name);
+        next unless @st && S_ISREG($st[2]) && $st[4] == $>;
+        unlink($name) or exit 1;
+    }
+    exit 0;
+}
 exit 1 unless $action eq 'store';
 
 # Keep this inode in place. The kernel releases the lock on process death;
@@ -52,8 +76,6 @@ flock($lock, LOCK_EX | LOCK_NB) or exit 1;
 my $stage = '.stage';
 unlink($stage) or $!{ENOENT} or exit 1;
 
-# Fifteen decimal digits compare exactly even on Perls using double precision.
-my $order_number = qr/[1-9][0-9]{0,14}/;
 sub prune {
     my ($install, $bytes) = @_;
     my $now = time;

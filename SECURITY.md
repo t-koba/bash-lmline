@@ -76,9 +76,13 @@ Cache files are mode `0600`. `fix` and `clip` responses are never cached.
 Writes prune expired entries and evict old entries to enforce the configured
 byte and entry limits. A private file holds a kernel lock during publication
 and eviction; the kernel releases it when the writer exits, even after a crash.
-The next writer removes any incomplete staging file. To clear the cache, wait
-for in-flight requests to finish, then remove the cache directory (including
-its lock file); use `LMLINE_CACHE_TTL=0` to prevent new cache access.
+The next writer removes any incomplete staging file. Use `lmline cache clear`
+to remove completed entries and recognized staging/ordering files. When a cache
+directory exists, clear waits for the stable lock and leaves the directory and
+lock inode in place; a missing cache directory is left absent.
+A lookup that already opened an entry may still finish, and a request that stores
+after the clear can repopulate the cache. Clearing is not physical erasure;
+`LMLINE_CACHE_TTL=0` disables cache reads and writes on new requests.
 
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 

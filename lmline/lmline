@@ -125,7 +125,7 @@ case "${1-}:${2-}:${3-}" in
   history:clear:-h|history:clear:--help|\
   debug:trace:-h|debug:trace:--help|\
   payload:generate:-h|payload:generate:--help) : ;;
-  config:defaults:*|complete:commands:*|complete:subcommands:*|complete:settings:*) : ;;
+  config:defaults:*|complete:commands:*|complete:subcommands:*|complete:settings:*|cache:*:*) : ;;
   complete:setting-values:*)
     if [[ ${3-} == LMLINE_CLIPBOARD_PROVIDER ]]; then __lmline_load_all_config; fi
     ;;
@@ -228,6 +228,7 @@ commands:
   history tendencies      summarize recorded suggestions by mode
   history forget ID       remove one uniquely identified suggestion
   history clear           remove all retained suggestions
+  cache clear             remove completed response cache entries
   risk COMMAND...         show risk level and reason
   help [TOPIC...]         show lmline CLI help
   debug bindings          show lmline Readline bindings
@@ -249,7 +250,7 @@ quote_bash() {
 __lmline_cli_commands() {
   printf '%s\n' \
     doctor context command-exists command-info commands payload sandbox clip \
-    config endpoint model copilot chatgpt use current complete history risk help debug keys \
+    config endpoint model copilot chatgpt use current complete history cache risk help debug keys \
     explain enable disable
 }
 
@@ -264,6 +265,7 @@ __lmline_cli_subcommands() {
     chatgpt) printf '%s\n' login status refresh reauth logout ;;
     complete) printf '%s\n' commands subcommands settings setting-values endpoints models clipboard-providers ;;
     history) printf '%s\n' show tendencies forget clear ;;
+    cache) printf '%s\n' clear ;;
     debug) printf '%s\n' bindings on off trace ;;
     *) return 1 ;;
   esac
@@ -875,6 +877,20 @@ usage: lmline complete models [--raw] [ENDPOINT]
 
 Print terminal-safe model labels, optionally limited to one endpoint. The --raw
 form is reserved for shell-integration transports that must preserve the ID.
+EOF
+      ;;
+    cache:) cat <<'EOF'
+usage: lmline cache clear
+
+Remove completed response-cache entries without displaying them.
+EOF
+      ;;
+    cache:clear) cat <<'EOF'
+usage: lmline cache clear
+
+Remove completed response-cache entries, waiting for an active cache writer
+and preserving any existing lock file. An open lookup may still finish, and a
+request that stores later can repopulate the cache; this is not physical erasure.
 EOF
       ;;
     history:) cat <<'EOF'
@@ -1827,6 +1843,42 @@ case "$cmd" in
           *) printf '%s\n' 'lmline: could not update suggestion history' >&2 ;;
         esac
         exit "$status"
+        ;;
+      *) usage; exit 2 ;;
+    esac
+    ;;
+  cache)
+    case "${2-}" in -h|--help|'') print_cli_help cache; [[ -n "${2-}" ]] && exit 0 || exit 2 ;; esac
+    case "${2-}" in
+      clear)
+        [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help cache clear; exit 0; }
+        [[ $# == 2 ]] || { usage; exit 2; }
+        cache_dir=$config_dir/cache
+        [[ $cache_dir != -* ]] || cache_dir=./$cache_dir
+        while [[ $cache_dir == */ && $cache_dir != / ]]; do
+          cache_dir=${cache_dir%/}
+        done
+        __lmline_path_has_traversal_after_component "$cache_dir" && exit 2
+        if [[ -L "$cache_dir" ]]; then
+          printf '%s\n' 'lmline: refusing unsafe response cache directory' >&2
+          exit 1
+        fi
+        if [[ ! -e "$cache_dir" ]]; then
+          printf '%s\n' 'response cache cleared'
+          exit 0
+        fi
+        if ! __lmline_cache_dir_ready; then
+          printf '%s\n' 'lmline: refusing unsafe response cache directory' >&2
+          exit 1
+        fi
+        if command perl -- "$script_dir/cache.pl" clear "$cache_dir" 2>/dev/null; then
+          printf '%s\n' 'response cache cleared'
+          exit 0
+        else
+          status=$?
+          printf '%s\n' 'lmline: could not clear response cache' >&2
+          exit "$status"
+        fi
         ;;
       *) usage; exit 2 ;;
     esac

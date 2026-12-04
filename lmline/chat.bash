@@ -1479,17 +1479,6 @@ __lmline_text_tool_requests_from_text() {
 
 # --- Response cache ---------------------------------------------------------
 
-# Cache entries hold user prompts and responses: the directory must be a real
-# directory owned by this user with private permissions. A symlink could send
-# writes to an arbitrary location, so it is never followed or repaired.
-__lmline_cache_dir_ready() {
-  [[ -n "$cache_dir" ]] || return 1
-  # Recheck after creation: a symlink swapped in during mkdir must not pass.
-  [[ ! -L "$cache_dir" ]] || return 1
-  __lmline_private_dir_ready "$cache_dir" || return 1
-  [[ ! -L "$cache_dir" ]] || return 1
-}
-
 __lmline_cache_eligible() {
   (( LMLINE_CACHE_TTL > 0 )) || return 1
   # fix depends on captured execution output and clip on clipboard content;
