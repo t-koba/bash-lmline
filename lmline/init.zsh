@@ -472,8 +472,9 @@ __lmline_zsh_decode_candidate() {
   # Validate the full field before printf %b; only `\\` and `\n` escapes
   # are part of this protocol.
   local enc=$1 escape_pattern='^([^\\]|\\\\|\\n)*$'
+  # `[[ =~ ]]` sets these special values; keep a decode from changing its caller.
   local MATCH MBEGIN MEND
-  local -a match
+  local -a match mbegin mend
   [[ $enc != *$'\n'* && $enc != *$'\r'* ]] || return 1
   [[ $enc =~ $escape_pattern ]] || return 1
   builtin printf -v REPLY '%b' "$enc"

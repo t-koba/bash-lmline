@@ -288,10 +288,12 @@ line=$'lmline-candidate: low\tno matching risk rule\tmultiline\t'"$enc"
 __lmline_zsh_set_candidates "$line"
 (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 )) || exit 80
 [[ "${__LMLINE_ZSH_CANDIDATES[1]}" == "$raw" ]] || exit 81
-MATCH=outside; match=(outside)
+MATCH=outside; MBEGIN=101; MEND=102
+match=(outside); mbegin=(42); mend=(43)
 __lmline_zsh_decode_candidate "$2" || exit 86
 [[ "$REPLY" == "$3" ]] || exit 87
-[[ "$MATCH" == outside && ${match[1]} == outside ]] || exit 91
+[[ "$MATCH" == outside && "$MBEGIN" == 101 && "$MEND" == 102 ]] || exit 91
+[[ ${match[1]} == outside && ${mbegin[1]} == 42 && ${mend[1]} == 43 ]] || exit 95
 __LMLINE_ZSH_LAST_MODE=generate; __LMLINE_ZSH_LAST_ORIGINAL=""; __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
 __lmline_zsh_apply_index 1
 [[ "$BUFFER" == "$raw" ]] || exit 82
@@ -307,6 +309,9 @@ __lmline_zsh_apply_index 1
 __lmline_zsh_set_candidates $'lmline-candidate: low\t-\tmultiline\tabc\\'
 (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 85
 if __lmline_zsh_decode_candidate $'bad\\q'; then exit 88; fi
+MATCH=outside; MBEGIN=101; MEND=102; match=(outside); mbegin=(42); mend=(43)
+if __lmline_zsh_decode_candidate $'bad\\q'; then exit 94; fi
+[[ "$MATCH" == outside && "$MBEGIN" == 101 && "$MEND" == 102 && ${match[1]} == outside && ${mbegin[1]} == 42 && ${mend[1]} == 43 ]] || exit 96
 if __lmline_zsh_decode_candidate $'bad\\c'; then exit 92; fi
 if __lmline_zsh_decode_candidate $'bad\\0'; then exit 93; fi
 if __lmline_zsh_decode_candidate $'bad\nline'; then exit 89; fi
