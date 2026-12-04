@@ -1947,7 +1947,8 @@ __lmline_chat_run() {
   # share these args, including retries and subsequent tool rounds.
   if [[ "${LMLINE_OPENCODE_GO:-0}" == 1 && "${LMLINE_AUTH_MODE:-api-key}" == api-key ]]; then
     case "${base,,}/" in
-      https://opencode.ai/inference/go/*|https://opencode.ai/zen/go/*)
+      https://opencode.ai/inference/go/*|https://opencode.ai/zen/go/*|\
+      https://opencode.ai:443/inference/go/*|https://opencode.ai:443/zen/go/*)
         curl_headers+=(-H 'User-Agent: lmline' -H "x-opencode-session: $trace_id")
         ;;
     esac

@@ -89,13 +89,25 @@ IFS=$'\t' read -r url ua next_session <"$LMLINE_FAKE_GO_LOG"
    $next_session != "$session" ]] || fail 'new invocation must receive its own session'
 ok 'only inference gets Go headers, with one session per invocation including retries and tool rounds'
 
-for LMLINE_BASE_URL in https://opencode.ai/inference/openai/v1 https://opencode.ai.example.invalid/inference/go/openai/v1; do
+for LMLINE_BASE_URL in https://opencode.ai/inference/openai/v1 https://opencode.ai.example.invalid/inference/go/openai/v1 \
+                       https://opencode.ai:444/{inference,zen}/go/openai/v1; do
   run_engine
-  expect_no_headers "non-Go endpoint"
+  expect_no_headers "$LMLINE_BASE_URL is not a Go endpoint"
 done
-ok 'Go opt-in does not change Console or other hosts'
+ok 'Go opt-in does not change Console, other hosts, or non-default ports'
 
 "$cli" config unset LMLINE_OPENCODE_GO
+
+for LMLINE_BASE_URL in https://opencode.ai:443/{inference,zen}/go/openai/v1; do
+  LMLINE_OPENCODE_GO=0 run_engine
+  expect_no_headers "$LMLINE_BASE_URL disabled"
+  LMLINE_OPENCODE_GO=1 run_engine
+  IFS=$'\t' read -r url ua session <"$LMLINE_FAKE_GO_LOG"
+  [[ $url == "$LMLINE_BASE_URL/responses" && $ua == lmline && -n $session && $session != - ]] ||
+    fail "$LMLINE_BASE_URL: Go inference headers missing"
+done
+ok 'explicit HTTPS default port receives Go headers only when enabled'
+
 reject_invalid() {
   local status=0
   "$@" >"$tmp/output" 2>"$tmp/stderr" || status=$?
