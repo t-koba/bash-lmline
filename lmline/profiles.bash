@@ -564,10 +564,33 @@ profile_extract_model_candidates() {
       else
         \"\"
       end;
+    def __lmline_task_text_output:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"task|capabilit\"; \"i\")) and
+                  (\$path | test(\"description\"; \"i\") | not))
+         | (getpath(\$p) | tostring | ascii_downcase) as \$task
+         | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
+                  ((\$task | test(\"text.*generation|generation.*text\"; \"i\")) and
+                   (\$task | test(\"text[-_ ]+to[-_ ]+speech\"; \"i\") | not)))]
+        | length > 0
+      else
+        false
+      end;
     def __lmline_text_output:
-      [__lmline_modality_signal[]
-       | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
-      | length > 0;
+      if type == \"object\" then
+        (__lmline_modality_signal as \$modalities
+         | if (\$modalities | length) > 0 then
+             [\$modalities[]
+              | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
+             | length > 0
+           else
+             __lmline_task_text_output
+           end)
+      else
+        false
+      end;
     def __lmline_endpoint_format:
       [(.endpoints // [])
        | if type == \"array\" then .[] elif type == \"string\" then . else empty end
@@ -618,8 +641,8 @@ profile_extract_model_records() {
         continue
       fi
     elif profile_model_has_unsupported_modality "$structured_signal"; then
-      # A route establishes wire format, not text output; a text modality
-      # alongside audio is sufficient unless another unsupported task remains.
+      # A route establishes wire format, not text output. Prefer explicit
+      # modality fields; task labels are evidence only when they imply text.
       if [[ "$text_output" != true ]]; then
         continue
       fi
