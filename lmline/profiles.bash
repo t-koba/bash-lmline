@@ -511,21 +511,14 @@ profile_model_catalog_url() {
   [[ -n "$override" ]] && printf '%s\n' "$override" || printf '%s/models\n' "$base"
 }
 
-profile_model_candidate_format() {
-  local signal format_hint=$2 format=
-  signal=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  case "$signal" in
-    *chat/completions*|*chat\ completions*|*chat_completions*) format=chat ;;
-    *responses*) format=responses ;;
-    *messages*) format=messages ;;
-    *text\ generation*|*text-generation*|*large\ language*|*llm*) ;;
+profile_model_signal_kind() {
+  [[ -n "$1" ]] || return 0
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    *chat/completions*|*chat\ completions*|*chat_completions*) printf 'chat\n' ;;
+    *responses*) printf 'responses\n' ;;
+    *messages*) printf 'messages\n' ;;
+    *text\ generation*|*text-generation*|*large\ language*|*llm*) printf 'text\n' ;;
     *image\ generation*|*image-generation*|*embedding*|*rerank*|*speech*|*audio*|*moderation*) return 1 ;;
-  esac
-  # Bare IDs can inform filtering, but are not API-family metadata.
-  case "$format_hint" in
-    id-only) ;;
-    infer) printf '%s\n' "$format" ;;
-    *) printf '%s\n' "$format_hint" ;;
   esac
 }
 
@@ -570,7 +563,18 @@ profile_extract_model_records() {
   local id format_hint signal api_format
   while IFS=$'\t' read -r id format_hint signal; do
     [[ -n "$id" ]] || continue
-    api_format=$(profile_model_candidate_format "$signal" "$format_hint") || continue
+    api_format=$(profile_model_signal_kind "$signal") || continue
+    # If API-format metadata is inconclusive, check the ID for unsupported modalities.
+    # An explicit api_format hint is authoritative and never overridden by ID text.
+    # Neither this fallback nor a bare ID can supply an API format.
+    if [[ -z "$api_format" && "$format_hint" == infer ]]; then
+      profile_model_signal_kind "$id" >/dev/null || continue
+    fi
+    case "$format_hint" in
+      id-only) api_format= ;;
+      infer) [[ "$api_format" != text ]] || api_format= ;;
+      *) api_format=$format_hint ;;
+    esac
     printf '%s\t%s\n' "$id" "$api_format"
   done < <(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude")
 }

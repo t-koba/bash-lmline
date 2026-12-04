@@ -906,14 +906,18 @@ url=${@: -1}
 cat <<'JSON'
 {
   "result": [
-    {"id": "model-chat", "endpoints": ["/chat/completions"], "task": "text generation"},
+    {"id": "model-chat-audio", "endpoints": ["/chat/completions"], "task": "text generation"},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
     "keep-messages",
     {"id": "keep-llm", "capabilities": ["llm"]},
     {"id": "model-explicit-chat", "api_format": "chat", "endpoints": ["/responses"]},
+    {"id": "image-generation-explicit", "api_format": "chat"},
     {"slug": "keep-slug-responses"},
     {"slug": "model-default-responses"},
+    {"slug": "image-generation-v1"},
+    "image-generation-v1",
+    {"id": "model-audio"},
     {"id": "model-image", "task": "image generation"},
     {"id": "model-embed", "task": "embedding", "api_format": "chat"}
   ]
@@ -923,16 +927,19 @@ EOF
 chmod +x "$fake_refresh_bin/curl"
 PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh catalog
 catalog_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list catalog)
-grep -q $'^catalog\tmodel-chat\t\t\t\tchat$' <<<"$catalog_models" || fail "catalog refresh chat format"
+grep -Fxq $'catalog\tmodel-chat-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors chat endpoint metadata over the ID"
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
 grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"
 grep -Fxq $'catalog\tkeep-llm\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format without API-family metadata"
 grep -Fxq $'catalog\tmodel-explicit-chat\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over other hints"
+grep -Fxq $'catalog\timage-generation-explicit\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over modality-looking ID"
 grep -Fxq $'catalog\tkeep-slug-responses\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format for a slug-only ID"
 grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh defaults new slug-only models to chat"
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
+! grep -q $'\timage-generation-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation by slug or bare ID"
+! grep -q $'\tmodel-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes audio by object ID"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" use catalog model-responses
 catalog_config=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" config get)
 grep -q "LMLINE_MODELS_URL=.*https://catalog.example/models/search" <<<"$catalog_config" || fail "use persisted models url"
@@ -943,7 +950,7 @@ filtered_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" mo
 grep -q $'^filtered\tmodel-responses\t\t\t\tresponses$' <<<"$filtered_models" || fail "catalog filter included responses"
 grep -Fxq $'filtered\tmodel-default-responses\t\t\t\tchat' <<<"$filtered_models" || fail "catalog filter matches slug-only model IDs"
 ! grep -q 'model-messages' <<<"$filtered_models" || fail "catalog filter excluded messages"
-! grep -q 'model-chat' <<<"$filtered_models" || fail "catalog filter include applied"
+! grep -q $'\tmodel-chat-audio\t' <<<"$filtered_models" || fail "catalog filter include applied"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add custom-jq https://jq.example/v1 --models-jq '.payload.items[]'
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
