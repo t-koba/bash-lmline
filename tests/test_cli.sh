@@ -923,6 +923,7 @@ cat <<'JSON'
     {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation"},
     {"id": "text-generation-with-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text generation and audio generation from text"},
     {"id": "audio-and-natural-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of natural language text"},
+    {"id": "audio-and-plain-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of plain text"},
     {"id": "direct-text-generation", "endpoints": ["/v1/chat/completions"], "task": "generation of text"},
     {"id": "generation-of-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text"},
     {"id": "text-to-speech-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech and audio generation from text"},
@@ -970,6 +971,7 @@ grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models
 grep -Fxq $'catalog\ttext-generation-with-audio-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text generation in combined task scalars"
 grep -Fxq $'catalog\ttext-generation-with-audio-from-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation alongside audio-from-text"
 grep -Fxq $'catalog\taudio-and-natural-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of natural-language text task clauses"
+grep -Fxq $'catalog\taudio-and-plain-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of plain text task clauses"
 grep -Fxq $'catalog\tdirect-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps direct generation-of-text task clauses"
 ! grep -q $'^catalog\tgeneration-of-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes generated audio sourced from text"
 ! grep -q $'^catalog\ttext-to-speech-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only generation from text input"
