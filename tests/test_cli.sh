@@ -897,6 +897,7 @@ grep -q $'^cloud\tcloud/model-b' <<<"$refresh_models" || fail "refresh model b"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add catalog https://catalog-client.example/v1 --models-url https://catalog.example/models/search
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-messages --temperature 0.7 --max-tokens 111 --tool-mode openai --api-format responses
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-llm --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-slug-responses --api-format messages
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog model-explicit-chat --api-format responses
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -911,7 +912,8 @@ cat <<'JSON'
     "keep-messages",
     {"id": "keep-llm", "capabilities": ["llm"]},
     {"id": "model-explicit-chat", "api_format": "chat", "endpoints": ["/responses"]},
-    {"id": "model-default"},
+    {"slug": "keep-slug-responses"},
+    {"slug": "model-default-responses"},
     {"id": "model-image", "task": "image generation"},
     {"id": "model-embed", "task": "embedding", "api_format": "chat"}
   ]
@@ -927,7 +929,8 @@ grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fai
 grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"
 grep -Fxq $'catalog\tkeep-llm\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format without API-family metadata"
 grep -Fxq $'catalog\tmodel-explicit-chat\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over other hints"
-grep -q $'^catalog\tmodel-default\t\t\t\tchat$' <<<"$catalog_models" || fail "catalog refresh default chat format"
+grep -Fxq $'catalog\tkeep-slug-responses\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format for a slug-only ID"
+grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh defaults new slug-only models to chat"
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" use catalog model-responses
@@ -938,6 +941,7 @@ LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add filtere
 PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh filtered
 filtered_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list filtered)
 grep -q $'^filtered\tmodel-responses\t\t\t\tresponses$' <<<"$filtered_models" || fail "catalog filter included responses"
+grep -Fxq $'filtered\tmodel-default-responses\t\t\t\tchat' <<<"$filtered_models" || fail "catalog filter matches slug-only model IDs"
 ! grep -q 'model-messages' <<<"$filtered_models" || fail "catalog filter excluded messages"
 ! grep -q 'model-chat' <<<"$filtered_models" || fail "catalog filter include applied"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add custom-jq https://jq.example/v1 --models-jq '.payload.items[]'

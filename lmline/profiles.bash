@@ -536,7 +536,7 @@ profile_extract_model_candidates() {
     def __lmline_items: $models_jq;
     def __lmline_signal:
       if type == \"object\" then
-        ([del(.id, .model, .name) | paths(scalars) as \$p | ((\$p | map(tostring) | join(\".\")) + \"=\" + (getpath(\$p) | tostring))] | join(\" \"))
+        ([del(.id, .model, .name, .slug) | paths(scalars) as \$p | ((\$p | map(tostring) | join(\".\")) + \"=\" + (getpath(\$p) | tostring))] | join(\" \"))
       else
         tostring
       end;
