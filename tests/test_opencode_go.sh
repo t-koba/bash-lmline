@@ -10,8 +10,8 @@ mkdir -p "$tmp/bin"
 export PATH="$tmp/bin:$PATH" LMLINE_CONFIG_DIR="$tmp/config"
 export LMLINE_FAKE_GO_LOG="$tmp/requests" LMLINE_FAKE_GO_RETRY="$tmp/retried"
 export LMLINE_BASE_URL=https://opencode.ai/inference/go/openai/v1
-export LMLINE_API_FORMAT=responses LMLINE_MODEL=fixture LMLINE_MODELS_URL= LMLINE_MODELS_JQ=
-export LMLINE_AUTH_MODE=api-key LMLINE_API_KEY_FILE= LMLINE_PROJECT_CONFIG=0 LMLINE_WEB_SEARCH=0
+export LMLINE_API_FORMAT=responses LMLINE_MODEL=fixture LMLINE_MODELS_URL='' LMLINE_MODELS_JQ=''
+export LMLINE_AUTH_MODE=api-key LMLINE_API_KEY_FILE='' LMLINE_PROJECT_CONFIG=0 LMLINE_WEB_SEARCH=0
 export LMLINE_TOOL_MODE=openai LMLINE_TOOL_COMMAND_EXISTS=1 LMLINE_HTTP_RETRIES=1 LMLINE_RETRY_DELAY=0
 unset LMLINE_OPENCODE_GO LMLINE_FAKE_GO_ROUNDS
 printf '# list files\n' >"$tmp/line"
@@ -76,7 +76,7 @@ expect_no_headers 'disabled'
 ok 'Go headers are disabled by default and with 0'
 
 "$cli" config set LMLINE_OPENCODE_GO 1
-LMLINE_MODEL= LMLINE_FAKE_GO_ROUNDS=1 run_engine
+LMLINE_MODEL='' LMLINE_FAKE_GO_ROUNDS=1 run_engine
 mapfile -t requests <"$LMLINE_FAKE_GO_LOG"
 [[ ${#requests[@]} == 4 ]] || fail 'expected catalog, inference, retry, and tool follow-up'
 [[ ${requests[0]} == "$LMLINE_BASE_URL/models"$'\t-\t-' ]] || fail 'catalog received Go headers'
@@ -111,7 +111,9 @@ ok 'explicit HTTPS default port receives Go headers only when enabled'
 reject_invalid() {
   local status=0
   "$@" >"$tmp/output" 2>"$tmp/stderr" || status=$?
-  [[ $status == 2 ]] && grep -q 'invalid LMLINE_OPENCODE_GO (expected 0 or 1)' "$tmp/stderr" || fail 'invalid Go setting not rejected'
+  if [[ $status != 2 ]] || ! grep -q 'invalid LMLINE_OPENCODE_GO (expected 0 or 1)' "$tmp/stderr"; then
+    fail 'invalid Go setting not rejected'
+  fi
 }
 : >"$LMLINE_FAKE_GO_LOG"
 for invalid in '' 2 01 true; do
