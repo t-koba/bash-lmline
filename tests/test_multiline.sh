@@ -22,6 +22,8 @@ out=$(printf '%s\n' '```sh' 'echo one' 'echo two' '```' | __lmline_extract_respo
 [[ $(printf '%s\n' "$out" | wc -l | tr -d ' ') == 1 ]] || exit 10
 decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 11
 [[ "$decoded" == $'echo one\necho two' ]] || exit 12
+validated=$(printf '%s\n' '```sh' 'echo one' 'echo two' '```' | __LMLINE_VALIDATION_ISOLATED=1 __lmline_valid_candidates)
+[[ "$validated" == "$decoded" ]] || exit 45
 # Single-line lists keep working.
 out=$(printf '%s\n' 'echo one' 'echo two' | __lmline_extract_response_candidates)
 [[ $(printf '%s\n' "$out" | wc -l | tr -d ' ') == 2 ]] || exit 13
@@ -35,6 +37,11 @@ out=$(printf '%s\n' '```sh' 'echo u1' 'echo u2' | __lmline_extract_response_cand
 # Empty block yields nothing.
 out=$(printf '%s\n' '```sh' '```' | __lmline_extract_response_candidates)
 [[ -z "$out" ]] || exit 17
+# A NUL-bearing line invalidates the whole fenced response, not just that line.
+nul_status=0
+nul_out=$(printf '```sh\necho before\nprintf payload\0tail\necho after\n```\n' | __lmline_extract_response_candidates) || nul_status=$?
+[[ $nul_status != 0 && -z $nul_out ]] || exit 43
+[[ -z $(printf '```sh\necho before\nprintf payload\0tail\necho after\n```\n' | __lmline_valid_candidates) ]] || exit 44
 # Fence-only + blank lines trimmed.
 out=$(printf '%s\n' '```sh' '' 'echo kept' '' '```' | __lmline_extract_response_candidates)
 decoded=$(__lmline_decode_candidate_from_protocol "$out") || exit 18

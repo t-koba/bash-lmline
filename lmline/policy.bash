@@ -299,12 +299,15 @@ __lmline_is_fence_line() {
   [[ $1 =~ ^[[:space:]]*\`\`\`[[:alpha:]]*[[:space:]]*$ ]]
 }
 
-# NUL defense factored from __lmline_filter_candidates: drops NUL-bearing
-# newline-delimited records, emits all other bytes unchanged (including
-# unterminated finals and arbitrary bytes). No NUL ever enters a Bash variable.
-# Callers buffer with pipefail so a child/downstream failure admits nothing.
+# NUL defense shared by the legacy line filter and fenced-response parser.
+# Default mode drops NUL-bearing newline records; reject mode fails the whole
+# input before emitting anything, so a broken fenced script cannot be joined
+# from the lines around a NUL. No NUL ever enters a Bash variable.
 __lmline_strip_nul_records() {
+  local mode=${1:-drop}
+  case $mode in drop|reject) ;; *) return 1 ;; esac
   "$BASH" -p -c '
+    mode=${1-}
     LC_ALL=C
     tainted=0
     chunk=""
@@ -343,6 +346,7 @@ __lmline_strip_nul_records() {
       fi
     }
     if IFS= builtin read -r -d "" chunk; then
+      [[ $mode != reject ]] || exit 1
       is_last=0
       process
       while IFS= builtin read -r -d "" chunk; do
@@ -359,12 +363,14 @@ __lmline_strip_nul_records() {
         fi
       fi
     fi
-  '
+  ' _ "$mode"
 }
 
-# Splits NUL-free response text into one physical line per candidate. Store
-# block lines in an array and join once at the closing fence; repeated whole-
-# block concatenation made large responses quadratic before the size check.
+# Split NUL-free response text into one physical line per candidate. Reject
+# NUL-bearing input as a whole before reaching this parser; dropping one line
+# could silently change the meaning of a fenced script. Store block lines in
+# an array and join once at the closing fence; repeated whole-block
+# concatenation made large responses quadratic before the size check.
 # Complete fenced blocks (opening + closing ``` lines) become one escaped
 # multi-line candidate each (verbatim inner text, leading/trailing blank lines
 # removed); all other lines become one escaped single-line candidate each via
@@ -431,7 +437,7 @@ __lmline_extract_response_candidates() {
   local result
   result=$(
     set -o pipefail
-    __lmline_strip_nul_records |
+    __lmline_strip_nul_records reject |
       __lmline_split_fenced_and_single_lines
   ) || return
   if [[ -n $result ]]; then

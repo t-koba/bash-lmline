@@ -30,18 +30,19 @@ nul_input() {
   # A NUL-bearing final record without a newline must be dropped too.
   printf 'echo hidden-eof\0'
 }
-for filter in __lmline_filter_candidates __lmline_valid_candidates; do
-  [[ $(nul_input | "$filter") == "echo nul-safe-companion" ]]
-done
+[[ $(nul_input | __lmline_filter_candidates) == "echo nul-safe-companion" ]]
+# The response validator fails closed because it cannot safely infer script
+# boundaries after a NUL-bearing response line.
+[[ -z $(nul_input | __lmline_valid_candidates) ]]
 # Byte scanning must not decode/rewrite NUL-free UTF-8 or arbitrary bytes.
 raw=$'echo café-日本-一\377\001'
 [[ $(printf '%s' "$raw" | __lmline_filter_candidates) == "$raw" ]]
 # Multiple clean records around NULs are preserved byte-exact; only tainted
 # records are dropped, including those spanning NULs across newlines.
-for filter in __lmline_filter_candidates __lmline_valid_candidates; do
-  [[ $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-middle\n'; printf 'a\0b\n'; printf 'echo safe-after\n'; } | "$filter") == $'echo safe-before\necho safe-middle\necho safe-after' ]]
-  [[ $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; printf 'a\0\0b\n'; printf 'echo safe-three\n'; } | "$filter") == $'echo safe-one\necho safe-two\necho safe-three' ]]
-done
+[[ $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-middle\n'; printf 'a\0b\n'; printf 'echo safe-after\n'; } | __lmline_filter_candidates) == $'echo safe-before\necho safe-middle\necho safe-after' ]]
+[[ $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; printf 'a\0\0b\n'; printf 'echo safe-three\n'; } | __lmline_filter_candidates) == $'echo safe-one\necho safe-two\necho safe-three' ]]
+[[ -z $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-after\n'; } | __lmline_valid_candidates) ]]
+[[ -z $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; } | __lmline_valid_candidates) ]]
 # Newline positions: NUL-then-newline drops the tainted record, newline-then-NUL
 # drops only the NUL-bearing line, and unterminated finals behave the same.
 [[ $(printf 'a\0\nb\n' | __lmline_filter_candidates) == "b" ]]
@@ -58,18 +59,18 @@ done
 [[ -z $(printf 'echo bad-eof\0' | __lmline_filter_candidates) ]]
 for filter in __lmline_filter_candidates __lmline_valid_candidates; do
   [[ $({ printf 'echo safe-first\n'; printf 'echo safe-eof'; } | "$filter") == $'echo safe-first\necho safe-eof' ]]
-  [[ $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | "$filter") == "echo safe-first" ]]
 done
+[[ $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | __lmline_filter_candidates) == "echo safe-first" ]]
+[[ -z $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | __lmline_valid_candidates) ]]
 # Invalid/high bytes are preserved byte-exact when NUL-free and dropped only
 # when tainted; safe companions prove no rewrite or leak.
 high=$'echo \377\001\xff\xfe-xyz'
 [[ $(printf '%s\n' "$high" | __lmline_filter_candidates) == "$high" ]]
 [[ $(printf '%s' "$high" | __lmline_filter_candidates) == "$high" ]]
 high_clean=$'echo \377\xff\xfe-xyz'
-for filter in __lmline_filter_candidates __lmline_valid_candidates; do
-  output=$({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | "$filter" 2>"$2/locale-error")
-  [[ $output == "$high_clean"$'\n'"echo safe-high"$'\n'"$high_clean" && ! -s $2/locale-error ]]
-done
+output=$({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | __lmline_filter_candidates 2>"$2/locale-error")
+[[ $output == "$high_clean"$'\n'"echo safe-high"$'\n'"$high_clean" && ! -s $2/locale-error ]]
+[[ -z $({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | __lmline_valid_candidates) ]]
 # Keep locale-aware UTF-8 whitespace normalization, not just byte preservation.
 locale_before=$LC_ALL
 space=' '
