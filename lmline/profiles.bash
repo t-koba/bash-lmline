@@ -524,7 +524,7 @@ profile_model_has_unsupported_modality() {
 # Keep generic filter signals separate from explicit API-format evidence.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint signal
+  local parsed id format_hint endpoint_hint signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -548,16 +548,17 @@ profile_extract_model_candidates() {
     __lmline_items
     | if type == \"object\" then
         [((.id // .model // .name // .slug // \"\") | tostring),
-         (((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // __lmline_endpoint_format) // \"infer\"),
+         ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
+         (__lmline_endpoint_format // \"infer\"),
          __lmline_signal]
       elif type == \"string\" then
-        [., \"id-only\", .]
+        [., \"id-only\", \"infer\", .]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -566,24 +567,32 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\n' "$id" "$format_hint" "$signal"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint signal api_format
-  while IFS=$'\t' read -r id format_hint signal; do
+  local id format_hint endpoint_hint signal api_format
+  while IFS=$'\t' read -r id format_hint endpoint_hint signal; do
     [[ -n "$id" ]] || continue
-    if profile_model_has_unsupported_modality "$signal"; then
-      continue
-    fi
-    if [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; then
+    # A recognized endpoint route outweighs incidental modality prose.
+    if [[ "$endpoint_hint" == infer ]] && profile_model_has_unsupported_modality "$signal"; then
       continue
     fi
     case "$format_hint" in
-      id-only|infer) api_format= ;;
       chat|responses|messages) api_format=$format_hint ;;
+      infer)
+        if [[ "$endpoint_hint" != infer ]]; then
+          api_format=$endpoint_hint
+        else
+          if profile_model_has_unsupported_modality "$id"; then
+            continue
+          fi
+          api_format=
+        fi
+        ;;
+      id-only) api_format= ;;
       *) continue ;;
     esac
     printf '%s\t%s\n' "$id" "$api_format"

@@ -903,6 +903,7 @@ LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog ke
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-description-messages --api-format responses
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-key-messages --api-format responses
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-ambiguous-endpoints --api-format messages
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog omni --temperature 0.4 --max-tokens 99 --tool-mode openai --api-format messages
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 url=${@: -1}
@@ -911,6 +912,7 @@ cat <<'JSON'
 {
   "result": [
     {"id": "model-chat-audio", "endpoints": ["/chat/completions"], "task": "text generation"},
+    {"id": "omni", "endpoints": ["/v1/chat/completions"], "description": "Text and audio input"},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
     {"id": "keep-description-responses", "description": "Produces concise responses"},
@@ -939,6 +941,7 @@ chmod +x "$fake_refresh_bin/curl"
 PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh catalog
 catalog_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list catalog)
 grep -Fxq $'catalog\tmodel-chat-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors chat endpoint metadata over the ID"
+grep -Fxq $'catalog\tomni\t0.4\t99\topenai\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint-supported multimodal models and settings"
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
 grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"
