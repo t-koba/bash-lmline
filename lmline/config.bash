@@ -452,15 +452,6 @@ __lmline_private_dir_ready() {
   [[ $permissions =~ ^0?700$ ]]
 }
 
-# Cache entries hold prompts and responses. Reuse the shared private-directory
-# setup but refuse a symlink at the cache boundary before and after creation.
-__lmline_cache_dir_ready() {
-  [[ -n "${cache_dir:-}" ]] || return 1
-  [[ ! -L "$cache_dir" ]] || return 1
-  __lmline_private_dir_ready "$cache_dir" || return 1
-  [[ ! -L "$cache_dir" ]] || return 1
-}
-
 __lmline_init_dirs() {
   local dir=$1
   : "${LMLINE_DEFAULTS_DIR:=$dir/defaults}"

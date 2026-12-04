@@ -1859,18 +1859,6 @@ case "$cmd" in
           cache_dir=${cache_dir%/}
         done
         __lmline_path_has_traversal_after_component "$cache_dir" && exit 2
-        if [[ -L "$cache_dir" ]]; then
-          printf '%s\n' 'lmline: refusing unsafe response cache directory' >&2
-          exit 1
-        fi
-        if [[ ! -e "$cache_dir" ]]; then
-          printf '%s\n' 'response cache cleared'
-          exit 0
-        fi
-        if ! __lmline_cache_dir_ready; then
-          printf '%s\n' 'lmline: refusing unsafe response cache directory' >&2
-          exit 1
-        fi
         if command perl -- "$script_dir/cache.pl" clear "$cache_dir" 2>/dev/null; then
           printf '%s\n' 'response cache cleared'
           exit 0

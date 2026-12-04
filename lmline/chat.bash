@@ -1479,6 +1479,15 @@ __lmline_text_tool_requests_from_text() {
 
 # --- Response cache ---------------------------------------------------------
 
+# Cache entries hold prompts and responses. Reuse the shared private-directory
+# setup but refuse a symlink at the cache boundary before and after creation.
+__lmline_cache_dir_ready() {
+  [[ -n "${cache_dir:-}" ]] || return 1
+  [[ ! -L "$cache_dir" ]] || return 1
+  __lmline_private_dir_ready "$cache_dir" || return 1
+  [[ ! -L "$cache_dir" ]] || return 1
+}
+
 __lmline_cache_eligible() {
   (( LMLINE_CACHE_TTL > 0 )) || return 1
   # fix depends on captured execution output and clip on clipboard content;

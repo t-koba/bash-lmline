@@ -5,7 +5,9 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-cache-clear-test.XXXXXX")
 lock_pid=
 clear_pid=
+restricted_config=
 cleanup() {
+  [[ -z "$restricted_config" ]] || chmod 700 "$restricted_config" 2>/dev/null || true
   [[ -z "$clear_pid" ]] || kill -KILL "$clear_pid" 2>/dev/null || true
   [[ -z "$lock_pid" ]] || kill -KILL "$lock_pid" 2>/dev/null || true
   rm -rf "$work"
@@ -90,6 +92,26 @@ if LMLINE_CONFIG_DIR="$symlink_config" "$repo_dir/lmline/lmline" cache clear >"$
 fi
 [[ -f "$target/1" ]] || fail "cache clear modified a symlink target"
 ok "cache clear refuses a symlinked cache directory"
+
+# An inaccessible parent is not an absent cache: report failure and keep the
+# entry available once the user's access is restored.
+if (( EUID != 0 )); then
+  restricted_config=$work/restricted
+  restricted_dir=$restricted_config/cache
+  mkdir -m 700 -p "$restricted_dir"
+  "${cache_helper[@]}" store "$restricted_dir" 55 600 4096 16 <"$work/payload" || fail "restricted-cache setup"
+  chmod 000 "$restricted_config"
+  if LMLINE_CONFIG_DIR="$restricted_config" "$repo_dir/lmline/lmline" cache clear >"$work/restricted.out" 2>"$work/restricted.err"; then
+    fail "cache clear reported success for an inaccessible directory"
+  fi
+  chmod 700 "$restricted_config"
+  restricted_config=
+  "${cache_helper[@]}" lookup "$restricted_dir" 55 600 4096 16 >"$work/restricted-lookup" || fail "inaccessible cache entry was removed"
+  cmp -s "$work/payload" "$work/restricted-lookup" || fail "inaccessible cache entry changed"
+  ok "cache clear fails closed on an inaccessible cache parent"
+else
+  printf '%s\n' 'skip - inaccessible-cache permission regression (root bypasses mode checks)'
+fi
 
 # An explicit clear waits behind the stable writer lock; after it acquires the
 # lock, it removes earlier entries and later writes remain possible.

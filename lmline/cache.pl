@@ -2,6 +2,7 @@ use strict;
 use warnings;
 use Fcntl qw(:flock O_RDONLY O_RDWR O_WRONLY O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK S_ISDIR S_ISREG);
 use File::Copy qw(copy);
+use Errno qw(ENOENT);
 
 my ($action, $dir, $key, $ttl, $max_bytes, $max_entries) = @ARGV;
 # The key is either SHA-256 or the decimal cksum fallback; never a path.
@@ -33,7 +34,13 @@ sub private_file {
 # Check the cache directory itself again, then use paths relative to that
 # directory so renaming it cannot redirect a pending read or publication.
 my @dir = lstat($dir);
-exit 1 unless @dir && S_ISDIR($dir[2]) && ($dir[2] & 07777) == 0700 && $dir[4] == $>;
+if (!@dir) {
+    # A missing cache is an idempotent no-op; permission and other lookup
+    # failures must not be mistaken for successful privacy cleanup.
+    exit 0 if $action eq 'clear' && $! == ENOENT;
+    exit 1;
+}
+exit 1 unless S_ISDIR($dir[2]) && ($dir[2] & 07777) == 0700 && $dir[4] == $>;
 chdir($dir) or exit 1;
 my @cwd = stat('.');
 exit 1 unless @cwd && $dir[0] == $cwd[0] && $dir[1] == $cwd[1];
