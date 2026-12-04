@@ -469,29 +469,14 @@ __lmline_zsh_decode_candidate() {
   emulate -L zsh
   setopt localoptions nomultibyte
   local LC_ALL=C
-  local enc=$1 rest=$enc ch nxt out=""
-  rest=$enc
-  while [[ -n $rest ]]; do
-    ch=${rest[1]}
-    rest=${rest[2,-1]}
-    if [[ $ch == '\' ]]; then
-      [[ -n $rest ]] || return 1
-      nxt=${rest[1]}
-      rest=${rest[2,-1]}
-      if [[ $nxt == '\' ]]; then
-        out+='\'
-      elif [[ $nxt == n ]]; then
-        out+=$'\n'
-      else
-        return 1
-      fi
-    elif [[ $ch == $'\n' || $ch == $'\r' ]]; then
-      return 1
-    else
-      out+="$ch"
-    fi
-  done
-  REPLY=$out
+  # Validate the full field before printf %b; only `\\` and `\n` escapes
+  # are part of this protocol.
+  local enc=$1 escape_pattern='^([^\\]|\\\\|\\n)*$'
+  local MATCH MBEGIN MEND
+  local -a match
+  [[ $enc != *$'\n'* && $enc != *$'\r'* ]] || return 1
+  [[ $enc =~ $escape_pattern ]] || return 1
+  builtin printf -v REPLY '%b' "$enc"
 }
 
 # Parses "lmline-candidate:" protocol lines into the candidate arrays. The

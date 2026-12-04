@@ -275,15 +275,23 @@ ok "bash frontend parses, inserts, and comments multi-line without execution"
 
 # --- Frontend Zsh: parse + buffer insertion, no execution (no Zsh expansion eval) ---
 if command -v zsh >/dev/null 2>&1; then
+long_raw=''
+for ((i = 0; i < 2048; i++)); do long_raw+=$'x\n'; done
+long_enc=$(bash -p -c 'source "$1/lmline/policy.bash"; __lmline_encode_candidate_for_protocol "$2"' _ "$repo_dir" "$long_raw")
 cat > "$tmp/zsh_front.zsh" <<'ZSHFRONT'
 source "$1/lmline/init.zsh" >/dev/null 2>&1
 export LMLINE_RECORD_SUGGESTIONS=0
 raw=$'echo zone\necho café-日本\n'
+raw+=$'literal \\n'
 enc=$(bash -p -c 'source "$1/lmline/policy.bash"; __lmline_encode_candidate_for_protocol "$2"' _ "$1" "$raw")
 line=$'lmline-candidate: low\tno matching risk rule\tmultiline\t'"$enc"
 __lmline_zsh_set_candidates "$line"
 (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 )) || exit 80
 [[ "${__LMLINE_ZSH_CANDIDATES[1]}" == "$raw" ]] || exit 81
+MATCH=outside; match=(outside)
+__lmline_zsh_decode_candidate "$2" || exit 86
+[[ "$REPLY" == "$3" ]] || exit 87
+[[ "$MATCH" == outside && ${match[1]} == outside ]] || exit 91
 __LMLINE_ZSH_LAST_MODE=generate; __LMLINE_ZSH_LAST_ORIGINAL=""; __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
 __lmline_zsh_apply_index 1
 [[ "$BUFFER" == "$raw" ]] || exit 82
@@ -298,8 +306,15 @@ __lmline_zsh_apply_index 1
 [[ "$BUFFER" == $'# REVIEW REQUIRED: echo zone\n# echo ztwo' ]] || exit 84
 __lmline_zsh_set_candidates $'lmline-candidate: low\t-\tmultiline\tabc\\'
 (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 85
+if __lmline_zsh_decode_candidate $'bad\\q'; then exit 88; fi
+if __lmline_zsh_decode_candidate $'bad\\c'; then exit 92; fi
+if __lmline_zsh_decode_candidate $'bad\\0'; then exit 93; fi
+if __lmline_zsh_decode_candidate $'bad\nline'; then exit 89; fi
+if __lmline_zsh_decode_candidate $'bad\rline'; then exit 90; fi
 ZSHFRONT
-zsh -f -i "$tmp/zsh_front.zsh" "$repo_dir" || fail "zsh frontend multiline insertion"
+zsh_status=0
+zsh -f -i "$tmp/zsh_front.zsh" "$repo_dir" "$long_enc" "$long_raw" || zsh_status=$?
+(( zsh_status == 0 )) || fail "zsh frontend multiline insertion (status=$zsh_status)"
 
 [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "zsh frontend executed"
 ok "zsh frontend parses, inserts, and comments multi-line without execution"
