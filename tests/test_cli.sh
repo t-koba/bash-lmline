@@ -752,7 +752,19 @@ proc read_file {path} {
   close $channel
   return $value
 }
-spawn env TERM=xterm "LC_ALL=$utf8_locale" "PS1=READY> " "REPO=$repo" "OUT=$work/buffer" \
+proc capture_expected_buffer {path observed label} {
+  set deadline [expr {[clock milliseconds] + 8000}]
+  while {![file exists $path]} {
+    if {[clock milliseconds] >= $deadline} {
+      set latest ""
+      if {[file exists $observed]} { set latest [read_file $observed] }
+      error "timed out waiting for $label; last Readline buffer: <$latest>"
+    }
+    send -- "\024"
+    after 10
+  }
+}
+spawn env TERM=xterm "LC_ALL=$utf8_locale" "PS1=READY> " "REPO=$repo" "OUT=$work/buffer" "LAST_OUT=$work/last-buffer" \
   "LMLINE_CONFIG_DIR=$work/config" \
   "LMLINE_CLIPBOARD_PROVIDERS_FILE=$work/providers.tsv" \
   "INSERTED_OUT=$work/utf8-inserted" \
@@ -763,7 +775,7 @@ expect {
   eof { error "Bash exited before the completion test" }
 }
 # Reset bind -x Readline state after capture so later prompts do not inherit test input.
-send -- {source "$REPO/lmline/completions/lmline.bash"; __lmline_capture() { printf '%s' "$READLINE_LINE" >"$OUT"; READLINE_LINE=; READLINE_POINT=0; }; bind -x '"\C-t":__lmline_capture'; __lmline_insert_utf8() { READLINE_LINE=$'lmline sandbox setup --name \xC3\xA9 --workspace wriXtable'; : >"$INSERTED_OUT"; }; bind -x '"\C-y":__lmline_insert_utf8'}
+send -- {source "$REPO/lmline/completions/lmline.bash"; CAPTURE_EXPECTED='lmline clip --provider custom\ providerXsuffix'; __lmline_capture() { if [[ $READLINE_LINE == "$CAPTURE_EXPECTED" ]]; then printf '%s' "$READLINE_LINE" >"$OUT"; READLINE_LINE=; READLINE_POINT=0; else printf '%s' "$READLINE_LINE" >"$LAST_OUT"; fi; }; bind -x '"\C-t":__lmline_capture'; __lmline_insert_utf8() { CAPTURE_EXPECTED=$'lmline sandbox setup --name \xC3\xA9 --workspace writableXtable'; READLINE_LINE=$'lmline sandbox setup --name \xC3\xA9 --workspace wriXtable'; : >"$INSERTED_OUT"; }; bind -x '"\C-y":__lmline_insert_utf8'}
 send -- "\r"
 expect {
   -exact {READY> } {}
@@ -773,15 +785,15 @@ expect {
 send -- {lmline clip --provider customXsuffix}
 for {set i 0} {$i < 7} {incr i} { send -- "\033\[D" }
 send -- "\t"
-# Readline applies the completion after its callback returns. Wait until the
-# escaped candidate is actually displayed before sending the capture key.
+# Readline can repaint an in-word completion before its edit callback has
+# settled. The capture binding only accepts the expected buffer; retry until
+# Readline exposes the completed line rather than racing the repaint.
 expect {
   -re {\\ provider} {}
   timeout { error "Bash did not display the clipboard-provider completion" }
   eof { error "Bash exited before displaying the clipboard-provider completion" }
 }
-send -- "\024"
-wait_for_file "$work/buffer" "post-Tab Readline buffer capture"
+capture_expected_buffer "$work/buffer" "$work/last-buffer" "post-Tab Readline buffer capture"
 set buffer [read_file "$work/buffer"]
 if {$buffer ne {lmline clip --provider custom\ providerXsuffix}} {
   error "unexpected mid-word completion buffer: <$buffer>"
@@ -799,8 +811,7 @@ if {$utf8_locale ne ""} {
   send -- "\005"
   for {set i 0} {$i < 6} {incr i} { send -- "\033\[D" }
   send -- "\t"
-  send -- "\024"
-  wait_for_file "$work/buffer" "UTF-8 mid-word Readline buffer capture"
+  capture_expected_buffer "$work/buffer" "$work/last-buffer" "UTF-8 mid-word Readline buffer capture"
   set channel [open "$work/buffer" rb]
   fconfigure $channel -translation binary -encoding binary
   set unicode_bytes [read $channel]
