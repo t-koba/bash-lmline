@@ -508,12 +508,12 @@ models use the same base URL with `--api-format chat` (the default). Use the
 model's direct API ID, not OpenCode's config prefix such as `opencode/`.
 
 The current Console model list (`https://opencode.ai/inference/v1/models`)
-returns model IDs without API-family metadata, so `model refresh` defaults
-those entries to `chat` and can overwrite a manually selected Responses
-format. Add Responses models explicitly with `--api-format responses` unless
-the catalog provides format metadata. This example covers OpenAI Chat/Responses
-routes; OpenCode's other API families use different base paths and must match
-the format configured in `lmline`. See OpenCode's
+returns model IDs without API-family metadata. `model refresh` preserves the
+format of existing models and defaults newly imported models to `chat`. Set
+`--api-format responses` for models that need the Responses route, as shown
+above. This example covers OpenAI Chat/Responses routes; OpenCode's other API
+families use different base paths and must match the format configured in
+`lmline`. See OpenCode's
 [Console models](https://opencode.ai/v2/docs/console/models/) and
 [Inference API](https://opencode.ai/v2/docs/console/api/inference/) docs.
 
@@ -530,15 +530,13 @@ lmline use ENDPOINT MODEL
 a different catalog URL, `--models-jq` for a different response shape, and
 `--models-prefix`, `--models-include`, or `--models-exclude` to filter the
 discovered candidates. Catalog metadata is used to store `chat`, `responses`,
-or `messages` in each model profile. When the catalog does not expose usable
-format metadata, lmline keeps the `chat` default; set `--api-format` manually
-for models that require another API shape. On a ChatGPT plan endpoint without
-`--models-jq`, the default plan catalog shape keeps only entries whose
-`visibility` is `list`; hidden entries and entries missing the field are not
-stored.
+or `messages` in each model profile. Without usable format metadata, refresh
+keeps an existing model's stored format and defaults new models to `chat`.
+ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
+default plan catalog imports only entries whose `visibility` is `list`.
 
 `model refresh` mirrors the endpoint catalog: it adds new models, updates the
-stored API format for imported models, preserves per-model temperature,
+stored API format when known, preserves per-model temperature,
 max tokens, and tool mode, and removes that endpoint's rows whose IDs are no
 longer served. Removal is decided against the unfiltered catalog IDs (only
 `--models-jq` applied), so a manually added model that is filtered out but

@@ -895,6 +895,9 @@ refresh_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" mod
 grep -q $'^cloud\tcloud/model-a' <<<"$refresh_models" || fail "refresh model a"
 grep -q $'^cloud\tcloud/model-b' <<<"$refresh_models" || fail "refresh model b"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add catalog https://catalog-client.example/v1 --models-url https://catalog.example/models/search
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-messages --temperature 0.7 --max-tokens 111 --tool-mode openai --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-llm --api-format responses
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog model-explicit-chat --api-format responses
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 url=${@: -1}
@@ -905,9 +908,12 @@ cat <<'JSON'
     {"id": "model-chat", "endpoints": ["/chat/completions"], "task": "text generation"},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
-    {"id": "model-default", "capabilities": ["text"]},
+    "keep-messages",
+    {"id": "keep-llm", "capabilities": ["llm"]},
+    {"id": "model-explicit-chat", "api_format": "chat", "endpoints": ["/responses"]},
+    {"id": "model-default"},
     {"id": "model-image", "task": "image generation"},
-    {"id": "model-embed", "task": "embedding"}
+    {"id": "model-embed", "task": "embedding", "api_format": "chat"}
   ]
 }
 JSON
@@ -918,6 +924,9 @@ catalog_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" mod
 grep -q $'^catalog\tmodel-chat\t\t\t\tchat$' <<<"$catalog_models" || fail "catalog refresh chat format"
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
+grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"
+grep -Fxq $'catalog\tkeep-llm\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format without API-family metadata"
+grep -Fxq $'catalog\tmodel-explicit-chat\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors explicit chat format over other hints"
 grep -q $'^catalog\tmodel-default\t\t\t\tchat$' <<<"$catalog_models" || fail "catalog refresh default chat format"
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
@@ -996,7 +1005,7 @@ grep -q "refreshed 1 models for shrink (0 added, 1 updated, 1 removed)" "$cfg_tm
 grep -Fxq "lmline: refreshed 1 models for shrink (0 added, 1 updated, 1 removed); removed models: drop-b" "$cfg_tmp/shrink-second.err" || fail "shrink removed name"
 grep -q "warning: selected model drop-b is no longer served by shrink; run lmline use shrink MODEL to select another" "$cfg_tmp/shrink-second.err" || fail "shrink selected removed warning"
 shrink_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list shrink)
-grep -q $'^shrink\tkeep-a\t0.7\t111\topenai\tchat$' <<<"$shrink_models" || fail "shrink kept settings survive"
+grep -q $'^shrink\tkeep-a\t0.7\t111\topenai\t$' <<<"$shrink_models" || fail "shrink kept settings survive"
 ! grep -q $'^shrink\tdrop-b' <<<"$shrink_models" || fail "shrink removed id gone"
 shrink_config=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" config get)
 grep -q "LMLINE_MODEL=.*drop-b" <<<"$shrink_config" || fail "shrink config not silently switched"

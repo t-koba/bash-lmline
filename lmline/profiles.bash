@@ -512,23 +512,26 @@ profile_model_catalog_url() {
 }
 
 profile_model_candidate_format() {
-  local signal
-  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  local signal format_hint=$2 format=
+  signal=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   case "$signal" in
-    *chat/completions*|*chat\ completions*|*chat_completions*) printf 'chat\n'; return 0 ;;
-    */responses*|*responses*) printf 'responses\n'; return 0 ;;
-    */messages*|*messages*) printf 'messages\n'; return 0 ;;
-    *text\ generation*|*text-generation*|*large\ language*|*llm*) printf 'chat\n'; return 0 ;;
-  esac
-  case "$signal" in
+    *chat/completions*|*chat\ completions*|*chat_completions*) format=chat ;;
+    *responses*) format=responses ;;
+    *messages*) format=messages ;;
+    *text\ generation*|*text-generation*|*large\ language*|*llm*) ;;
     *image\ generation*|*image-generation*|*embedding*|*rerank*|*speech*|*audio*|*moderation*) return 1 ;;
   esac
-  printf 'chat\n'
+  # Bare IDs can inform filtering, but are not API-family metadata.
+  case "$format_hint" in
+    id-only) ;;
+    infer) printf '%s\n' "$format" ;;
+    *) printf '%s\n' "$format_hint" ;;
+  esac
 }
 
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id signal
+  local parsed id format_hint signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -539,14 +542,17 @@ profile_extract_model_candidates() {
       end;
     __lmline_items
     | if type == \"object\" then
-        [((.id // .model // .name // .slug // \"\") | tostring), __lmline_signal] | @tsv
+        [((.id // .model // .name // .slug // \"\") | tostring),
+         ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
+         __lmline_signal]
       elif type == \"string\" then
-        [., .] | @tsv
+        [., \"id-only\", .]
       else
         empty
       end
+    | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id signal; do
+  while IFS=$'\t' read -r id format_hint signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -555,16 +561,16 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\n' "$id" "$signal"
+    printf '%s\t%s\t%s\n' "$id" "$format_hint" "$signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id signal api_format
-  while IFS=$'\t' read -r id signal; do
+  local id format_hint signal api_format
+  while IFS=$'\t' read -r id format_hint signal; do
     [[ -n "$id" ]] || continue
-    api_format=$(profile_model_candidate_format "$signal") || continue
+    api_format=$(profile_model_candidate_format "$signal" "$format_hint") || continue
     printf '%s\t%s\n' "$id" "$api_format"
   done < <(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude")
 }
@@ -660,13 +666,16 @@ profile_model_refresh() {
       old_temp[$2] = $3
       old_tokens[$2] = $4
       old_tool[$2] = $5
+      old_format[$2] = $6
       next
     }
     { print }
     END {
       for (i = 1; i <= n; i++) {
         id = order[i]
-        print endpoint, id, old_temp[id], old_tokens[id], old_tool[id], new_format[id]
+        format = new_format[id]
+        if (format == "") format = (id in old_format) ? old_format[id] : "chat"
+        print endpoint, id, old_temp[id], old_tokens[id], old_tool[id], format
       }
     }
   ' "$records_file" "$awk_models_file" >"$merge_tmp" || {
@@ -708,8 +717,8 @@ profile_model_refresh() {
     exit 1
   fi
   # Counts: added = filtered IDs not previously stored; updated = filtered IDs
-  # already stored (settings preserved, api_format synced); removed = stored
-  # IDs absent from the unfiltered catalog.
+  # already stored (format updated when known); removed = stored IDs absent
+  # from the unfiltered catalog.
   if ! old_ids=$(awk -F '\t' -v endpoint="$endpoint" '$1 == endpoint { print $2 }' <"$models_file" | sort -u); then
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
