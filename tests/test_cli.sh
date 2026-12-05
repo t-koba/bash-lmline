@@ -947,6 +947,8 @@ cat <<'JSON'
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
     {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
     {"id": "rank-v2", "endpoints": ["/v1/chat/completions"], "metadata": {"type": "rerank"}, "output_modalities": ["text"]},
+    {"id": "explicit-text-object-type", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "metadata": {"type": {"name": "text generation", "supported_features": ["embedding search"]}}},
+    {"id": "explicit-text-schema-type", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "properties": {"type": {"default": "embedding"}}},
     {"id": "explicit-text-content-metadata", "content_type": "rerank", "output_modalities": ["text"]},
     {"id": "image-generation-explicit-text", "output_modalities": ["text"]},
     {"id": "embedding-explicit-text", "output_modalities": ["text"]},
@@ -1021,6 +1023,8 @@ grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" 
 ! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"
 ! grep -q $'^catalog\trank-v2\t' <<<"$catalog_models" || fail "catalog refresh excludes nested rerank types despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-content-metadata\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not treat content_type as a task type"
+grep -Fxq $'catalog\texplicit-text-object-type\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output with object-valued type metadata"
+grep -Fxq $'catalog\texplicit-text-schema-type\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output with schema type defaults"
 ! grep -q $'^catalog\timage-generation-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes image-generation IDs without a route despite explicit text output"
 ! grep -q $'^catalog\tembedding-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding IDs without a route despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output without a route"

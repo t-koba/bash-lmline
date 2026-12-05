@@ -572,7 +572,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"description\"; \"i\") | not) and
                   ((\$path | test(\"task|capabilit\"; \"i\")) or
-                   any(\$p[]; strings | ascii_downcase == \"type\")))
+                   (\$p[-1] | tostring | ascii_downcase == \"type\")))
          | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
       else
         \"\"
