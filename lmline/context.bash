@@ -485,6 +485,8 @@ __lmline_safe_tool_text() {
     {
       gsub(esc "\\[[0-9;?]*[ -/]*[@-~]", "")
       gsub(/[[:cntrl:]]/, "?")
+      # Match UTF-8 C1 and Bidi_Control encodings, not lone continuation bytes.
+      gsub(/\302[\200-\237]|\330\234|\342(\200[\216\217\252-\256]|\201[\246-\251])/, "")
       if (length($0) > max_bytes) $0 = substr($0, 1, max_bytes) "...<truncated>"
       ++n
       if (n <= head) h[n] = $0
