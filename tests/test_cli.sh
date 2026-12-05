@@ -962,6 +962,11 @@ cat <<'JSON'
     {"id": "explicit-text-mixed-image-capability", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "image"], "tasks": ["image_generation"], "capabilities": ["text-generation"]},
     {"id": "explicit-text-image-tts-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["image-generation", "text-generation-to-speech"]},
     {"id": "explicit-text-image-type-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["image-generation"], "type": "text-generation"},
+    {"id": "inferred-mixed-image-no-route", "api_format": "chat", "tasks": ["text-generation", "image-generation"]},
+    {"id": "inferred-mixed-video-no-route", "api_format": "chat", "tasks": ["text-generation", "video-generation"]},
+    {"id": "inferred-image-only-no-route", "api_format": "chat", "task": "image-generation"},
+    {"id": "inferred-image-tts-no-route", "api_format": "chat", "tasks": ["image-generation", "text-generation-to-speech"]},
+    {"id": "inferred-image-type-no-route", "api_format": "chat", "tasks": ["image-generation"], "type": "text-generation"},
     {"id": "explicit-text-mixed-video-capability", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "video"], "tasks": ["video-generation"], "capabilities": ["text-generation"]},
     {"id": "explicit-text-video-tts-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["video-generation", "text-generation-to-speech"]},
     {"id": "explicit-text-video-type-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["video-generation"], "type": "text-generation"},
@@ -1062,6 +1067,11 @@ grep -Fxq $'catalog\texplicit-text-mixed-image-generation\t\t\t\tchat' <<<"$cata
 grep -Fxq $'catalog\texplicit-text-mixed-image-capability\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with image generation"
 ! grep -q $'^catalog\texplicit-text-image-tts-task\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as a text-generation task for image generation"
 ! grep -q $'^catalog\texplicit-text-image-type-label\t' <<<"$catalog_models" || fail "catalog refresh does not use a type label as a text-generation task for image generation"
+grep -Fxq $'catalog\tinferred-mixed-image-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/image tasks without an endpoint route hint"
+grep -Fxq $'catalog\tinferred-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/video tasks without an endpoint route hint"
+! grep -q $'^catalog\tinferred-image-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes image-only tasks without a route hint"
+! grep -q $'^catalog\tinferred-image-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept speech tasks as text generation without a route hint"
+! grep -q $'^catalog\tinferred-image-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
 grep -Fxq $'catalog\texplicit-text-mixed-video-capability\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with video generation"
 ! grep -q $'^catalog\texplicit-text-video-tts-task\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as a text-generation task"
 ! grep -q $'^catalog\texplicit-text-video-type-label\t' <<<"$catalog_models" || fail "catalog refresh does not use a type label as a text-generation task"

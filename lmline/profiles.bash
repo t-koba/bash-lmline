@@ -693,8 +693,9 @@ profile_extract_model_records() {
         ;;
       *)
         if [[ "$endpoint_hint" == infer ]]; then
-          if profile_model_has_unsupported_modality "$signal" ||
-             { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; }; then
+          if profile_model_has_unsupported_modality "$signal" "$has_text_generation_task" ||
+             { [[ "$format_hint" == infer ]] &&
+               profile_model_has_unsupported_modality "$id" "$has_text_generation_task"; }; then
             continue
           fi
         elif profile_model_has_unsupported_modality "$structured_signal" "$has_text_generation_task"; then
