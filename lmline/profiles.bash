@@ -532,6 +532,7 @@ profile_model_has_unsupported_modality() {
 }
 
 # Keep generic and structured modality signals separate from API-format evidence.
+# Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
   local parsed id format_hint endpoint_hint signal structured_signal text_output
@@ -616,7 +617,11 @@ profile_extract_model_candidates() {
        | select(type == \"string\")
        | ascii_downcase
        | sub(\"[?#].*$\"; \"\")
-       | sub(\"^([a-z][a-z0-9+.-]*:)?//[^/]*\"; \"\")
+       | if test(\"^[a-z][a-z0-9+.-]*:\") then
+           if test(\"^https?://[^/]+(/|$)\") then sub(\"^https?://[^/]*\"; \"\") else empty end
+         elif startswith(\"//\") then sub(\"^//[^/]*\"; \"\")
+         else .
+         end
        | if test(\"(^|/)chat/completions(/|$)\") then \"chat\"
          elif test(\"(^|/)responses(/|$)\") then \"responses\"
          elif test(\"(^|/)messages(/|$)\") then \"messages\"

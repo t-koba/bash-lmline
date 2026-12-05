@@ -923,6 +923,8 @@ LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog ke
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-ambiguous-endpoints --api-format messages
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-query-endpoint --api-format messages
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-fragment-endpoint --api-format messages
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-ftp-endpoint --api-format messages
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog keep-mailto-endpoint --api-format messages
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add catalog omni --temperature 0.4 --max-tokens 99 --tool-mode openai --api-format messages
 cat >"$fake_refresh_bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -958,8 +960,13 @@ cat <<'JSON'
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
     {"id": "model-messages", "endpoints": ["/messages"], "capabilities": ["text"]},
     {"id": "model-response-query", "endpoints": ["https://catalog.example/v1/responses?doc=/models"]},
+    {"id": "http-message-route", "endpoints": ["http://catalog.example/v1/messages"]},
     {"id": "keep-query-endpoint", "endpoints": ["https://catalog.example/v1/models?doc=/responses"]},
     {"id": "keep-fragment-endpoint", "endpoints": ["https://catalog.example/v1/models#doc=/responses"]},
+    {"id": "keep-ftp-endpoint", "endpoints": ["ftp://catalog.example/v1/responses"]},
+    {"id": "keep-mailto-endpoint", "endpoints": ["mailto:/v1/responses"]},
+    {"id": "model-default-ftp-endpoint", "endpoints": ["ftp://catalog.example/v1/responses"]},
+    {"id": "model-default-mailto-endpoint", "endpoints": ["mailto:/v1/responses"]},
     {"id": "model-default-query-endpoint", "endpoints": ["https://catalog.example/v1/models?doc=/responses"]},
     {"id": "keep-description-responses", "description": "Produces concise responses"},
     {"id": "keep-description-messages", "description": "Produces concise messages"},
@@ -1013,8 +1020,13 @@ grep -Fxq $'catalog\tasr\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refr
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
 grep -Fxq $'catalog\tmodel-response-query\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh recognizes a route before query metadata"
+grep -Fxq $'catalog\thttp-message-route\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh infers routes from an HTTP endpoint URL"
 grep -Fxq $'catalog\tkeep-query-endpoint\t\t\t\tmessages' <<<"$catalog_models" || fail "query text cannot override a saved API format"
 grep -Fxq $'catalog\tkeep-fragment-endpoint\t\t\t\tmessages' <<<"$catalog_models" || fail "fragment text cannot override a saved API format"
+grep -Fxq $'catalog\tkeep-ftp-endpoint\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format for an FTP endpoint URI"
+grep -Fxq $'catalog\tkeep-mailto-endpoint\t\t\t\tmessages' <<<"$catalog_models" || fail "catalog refresh preserves format for an opaque mailto URI"
+grep -Fxq $'catalog\tmodel-default-ftp-endpoint\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer a route from an FTP endpoint URI"
+grep -Fxq $'catalog\tmodel-default-mailto-endpoint\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer a route from an opaque mailto URI"
 grep -Fxq $'catalog\tmodel-default-query-endpoint\t\t\t\tchat' <<<"$catalog_models" || fail "query text does not infer a route for new models"
 grep -Fxq $'catalog\tkeep-messages\t0.7\t111\topenai\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format and settings for a bare ID"
 grep -Fxq $'catalog\tkeep-llm\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh preserves format without API-family metadata"
