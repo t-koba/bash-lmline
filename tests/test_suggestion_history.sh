@@ -179,6 +179,10 @@ mkdir "$tmp/history-fault"
 cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
 use Errno qw(ENOSPC);
 
+BEGIN {
+  *CORE::GLOBAL::select = sub { return 0; } if $ENV{HISTORY_SKIP_LOCK_BACKOFF};
+}
+
 sub signal_fixture {
   my ($path, $value) = @_;
   open(my $file, '>', "$path.tmp") or die 'fixture ready file';
@@ -960,7 +964,8 @@ check_timeout_and_holder_death() (
   perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" "$holder_parent" &
   holder=$!
   await_file "$dir/ready" || fail "$shell timeout fixture could not lock the log"
-  (exec_history_writer "$shell" "$dir" "$branch" TIMEOUTSECRET "$dir/widget.out") ||
+  (HISTORY_SKIP_LOCK_BACKOFF=1 with_history_fault \
+    exec_history_writer "$shell" "$dir" "$branch" TIMEOUTSECRET "$dir/widget.out") ||
     fail "$shell widget did not keep the inserted line after contention"
   check_history_notice "$dir/widget.out" 'history lock timed out' TIMEOUTSECRET "$shell widget"
   [[ ! -s $dir/suggestions.log ]] || fail "$shell wrote to the log while its kernel lock was held"
@@ -1057,7 +1062,8 @@ for shell in bash zsh; do
   ok "$shell fails closed without Fcntl"
 done
 
-# The real timeout budget is shared across the two shell checks in wall time.
+# Keep genuine kernel lock contention in both shells, but skip only the
+# retry delay: timeout reporting and recovery matter, not a 30-second wait.
 timeout_pids=()
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null; then
