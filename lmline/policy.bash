@@ -3023,7 +3023,7 @@ declare -ga __LMLINE_RISK_HEREDOC_PAYLOADS=()
 __LMLINE_RISK_HEREDOC_DATA=
 __lmline_risk_heredoc_scan() {
   local cmd=$1 n=${#1} i=0 j k end dstart op_start lt logical_end body_search_start ch quote='' line='' li
-  local digits delim_raw delimiter stripped virtual out emitted carrier strip_tabs
+  local digits delim_raw delimiter stripped virtual out emitted carrier strip_tabs payload_script
   local scan_line spaces placeholder='__LMLINE_HEREDOC_PAYLOAD__' comment word_start trailing_cont line_len continuation_kind
   local -a lines=() seps=() delim_words=() body=()
   __LMLINE_RISK_HEREDOC_DATA=
@@ -3229,14 +3229,18 @@ __lmline_risk_heredoc_scan() {
           end=$k
           break
         fi
-        body+=("${lines[k]}")
+        body+=("${lines[k]}${seps[k]-}")
       done
       # Without a delimiter the rest of the candidate is still body data.
       (( end >= 0 )) || end=$((${#lines[@]} - 1))
       if (( carrier )); then
+        # Keep each shell-fed document together: a physical line may continue
+        # into the next one, so command availability must parse the whole script.
+        payload_script=
         for stripped in "${body[@]}"; do
-          [[ -n $stripped ]] && __LMLINE_RISK_HEREDOC_PAYLOADS+=("$stripped")
+          payload_script+=$stripped
         done
+        [[ -n $payload_script ]] && __LMLINE_RISK_HEREDOC_PAYLOADS+=("$payload_script")
       fi
       # The body and its delimiter are data, not commands to scan again.
       for ((k = body_search_start; k <= end; k++)); do
