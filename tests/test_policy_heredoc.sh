@@ -52,7 +52,7 @@ check_heredoc low '<<' 'printf %s'
 
 # A comment containing a heredoc marker cannot hide a live command, and a
 # continued command's pipeline is still part of the command before body data.
-bs=$(printf '\\')
+bs=$(printf '\134')
 for candidate in \
   "echo safe # <<${delim}${nl}rm -rf /${nl}${delim}" \
   "# <<${delim}${nl}rm -rf /${nl}${delim}" \
