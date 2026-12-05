@@ -661,12 +661,9 @@ profile_extract_model_records() {
     case "$text_output" in
       explicit-nontext) continue ;;
       explicit-text)
-        if [[ "$endpoint_hint" == infer ]]; then
-          if profile_model_has_unsupported_non_audio_modality "$signal" ||
-             { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_non_audio_modality "$id"; }; then
-            continue
-          fi
-        elif profile_model_has_unsupported_non_audio_modality "$structured_signal"; then
+        if profile_model_has_unsupported_non_audio_modality "$structured_signal" ||
+           { [[ "$endpoint_hint" == infer && "$format_hint" == infer ]] &&
+             profile_model_has_unsupported_non_audio_modality "$id"; }; then
           continue
         fi
         ;;

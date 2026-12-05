@@ -948,6 +948,7 @@ cat <<'JSON'
     {"id": "image-generation-explicit-text", "output_modalities": ["text"]},
     {"id": "embedding-explicit-text", "output_modalities": ["text"]},
     {"id": "explicit-text-no-route", "output_modalities": ["text"]},
+    {"id": "explicit-text-described-no-route", "output_modalities": ["text"], "description": "A text generation model that can also generate embeddings"},
     {"id": "explicit-text-audio-no-route", "output_modalities": ["text", "audio"]},
     {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
@@ -1017,6 +1018,7 @@ grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" 
 ! grep -q $'^catalog\timage-generation-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes image-generation IDs without a route despite explicit text output"
 ! grep -q $'^catalog\tembedding-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding IDs without a route despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output without a route"
+grep -Fxq $'catalog\texplicit-text-described-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output when only the description mentions embeddings"
 grep -Fxq $'catalog\texplicit-text-audio-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio output without a route"
 grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
