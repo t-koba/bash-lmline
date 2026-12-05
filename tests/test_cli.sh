@@ -953,6 +953,7 @@ cat <<'JSON'
     {"id": "audio-and-plain-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of plain text"},
     {"id": "direct-text-generation", "endpoints": ["/v1/chat/completions"], "task": "generation of text"},
     {"id": "generation-of-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text"},
+    {"id": "audio-generation-for-text-prompts", "endpoints": ["/v1/chat/completions"], "task": "audio generation for text prompts"},
     {"id": "text-to-speech-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech and audio generation from text"},
     {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech"},
     {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation"},
@@ -1014,6 +1015,7 @@ grep -Fxq $'catalog\taudio-and-natural-text-generation\t\t\t\tchat' <<<"$catalog
 grep -Fxq $'catalog\taudio-and-plain-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of plain text task clauses"
 grep -Fxq $'catalog\tdirect-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps direct generation-of-text task clauses"
 ! grep -q $'^catalog\tgeneration-of-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes generated audio sourced from text"
+! grep -q $'^catalog\taudio-generation-for-text-prompts\t' <<<"$catalog_models" || fail "catalog refresh excludes audio generation for text prompts"
 ! grep -q $'^catalog\ttext-conditioned-audio-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes text-conditioned audio generation"
 ! grep -q $'^catalog\ttext-to-speech-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only generation from text input"
 ! grep -q $'^catalog\ttext-to-speech\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-speech-only tasks"
