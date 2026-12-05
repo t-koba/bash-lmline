@@ -1536,6 +1536,29 @@ linux_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=linux-gnu bash -c 's
 grep -q 'fake-date invoked --version' <<<"$linux_command_info" || fail "command-info linux version probe"
 darwin_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=darwin23 bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
 ! grep -q 'fake-date invoked --version' <<<"$darwin_command_info" || fail "command-info darwin avoids GNU probe"
+# Model-provided names are literal tokens: wildcard syntax must not expand to
+# a matching current-directory file and execute its PATH counterpart.
+command_info_glob_cwd="$cfg_tmp/command-info-glob-cwd"
+mkdir -p "$command_info_glob_cwd"
+touch "$command_info_glob_cwd/glob-victim"
+cat >"$fake_portable_bin/glob-victim" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${LMLINE_TEST_COMMAND_INFO_GLOB_MARKER:?}"
+printf 'synthetic glob victim\n'
+EOF
+chmod +x "$fake_portable_bin/glob-victim"
+query_index=0
+for query in '*' 'glob*'; do
+  query_index=$((query_index + 1))
+  glob_probe_marker="$cfg_tmp/command-info-glob-$query_index.marker"
+  (
+    cd "$command_info_glob_cwd" || exit 1
+    PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_COMMAND_INFO=1 \
+      LMLINE_TEST_COMMAND_INFO_GLOB_MARKER="$glob_probe_marker" \
+      bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info "$2"' _ "$repo_dir" "$query"
+  ) >"$cfg_tmp/command-info-glob-$query_index.out"
+  [[ ! -e "$glob_probe_marker" ]] || fail "command-info wildcard invoked an executable ($query)"
+done
 slow_probe="$fake_portable_bin/slow-version"
 cat >"$slow_probe" <<'EOF'
 #!/usr/bin/env bash
@@ -1782,6 +1805,8 @@ grep -q '"tools":' <<<"$tool_payload_out" || fail "payload tools"
 grep -q '"name": "command_exists"' <<<"$tool_payload_out" || fail "payload command_exists tool"
 grep -q '"name": "command_info"' <<<"$tool_payload_out" || fail "payload command_info tool"
 grep -q 'use command -v and type -a' <<<"$tool_payload_out" || fail "payload tool action"
+grep -q 'Input: literal command names separated by whitespace, not shell patterns' <<<"$tool_payload_out" || fail "payload command_info literal-name contract"
+grep -q 'Literal whitespace-separated command names, not shell patterns' <<<"$tool_payload_out" || fail "payload command_info schema contract"
 git_tool_payload_out=$(LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# list files")
 grep -q '"name": "git_status"' <<<"$git_tool_payload_out" || fail "payload git_status tool opt-in"
 excerpt_tool_payload_out=$(LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# inspect a config file")
