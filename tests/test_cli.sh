@@ -1516,6 +1516,28 @@ command_exists_out=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmlin
 grep -q $'^awk\tfound\t' <<<"$command_exists_out" || fail "command-exists found"
 grep -q $'^definitely-not-a-command-for-lmline\tmissing$' <<<"$command_exists_out" || fail "command-exists missing"
 ! grep -q '^BEGIN_UNTRUSTED_' <<<"$command_exists_out" || fail "command-exists CLI output remains raw"
+command_exists_glob_bin="$cfg_tmp/command-exists-glob-bin"
+command_exists_glob_cwd="$cfg_tmp/command-exists-glob-cwd"
+mkdir -p "$command_exists_glob_bin" "$command_exists_glob_cwd"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$command_exists_glob_bin/glob-victim"
+chmod +x "$command_exists_glob_bin/glob-victim"
+touch "$command_exists_glob_cwd/glob-victim"
+for query in '*' 'glob*'; do
+  glob_lookup=$(
+    cd "$command_exists_glob_cwd" || exit 1
+    PATH="$command_exists_glob_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+      bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_exists "$2"' _ "$repo_dir" "$query"
+  )
+  [[ -z "$glob_lookup" ]] || fail "command-exists wildcard reported a filename-derived command ($query)"
+done
+literal_lookup=$(
+  cd "$command_exists_glob_cwd" || exit 1
+  PATH="$command_exists_glob_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+    bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_exists "$2"' _ "$repo_dir" glob-victim
+)
+grep -q $'^glob-victim\tfound\t' <<<"$literal_lookup" || fail "command-exists literal lookup"
+pipeline_lookup=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" command-exists 'definitely-missing-for-lmline | awk')
+grep -q $'^awk\tfound\t' <<<"$pipeline_lookup" || fail "command-exists pipeline lookup"
 command_info_out=$(LMLINE_TOOL_INFO_LINES=4 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" command-info echo definitely-not-a-command-for-lmline)
 grep -q '^### echo$' <<<"$command_info_out" || fail "command-info heading"
 grep -q '^exists=found$' <<<"$command_info_out" || fail "command-info found"
@@ -1803,6 +1825,8 @@ secure_payload_out=$(LANG=ja_JP.UTF-8 LMLINE_TOOL_MODE=none LMLINE_INCLUDE_SHELL
 tool_payload_out=$(LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# list files")
 grep -q '"tools":' <<<"$tool_payload_out" || fail "payload tools"
 grep -q '"name": "command_exists"' <<<"$tool_payload_out" || fail "payload command_exists tool"
+grep -q 'Input: literal command names or a shell pipeline; wildcard patterns are not expanded' <<<"$tool_payload_out" || fail "payload command_exists literal-name contract"
+grep -q 'Literal command names or a shell pipeline; wildcard patterns are not expanded' <<<"$tool_payload_out" || fail "payload command_exists schema contract"
 grep -q '"name": "command_info"' <<<"$tool_payload_out" || fail "payload command_info tool"
 grep -q 'use command -v and type -a' <<<"$tool_payload_out" || fail "payload tool action"
 grep -q 'Input: literal command names separated by whitespace, not shell patterns' <<<"$tool_payload_out" || fail "payload command_info literal-name contract"
