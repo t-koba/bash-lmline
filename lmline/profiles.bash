@@ -656,16 +656,17 @@ profile_extract_model_candidates() {
          (__lmline_endpoint_format // \"infer\"),
          __lmline_text_output,
          __lmline_task_text_generation,
+         __lmline_task_text_output,
          __lmline_signal,
          __lmline_structured_signal]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", \"unknown\", false, ., \"\"]
+        [., \"id-only\", \"infer\", \"unknown\", false, false, ., \"\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_task_text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -674,17 +675,16 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$signal" "$structured_signal"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_task_text_output" "$signal" "$structured_signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint text_output has_text_generation_task has_text_output_task signal structured_signal modality_signal api_format
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
-    has_text_output_task=false
-    if [[ "$text_output" == inferred-text ]]; then
-      has_text_output_task=true
+  local id format_hint endpoint_hint text_output has_text_generation_task has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_task_text_output signal structured_signal; do
+    has_text_output_task=$has_task_text_output
+    if [[ "$has_task_text_output" == true ]]; then
       modality_signal=$structured_signal
     else
       modality_signal=$signal

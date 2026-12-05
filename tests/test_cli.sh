@@ -971,7 +971,9 @@ cat <<'JSON'
     {"id": "inferred-mixed-audio-capability-no-route", "api_format": "chat", "tasks": ["audio-generation"], "capabilities": ["text-generation"]},
     {"id": "inferred-audio-only-no-route", "api_format": "chat", "task": "audio-generation"},
     {"id": "inferred-audio-tts-no-route", "api_format": "chat", "task": "text-to-speech"},
-    {"id": "inferred-speech-to-text-no-route", "api_format": "chat", "task": "speech-to-text"},
+    {"id": "inferred-tts-modalities-no-route", "api_format": "chat", "task": "text-to-speech", "modalities": ["text", "audio"]},
+    {"id": "inferred-generic-text-audio-no-route", "api_format": "chat", "modalities": ["text", "audio"]},
+    {"id": "inferred-speech-to-text-no-route", "api_format": "chat", "task": "speech-to-text", "modalities": ["text", "audio"]},
     {"id": "inferred-speech-to-text-description-no-route", "api_format": "chat", "task": "speech-to-text", "description": "image generation, video generation, embeddings, and moderation"},
     {"id": "inferred-audio-type-no-route", "api_format": "chat", "tasks": ["audio-generation"], "type": "text-generation"},
     {"id": "inferred-audio-description-no-route", "api_format": "chat", "task": "audio-generation", "description": "also supports text generation"},
@@ -1084,6 +1086,8 @@ grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_mod
 grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
 ! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
+! grep -q $'^catalog\tinferred-tts-modalities-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat undirected text modalities as TTS text output"
+! grep -q $'^catalog\tinferred-generic-text-audio-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not infer text output from undirected text/audio modalities"
 grep -Fxq $'catalog\tinferred-speech-to-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit speech-to-text output without an endpoint route hint"
 grep -Fxq $'catalog\tinferred-speech-to-text-description-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores unsupported-task mentions in descriptions for structured text output"
 ! grep -q $'^catalog\tinferred-audio-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
