@@ -615,9 +615,11 @@ profile_extract_model_candidates() {
        | if type == \"array\" then .[] elif type == \"string\" then . else empty end
        | select(type == \"string\")
        | ascii_downcase
-       | if test(\"(^|/)chat/completions(/|[?#]|\$)\") then \"chat\"
-         elif test(\"(^|/)responses(/|[?#]|\$)\") then \"responses\"
-         elif test(\"(^|/)messages(/|[?#]|\$)\") then \"messages\"
+       | sub(\"[?#].*$\"; \"\")
+       | sub(\"^([a-z][a-z0-9+.-]*:)?//[^/]*\"; \"\")
+       | if test(\"(^|/)chat/completions(/|$)\") then \"chat\"
+         elif test(\"(^|/)responses(/|$)\") then \"responses\"
+         elif test(\"(^|/)messages(/|$)\") then \"messages\"
          else empty
          end]
       | unique
