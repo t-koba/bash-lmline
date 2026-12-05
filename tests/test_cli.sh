@@ -1594,6 +1594,33 @@ for query in '*' 'glob*'; do
   ) >"$cfg_tmp/command-info-glob-$query_index.out"
   [[ ! -e "$glob_probe_marker" ]] || fail "command-info wildcard invoked an executable ($query)"
 done
+# xargs command summaries must preserve wildcard syntax as a literal token,
+# rather than expanding cwd filenames into PATH lookups.
+xargs_summary_cwd="$cfg_tmp/xargs-summary-cwd"
+xargs_summary_bin="$cfg_tmp/xargs-summary-bin"
+xargs_summary_marker="$cfg_tmp/xargs-summary-executed.marker"
+mkdir -p "$xargs_summary_cwd" "$xargs_summary_bin"
+: >"$xargs_summary_cwd/probe-victim"
+cat >"$xargs_summary_bin/probe-victim" <<'EOF'
+#!/usr/bin/env bash
+printf 'executed\n' >"${LMLINE_TEST_XARGS_SUMMARY_MARKER:?}"
+EOF
+chmod +x "$xargs_summary_bin/probe-victim"
+xargs_glob_summary=$(
+  cd "$xargs_summary_cwd" || exit 1
+  PATH="$xargs_summary_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+    LMLINE_TEST_XARGS_SUMMARY_MARKER="$xargs_summary_marker" \
+    bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/policy.bash"; source "$1/lmline/context.bash"; __lmline_collect_command_summaries "printf x | xargs probe-*" || true' _ "$repo_dir"
+)
+! grep -Fq "$xargs_summary_bin/probe-victim" <<<"$xargs_glob_summary" || fail "xargs summary expanded a wildcard into a PATH lookup"
+xargs_literal_summary=$(
+  cd "$xargs_summary_cwd" || exit 1
+  PATH="$xargs_summary_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+    LMLINE_TEST_XARGS_SUMMARY_MARKER="$xargs_summary_marker" \
+    bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/policy.bash"; source "$1/lmline/context.bash"; __lmline_collect_command_summaries "printf x | xargs probe-victim" || true' _ "$repo_dir"
+)
+grep -Fq "$xargs_summary_bin/probe-victim" <<<"$xargs_literal_summary" || fail "xargs summary lost a literal command lookup"
+[[ ! -e "$xargs_summary_marker" ]] || fail "xargs command-summary lookup executed the fake executable"
 slow_probe="$fake_portable_bin/slow-version"
 cat >"$slow_probe" <<'EOF'
 #!/usr/bin/env bash

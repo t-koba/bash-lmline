@@ -1132,11 +1132,14 @@ __lmline_command_summary() {
 }
 
 __lmline_extract_xargs_command_words() {
-  local line=${1-} segment token prev skip_next=0 saw_xargs=0
+  local line=${1-} segment token skip_next=0 saw_xargs=0
+  local IFS=$' \t'
+  local -a segment_words=()
   while IFS= read -r segment; do
     saw_xargs=0
     skip_next=0
-    for token in $segment; do
+    read -r -a segment_words <<<"$segment"
+    for token in "${segment_words[@]}"; do
       token=${token#\"}; token=${token%\"}
       token=${token#\'}; token=${token%\'}
       [[ -n "$token" ]] || continue
