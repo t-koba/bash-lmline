@@ -531,7 +531,11 @@ profile_model_has_unsupported_modality() {
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   profile_model_has_unsupported_non_audio_modality "$signal" "$has_text_generation_task" && return 0
   case "$signal" in
-    *speech*|*audio*) return 0 ;;
+    *speech*|*audio*)
+      # Audio-only tasks stay unsupported; an exact structured text task keeps mixed models eligible.
+      [[ "$has_text_generation_task" == true ]] && return 1
+      return 0
+      ;;
   esac
   return 1
 }

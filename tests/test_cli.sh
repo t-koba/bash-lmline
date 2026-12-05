@@ -967,6 +967,12 @@ cat <<'JSON'
     {"id": "inferred-image-only-no-route", "api_format": "chat", "task": "image-generation"},
     {"id": "inferred-image-tts-no-route", "api_format": "chat", "tasks": ["image-generation", "text-generation-to-speech"]},
     {"id": "inferred-image-type-no-route", "api_format": "chat", "tasks": ["image-generation"], "type": "text-generation"},
+    {"id": "inferred-mixed-audio-no-route", "api_format": "chat", "tasks": ["text-generation", "audio-generation"]},
+    {"id": "inferred-mixed-audio-capability-no-route", "api_format": "chat", "tasks": ["audio-generation"], "capabilities": ["text-generation"]},
+    {"id": "inferred-audio-only-no-route", "api_format": "chat", "task": "audio-generation"},
+    {"id": "inferred-audio-tts-no-route", "api_format": "chat", "task": "text-to-speech"},
+    {"id": "inferred-audio-type-no-route", "api_format": "chat", "tasks": ["audio-generation"], "type": "text-generation"},
+    {"id": "inferred-audio-description-no-route", "api_format": "chat", "task": "audio-generation", "description": "also supports text generation"},
     {"id": "explicit-text-mixed-video-capability", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "video"], "tasks": ["video-generation"], "capabilities": ["text-generation"]},
     {"id": "explicit-text-video-tts-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["video-generation", "text-generation-to-speech"]},
     {"id": "explicit-text-video-type-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["video-generation"], "type": "text-generation"},
@@ -1072,6 +1078,12 @@ grep -Fxq $'catalog\tinferred-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_mod
 ! grep -q $'^catalog\tinferred-image-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes image-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-image-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept speech tasks as text generation without a route hint"
 ! grep -q $'^catalog\tinferred-image-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
+grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/audio tasks without an endpoint route hint"
+grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
+! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
+! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
+! grep -q $'^catalog\tinferred-audio-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
+! grep -q $'^catalog\tinferred-audio-description-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept description mentions as text generation without a route hint"
 grep -Fxq $'catalog\texplicit-text-mixed-video-capability\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with video generation"
 ! grep -q $'^catalog\texplicit-text-video-tts-task\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as a text-generation task"
 ! grep -q $'^catalog\texplicit-text-video-type-label\t' <<<"$catalog_models" || fail "catalog refresh does not use a type label as a text-generation task"
