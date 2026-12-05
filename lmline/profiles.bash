@@ -516,8 +516,8 @@ profile_model_has_unsupported_non_audio_modality() {
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
-    *image\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
-    *video\ generation*|*text\ to\ video*|*image\ to\ video*)
+    *embedding*|*rerank*|*moderation*) return 0 ;;
+    *image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
       [[ "$has_text_generation_task" == true ]] && return 1
       return 0
       ;;
@@ -680,7 +680,7 @@ profile_extract_model_records() {
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
     [[ -n "$id" ]] || continue
     # Explicit text output alone does not override unsupported tasks; a
-    # separate structured text-generation task keeps mixed video models usable.
+    # separate structured text-generation task keeps mixed generation models usable.
     # Route and format hints establish wire format, not ability to produce text.
     case "$text_output" in
       explicit-nontext) continue ;;
