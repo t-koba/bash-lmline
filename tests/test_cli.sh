@@ -940,6 +940,8 @@ cat <<'JSON'
     {"id": "audio-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "modalities": ["text", "audio"]},
     {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
     {"id": "text-audio-output-generic-audio", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"], "modalities": ["audio"]},
+    {"id": "image-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["image"], "modalities": ["text", "image"]},
+    {"id": "text-image-output-generic-image", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "image"], "modalities": ["image"], "task": "image generation"},
     {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
@@ -1000,6 +1002,8 @@ grep -Fxq $'catalog\tmodel-chat-audio\t\t\t\tchat' <<<"$catalog_models" || fail 
 grep -Fxq $'catalog\tomni\t0.4\t99\topenai\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint-supported multimodal models and settings"
 grep -Fxq $'catalog\ttext-audio-output\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps structured text-and-audio output models"
 grep -Fxq $'catalog\ttext-audio-output-generic-audio\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output takes precedence over generic audio modalities"
+! grep -q $'^catalog\timage-output-generic-text\t' <<<"$catalog_models" || fail "explicit image-only output takes precedence over generic text modalities"
+grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text-and-image output takes precedence over generic image modalities and task hints"
 grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
 ! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"

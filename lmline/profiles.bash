@@ -536,7 +536,7 @@ profile_model_has_unsupported_modality() {
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint signal structured_signal text_output
+  local parsed id format_hint endpoint_hint text_output signal structured_signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -545,14 +545,14 @@ profile_extract_model_candidates() {
       else
         tostring
       end;
-    def __lmline_output_modality_signal:
+    def __lmline_output_modalities:
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"modalit\"; \"i\")) and
                   (\$path | test(\"output\"; \"i\")) and
                   (\$path | test(\"input|description\"; \"i\") | not))
-         | \$path + \"=\" + (getpath(\$p) | tostring)]
+         | getpath(\$p) | select(. != null and . != \"\") | tostring]
       else
         []
       end;
@@ -572,7 +572,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"description\"; \"i\") | not) and
                   (\$path | test(\"task|capabilit\"; \"i\")))
-         | getpath(\$p) | tostring] + __lmline_output_modality_signal + __lmline_modality_signal | join(\" \"))
+         | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
       else
         \"\"
       end;
@@ -592,26 +592,18 @@ profile_extract_model_candidates() {
       else
         false
       end;
+    def __lmline_has_text_modality:
+      any(.[]; test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"));
     def __lmline_text_output:
-      if type == \"object\" then
-        (__lmline_output_modality_signal as \$output_modalities
-         | if (\$output_modalities | length) > 0 then
-             [\$output_modalities[]
-              | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
-             | length > 0
-           else
-             (__lmline_modality_signal as \$modalities
-              | if (\$modalities | length) > 0 then
-                  [\$modalities[]
-                   | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
-                  | length > 0
-                else
-                  __lmline_task_text_output
-                end)
-           end)
-      else
-        false
-      end;
+      __lmline_output_modalities as \$output
+      | if (\$output | length) > 0 then
+          if \$output | __lmline_has_text_modality then \"explicit-text\" else \"explicit-nontext\" end
+        else
+          __lmline_modality_signal as \$modalities
+          | (if (\$modalities | length) > 0 then \$modalities | __lmline_has_text_modality
+             else __lmline_task_text_output end)
+          | if . then \"inferred-text\" else \"unknown\" end
+        end;
     def __lmline_endpoint_format:
       [(.endpoints // [])
        | if type == \"array\" then .[] elif type == \"string\" then . else empty end
@@ -635,17 +627,17 @@ profile_extract_model_candidates() {
         [((.id // .model // .name // .slug // \"\") | tostring),
          ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
          (__lmline_endpoint_format // \"infer\"),
+         __lmline_text_output,
          __lmline_signal,
-         __lmline_structured_signal,
-         (__lmline_text_output | tostring)]
+         __lmline_structured_signal]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", ., \"\", \"false\"]
+        [., \"id-only\", \"infer\", \"unknown\", ., \"\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint signal structured_signal text_output; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -654,38 +646,38 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$signal" "$structured_signal" "$text_output"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$signal" "$structured_signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint signal structured_signal text_output api_format
-  while IFS=$'\t' read -r id format_hint endpoint_hint signal structured_signal text_output; do
+  local id format_hint endpoint_hint text_output signal structured_signal api_format
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
-    if [[ "$endpoint_hint" == infer ]]; then
-      if profile_model_has_unsupported_modality "$signal"; then
-        continue
-      fi
-    elif profile_model_has_unsupported_modality "$structured_signal"; then
-      # A route establishes wire format, not text output. Prefer explicit
-      # modality fields; task labels are evidence only when they imply text.
-      if [[ "$text_output" != true ]]; then
-        continue
-      fi
-      if profile_model_has_unsupported_non_audio_modality "$structured_signal"; then
-        continue
-      fi
-    fi
+    # Explicit output metadata decides eligibility; route and format hints
+    # establish wire format, not the ability to produce text.
+    case "$text_output" in
+      explicit-nontext) continue ;;
+      explicit-text) ;;
+      *)
+        if [[ "$endpoint_hint" == infer ]]; then
+          if profile_model_has_unsupported_modality "$signal" ||
+             { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; }; then
+            continue
+          fi
+        elif profile_model_has_unsupported_modality "$structured_signal"; then
+          [[ "$text_output" == inferred-text ]] || continue
+          profile_model_has_unsupported_non_audio_modality "$structured_signal" && continue
+        fi
+        ;;
+    esac
     case "$format_hint" in
       chat|responses|messages) api_format=$format_hint ;;
       infer)
         if [[ "$endpoint_hint" != infer ]]; then
           api_format=$endpoint_hint
         else
-          if profile_model_has_unsupported_modality "$id"; then
-            continue
-          fi
           api_format=
         fi
         ;;
