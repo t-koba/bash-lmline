@@ -1160,6 +1160,21 @@ __lmline_decode_ansi_c_for_risk() {
 # no AST or full deobfuscation; ANSI-C decoding and the unresolved-variable
 # fallback live in __lmline_risk_match.
 __lmline_canonicalize_for_risk() {
+  local input='' line='' simple_pattern='^[[:alnum:]_./:=+%@-]+([[:blank:]]+[[:alnum:]_./:=+%@-]+)*$'
+  # Literal words need none of the transformations below; keep shell syntax
+  # on the established canonicalization path.
+  IFS= read -r -d '' input || true
+  if [[ $input == *$'\n' ]]; then
+    line=${input%$'\n'}
+    if [[ $line != *$'\n'* && $line =~ $simple_pattern ]]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+  elif [[ $input =~ $simple_pattern ]]; then
+    printf '%s' "$input"
+    return 0
+  fi
+  printf '%s' "$input" |
   sed -E -e 's/\$\{?IFS\}?/ /g' -e 's/\\(.)/\1/g' -e "s/'//g" -e 's/"//g' -e 's/`//g' \
     -e 's/\|\|/ /g' -e 's/\|/ | /g' -e 's/[;&()]/ /g' -e 's/[{},]/ /g' \
     -e 's#\|[[:space:]]*/[^[:space:]|;()&]*/#| #g' | tr -d '\035'
