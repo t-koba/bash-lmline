@@ -543,13 +543,23 @@ profile_extract_model_candidates() {
       else
         tostring
       end;
+    def __lmline_output_modality_signal:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"modalit\"; \"i\")) and
+                  (\$path | test(\"output\"; \"i\")) and
+                  (\$path | test(\"input|description\"; \"i\") | not))
+         | \$path + \"=\" + (getpath(\$p) | tostring)]
+      else
+        []
+      end;
     def __lmline_modality_signal:
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"modalit\"; \"i\")) and
-                  (\$path | test(\"input\"; \"i\") | not) and
-                  (\$path | test(\"description\"; \"i\") | not))
+                  (\$path | test(\"input|output|description\"; \"i\") | not))
          | \$path + \"=\" + (getpath(\$p) | tostring)]
       else
         []
@@ -560,7 +570,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"description\"; \"i\") | not) and
                   (\$path | test(\"task|capabilit\"; \"i\")))
-         | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
+         | getpath(\$p) | tostring] + __lmline_output_modality_signal + __lmline_modality_signal | join(\" \"))
       else
         \"\"
       end;
@@ -582,13 +592,20 @@ profile_extract_model_candidates() {
       end;
     def __lmline_text_output:
       if type == \"object\" then
-        (__lmline_modality_signal as \$modalities
-         | if (\$modalities | length) > 0 then
-             [\$modalities[]
+        (__lmline_output_modality_signal as \$output_modalities
+         | if (\$output_modalities | length) > 0 then
+             [\$output_modalities[]
               | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
              | length > 0
            else
-             __lmline_task_text_output
+             (__lmline_modality_signal as \$modalities
+              | if (\$modalities | length) > 0 then
+                  [\$modalities[]
+                   | select(test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))]
+                  | length > 0
+                else
+                  __lmline_task_text_output
+                end)
            end)
       else
         false

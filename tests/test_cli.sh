@@ -933,7 +933,10 @@ cat <<'JSON'
     {"id": "omni", "endpoints": ["/v1/chat/completions"], "description": "Text and audio input"},
     {"id": "voice-only", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"]},
     {"id": "voice-generic", "endpoints": ["/v1/chat/completions"], "modalities": ["audio"]},
+    {"id": "audio-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "modalities": ["text", "audio"]},
     {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
+    {"id": "text-audio-output-generic-audio", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"], "modalities": ["audio"]},
+    {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text"},
@@ -980,8 +983,11 @@ catalog_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" mod
 grep -Fxq $'catalog\tmodel-chat-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh honors chat endpoint metadata over the ID"
 grep -Fxq $'catalog\tomni\t0.4\t99\topenai\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint-supported multimodal models and settings"
 grep -Fxq $'catalog\ttext-audio-output\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps structured text-and-audio output models"
+grep -Fxq $'catalog\ttext-audio-output-generic-audio\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output takes precedence over generic audio modalities"
+grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
 ! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"
+! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
 grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
