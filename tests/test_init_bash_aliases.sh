@@ -31,9 +31,8 @@ for state in -s -u; do
 done
 ok "Bash startup ignores the caller command alias and preserves both expand_aliases states"
 
-# A caller `command` function cannot safely be bypassed, so startup fails
-# closed without invoking or deleting it. `command builtin shopt` bypasses
-# functions named builtin/shopt, so those callers still initialize normally.
+# These helper function shadows would affect widget behavior at runtime.
+# Refuse startup before installing widgets, without invoking or deleting them.
 cat >"$work/shadow.bash" <<'BASH'
 set -e
 shopt "$2" expand_aliases
@@ -69,13 +68,11 @@ case ":${BASHOPTS-}:" in
   *) expand_after=-u ;;
 esac
 [[ "$expand_after" == "$2" && "$expand_after" == "$expand_before" ]] || { echo 'expand_aliases changed' >&2; exit 1; }
-if [[ $shadow_name == command ]]; then
-  ! declare -F __lmline_generate_widget >/dev/null || { echo 'should not have loaded widgets' >&2; exit 1; }
-  [[ -z ${LMLINE_MODEL-} ]] || { echo 'should not have set model' >&2; exit 1; }
-else
-  declare -F __lmline_generate_widget >/dev/null || { echo 'widgets were not loaded' >&2; exit 1; }
-  [[ ${LMLINE_MODEL-} == startup-test ]] || { echo 'startup configuration was not loaded' >&2; exit 1; }
-fi
+! declare -F __lmline_generate_widget >/dev/null || { echo 'should not have loaded widgets' >&2; exit 1; }
+! declare -F __lmline_async_install_exit_trap >/dev/null || { echo 'async trap helper should not be loaded' >&2; exit 1; }
+! declare -F __lmline_record_suggestion >/dev/null || { echo 'suggestion helper should not be loaded' >&2; exit 1; }
+[[ -z ${LMLINE_MODEL-} ]] || { echo 'should not have set model' >&2; exit 1; }
+[[ -z $(trap -p EXIT) ]] || { echo 'should not have installed an EXIT trap' >&2; exit 1; }
 [[ -z ${__LMLINE_INIT_SHADOWS-} && -z ${__LMLINE_INIT_STATUS-} ]] || { echo 'bootstrap temps leaked' >&2; exit 1; }
 BASH
 
@@ -91,16 +88,11 @@ for shadow in builtin command shopt; do
       fail "Bash shadow $shadow with shopt $state expand_aliases"
     fi
     [[ ! -e "$marker" ]] || { cat "$work/shadow.log" >&2; fail "Bash shadow $shadow marker created"; }
-    if [[ $shadow == command ]]; then
-      grep -q 'refusing to load with caller function shadow for command' "$work/shadow.log" \
-        || { cat "$work/shadow.log" >&2; fail "Bash command shadow missing fail-closed warning"; }
-    else
-      ! grep -q 'refusing to load with caller function shadow' "$work/shadow.log" \
-        || { cat "$work/shadow.log" >&2; fail "Bash shadow $shadow was unnecessarily refused"; }
-    fi
+    grep -q 'refusing to load with caller function shadow' "$work/shadow.log" \
+      || { cat "$work/shadow.log" >&2; fail "Bash shadow $shadow missing fail-closed warning"; }
   done
 done
-ok "Bash startup bypasses builtin/shopt functions and fails closed on command functions"
+ok "Bash startup fails closed on builtin/command/shopt shadows before loading widgets"
 
 # Caller builtin alias is bypassed at parse time and needs no fail.
 cat >"$work/builtin-alias.bash" <<'BASH'

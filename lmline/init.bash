@@ -17,39 +17,46 @@ fi
 
 # Alias/function bootstrap guard (scoped; not arbitrary-shadow protection).
 # Bash expands aliases while parsing, including inside function definitions.
-# Backslashes suppress aliases, but not functions. Probe whether `command` is
-# shadowed in a subshell: POSIX gives `unset` special-builtin precedence, so
-# remove `builtin` only in that child, then use the actual builtin to inspect
-# the command function. The parent preserves all functions and options. Setup
-# uses `command builtin ...` to bypass caller functions named builtin/shopt;
-# the command function itself cannot be safely bypassed, so fail closed if
-# present. Other arbitrary caller shadows/keyword aliases are not claimed.
+# Backslashes suppress aliases, but not functions. Detect caller function
+# shadows for builtin/command/shopt in isolated POSIX subshells: special
+# `unset` takes precedence there, and `command builtin` bypasses builtin/shopt
+# functions while enumerating. Any shadow that would affect loaded widget code
+# fails closed without changing caller functions, aliases, or options. Other
+# arbitrary function shadows and keyword aliases are not claimed here.
 __LMLINE_INIT_SHADOWS=
 __LMLINE_INIT_STATUS=0
 __LMLINE_INIT_SHADOWS=$(
   [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
-  \unset -f builtin || \exit 1
-  if \builtin declare -F command >/dev/null 2>&1; then
-    \builtin printf 'command\n'
-  fi
+  (
+    \unset -f command || \exit 1
+    if \command builtin declare -F builtin >/dev/null 2>&1; then
+      \command builtin printf 'builtin\n'
+    fi
+    if \command builtin declare -F shopt >/dev/null 2>&1; then
+      \command builtin printf 'shopt\n'
+    fi
+  ) || \exit 1
+  (
+    \unset -f builtin || \exit 1
+    if \builtin declare -F command >/dev/null 2>&1; then
+      \builtin printf 'command\n'
+    fi
+  ) || \exit 1
 ) || __LMLINE_INIT_STATUS=$?
-if (( __LMLINE_INIT_STATUS != 0 )); then
-  # Fail closed if the function probe could not run safely. Do not alter the
-  # caller's option state or function definitions.
+if (( __LMLINE_INIT_STATUS != 0 )) && [[ -z $__LMLINE_INIT_SHADOWS ]]; then
+  # Fail closed if the names-only probe could not run safely.
   __LMLINE_INIT_SHADOWS=
   __LMLINE_INIT_STATUS=
   \return 0
 fi
 if [[ -n $__LMLINE_INIT_SHADOWS ]]; then
-  # The warning uses a POSIX subshell to remove `command` only in that child;
-  # the special `unset` builtin bypasses a caller function and the backslashes
-  # bypass aliases. A readonly or otherwise unremovable shadow simply
-  # suppresses the warning; the parent still fails closed without mutation.
+  # Warn from a POSIX child after removing only a command shadow there. The
+  # actual `command builtin printf` bypasses caller builtin/printf functions.
+  # If command itself is readonly, suppress the warning but still fail closed.
   (
     [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
-    \unset -f builtin || \exit 1
     \unset -f command || \exit 1
-    \command builtin printf 'lmline: refusing to load with caller function shadow for command; remove the function or start a clean shell before sourcing init.bash.\n' >&2
+    \command builtin printf 'lmline: refusing to load with caller function shadow(s): %s; remove the function or start a clean shell before sourcing init.bash.\n' "$__LMLINE_INIT_SHADOWS" >&2
   ) || (( 1 ))
   __LMLINE_INIT_SHADOWS=
   __LMLINE_INIT_STATUS=
