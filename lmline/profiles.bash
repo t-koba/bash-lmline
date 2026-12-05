@@ -531,6 +531,7 @@ profile_model_has_unsupported_modality() {
   return 1
 }
 
+# Task labels count text output only from explicit output phrases, not text conditions.
 # Keep generic and structured modality signals separate from API-format evidence.
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
@@ -586,7 +587,7 @@ profile_extract_model_candidates() {
                   ((\$task
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \"))
-                   | test(\"text.*generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text|generation[-_ ]+for[-_ ]+text\"; \"i\")))]
+                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text|generation[-_ ]+for[-_ ]+text\"; \"i\")))]
         | length > 0
       else
         false
