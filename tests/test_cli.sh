@@ -945,10 +945,13 @@ cat <<'JSON'
     {"id": "explicit-text-vector-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "embedding"},
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
+    {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
+    {"id": "rank-v2", "endpoints": ["/v1/chat/completions"], "metadata": {"type": "rerank"}, "output_modalities": ["text"]},
+    {"id": "explicit-text-content-metadata", "content_type": "rerank", "output_modalities": ["text"]},
     {"id": "image-generation-explicit-text", "output_modalities": ["text"]},
     {"id": "embedding-explicit-text", "output_modalities": ["text"]},
     {"id": "explicit-text-no-route", "output_modalities": ["text"]},
-    {"id": "explicit-text-described-no-route", "output_modalities": ["text"], "description": "A text generation model that can also generate embeddings"},
+    {"id": "explicit-text-described-no-route", "output_modalities": ["text"], "description": "A text generation model that can also generate embeddings; its description mentions reranking"},
     {"id": "explicit-text-audio-no-route", "output_modalities": ["text", "audio"]},
     {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
@@ -1015,10 +1018,13 @@ grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_m
 ! grep -q $'^catalog\texplicit-text-vector-task\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation with explicit text output"
+! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"
+! grep -q $'^catalog\trank-v2\t' <<<"$catalog_models" || fail "catalog refresh excludes nested rerank types despite explicit text output"
+grep -Fxq $'catalog\texplicit-text-content-metadata\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not treat content_type as a task type"
 ! grep -q $'^catalog\timage-generation-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes image-generation IDs without a route despite explicit text output"
 ! grep -q $'^catalog\tembedding-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding IDs without a route despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output without a route"
-grep -Fxq $'catalog\texplicit-text-described-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output when only the description mentions embeddings"
+grep -Fxq $'catalog\texplicit-text-described-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output when the description mentions unsupported tasks"
 grep -Fxq $'catalog\texplicit-text-audio-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio output without a route"
 grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
