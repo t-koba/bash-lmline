@@ -514,8 +514,9 @@ profile_model_catalog_url() {
 profile_model_has_unsupported_non_audio_modality() {
   local signal
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  signal=${signal//[-_]/ }
   case "$signal" in
-    *image\ generation*|*image-generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
+    *image\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
   esac
   return 1
 }

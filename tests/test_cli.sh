@@ -944,7 +944,10 @@ cat <<'JSON'
     {"id": "text-image-output-generic-image", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "image"], "modalities": ["image"], "task": "text generation"},
     {"id": "explicit-text-vector-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "embedding"},
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
+    {"id": "explicit-text-visual-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image-generation"},
+    {"id": "explicit-text-visual-task-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image_generation"},
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
+    {"id": "explicit-text-generation-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text_generation"},
     {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
     {"id": "rank-v2", "endpoints": ["/v1/chat/completions"], "metadata": {"type": "rerank"}, "output_modalities": ["text"]},
     {"id": "rank-v3", "type": ["rerank"], "output_modalities": ["text"]},
@@ -1021,7 +1024,10 @@ grep -Fxq $'catalog\ttext-audio-output-generic-audio\t\t\t\tchat' <<<"$catalog_m
 grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text-and-image output takes precedence over generic image modalities for a supported task"
 ! grep -q $'^catalog\texplicit-text-vector-task\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
+! grep -q $'^catalog\texplicit-text-visual-task-hyphen\t' <<<"$catalog_models" || fail "catalog refresh excludes hyphenated image-generation tasks despite explicit text output"
+! grep -q $'^catalog\texplicit-text-visual-task-underscore\t' <<<"$catalog_models" || fail "catalog refresh excludes underscored image_generation tasks despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation with explicit text output"
+grep -Fxq $'catalog\texplicit-text-generation-underscore\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps underscored text_generation tasks with explicit text output"
 ! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"
 ! grep -q $'^catalog\trank-v2\t' <<<"$catalog_models" || fail "catalog refresh excludes nested rerank types despite explicit text output"
 ! grep -q $'^catalog\trank-v3\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank type arrays despite explicit text output"
