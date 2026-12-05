@@ -4,7 +4,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/home" "$work/config"
+mkdir "$work/interactive-state" "$work/config"
 printf 'export LMLINE_MODEL=startup-test\n' >"$work/config/settings.bash"
 cat >"$work/startup.bash" <<'BASH'
 set -e
@@ -24,7 +24,7 @@ complete -p lmline >/dev/null
 BASH
 
 for state in -s -u; do
-  env -i HOME="$work/home" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
+  env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
     LMLINE_CONFIG_DIR="$work/config" \
     bash --noprofile --norc -i "$work/startup.bash" "$repo_dir" "$state" \
     >"$work/startup.log" 2>&1 || { cat "$work/startup.log" >&2; fail "Bash startup with shopt $state expand_aliases"; }
@@ -79,8 +79,8 @@ BASH
 for shadow in builtin command shopt; do
   for state in -s -u; do
     marker="$work/${shadow}-${state#-}-marker"
-    rm -f "$marker" "$work/home/command-alias-ran"
-    if ! env -i HOME="$work/home" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
+    rm -f "$marker" "$work/interactive-state/command-alias-ran"
+    if ! env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
       LMLINE_CONFIG_DIR="$work/config" \
       bash --noprofile --norc -i "$work/shadow.bash" "$repo_dir" "$state" "$shadow" "$marker" \
       >"$work/shadow.log" 2>&1; then
@@ -111,7 +111,7 @@ source "$1/lmline/init.bash"
 declare -F __lmline_generate_widget >/dev/null
 BASH
 
-env -i HOME="$work/home" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
+env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
   LMLINE_CONFIG_DIR="$work/config" \
   bash --noprofile --norc -i "$work/builtin-alias.bash" "$repo_dir" \
   >"$work/builtin-alias.log" 2>&1 || { cat "$work/builtin-alias.log" >&2; fail "Bash startup with builtin alias"; }
