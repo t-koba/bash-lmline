@@ -84,9 +84,15 @@ for expansion in -s -u; do
       fi
       # shellcheck disable=SC2329
       unset() { : >"$iso_tmp/shadow-unset-ran"; }
+      # These aliases are consumed by the separately parsed source file below;
+      # ShellCheck's current-file model cannot see that parse boundary.
+      # shellcheck disable=SC2262
       alias builtin=': >"$iso_tmp/shadow-builtin-alias-ran"'
+      # shellcheck disable=SC2262
       alias unset=': >"$iso_tmp/shadow-unset-alias-ran"'
+      # shellcheck disable=SC2262
       alias shopt=': >"$iso_tmp/shadow-shopt-alias-ran"'
+      # shellcheck disable=SC2262
       alias command=': >"$iso_tmp/alias-ran-shadow"; printf "%s\n" synthetic-alias-body'
       alias lmline_iso_alias='printf ordinary-alias-body'
       case ":${BASHOPTS-}:" in *:expand_aliases:*) pre_expand=on ;; *) pre_expand=off ;; esac
@@ -130,14 +136,20 @@ for expansion in -s -u; do
       # Each preserved shadow stays callable afterwards via a backslash (which
       # bypasses its alias but still dispatches to the function).
       rm -f "$iso_tmp/shadow-command-ran" "$iso_tmp/shadow-builtin-ran" "$iso_tmp/shadow-unset-ran" "$iso_tmp/shadow-shopt-ran"
+      # The leading backslash deliberately bypasses these aliases and calls the
+      # preserved shadow functions; ShellCheck reports the expected distinction.
+      # shellcheck disable=SC2263
       \command :; [[ -e "$iso_tmp/shadow-command-ran" ]] || fail "preserved command shadow not callable ($expansion $unset_mode)"
       [[ ! -e "$iso_tmp/alias-ran-shadow" ]] || fail "calling preserved command ran its alias ($expansion $unset_mode)"
       rm -f "$iso_tmp/shadow-command-ran"
+      # shellcheck disable=SC2263
       \builtin :; [[ -e "$iso_tmp/shadow-builtin-ran" ]] || fail "preserved builtin shadow not callable ($expansion $unset_mode)"
       [[ ! -e "$iso_tmp/shadow-builtin-alias-ran" ]] || fail "calling preserved builtin ran its alias ($expansion $unset_mode)"
       rm -f "$iso_tmp/shadow-builtin-ran"
+      # shellcheck disable=SC2263
       \unset dummy_nonexistent_12345 2>/dev/null || true; [[ -e "$iso_tmp/shadow-unset-ran" ]] || fail "preserved unset shadow not callable ($expansion $unset_mode)"
       rm -f "$iso_tmp/shadow-unset-ran"
+      # shellcheck disable=SC2263
       \shopt : 2>/dev/null || true; [[ -e "$iso_tmp/shadow-shopt-ran" ]] || fail "preserved shopt shadow not callable ($expansion $unset_mode)"
       [[ ! -e "$iso_tmp/shadow-shopt-alias-ran" ]] || fail "calling preserved shopt ran its alias ($expansion $unset_mode)"
       rm -f "$iso_tmp/shadow-shopt-ran" "$iso_tmp/shadow-command-ran" "$iso_tmp/shadow-builtin-ran" "$iso_tmp/shadow-unset-ran"
