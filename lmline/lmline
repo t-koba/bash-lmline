@@ -1197,7 +1197,14 @@ read_generate_context() {
     printf 'lmline: stdin context exceeds LMLINE_STDIN_CONTEXT_MAX_BYTES\n' >&2
     return 2
   fi
-  if ! tr -d '\000' <"$input" | cmp -s "$input" -; then
+  if ! filtered_bytes=$(tr -d '\000' <"$input" | wc -c) ||
+    [[ ! $filtered_bytes =~ ^[[:space:]]*[0-9]+[[:space:]]*$ ]]; then
+    printf 'lmline: stdin context contains NUL or could not be checked\n' >&2
+    return 2
+  fi
+  filtered_bytes=${filtered_bytes//[[:space:]]/}
+  bytes=${bytes//[[:space:]]/}
+  if [[ $filtered_bytes != "$bytes" ]]; then
     printf 'lmline: stdin context contains NUL or could not be checked\n' >&2
     return 2
   fi
