@@ -561,7 +561,7 @@ __lmline_async_request_timed_out() {
 }
 
 __lmline_tool_command_info() {
-  local line=${1-} word clean path kind flag count=0 max_commands=${LMLINE_MAX_PIPELINE_COMMANDS:-30}
+  local line=${1-} word clean path safe_path kind flag count=0 max_commands=${LMLINE_MAX_PIPELINE_COMMANDS:-30}
   __lmline_clamp_int max_commands 30 2147483647 1
   [[ $max_commands != 0 ]] || max_commands=30
   __lmline_validate_tool_info_timeout || return $?
@@ -591,7 +591,9 @@ __lmline_tool_command_info() {
       (( count >= max_commands )) && break
       continue
     fi
-    printf 'exists=found\npath=%s\n' "$path"
+    safe_path=$(printf '%s\n' "$path" |
+      __lmline_safe_tool_text 1 "${LMLINE_TOOL_INFO_LINE_BYTES:-240}")
+    printf 'exists=found\npath=%s\n' "$safe_path"
     if declare -F "$clean" >/dev/null 2>&1; then
       kind=function
     elif help "$clean" >/dev/null 2>&1; then

@@ -1556,8 +1556,21 @@ EOF
 chmod +x "$fake_portable_bin/date"
 linux_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=linux-gnu bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
 grep -q 'fake-date invoked --version' <<<"$linux_command_info" || fail "command-info linux version probe"
+grep -Fq "path=$fake_portable_bin/date" <<<"$linux_command_info" || fail "command-info preserves ordinary paths"
 darwin_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=darwin23 bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
 ! grep -q 'fake-date invoked --version' <<<"$darwin_command_info" || fail "command-info darwin avoids GNU probe"
+# PATH entries are untrusted: path fields must not carry terminal controls or
+# split into unframed lines in direct CLI or model-tool output.
+control_path_dir="$cfg_tmp/command-info-path-$(printf '\033')[31m
+injected"
+mkdir -p "$control_path_dir"
+printf '#!/bin/sh\nexit 0\n' >"$control_path_dir/sed"
+chmod +x "$control_path_dir/sed"
+control_path_info=$(PATH="$control_path_dir:$PATH" OSTYPE=darwin23 LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; source "$1/lmline/chat.bash"; LMLINE_TOOL_COMMAND_INFO=1; __lmline_tool_output command_info "{\"commands\":\"sed\"}"' _ "$repo_dir")
+control_byte=$(printf '\033')
+! grep -Fq "$control_byte" <<<"$control_path_info" || fail "command-info path retained an escape byte"
+[[ $(grep -c '^path=' <<<"$control_path_info") == 1 ]] || fail "command-info path split into unframed output"
+! grep -q '^injected/sed$' <<<"$control_path_info" || fail "command-info path injected an unframed line"
 # Model-provided names are literal tokens: wildcard syntax must not expand to
 # a matching current-directory file and execute its PATH counterpart.
 command_info_glob_cwd="$cfg_tmp/command-info-glob-cwd"
