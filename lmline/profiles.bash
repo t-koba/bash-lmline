@@ -655,11 +655,21 @@ profile_extract_model_records() {
   local id format_hint endpoint_hint text_output signal structured_signal api_format
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
-    # Explicit output metadata decides eligibility; route and format hints
-    # establish wire format, not the ability to produce text.
+    # Explicit output metadata decides whether a model can produce text,
+    # but does not override unsupported non-audio tasks. Route and format
+    # hints establish wire format, not the ability to produce text.
     case "$text_output" in
       explicit-nontext) continue ;;
-      explicit-text) ;;
+      explicit-text)
+        if [[ "$endpoint_hint" == infer ]]; then
+          if profile_model_has_unsupported_non_audio_modality "$signal" ||
+             { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_non_audio_modality "$id"; }; then
+            continue
+          fi
+        elif profile_model_has_unsupported_non_audio_modality "$structured_signal"; then
+          continue
+        fi
+        ;;
       *)
         if [[ "$endpoint_hint" == infer ]]; then
           if profile_model_has_unsupported_modality "$signal" ||
