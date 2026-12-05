@@ -512,15 +512,13 @@ profile_model_catalog_url() {
 }
 
 profile_model_has_unsupported_non_audio_modality() {
-  local signal allow_text_task=${2:-0}
+  local signal has_text_generation_task=${2:-false}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
     *image\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
     *video\ generation*|*text\ to\ video*|*image\ to\ video*)
-      if [[ "$allow_text_task" == 1 ]]; then
-        case "$signal" in *text\ generation*) return 1 ;; esac
-      fi
+      [[ "$has_text_generation_task" == true ]] && return 1
       return 0
       ;;
   esac
@@ -529,9 +527,9 @@ profile_model_has_unsupported_non_audio_modality() {
 
 # Broad catalog text is for modality filtering only, never API-format inference.
 profile_model_has_unsupported_modality() {
-  local signal allow_text_task=${2:-0}
+  local signal has_text_generation_task=${2:-false}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
-  profile_model_has_unsupported_non_audio_modality "$signal" "$allow_text_task" && return 0
+  profile_model_has_unsupported_non_audio_modality "$signal" "$has_text_generation_task" && return 0
   case "$signal" in
     *speech*|*audio*) return 0 ;;
   esac
@@ -543,7 +541,7 @@ profile_model_has_unsupported_modality() {
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint text_output signal structured_signal
+  local parsed id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -585,6 +583,21 @@ profile_extract_model_candidates() {
          | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
       else
         \"\"
+      end;
+    # Keep this separate from the flattened signal: only exact task/capability values qualify.
+    def __lmline_task_text_generation:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"task|capabilit\"; \"i\")) and
+                  (\$path | test(\"description\"; \"i\") | not))
+         | (getpath(\$p) | tostring | ascii_downcase
+            | gsub(\"[-_]\"; \" \")
+            | gsub(\"^ +| +$\"; \"\")) as \$task
+         | select(\$task == \"text generation\")]
+        | length > 0
+      else
+        false
       end;
     def __lmline_task_text_output:
       if type == \"object\" then
@@ -638,16 +651,17 @@ profile_extract_model_candidates() {
          ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
          (__lmline_endpoint_format // \"infer\"),
          __lmline_text_output,
+         __lmline_task_text_generation,
          __lmline_signal,
          __lmline_structured_signal]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", \"unknown\", ., \"\"]
+        [., \"id-only\", \"infer\", \"unknown\", false, ., \"\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -656,14 +670,14 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$signal" "$structured_signal"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$signal" "$structured_signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint text_output signal structured_signal api_format
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
+  local id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal api_format
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
     [[ -n "$id" ]] || continue
     # Explicit text output alone does not override unsupported tasks; a
     # separate structured text-generation task keeps mixed video models usable.
@@ -671,7 +685,7 @@ profile_extract_model_records() {
     case "$text_output" in
       explicit-nontext) continue ;;
       explicit-text)
-        if profile_model_has_unsupported_non_audio_modality "$structured_signal" 1 ||
+        if profile_model_has_unsupported_non_audio_modality "$structured_signal" "$has_text_generation_task" ||
            { [[ "$endpoint_hint" == infer && "$format_hint" == infer ]] &&
              profile_model_has_unsupported_non_audio_modality "$id"; }; then
           continue
@@ -683,9 +697,9 @@ profile_extract_model_records() {
              { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; }; then
             continue
           fi
-        elif profile_model_has_unsupported_modality "$structured_signal" 1; then
+        elif profile_model_has_unsupported_modality "$structured_signal" "$has_text_generation_task"; then
           [[ "$text_output" == inferred-text ]] || continue
-          profile_model_has_unsupported_non_audio_modality "$structured_signal" 1 && continue
+          profile_model_has_unsupported_non_audio_modality "$structured_signal" "$has_text_generation_task" && continue
         fi
         ;;
     esac
