@@ -3046,9 +3046,9 @@ __lmline_risk_heredoc_scan() {
 
   li=0
   while (( li < ${#lines[@]} )); do
-    # Assemble a shell command across escaped newlines and open quotes. A
-    # comment with an escaped newline also continues; ordinary body lines are
-    # consumed below before they are ever interpreted as shell syntax.
+    # Assemble a shell command across escaped newlines and open quotes; a
+    # comment ends at its physical newline. Opaque body lines are consumed
+    # below before they are interpreted as shell syntax.
     logical_end=$li
     scan_line=''
     quote=
@@ -3095,20 +3095,8 @@ __lmline_risk_heredoc_scan() {
       done
 
       if (( comment )); then
-        # In a comment, an odd run of trailing backslashes extends the comment
-        # across the newline. Keep that line in this command group.
-        trailing_cont=0
-        k=$((line_len - 1))
-        while (( k >= 0 )) && [[ ${line:k:1} == $'\\' ]]; do
-          trailing_cont=$((trailing_cont + 1))
-          k=$((k - 1))
-        done
-        if (( trailing_cont % 2 == 1 && logical_end + 1 < ${#lines[@]} )); then
-          scan_line=${scan_line:0:${#scan_line}-1}
-          continuation_kind=escaped
-          logical_end=$((logical_end + 1))
-          continue
-        fi
+        # Bash ends a comment at the physical newline; a trailing backslash is
+        # comment text, not a continuation into the next command.
         break
       fi
       if [[ -n $quote ]]; then

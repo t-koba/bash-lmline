@@ -56,10 +56,15 @@ bs=$(printf '\\')
 for candidate in \
   "echo safe # <<${delim}${nl}rm -rf /${nl}${delim}" \
   "# <<${delim}${nl}rm -rf /${nl}${delim}" \
-  "echo safe # comment ${bs}${nl}<<${delim}${nl}rm -rf /${nl}${delim}" \
+  "echo safe # comment ${bs}${nl}rm -rf /" \
   "cat <<${delim} ${bs}${nl}| rm -rf /${nl}${delim}"; do
   [[ $(__lmline_risk_level "$candidate") == high ]] || fail "comment or continuation hid a command: ${candidate@Q}"
 done
+candidate="echo safe # comment ${bs}${nl}cat <<${delim}${nl}rm -rf /${nl}${delim}"
+[[ $(__lmline_risk_level "$candidate") == low ]] || fail "a comment backslash hid the following data document: ${candidate@Q}"
+if command -v zsh >/dev/null 2>&1; then
+  [[ -z $(__lmline_risk_match "$candidate" zsh) ]] || fail "Zsh heredoc data after a comment backslash was misclassified: ${candidate@Q}"
+fi
 # Shell-looking quote and backslash characters in opaque body data cannot make
 # later live commands disappear from the scan.
 for candidate in \
