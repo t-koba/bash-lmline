@@ -3710,9 +3710,12 @@ __lmline_risk_match_inner() {
 # path-like $HOME/... are left alone: no stricter than needed.
 __lmline_risk_has_unresolved_var_command() {
   local cmd=$1 stripped segment token dt
+  local IFS=$' \t'
+  local -a segment_words=()
   stripped=$(__lmline_split_pipeline "$cmd" 1)
   while IFS= read -r segment; do
-    for token in $segment; do
+    read -r -a segment_words <<<"$segment"
+    for token in "${segment_words[@]}"; do
       [[ -n $token ]] || continue
       case "$token" in
         [A-Za-z_]*=*) continue ;;

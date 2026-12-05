@@ -1502,6 +1502,8 @@ rm -rf "$shell_words_tmp"
 
 ok "policy and context"
 
+risk_test_variable='$HOME'
+risk_test_glob='*'
 bash -c '
   set -euo pipefail
   source "$1/lmline/policy.bash"
@@ -1512,6 +1514,12 @@ bash -c '
   [[ $(LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "echo hi") == "no matching risk rule" ]]
   [[ $(LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_level "\$X -rf build") == medium ]]
   [[ $(LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "\$X -rf build") == "unresolved variable command" ]]
+  mkdir -p "$risk_tmp/cwd-empty" "$risk_tmp/cwd-variable-name"
+  : >"$risk_tmp/cwd-variable-name/\$HOME"
+  empty_glob_reason=$(cd "$risk_tmp/cwd-empty" && LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "$3")
+  filename_glob_reason=$(cd "$risk_tmp/cwd-variable-name" && LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "$3")
+  [[ "$empty_glob_reason" == "no matching risk rule" && "$filename_glob_reason" == "$empty_glob_reason" ]]
+  [[ $(cd "$risk_tmp/cwd-variable-name" && LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "$2") == "unresolved variable command" ]]
   [[ $(LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_level "echo hi | sh") == high ]]
   [[ $(LMLINE_RISK_PATTERNS_FILE="$risk_tmp/empty.tsv" __lmline_risk_reason "echo hi | sh") == "piped shell execution" ]]
   # Normalizing the command word must not rewrite a path operand that shares
@@ -1557,7 +1565,7 @@ bash -c '
   [[ $(__lmline_risk_level "\$X | sh") == high ]]
   [[ $(LMLINE_RISK_PIPED_SHELL_LEVEL=low LMLINE_RISK_UNRESOLVED_VAR_LEVEL=high __lmline_risk_level "\$X | sh") == high ]]
   rm -rf "$risk_tmp"
-' _ "$repo_dir" || fail "risk override contract"
+' _ "$repo_dir" "$risk_test_variable" "$risk_test_glob" || fail "risk override contract"
 ok "risk override contract"
 
 # Without a zsh binary, zsh-only words fail closed instead of passing.
