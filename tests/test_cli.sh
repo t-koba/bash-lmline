@@ -946,6 +946,10 @@ cat <<'JSON'
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
     {"id": "explicit-text-visual-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image-generation"},
     {"id": "explicit-text-visual-task-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image_generation"},
+    {"id": "explicit-text-video-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "video generation"},
+    {"id": "explicit-text-video-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "video-generation"},
+    {"id": "explicit-text-video-task-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "video_generation"},
+    {"id": "explicit-text-description-only", "output_modalities": ["text"], "description": "A text generation model suitable for video generation tasks"},
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
     {"id": "explicit-text-generation-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text_generation"},
     {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
@@ -1026,6 +1030,10 @@ grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_m
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task-hyphen\t' <<<"$catalog_models" || fail "catalog refresh excludes hyphenated image-generation tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task-underscore\t' <<<"$catalog_models" || fail "catalog refresh excludes underscored image_generation tasks despite explicit text output"
+! grep -q $'^catalog\texplicit-text-video-task\t' <<<"$catalog_models" || fail "catalog refresh excludes video generation tasks despite explicit text output"
+! grep -q $'^catalog\texplicit-text-video-task-hyphen\t' <<<"$catalog_models" || fail "catalog refresh excludes hyphenated video-generation tasks despite explicit text output"
+! grep -q $'^catalog\texplicit-text-video-task-underscore\t' <<<"$catalog_models" || fail "catalog refresh excludes underscored video_generation tasks despite explicit text output"
+grep -Fxq $'catalog\texplicit-text-description-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores description-only video-generation mentions"
 grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation with explicit text output"
 grep -Fxq $'catalog\texplicit-text-generation-underscore\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps underscored text_generation tasks with explicit text output"
 ! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"

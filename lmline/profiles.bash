@@ -516,7 +516,7 @@ profile_model_has_unsupported_non_audio_modality() {
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
-    *image\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
+    *image\ generation*|*video\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
   esac
   return 1
 }
