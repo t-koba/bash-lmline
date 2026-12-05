@@ -512,20 +512,26 @@ profile_model_catalog_url() {
 }
 
 profile_model_has_unsupported_non_audio_modality() {
-  local signal
+  local signal allow_text_task=${2:-0}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
-    *image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*|*embedding*|*rerank*|*moderation*) return 0 ;;
+    *image\ generation*|*embedding*|*rerank*|*moderation*) return 0 ;;
+    *video\ generation*|*text\ to\ video*|*image\ to\ video*)
+      if [[ "$allow_text_task" == 1 ]]; then
+        case "$signal" in *text\ generation*) return 1 ;; esac
+      fi
+      return 0
+      ;;
   esac
   return 1
 }
 
 # Broad catalog text is for modality filtering only, never API-format inference.
 profile_model_has_unsupported_modality() {
-  local signal
+  local signal allow_text_task=${2:-0}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
-  profile_model_has_unsupported_non_audio_modality "$signal" && return 0
+  profile_model_has_unsupported_non_audio_modality "$signal" "$allow_text_task" && return 0
   case "$signal" in
     *speech*|*audio*) return 0 ;;
   esac
@@ -659,13 +665,13 @@ profile_extract_model_records() {
   local id format_hint endpoint_hint text_output signal structured_signal api_format
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
-    # Explicit output metadata decides whether a model can produce text,
-    # but does not override unsupported non-audio tasks. Route and format
-    # hints establish wire format, not the ability to produce text.
+    # Explicit text output alone does not override unsupported tasks; a
+    # separate structured text-generation task keeps mixed video models usable.
+    # Route and format hints establish wire format, not ability to produce text.
     case "$text_output" in
       explicit-nontext) continue ;;
       explicit-text)
-        if profile_model_has_unsupported_non_audio_modality "$structured_signal" ||
+        if profile_model_has_unsupported_non_audio_modality "$structured_signal" 1 ||
            { [[ "$endpoint_hint" == infer && "$format_hint" == infer ]] &&
              profile_model_has_unsupported_non_audio_modality "$id"; }; then
           continue
@@ -677,9 +683,9 @@ profile_extract_model_records() {
              { [[ "$format_hint" == infer ]] && profile_model_has_unsupported_modality "$id"; }; then
             continue
           fi
-        elif profile_model_has_unsupported_modality "$structured_signal"; then
+        elif profile_model_has_unsupported_modality "$structured_signal" 1; then
           [[ "$text_output" == inferred-text ]] || continue
-          profile_model_has_unsupported_non_audio_modality "$structured_signal" && continue
+          profile_model_has_unsupported_non_audio_modality "$structured_signal" 1 && continue
         fi
         ;;
     esac

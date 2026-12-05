@@ -956,6 +956,9 @@ cat <<'JSON'
     {"id": "explicit-text-image-to-video-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image_to_video"},
     {"id": "explicit-text-image-to-video-space", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image to video"},
     {"id": "explicit-text-video-to-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "video-to-text"},
+    {"id": "explicit-text-mixed-text-video", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "video"], "tasks": ["text-generation", "text-to-video"]},
+    {"id": "explicit-text-mixed-image-video", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "video"], "tasks": ["text_generation", "image_to_video"]},
+    {"id": "explicit-text-mixed-image-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "image"], "tasks": ["text-generation", "image_generation"]},
     {"id": "explicit-text-description-only", "output_modalities": ["text"], "description": "A text generation model suitable for video generation tasks"},
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
     {"id": "explicit-text-generation-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text_generation"},
@@ -1047,6 +1050,9 @@ grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_m
 ! grep -q $'^catalog\texplicit-text-image-to-video-underscore\t' <<<"$catalog_models" || fail "catalog refresh excludes underscored image_to_video tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-image-to-video-space\t' <<<"$catalog_models" || fail "catalog refresh excludes spaced image to video tasks despite explicit text output"
 grep -Fxq $'catalog\texplicit-text-video-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps video-to-text tasks with explicit text output"
+grep -Fxq $'catalog\texplicit-text-mixed-text-video\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text-generation and text-to-video tasks"
+grep -Fxq $'catalog\texplicit-text-mixed-image-video\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text-generation and image-to-video tasks"
+! grep -q $'^catalog\texplicit-text-mixed-image-generation\t' <<<"$catalog_models" || fail "catalog refresh still excludes image-generation tasks despite a text-generation task"
 grep -Fxq $'catalog\texplicit-text-description-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores description-only video-generation mentions"
 grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation with explicit text output"
 grep -Fxq $'catalog\texplicit-text-generation-underscore\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps underscored text_generation tasks with explicit text output"
