@@ -653,7 +653,7 @@ __lmline_tool_git_status() {
 
 __lmline_tool_file_excerpt() {
   local path=${1-} query=${2-} max_lines=${LMLINE_TOOL_FILE_EXCERPT_LINES:-80}
-  local dir base cwd_real dir_real file_real size lines safe_query
+  local dir base cwd_real dir_real file_real size lines safe_query safe_path
   [[ "$max_lines" =~ ^[1-9][0-9]*$ ]] || max_lines=80
   path=${path#./}
   if [[ -z "$path" ]]; then
@@ -695,7 +695,8 @@ __lmline_tool_file_excerpt() {
   fi
   size=$(wc -c <"$file_real" 2>/dev/null | tr -d '[:space:]')
   lines=$(wc -l <"$file_real" 2>/dev/null | tr -d '[:space:]')
-  printf 'path=%s\n' "$path"
+  safe_path=$(printf '%s\n' "$path" | __lmline_safe_tool_text 1 "${LMLINE_TOOL_INFO_LINE_BYTES:-240}" | sed -n '1p')
+  printf 'path=%s\n' "$safe_path"
   printf 'bytes=%s\n' "${size:-0}"
   printf 'lines=%s\n' "${lines:-0}"
   if [[ -n "$query" ]]; then
