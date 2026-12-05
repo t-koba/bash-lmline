@@ -50,6 +50,34 @@ check_heredoc low '<<' 'cat'
 check_heredoc low '<<' "sh -c ${single}echo hi${single}"
 check_heredoc low '<<' 'printf %s'
 
+# A comment containing a heredoc marker cannot hide a live command, and a
+# continued command's pipeline is still part of the command before body data.
+bs=$(printf '\\')
+for candidate in \
+  "echo safe # <<${delim}${nl}rm -rf /${nl}${delim}" \
+  "# <<${delim}${nl}rm -rf /${nl}${delim}" \
+  "echo safe # comment ${bs}${nl}<<${delim}${nl}rm -rf /${nl}${delim}" \
+  "cat <<${delim} ${bs}${nl}| rm -rf /${nl}${delim}"; do
+  [[ $(__lmline_risk_level "$candidate") == high ]] || fail "comment or continuation hid a command: ${candidate@Q}"
+done
+# Shell-looking quote and backslash characters in opaque body data cannot make
+# later live commands disappear from the scan.
+for candidate in \
+  "cat <<'${delim}'${nl}'${nl}${delim}${nl}rm -rf /" \
+  "cat <<'${delim}'${nl}hello${bs}${nl}${delim}${nl}rm -rf /"; do
+  [[ $(__lmline_risk_level "$candidate") == high ]] || fail "body text hid a later command: ${candidate@Q}"
+done
+# Ordinary # characters inside a word are not comments, and a genuine data
+# document body does not become a command merely because it contains rm text.
+for candidate in \
+  "cat <<${delim}${nl}rm -rf /${nl}${delim}" \
+  "echo foo#bar <<${delim}${nl}rm -rf /${nl}${delim}"; do
+  [[ $(__lmline_risk_level "$candidate") == low ]] || fail "data document was treated as command text: ${candidate@Q}"
+done
+
+candidate="cat <<ONE <<TWO${nl}rm -rf /${nl}ONE${nl}'${nl}TWO"
+[[ $(__lmline_risk_level "$candidate") == low ]] || fail "multiple data documents regressed: ${candidate@Q}"
+
 # A quoted or escaped operator is data: no here-document is opened. Use a
 # harmless payload_line here, because lexical pattern rules still judge unsafe text
 # that remains in the command even when it is not executed.

@@ -3022,83 +3022,165 @@ __lmline_risk_here_string_payload() {
 declare -ga __LMLINE_RISK_HEREDOC_PAYLOADS=()
 __LMLINE_RISK_HEREDOC_DATA=
 __lmline_risk_heredoc_scan() {
-  local cmd=$1 n=${#1} i=0 j k end dstart op_start lt li ch next quote='' line=''
+  local cmd=$1 n=${#1} i=0 j k end dstart op_start lt logical_end body_search_start ch quote='' line='' li
   local digits delim_raw delimiter stripped virtual out emitted carrier strip_tabs
-  local scan_line spaces placeholder='__LMLINE_HEREDOC_PAYLOAD__'
+  local scan_line spaces placeholder='__LMLINE_HEREDOC_PAYLOAD__' comment word_start trailing_cont line_len continuation_kind
   local -a lines=() seps=() delim_words=() body=()
   __LMLINE_RISK_HEREDOC_DATA=
   __LMLINE_RISK_HEREDOC_PAYLOADS=()
+  # First retain physical lines verbatim. Body text is opaque to shell quoting
+  # rules, so it must not affect line splitting or delimiter recognition.
   while (( i < n )); do
     ch=${cmd:i:1}
-    next=${cmd:i+1:1}
-    if [[ -n $quote ]]; then
-      if [[ $ch == $'\\' && $quote != "'" ]]; then
-        line+="$ch$next"
-        i=$((i + 2))
-        continue
-      fi
-      [[ $ch == "$quote" ]] && quote=
+    if [[ $ch == $'\n' ]]; then
+      lines+=("$line")
+      seps+=($'\n')
+      line=
+    else
       line+=$ch
-      i=$((i + 1))
-      continue
     fi
-    case $ch in
-      "'"|'"'|'`')
-        quote=$ch
-        line+=$ch
-        i=$((i + 1))
-        ;;
-      $'\\')
-        if [[ $next == $'\n' ]]; then
-          lines+=("$line")
-          seps+=($'\n')
-          line=
-          i=$((i + 2))
-        else
-          # An escape is opaque: it cannot open a here-document operator.
-          line+="$ch$next"
-          i=$((i + 2))
-        fi
-        ;;
-      $'\n')
-        lines+=("$line")
-        seps+=($'\n')
-        line=
-        i=$((i + 1))
-        ;;
-      *)
-        line+=$ch
-        i=$((i + 1))
-        ;;
-    esac
+    i=$((i + 1))
   done
   lines+=("$line")
+  seps+=('')
 
-  for ((li = 0; li < ${#lines[@]}; li++)); do
-    scan_line=${lines[li]}
-    while :; do
-      # Find the next unquoted, unescaped << operator on this command line.
-      quote=
-      lt=-1
-      n=${#scan_line}
-      for ((i = 0; i < n; i++)); do
-        ch=${scan_line:i:1}
+  li=0
+  while (( li < ${#lines[@]} )); do
+    # Assemble a shell command across escaped newlines and open quotes. A
+    # comment with an escaped newline also continues; ordinary body lines are
+    # consumed below before they are ever interpreted as shell syntax.
+    logical_end=$li
+    scan_line=''
+    quote=
+    comment=0
+    word_start=1
+    continuation_kind=''
+    while (( logical_end < ${#lines[@]} )); do
+      line=${lines[logical_end]}
+      if (( logical_end > li )) && [[ $continuation_kind == quoted ]]; then
+        scan_line+=$'\n'
+      fi
+      scan_line+=$line
+      line_len=${#line}
+      trailing_cont=0
+      for ((i = 0; i < line_len; i++)); do
+        ch=${line:i:1}
+        if (( comment )); then break; fi
         if [[ -n $quote ]]; then
-          if [[ $ch == $'\\' && $quote != "'" ]]; then i=$((i + 2)); continue; fi
+          if [[ $ch == $'\\' && $quote != "'" ]]; then
+            if (( i + 1 < line_len )); then
+              i=$((i + 1))
+            else
+              trailing_cont=1
+            fi
+            word_start=0
+            continue
+          fi
           [[ $ch == "$quote" ]] && quote=
           continue
         fi
         case $ch in
-          "'"|'"'|'`') quote=$ch ;;
-          $'\\') i=$((i + 2)) ;;
+          "'"|'"'|'`') quote=$ch; word_start=0 ;;
+          $'\\')
+            if (( i + 1 < line_len )); then i=$((i + 1)); else trailing_cont=1; fi
+            word_start=0
+            ;;
+          '#')
+            if (( word_start )); then comment=1; break; fi
+            word_start=0
+            ;;
+          ' '|$'\t'|';'|'&'|'|'|'('|')'|'<'|'>') word_start=1 ;;
+          *) word_start=0 ;;
+        esac
+      done
+
+      if (( comment )); then
+        # In a comment, an odd run of trailing backslashes extends the comment
+        # across the newline. Keep that line in this command group.
+        trailing_cont=0
+        k=$((line_len - 1))
+        while (( k >= 0 )) && [[ ${line:k:1} == $'\\' ]]; do
+          trailing_cont=$((trailing_cont + 1))
+          k=$((k - 1))
+        done
+        if (( trailing_cont % 2 == 1 && logical_end + 1 < ${#lines[@]} )); then
+          scan_line=${scan_line:0:${#scan_line}-1}
+          continuation_kind=escaped
+          logical_end=$((logical_end + 1))
+          continue
+        fi
+        break
+      fi
+      if [[ -n $quote ]]; then
+        if (( trailing_cont )); then
+          scan_line=${scan_line:0:${#scan_line}-1}
+          continuation_kind=escaped
+        else
+          continuation_kind=quoted
+        fi
+        if (( logical_end + 1 < ${#lines[@]} )); then
+          logical_end=$((logical_end + 1))
+          continue
+        fi
+        break
+      fi
+      if (( trailing_cont )); then
+        scan_line=${scan_line:0:${#scan_line}-1}
+        continuation_kind=escaped
+        if (( logical_end + 1 < ${#lines[@]} )); then
+          logical_end=$((logical_end + 1))
+          continue
+        fi
+      fi
+      break
+    done
+    body_search_start=$((logical_end + 1))
+    while :; do
+      # Find the next active, unquoted, unescaped << operator. Comments end
+      # operator scanning at a shell word boundary; a # inside a word remains
+      # ordinary text and cannot hide a following real document operator.
+      quote=
+      lt=-1
+      word_start=1
+      n=${#scan_line}
+      for ((i = 0; i < n; i++)); do
+        ch=${scan_line:i:1}
+        if [[ -n $quote ]]; then
+          if [[ $ch == $'\\' && $quote != "'" ]]; then
+            i=$((i + 1))
+            continue
+          fi
+          [[ $ch == "$quote" ]] && quote=
+          continue
+        fi
+        case $ch in
+          "'"|'"'|'`')
+            quote=$ch
+            word_start=0
+            ;;
+          $'\\')
+            i=$((i + 1))
+            word_start=0
+            ;;
+          '#')
+            (( word_start )) && break
+            word_start=0
+            ;;
           '<')
-            # The second < of a <<< here-string is not a document operator.
+            # A here-string is not a here-document. The second < of a <<<
+            # sequence is skipped by the matching branch below.
             if [[ ${scan_line:i+1:1} == '<' && ${scan_line:i+2:1} != '<' ]]; then
-              if (( i > 0 )) && [[ ${scan_line:i-1:1} == '<' ]]; then continue; fi
+              if (( i > 0 )) && [[ ${scan_line:i-1:1} == '<' ]]; then
+                word_start=1
+                continue
+              fi
               lt=$i
               break
             fi
+            word_start=1
             ;;
+          ' '|$'\t'|$'\n'|';'|'&'|'|'|'('|')'|'>') word_start=1 ;;
+          *) word_start=0 ;;
         esac
       done
       (( lt >= 0 )) || break
@@ -3116,6 +3198,8 @@ __lmline_risk_heredoc_scan() {
       while [[ ${scan_line:j:1} == ' ' || ${scan_line:j:1} == $'\t' ]]; do
         j=$((j + 1))
       done
+      # A comment cannot supply a delimiter. Do not guess where its body ends.
+      [[ ${scan_line:j:1} != '#' ]] || break
       dstart=$j
       quote=
       while (( j < ${#scan_line} )); do
@@ -3148,7 +3232,7 @@ __lmline_risk_heredoc_scan() {
       done <<<"$out"
       body=()
       end=-1
-      for ((k = li + 1; k < ${#lines[@]}; k++)); do
+      for ((k = body_search_start; k < ${#lines[@]}; k++)); do
         stripped=${lines[k]}
         if (( strip_tabs )); then
           while [[ ${stripped:0:1} == $'\t' ]]; do stripped=${stripped:1}; done
@@ -3167,20 +3251,22 @@ __lmline_risk_heredoc_scan() {
         done
       fi
       # The body and its delimiter are data, not commands to scan again.
-      for ((k = li + 1; k <= end; k++)); do
+      for ((k = body_search_start; k <= end; k++)); do
         lines[k]=
+        seps[k]=$'\n'
       done
-      # Continue after this operator: several here-documents on one line each
-      # get their own decision, and the original candidate stays untouched.
+      body_search_start=$((end + 1))
+      # Continue after this operator: several here-documents on one logical
+      # command each get their own document, in declaration order.
       printf -v spaces '%*s' "$((j - op_start))" ''
       scan_line="${scan_line:0:op_start}${spaces}${scan_line:j}"
     done
+    li=$body_search_start
   done
   for ((li = 0; li < ${#lines[@]}; li++)); do
     __LMLINE_RISK_HEREDOC_DATA+=${lines[li]}${seps[li]-}
   done
 }
-
 # A process substitution that supplies a shell's script, either as a `<` stdin
 # redirect source or as the shell's script-file argument, is an implicit script
 # input like a pipe to a shell. The structural splitter's unquoted view proves
