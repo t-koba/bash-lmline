@@ -527,13 +527,13 @@ profile_model_has_unsupported_non_audio_modality() {
 
 # Broad catalog text is for modality filtering only, never API-format inference.
 profile_model_has_unsupported_modality() {
-  local signal has_text_generation_task=${2:-false}
+  local signal has_text_generation_task=${2:-false} has_text_output_task=${3:-false}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   profile_model_has_unsupported_non_audio_modality "$signal" "$has_text_generation_task" && return 0
   case "$signal" in
     *speech*|*audio*)
-      # Audio-only tasks stay unsupported; an exact structured text task keeps mixed models eligible.
-      [[ "$has_text_generation_task" == true ]] && return 1
+      # Audio-only tasks stay unsupported; structured text tasks keep mixed models eligible.
+      [[ "$has_text_generation_task" == true || "$has_text_output_task" == true ]] && return 1
       return 0
       ;;
   esac
@@ -680,11 +680,18 @@ profile_extract_model_candidates() {
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal api_format
+  local id format_hint endpoint_hint text_output has_text_generation_task has_text_output_task signal structured_signal modality_signal api_format
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task signal structured_signal; do
+    has_text_output_task=false
+    if [[ "$text_output" == inferred-text ]]; then
+      has_text_output_task=true
+      modality_signal=$structured_signal
+    else
+      modality_signal=$signal
+    fi
     [[ -n "$id" ]] || continue
-    # Explicit text output alone does not override unsupported tasks; a
-    # separate structured text-generation task keeps mixed generation models usable.
+    # Explicit output modalities do not override unsupported non-audio tasks;
+    # structured text tasks can keep mixed models usable without route hints.
     # Route and format hints establish wire format, not ability to produce text.
     case "$text_output" in
       explicit-nontext) continue ;;
@@ -697,9 +704,9 @@ profile_extract_model_records() {
         ;;
       *)
         if [[ "$endpoint_hint" == infer ]]; then
-          if profile_model_has_unsupported_modality "$signal" "$has_text_generation_task" ||
+          if profile_model_has_unsupported_modality "$modality_signal" "$has_text_generation_task" "$has_text_output_task" ||
              { [[ "$format_hint" == infer ]] &&
-               profile_model_has_unsupported_modality "$id" "$has_text_generation_task"; }; then
+               profile_model_has_unsupported_modality "$id" "$has_text_generation_task" "$has_text_output_task"; }; then
             continue
           fi
         elif profile_model_has_unsupported_modality "$structured_signal" "$has_text_generation_task"; then
