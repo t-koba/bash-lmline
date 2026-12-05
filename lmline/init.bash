@@ -17,78 +17,58 @@ fi
 
 # Alias/function bootstrap guard (scoped; not arbitrary-shadow protection).
 # Bash expands aliases while parsing, including inside function definitions.
-# A leading backslash bypasses caller aliases at parse time but never bypasses
-# caller functions: any direct `builtin`/`shopt`/`command` call would dispatch
-# to a caller function of the same name. `shopt` is not a POSIX special
-# builtin, so toggling expand_aliases cannot use POSIX precedence directly.
-# Probe function shadows safely in POSIX-mode subshells: entering POSIX via
-# assignment needs no command lookup, then the special builtin `unset` has
-# precedence over any caller `unset` function, so shadows can be removed
-# subshell-privately without invoking or deleting anything in this shell.
-# Aliases need no fail (backslash plus `builtin` dispatch bypasses them).
-# Sourced modules below use plain `builtin`/`command`/`shopt` and would dispatch
-# to caller functions, so any function shadow among those three names fails
-# closed before invoking or deleting it. Shadows of other names (including the
-# probe helpers themselves, `return`/`printf` on early error paths, or keyword
-# aliases) need a broader change and are not claimed here.
+# Backslashes suppress aliases, but not functions. Probe whether `command` is
+# shadowed in a subshell: POSIX gives `unset` special-builtin precedence, so
+# remove `builtin` only in that child, then use the actual builtin to inspect
+# the command function. The parent preserves all functions and options. Setup
+# uses `command builtin ...` to bypass caller functions named builtin/shopt;
+# the command function itself cannot be safely bypassed, so fail closed if
+# present. Other arbitrary caller shadows/keyword aliases are not claimed.
 __LMLINE_INIT_SHADOWS=
 __LMLINE_INIT_STATUS=0
 __LMLINE_INIT_SHADOWS=$(
   [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
-  (
-    \unset -f command || \exit 1
-    if \command builtin declare -F builtin >/dev/null 2>&1; then
-      \command builtin printf 'builtin\n'
-    fi
-    if \command builtin declare -F shopt >/dev/null 2>&1; then
-      \command builtin printf 'shopt\n'
-    fi
-  ) || \exit 1
-  (
-    \unset -f builtin || \exit 1
-    if \builtin declare -F command >/dev/null 2>&1; then
-      \builtin printf 'command\n'
-    fi
-  ) || \exit 1
+  \unset -f builtin || \exit 1
+  if \builtin declare -F command >/dev/null 2>&1; then
+    \builtin printf 'command\n'
+  fi
 ) || __LMLINE_INIT_STATUS=$?
 if (( __LMLINE_INIT_STATUS != 0 )); then
-  # The probe could not run safely (for example readonly POSIXLY_CORRECT
-  # while not in POSIX mode). Fail closed silently: assignments need no
-  # lookup, and no caller alias/function/option is invoked, deleted or changed.
+  # Fail closed if the function probe could not run safely. Do not alter the
+  # caller's option state or function definitions.
   __LMLINE_INIT_SHADOWS=
   __LMLINE_INIT_STATUS=
   \return 0
 fi
 if [[ -n $__LMLINE_INIT_SHADOWS ]]; then
-  # Warn from a POSIX subshell that removes the shadows subshell-privately;
-  # the parent preserves caller functions, aliases and options. Do not enter
-  # POSIX here: it forces expand_aliases on as a side effect. Empty via
-  # assignments only (no lookup), so no caller alias/function/option is
-  # invoked, deleted or changed.
+  # The warning uses a POSIX subshell to remove `command` only in that child;
+  # the special `unset` builtin bypasses a caller function and the backslashes
+  # bypass aliases. A readonly or otherwise unremovable shadow simply
+  # suppresses the warning; the parent still fails closed without mutation.
   (
     [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
     \unset -f builtin || \exit 1
     \unset -f command || \exit 1
-    \command builtin printf 'lmline: refusing to load with caller function shadow for builtin/shopt/command; remove the function or start a clean shell before sourcing init.bash.\n' >&2
+    \command builtin printf 'lmline: refusing to load with caller function shadow for command; remove the function or start a clean shell before sourcing init.bash.\n' >&2
   ) || (( 1 ))
   __LMLINE_INIT_SHADOWS=
   __LMLINE_INIT_STATUS=
   \return 0
 fi
-\builtin unset -v __LMLINE_INIT_SHADOWS __LMLINE_INIT_STATUS
+\command builtin unset -v __LMLINE_INIT_SHADOWS __LMLINE_INIT_STATUS
 
-if ! \builtin command -v bind >/dev/null 2>&1; then
-  \builtin printf 'lmline: bash readline builtin "bind" is unavailable in this shell.\n' >&2
-  \builtin return 0
+if ! \command -v bind >/dev/null 2>&1; then
+  \command printf 'lmline: bash readline builtin "bind" is unavailable in this shell.\n' >&2
+  \command return 0
 fi
 
 # Bash expands aliases while parsing, including inside function definitions.
 # Disable expansion before Bash reads the widgets and their sourced modules.
-# Caller aliases are preserved (not deleted) and restored below; the probe
-# above verified no function shadows, so `\builtin` dispatches safely here.
+# Caller aliases are preserved (not deleted) and restored below. `\command
+# builtin` bypasses function shadows for both builtin and shopt.
 __LMLINE_INIT_RESTORE_ALIASES=0
-if \builtin shopt -q expand_aliases; then
-  \builtin shopt -u expand_aliases || \builtin return 1
+if \command builtin shopt -q expand_aliases; then
+  \command builtin shopt -u expand_aliases || \command return 1
   __LMLINE_INIT_RESTORE_ALIASES=1
 fi
 
@@ -1114,6 +1094,6 @@ if [[ "${LMLINE_ASYNC_NOTIFY:-0}" == 1 ]]; then
 fi
 
 if (( __LMLINE_INIT_RESTORE_ALIASES )); then
-  \builtin shopt -s expand_aliases
+  \command builtin shopt -s expand_aliases
 fi
-\builtin unset -v __LMLINE_INIT_RESTORE_ALIASES
+\command builtin unset -v __LMLINE_INIT_RESTORE_ALIASES
