@@ -103,6 +103,22 @@ risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'cat <<\'EOF\'\necho 
 [[ -z "$risk" || "${risk%%$'\t'*}" != high ]] || exit 43
 risk=$(__LMLINE_VALIDATION_ISOLATED=1 __lmline_risk_match $'cat <<\'EOF\'\ndata\nEOF\necho x |\nsh' bash)
 [[ "${risk%%$'\t'*}" == high ]] || exit 44
+# Here-document delimiters and data bodies are not command words, but real
+# commands before or after the document and shell-fed scripts stay checked.
+candidate=$'cat <<\'EOF\'\nlmline_missing_heredoc_data_for_test\nEOF'
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate bash) == ok ]] || exit 45
+candidate=$'lmline_missing_before_heredoc_for_test <<\'EOF\'\ndata\nEOF'
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate bash) == command-not-found ]] || exit 46
+candidate=$'cat <<\'EOF\'\ndata\nEOF\nlmline_missing_after_heredoc_for_test'
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate bash) == command-not-found ]] || exit 47
+candidate=$'sh <<\'EOF\'\nlmline_missing_script_command_for_test\nEOF'
+[[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate bash) == command-not-found ]] || exit 48
+if command -v zsh >/dev/null 2>&1; then
+  candidate=$'cat <<\'EOF\'\nlmline_missing_heredoc_data_for_test\nEOF'
+  [[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate zsh) == ok ]] || exit 49
+  candidate=$'cat <<\'EOF\'\ndata\nEOF\nlmline_missing_after_heredoc_for_test'
+  [[ $(__LMLINE_VALIDATION_ISOLATED=1 __lmline_candidate_rejection_reason "$candidate" generate zsh) == command-not-found ]] || exit 53
+fi
 # Truncation bounded.
 long=$(printf 'echo a%.0s' {1..5000})
 [[ ${#long} -gt 4096 ]] || exit 50

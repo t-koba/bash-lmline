@@ -1760,10 +1760,25 @@ __lmline_has_relative_cwd_risk() {
 }
 
 __lmline_validate_commands_available() {
-  local cmd=$1 shell=${2:-bash}
+  local cmd=$1 shell=${2:-bash} depth=${3:-0} payload
   local word words line caller_list functions="" __lmline_trap_caller_functions __lmline_candidate_defined_functions=""
   local __lmline_exported_functions __lmline_available_aliases="" path_prefix=0
-  local -a zsh_words=()
+  local -a zsh_words=() heredoc_payloads=()
+  if [[ $cmd == *'<<'* ]]; then
+    declare -F __lmline_risk_heredoc_scan >/dev/null || return 1
+    __lmline_risk_heredoc_scan "$cmd" || return 1
+    cmd=$__LMLINE_RISK_HEREDOC_DATA
+    heredoc_payloads=("${__LMLINE_RISK_HEREDOC_PAYLOADS[@]}")
+    if ((${#heredoc_payloads[@]})); then
+      # Script bodies handed to a shell are code rather than data; validate
+      # them recursively, while ordinary data here-documents stay out of the
+      # command-word scan. Keep nesting bounded like the risk scanner.
+      (( depth < 3 )) || return 1
+      for payload in "${heredoc_payloads[@]}"; do
+        __lmline_validate_commands_available "$payload" "$shell" "$((depth + 1))" || return 1
+      done
+    fi
+  fi
   __lmline_exported_functions=$(__lmline_exported_function_names)
   caller_list=$(__lmline_caller_functions_data)
   [[ "$shell" != bash ]] || caller_list+=$'\n'"$__lmline_exported_functions"
