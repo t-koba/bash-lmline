@@ -473,6 +473,9 @@ __lmline_safe_tool_text() {
   # sections of help output (EXAMPLES, exit codes) stay visible.
   # Only a head buffer plus a bounded tail ring are retained, so
   # arbitrarily long input still scans fully without growing storage.
+  # A final byte-aware pass removes raw and newly adjacent C1/terminal
+  # controls (a lone C2 plus a raw 0x9B become C2 9B once the middle
+  # Bidi_Control is stripped) without widening line/byte limits.
   LC_ALL=C awk -v max_lines="$max_lines" -v max_bytes="$max_bytes" '
     BEGIN {
       esc = sprintf("%c", 27)
@@ -503,7 +506,7 @@ __lmline_safe_tool_text() {
       m = n - head
       for (k = m - tail; k < m; k++) print r[k % cap]
     }
-  '
+  ' | __lmline_display_answer
 }
 
 __lmline_tool_data_block() {
