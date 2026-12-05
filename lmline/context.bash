@@ -698,8 +698,11 @@ __lmline_tool_file_excerpt() {
     printf 'error=binary_or_non_text\n'
     return 0
   fi
-  size=$(wc -c <"$file_real" 2>/dev/null | tr -d '[:space:]')
-  lines=$(wc -l <"$file_real" 2>/dev/null | tr -d '[:space:]')
+  IFS=$' \t' read -r lines size <<<"$(wc -lc <"$file_real" 2>/dev/null)"
+  # wc counts newlines; read succeeds only if the final byte is a newline.
+  if [[ ${size:-0} != 0 ]] && ! tail -c 1 "$file_real" 2>/dev/null | IFS= read -r _; then
+    lines=$((lines + 1))
+  fi
   safe_path=$(printf '%s\n' "$path" | __lmline_safe_tool_text 1 "${LMLINE_TOOL_INFO_LINE_BYTES:-240}" | sed -n '1p')
   printf 'path=%s\n' "$safe_path"
   printf 'bytes=%s\n' "${size:-0}"

@@ -1955,6 +1955,23 @@ grep -Fq '| late-needle-match.txt' <<<"$late_files_out" || fail "file query find
 
 excerpt_tmp="$cfg_tmp/file-excerpt"
 mkdir -p "$excerpt_tmp"
+: >"$excerpt_tmp/empty.txt"
+printf 'one\n' >"$excerpt_tmp/terminated.txt"
+printf 'one' >"$excerpt_tmp/unterminated.txt"
+excerpt_records_out=$(cd "$excerpt_tmp" && LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c '
+  source "$1/lmline/context.bash"
+  shift
+  for path; do
+    __lmline_tool_file_excerpt "$path"
+  done
+' _ "$repo_dir" empty.txt terminated.txt unterminated.txt)
+excerpt_metadata=$(grep -E '^(path|bytes|lines)=' <<<"$excerpt_records_out")
+expected_excerpt_metadata=$(printf 'path=%s\nbytes=%s\nlines=%s\n' empty.txt 0 0 terminated.txt 4 1 unterminated.txt 3 1)
+[[ "$excerpt_metadata" == "$expected_excerpt_metadata" ]] ||
+  fail "file excerpt byte and logical line counts: $excerpt_metadata"
+excerpt_records=$(grep -E '^\| ' <<<"$excerpt_records_out")
+[[ "$excerpt_records" == $'| one\n| one' ]] ||
+  fail "file excerpt logical records: $excerpt_records"
 # U+0085 and U+202E must disappear before the clean path's byte limit is applied.
 excerpt_path=$'notes\302\205-\342\200\256שלום.txt'
 excerpt_name='notes-שלום.txt'
