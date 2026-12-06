@@ -428,18 +428,20 @@ if [[ -z "$LMLINE_MODEL" ]]; then
   max_pages=$(profile_model_catalog_max_pages) || exit $?
   models_jq=$(profile_model_catalog_jq "$LMLINE_MODELS_JQ" "$LMLINE_AUTH_MODE")
   models_page=$work_dir/models-page
+  cursor_continued=0
   for ((page = 1; ; page++)); do
     # Provider errors must not disclose the catalog URL, cursor, or body.
     __lmline_http_get "$page_url" "$LMLINE_ENGINE_TIMEOUT" 2>/dev/null >"$models_page" || {
       printf 'lmline-engine: model discovery failed to fetch page %s\n' "$page" >&2
       exit 1
     }
-    continuation=$(profile_model_catalog_continuation "$LMLINE_MODELS_PAGINATION" 2>/dev/null <"$models_page") || {
+    continuation=$(profile_model_catalog_continuation "$LMLINE_MODELS_PAGINATION" "$cursor_continued" 2>/dev/null <"$models_page") || {
       printf 'lmline-engine: invalid model discovery response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
     if [[ "$LMLINE_MODELS_PAGINATION" != offset && -n "$continuation" ]]; then
       profile_model_catalog_advance "$LMLINE_MODELS_PAGINATION" "$continuation" "$models_url" "$page" lmline-engine || exit 1
+      cursor_continued=1
     fi
     model_records=$(profile_extract_model_records "$models_jq" "$LMLINE_MODELS_PREFIX" "$LMLINE_MODELS_INCLUDE" "$LMLINE_MODELS_EXCLUDE" 2>/dev/null <"$models_page") || {
       printf 'lmline-engine: model discovery could not extract model IDs from page %s\n' "$page" >&2

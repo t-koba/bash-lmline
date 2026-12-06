@@ -97,12 +97,17 @@ reject 'models endpoint returned no usable model id' "$LMLINE_MODELS_URL" "$LMLI
 printf '%s\n' "$visual" >"$tmp/page1"
 printf '{"entries":%s,"has_more":true,"last_id":42}\n' "$text" >"$tmp/page2"
 reject 'invalid model discovery response or pagination metadata on page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"
+# A usable model on a continued page still cannot bypass missing terminal
+# metadata and start inference.
+printf '%s\n' "$visual" >"$tmp/page1"
+printf '%s\n' '{"entries":[{"id":"keep/text","endpoints":["/responses"]}]}' >"$tmp/page2"
+reject 'invalid model discovery response or pagination metadata on page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"
 printf '%s\n' "$visual" >"$tmp/page2"
 reject 'repeated model catalog cursor on page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"
 LMLINE_MODELS_MAX_PAGES=1 reject 'model discovery exceeds LMLINE_MODELS_MAX_PAGES' "$LMLINE_MODELS_URL"
 LMLINE_MODELS_MAX_PAGES=0 reject 'expected a positive integer'
 LMLINE_MODELS_MAX_PAGES=9223372036854775808 reject 'exceeds the shell integer range'
-printf '%s\n' '{"private_body":"PRIVATE-BODY"}' >"$tmp/page2"
+printf '%s\n' '{"private_body":"PRIVATE-BODY","has_more":false}' >"$tmp/page2"
 reject 'could not extract model IDs from page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"
 rm "$tmp/page2"
 reject 'failed to fetch page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"

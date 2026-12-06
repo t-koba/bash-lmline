@@ -835,9 +835,13 @@ profile_extract_model_records() {
 }
 
 profile_model_catalog_cursor() {
-  jq -ers '
+  local cursor_continued=${1:-0}
+  jq -ers --arg cursor_continued "$cursor_continued" '
     if length != 1 then error("expected one catalog response") else .[0] end
-    | if type != "object" then ""
+    | if type != "object" then
+        if $cursor_continued == "1" then error("missing has_more after cursor continuation") else "" end
+      elif $cursor_continued == "1" and (has("has_more") | not) then
+        error("missing has_more after cursor continuation")
       elif (has("has_more") | not) or .has_more == false then ""
       elif .has_more != true then error("invalid has_more")
       elif (.last_id | type != "string" or length == 0) then error("invalid last_id")
@@ -999,8 +1003,9 @@ profile_model_catalog_offset_init() {
 }
 
 profile_model_catalog_continuation() {
+  local cursor_continued=${2:-0}
   if [[ $1 != offset ]]; then
-    profile_model_catalog_cursor
+    profile_model_catalog_cursor "$cursor_continued"
     return $?
   fi
   local count
@@ -1102,19 +1107,15 @@ profile_model_refresh() {
         "$( __lmline_display_endpoint "$endpoint" )" "$page" >&2
       exit 1
     }
-    continuation=$(profile_model_catalog_continuation "$models_pagination" <"$body_file" 2>/dev/null) || {
+    continuation=$(profile_model_catalog_continuation "$models_pagination" "$cursor_continued" <"$body_file" 2>/dev/null) || {
       printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
-    if { (( cursor_continued )) || (( cursor_limit_url )); } && [[ -z $continuation ]]; then
+    if (( cursor_limit_url )) && [[ -z $continuation ]]; then
       cursor_metadata=$(profile_model_catalog_has_more_metadata <"$body_file" 2>/dev/null) || {
         printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
         exit 1
       }
-      if (( cursor_continued )) && [[ $cursor_metadata != true ]]; then
-        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
-        exit 1
-      fi
       [[ $cursor_metadata == true ]] || catalog_complete=0
     fi
     if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
