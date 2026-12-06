@@ -998,7 +998,8 @@ profile_model_refresh() {
   for ((page = 1; ; page++)); do
     # Neither curl nor jq errors may expose the catalog URL or body.
     __lmline_http_get "$page_url" 20 >"$body_file" 2>/dev/null || {
-      printf 'lmline: model refresh failed to fetch page %s\n' "$page" >&2
+      printf 'lmline: model refresh failed for endpoint: %s (failed to fetch page %s)\n' \
+        "$( __lmline_display_endpoint "$endpoint" )" "$page" >&2
       exit 1
     }
     continuation=$(profile_model_catalog_continuation "$models_pagination" <"$body_file" 2>/dev/null) || {
