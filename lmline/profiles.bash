@@ -617,7 +617,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
-         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
+         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
         | length > 0
       else
         false
@@ -633,7 +633,7 @@ profile_extract_model_candidates() {
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
-                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech|voice|music|sound)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
+                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech|voice|music|sound)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0
       else
         false

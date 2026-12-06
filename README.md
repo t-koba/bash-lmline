@@ -542,11 +542,13 @@ Only values in actual task, task_type, or capability fields establish structured
 evidence; display names and nested type metadata do not. Task labels that
 explicitly produce text, such as speech-to-text or generation of natural-language
 or plain text, remain eligible even when undirected modalities list only audio.
-Text-to-speech, text-to-audio, text-to-music, and voice/music/sound generation or
-synthesis describe audio output, not text. A mixed-output task that explicitly
+Text-to-speech, text-to-audio, text-to-music, and audio/speech/voice/music/sound
+generation or synthesis (including `generate audio` or `generate music`) describe
+audio output, not text. A mixed-output task that explicitly
 lists text alongside audio or music generation (for example, `generation of audio
-and text` or `generation of music and text`) remains eligible regardless of
-order; `generation of audio from text` names an input, not a text output. Undirected
+and text`, `generation of music and text`, or `generate audio and text`) remains
+eligible regardless of order; `generation of audio from text` names an input, not
+a text output. Undirected
 modalities alone do not override task labels. Explicit output modalities take
 precedence.
 Without usable format metadata, refresh keeps an existing model's stored format

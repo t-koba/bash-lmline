@@ -1016,6 +1016,14 @@ cat <<'JSON'
     {"id": "mixed-output-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generation of text and audio", "modalities": ["text", "audio"]},
     {"id": "mixed-output-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
     {"id": "mixed-output-explicit-audio-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "output_modalities": ["audio"]},
+    {"id": "verb-mixed-audio-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate audio and text", "modalities": ["audio"]},
+    {"id": "verb-audio-only-mixed-modalities", "endpoints": ["/v1/chat/completions"], "task": "generate audio", "modalities": ["text", "audio"]},
+    {"id": "verb-music-only-mixed-modalities", "endpoints": ["/v1/chat/completions"], "task": "generate music", "modalities": ["text", "audio"]},
+    {"id": "verb-mixed-music-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate music and text", "modalities": ["audio"]},
+    {"id": "verb-mixed-textural-effects", "endpoints": ["/v1/chat/completions"], "task": "generate audio and textural sound effects", "modalities": ["audio"]},
+    {"id": "verb-mixed-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generate text and audio", "modalities": ["audio"]},
+    {"id": "verb-mixed-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generate audio from text", "modalities": ["text", "audio"]},
+    {"id": "verb-mixed-explicit-audio-negative", "endpoints": ["/v1/chat/completions"], "task": "generate audio and text", "output_modalities": ["audio"]},
     {"id": "explicit-output-text-music", "endpoints": ["/v1/chat/completions"], "task": "music-generation", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
@@ -1135,6 +1143,14 @@ grep -Fxq $'catalog\tmixed-output-audio-only-modality\t\t\t\tchat' <<<"$catalog_
 grep -Fxq $'catalog\tmixed-output-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the text-first mixed-output control"
 ! grep -q $'^catalog\tmixed-output-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat input text as generated output"
 ! grep -q $'^catalog\tmixed-output-explicit-audio-negative\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over mixed task labels"
+grep -Fxq $'catalog\tverb-mixed-audio-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text in verb-form mixed generation with only undirected audio"
+grep -Fxq $'catalog\tverb-mixed-music-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text in verb-form mixed music output with only undirected audio"
+! grep -q $'^catalog\tverb-audio-only-mixed-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form audio-only tasks despite undirected text/audio modalities"
+! grep -q $'^catalog\tverb-music-only-mixed-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form music-only tasks despite undirected text/audio modalities"
+! grep -q $'^catalog\tverb-mixed-textural-effects\t' <<<"$catalog_models" || fail "catalog refresh rejects textural audio effects in verb-form mixed tasks"
+grep -Fxq $'catalog\tverb-mixed-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the verb-form text-first mixed-output control"
+! grep -q $'^catalog\tverb-mixed-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat verb-form input text as generated output"
+! grep -q $'^catalog\tverb-mixed-explicit-audio-negative\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over verb-form mixed task labels"
 ! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-text-generation-to-speech-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as text output"
