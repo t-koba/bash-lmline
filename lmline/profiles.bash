@@ -643,11 +643,12 @@ profile_extract_model_candidates() {
           | __lmline_task_text_output as \$task_output
           | if \$audio_output and (\$task_output | not) then
               \"explicit-nontext\"
+            elif \$task_output then
+              \"inferred-text\"
             else
               __lmline_modality_signal as \$modalities
-              | (if (\$modalities | length) > 0 then \$modalities | __lmline_has_text_modality
-                 else \$task_output end)
-              | if . then \"inferred-text\" else \"unknown\" end
+              | if (\$modalities | length) > 0 and (\$modalities | __lmline_has_text_modality)
+                then \"inferred-text\" else \"unknown\" end
             end
         end;
     def __lmline_endpoint_format:

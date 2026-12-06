@@ -1004,6 +1004,8 @@ cat <<'JSON'
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["text", "audio"]},
+    {"id": "speech-to-text-undirected-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["audio"]},
+    {"id": "text-and-music-undirected-audio-only", "endpoints": ["/v1/chat/completions"], "task": "text and music generation", "modalities": ["audio"]},
     {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation", "modalities": ["text", "audio"]},
     {"id": "text-and-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text and audio generation", "modalities": ["text", "audio"]},
     {"id": "text-and-music-generation", "endpoints": ["/v1/chat/completions"], "task": "text and music generation", "modalities": ["text", "audio"]},
@@ -1139,6 +1141,8 @@ grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "cata
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
 grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
+grep -Fxq $'catalog\tspeech-to-text-undirected-audio-only\t\t\t\tchat' <<<"$catalog_models" || fail "structured speech-to-text output overrides undirected audio-only modalities"
+grep -Fxq $'catalog\ttext-and-music-undirected-audio-only\t\t\t\tchat' <<<"$catalog_models" || fail "mixed text-and-music output overrides undirected audio-only modalities"
 grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-and-speech generation tasks"
 grep -Fxq $'catalog\ttext-and-audio-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio generation tasks"
 grep -Fxq $'catalog\ttext-and-music-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-music tasks"
