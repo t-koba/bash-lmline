@@ -536,6 +536,10 @@ profile_model_has_unsupported_non_audio_modality() {
   signal=${signal//[-_]/ }
   case "$signal" in
     *embedding*|*rerank*|*moderation*) return 0 ;;
+    *supportedgenerationmethods=embedcontent*|*supportedgenerationmethods.*=embedcontent*)
+      [[ "$has_text_generation_task" == true ]] && return 1
+      return 0
+      ;;
     *image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
       [[ "$has_text_generation_task" == true || "$has_text_output_task" == true ]] && return 1
       return 0
@@ -615,15 +619,20 @@ profile_extract_model_candidates() {
       else
         []
       end;
-    # Task evidence comes only from task/task_type/capability values, not similarly named metadata.
+    # Task evidence comes from task/capability values and the known generation-method field.
+    def __lmline_task_field_name(\$p):
+      (\$p
+       | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
+       | tostring | ascii_downcase);
     def __lmline_task_field_path(\$p):
-      if (\$p[-1] | type) == \"number\" then
-        (([\$p[:-2][] | select(type == \"number\")] | length) == 0)
-        and (\$p[-2] | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\"))
-      else
-        (([\$p[] | select(type == \"number\")] | length) == 0)
-        and (\$p[-1] | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\"))
-      end;
+      (
+        if (\$p[-1] | type) == \"number\" then
+          ([\$p[:-2][] | select(type == \"number\")] | length) == 0
+        else
+          ([\$p[] | select(type == \"number\")] | length) == 0
+        end
+      )
+      and (__lmline_task_field_name(\$p) | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"));
     def __lmline_structured_signal:
       if type == \"object\" then
         ([paths(scalars) as \$p
@@ -633,20 +642,26 @@ profile_extract_model_candidates() {
                    (\$p
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
                     | tostring | ascii_downcase == \"type\")))
-         | getpath(\$p) | tostring] + __lmline_modality_signal | join(\" \"))
+         | if __lmline_task_field_name(\$p) == \"supportedgenerationmethods\"
+           then \$path + \"=\" + (getpath(\$p) | tostring)
+           else getpath(\$p) | tostring
+           end] + __lmline_modality_signal | join(\" \"))
       else
         \"\"
       end;
-    # Keep this separate from the flattened signal: only exact task/capability values qualify.
+    # Keep this separate from the flattened signal; only exact task values and
+    # the known text-generation method establish text-generation capability.
     def __lmline_task_text_generation:
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
+         | __lmline_task_field_name(\$p) as \$field
          | (getpath(\$p) | tostring | ascii_downcase
             | gsub(\"[-_]\"; \" \")
             | gsub(\"^ +| +$\"; \"\")) as \$task
-         | select(\$task == \"text generation\")]
+         | select(\$task == \"text generation\" or
+                 (\$field == \"supportedgenerationmethods\" and \$task == \"generatecontent\"))]
         | length > 0
       else
         false

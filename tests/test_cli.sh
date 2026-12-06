@@ -1147,6 +1147,10 @@ cat <<'JSON'
     "image-generation-v1",
     {"id": "model-audio"},
     {"id": "model-image", "task": "image generation"},
+    {"id": "method-embed-only", "supportedGenerationMethods": ["embedContent"]},
+    {"id": "method-embed-explicit-text", "supportedGenerationMethods": ["embedContent"], "output_modalities": ["text"]},
+    {"id": "method-text-and-embed", "supportedGenerationMethods": ["embedContent", "generateContent"]},
+    {"id": "description-mentions-embed-method", "description": "This model also supports embedContent"},
     {"id": "model-embed", "task": "embedding", "api_format": "chat"}
   ]
 }
@@ -1366,6 +1370,10 @@ grep -Fxq $'catalog\tkeep-ambiguous-endpoints\t\t\t\tmessages' <<<"$catalog_mode
 grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh defaults new slug-only models to chat"
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
+! grep -q $'^catalog\tmethod-embed-only\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods despite explicit text modality"
+grep -Fxq $'catalog\tmethod-text-and-embed\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains a model with generateContent and embedContent methods"
+grep -Fxq $'catalog\tdescription-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer embedContent-only status from description text"
 ! grep -q $'\timage-generation-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation by slug or bare ID"
 ! grep -q $'\tmodel-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes audio by object ID"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" use catalog model-responses
