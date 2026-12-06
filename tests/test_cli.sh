@@ -942,6 +942,13 @@ cat <<'JSON'
     {"id": "text-audio-output-generic-audio", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"], "modalities": ["audio"]},
     {"id": "image-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["image"], "modalities": ["text", "image"]},
     {"id": "text-image-output-generic-image", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "image"], "modalities": ["image"], "task": "text generation"},
+    {"id": "inferred-text-to-image", "endpoints": ["/v1/chat/completions"], "task": "text-to-image", "modalities": ["text", "image"]},
+    {"id": "text-to-image-capability-only", "endpoints": ["/v1/chat/completions"], "capabilities": ["text-to-image"], "modalities": ["text", "image"]},
+    {"id": "explicit-text-to-image", "endpoints": ["/v1/chat/completions"], "task": "text_to_image", "output_modalities": ["text"]},
+    {"id": "mixed-text-to-image-task", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "text-to-image"], "output_modalities": ["text", "image"]},
+    {"id": "image-to-text-image-only", "endpoints": ["/v1/chat/completions"], "task": "image-to-text", "modalities": ["image"]},
+    {"id": "text-to-image-display-label", "endpoints": ["/v1/chat/completions"], "task": "text-to-image", "task_display_name": "text-generation", "modalities": ["text", "image"]},
+    {"id": "text-to-image-description-does-not-hide-text", "endpoints": ["/v1/chat/completions"], "task": "text generation", "description": "also supports text-to-image"},
     {"id": "explicit-text-vector-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "embedding"},
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
     {"id": "explicit-text-visual-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image-generation"},
@@ -1102,6 +1109,13 @@ grep -Fxq $'catalog\tomni\t0.4\t99\topenai\tchat' <<<"$catalog_models" || fail "
 grep -Fxq $'catalog\ttext-audio-output\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps structured text-and-audio output models"
 grep -Fxq $'catalog\ttext-audio-output-generic-audio\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output takes precedence over generic audio modalities"
 ! grep -q $'^catalog\timage-output-generic-text\t' <<<"$catalog_models" || fail "explicit image-only output takes precedence over generic text modalities"
+! grep -q $'^catalog\tinferred-text-to-image\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image tasks whose text modality is an input"
+! grep -q $'^catalog\ttext-to-image-capability-only\t' <<<"$catalog_models" || fail "catalog refresh excludes a text-to-image capability whose text modality is an input"
+! grep -q $'^catalog\texplicit-text-to-image\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image-only tasks despite contradictory text output metadata"
+grep -Fxq $'catalog\tmixed-text-to-image-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains a separate text-generation task alongside text-to-image"
+grep -Fxq $'catalog\timage-to-text-image-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes image-to-text output with image-only undirected modalities"
+! grep -q $'^catalog\ttext-to-image-display-label\t' <<<"$catalog_models" || fail "display labels do not override an exact text-to-image task"
+grep -Fxq $'catalog\ttext-to-image-description-does-not-hide-text\t\t\t\tchat' <<<"$catalog_models" || fail "descriptions do not suppress an independently explicit text-generation task"
 grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text-and-image output takes precedence over generic image modalities for a supported task"
 ! grep -q $'^catalog\texplicit-text-vector-task\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
