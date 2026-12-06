@@ -647,7 +647,6 @@ profile_extract_model_candidates() {
                   ((\$task
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
                    | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+(generation|creation)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+text|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0
