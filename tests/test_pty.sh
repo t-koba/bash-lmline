@@ -463,6 +463,9 @@ bindkey '^]' probe
 bindkey '^T' switch_map
 bindkey '^I' original_tab
 bindkey -s '^G' '?'
+# Zsh's emacs map leaves ^C undefined; bind the interrupt key explicitly so
+# the PTY exercises ZLE cancellation independent of terminal signal mode.
+bindkey '^C' send-break
 bindkey -N alternate main
 precmd() { print -r -- 'PREVIEW_READY'; }
 PS1='preview> '
