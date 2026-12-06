@@ -1418,6 +1418,10 @@ __lmline_risk_split_words() {
     if [[ -n "$quote" ]]; then
       if [[ "$quote" == '"' && "$ch" == "\\" ]]; then
         i=$((i + 1))
+        # Bash removes backslash-newline before parsing a double-quoted word.
+        if [[ ${str:i:1} == $'\n' ]]; then
+          continue
+        fi
         if (( keep_escapes )) && [[ ${str:i:1} == '$' || ${str:i:1} == '`' || ${str:i:1} == '\\' ]]; then
           word+="\\"
         fi
@@ -1443,6 +1447,10 @@ __lmline_risk_split_words() {
         ;;
       "\\")
         i=$((i + 1))
+        # An escaped newline continues the unquoted word without adding data.
+        if [[ ${str:i:1} == $'\n' ]]; then
+          continue
+        fi
         if (( keep_escapes )) && [[ ${str:i:1} == '$' || ${str:i:1} == '`' || ${str:i:1} == '\\' ]]; then
           word+="\\"
         fi

@@ -64,6 +64,10 @@ bash -c '
   [[ $(__lmline_risk_level "r${hsq}${hsq}m -rf build") == high ]]
   [[ $(__lmline_risk_level "r\\m -rf build") == high ]]
   [[ $(__lmline_risk_level "echo r${hsq}${hsq}m -rf build") == low ]]
+  # Bash removes backslash-newline in unquoted and double-quoted words.
+  line_continuation=$(printf "\134\n")
+  [[ $(__lmline_risk_level "r${line_continuation}m -rf build") == high ]]
+  [[ $(__lmline_risk_level "r\"${line_continuation}m\" -rf build") == high ]]
   [[ $(__lmline_risk_level "bash <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_reason "bash <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
   # The source and dot builtins execute a here-string script too.
