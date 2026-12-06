@@ -970,6 +970,7 @@ cat <<'JSON'
     {"id": "task_type-array-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": ["text-generation"]},
     {"id": "inferred-nested-type-video-route", "endpoints": ["/v1/chat/completions"], "tasks": ["video-generation"], "capabilities": {"metadata": {"type": "text-generation"}}},
     {"id": "nested-child-value-video", "api_format": "chat", "tasks": [{"task": "text-generation"}, "video-generation"]},
+    {"id": "deep-nested-array-video", "api_format": "chat", "tasks": [{"tasks": ["text-generation"]}, "video-generation"]},
     {"id": "inferred-display-task-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_display_name": "text-generation"},
     {"id": "inferred-nested-type-audio-route", "endpoints": ["/v1/chat/completions"], "task": "audio-generation", "capabilities": {"metadata": {"type": "text-generation"}}},
     {"id": "inferred-image-only-no-route", "api_format": "chat", "task": "image-generation"},
@@ -1112,6 +1113,7 @@ grep -Fxq $'catalog\ttask_type-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_mo
 grep -Fxq $'catalog\ttask_type-array-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts direct task_type array values"
 ! grep -q $'^catalog\tinferred-nested-type-video-route\t' <<<"$catalog_models" || fail "nested capability type metadata is not task evidence for video generation"
 ! grep -q $'catalog\tnested-child-value-video\t' <<<"$catalog_models" || fail "nested task properties inside objects are not direct task evidence"
+! grep -q $'catalog\tdeep-nested-array-video\t' <<<"$catalog_models" || fail "nested arrays inside object values are not direct task evidence"
 ! grep -q $'^catalog\tinferred-display-task-video-no-route\t' <<<"$catalog_models" || fail "task display names are not task evidence for video generation"
 ! grep -q $'^catalog\tinferred-nested-type-audio-route\t' <<<"$catalog_models" || fail "nested capability type metadata cannot override audio generation"
 ! grep -q $'^catalog\tinferred-image-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes image-only tasks without a route hint"

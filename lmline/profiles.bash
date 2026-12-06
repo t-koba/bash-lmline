@@ -578,7 +578,8 @@ profile_extract_model_candidates() {
     # Task evidence comes only from task/task_type/capability values, not similarly named metadata.
     def __lmline_task_field_path(\$p):
       if (\$p[-1] | type) == \"number\" then
-        (\$p[-2] | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\"))
+        (([\$p[:-2][] | select(type == \"number\")] | length) == 0)
+        and (\$p[-2] | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\"))
       else
         (([\$p[] | select(type == \"number\")] | length) == 0)
         and (\$p[-1] | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\"))
