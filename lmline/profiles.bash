@@ -833,9 +833,19 @@ profile_model_catalog_next_url() {
   printf '%s?%s%s\n' "${base%%\?*}" "${updated%&}" "$fragment"
 }
 
+profile_model_catalog_max_pages() {
+  local max_pages=${LMLINE_MODELS_MAX_PAGES:-100}
+  profile_require_positive_int LMLINE_MODELS_MAX_PAGES "$max_pages"
+  if __lmline_decimal_gt "$max_pages" 9223372036854775807; then
+    printf 'lmline: LMLINE_MODELS_MAX_PAGES exceeds the shell integer range\n' >&2
+    return 2
+  fi
+  printf '%s\n' "$max_pages"
+}
+
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local url cursor page max_pages=${LMLINE_MODELS_MAX_PAGES:-100}
+  local url cursor page max_pages
   local -A seen_cursors=()
   local -a removed_ids=() removed_labels=()
   [[ -n "$endpoint" ]] || { usage; exit 2; }
@@ -848,11 +858,7 @@ profile_model_refresh() {
   profile_split_tsv "$line" _ base auth_header auth_scheme api_key_file _ _ _ models_url models_jq models_prefix models_include models_exclude auth_mode
   auth_mode=$(profile_stored_auth_mode "$auth_mode")
   profile_require_jq_expr models_jq "$models_jq"
-  profile_require_positive_int LMLINE_MODELS_MAX_PAGES "$max_pages"
-  if __lmline_decimal_gt "$max_pages" 9223372036854775807; then
-    printf 'lmline: LMLINE_MODELS_MAX_PAGES exceeds the shell integer range\n' >&2
-    exit 2
-  fi
+  max_pages=$(profile_model_catalog_max_pages) || exit $?
   [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
   catalog_url=$(profile_model_catalog_url "$base" "$models_url")
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
@@ -907,7 +913,7 @@ profile_model_refresh() {
     done <<<"$catalog_raw" >>"$catalog_file"
     [[ -n "$cursor" ]] || break
     # Build from the already authorized URL; only the query cursor changes.
-    if [[ -n ${seen_cursors[$cursor]+seen} ]] || ! url=$(profile_model_catalog_next_url "$catalog_url" "$cursor"); then
+    if [[ -n ${seen_cursors["$cursor"]+seen} ]] || ! url=$(profile_model_catalog_next_url "$catalog_url" "$cursor"); then
       printf 'lmline: repeated model catalog cursor on page %s\n' "$page" >&2
       exit 1
     fi
@@ -915,7 +921,7 @@ profile_model_refresh() {
       printf 'lmline: model refresh exceeds LMLINE_MODELS_MAX_PAGES (%s); keeping existing models\n' "$max_pages" >&2
       exit 1
     fi
-    seen_cursors[$cursor]=1
+    seen_cursors["$cursor"]=1
   done
   [[ -s "$catalog_file" ]] || { printf 'lmline: model refresh response did not contain model IDs\n' >&2; exit 1; }
   mkdir -p "$config_dir"

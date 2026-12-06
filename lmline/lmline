@@ -293,7 +293,7 @@ LMLINE_MODEL	auto-discover	model ID; if unset, engine calls the configured model
 LMLINE_API_FORMAT	chat	chat, responses, or messages
 LMLINE_OPENCODE_GO	0	0 or 1; add OpenCode Go client and session headers only to Go inference requests
 LMLINE_MODELS_URL	$LMLINE_BASE_URL/models	model catalog URL used by model refresh and auto-discovery
-LMLINE_MODELS_MAX_PAGES	100	maximum catalog pages per model refresh (positive integer; overflow fails without a partial refresh)
+LMLINE_MODELS_MAX_PAGES	100	maximum catalog pages per model refresh or auto-discovery (positive integer up to 9223372036854775807)
 LMLINE_MODELS_JQ	built-in	model catalog jq expression that emits candidate model items
 LMLINE_MODELS_PREFIX	empty	keep only discovered model IDs with this prefix
 LMLINE_MODELS_INCLUDE	empty	keep only discovered model candidates matching this extended regex
