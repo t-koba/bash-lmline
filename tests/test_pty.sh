@@ -436,7 +436,7 @@ __lmline_zsh_set_candidates() {
 node() { [[ $2 == accept ]] && print -r -- "$3" >> copilot-accepted; }
 previous_redraw() { redraw_hook=$WIDGET; return 1; }
 previous_finish() { [[ $BUFFER != 'echo ORIGINAL_RAN > original-entered' ]] || : > finish-hook; return 1; }
-previous_init() { : > init-hook; }
+previous_init() { print -r -- ready >> init-hook; }
 zle -N zle-line-pre-redraw previous_redraw
 zle -N zle-line-finish previous_finish
 zle -N zle-line-init previous_init
@@ -465,6 +465,7 @@ set timeout 15
 lassign $argv root tmp
 source "$root/tests/pty-expect-helpers.exp"
 cd $tmp
+set ::init_hook "$tmp/init-hook"
 set ::history_root $root
 set ::history_config $tmp/config
 set env(TERM) xterm
@@ -563,10 +564,16 @@ if {![file exists original-entered] || ![file exists finish-hook] || ![file exis
 # Aborting the line also restores the temporary bindings on the next prompt.
 send -- "\025# interrupt-preview"
 preview
-# Wait for another ZLE widget to prove preview rendering has returned.
+# Confirm the edit is active before interrupting it.
 state main {# interrupt-preview} end 2
+set previous_line_init [file size $::init_hook]
 send -- "\003"
-expect_required -exact "PREVIEW_READY\r\n"
+# PREVIEW_READY comes from precmd, before ZLE can accept another key. Wait for
+# zle-line-init before probing the cleared buffer and restored key bindings.
+set line_init_deadline [expr {[clock milliseconds] + 3000}]
+while {([file size $::init_hook] <= $previous_line_init) && [clock milliseconds] < $line_init_deadline} {after 10}
+if {[file size $::init_hook] <= $previous_line_init} {error "timed out waiting for ZLE line initialization"}
+state main {} end 0
 send -- "\t\035"
 state main {R}
 records 0
