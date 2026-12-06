@@ -103,6 +103,15 @@ refresh || fail "cursor-mode offset refresh: $(cat "$tmp/output")"
 expect_urls "$cursor_offset_url"
 grep -q $'^catalog\tobsolete\t' "$models" || fail 'cursor-mode nonzero offset caused pruning of an unseen model'
 
+# Even offset=0 can be a single limited page if cursor mode is selected, so
+# preserve unseen rows rather than treating the response as a full catalog.
+cursor_zero_offset_url="$base/models?limit=2&%6fffset=00#view?offset=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$cursor_zero_offset_url" --models-pagination cursor >/dev/null
+printf '%s\n' '{"entries":["keep/first"]}' >"$tmp/page1"
+refresh || fail "cursor-mode zero-offset refresh: $(cat "$tmp/output")"
+expect_urls "$cursor_zero_offset_url"
+grep -q $'^catalog\tobsolete\t' "$models" || fail 'cursor-mode zero offset caused pruning of an unseen model'
+
 # A cursor URL without an initial `after` traverses the catalog from its start,
 # so a model absent from every successfully fetched page is removable.
 full_cursor_url="$base/models?limit=2&tag=a%26b&tag=c#view?after=fragment"

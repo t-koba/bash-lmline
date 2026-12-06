@@ -789,9 +789,11 @@ Register or update a provider endpoint. Model catalog options are used by
 for a catalog URL with a positive decimal `limit` and optional nonnegative
 `offset`; pages must contain a top-level `data` array. `cursor` is the default.
 A nonzero starting offset or nonempty initial `after` cursor is a partial
-refresh, even when cursor mode is selected for a URL with a nonzero offset; it
-keeps existing models from skipped pages. Start at offset zero or omit the
-initial cursor to reconcile removals.
+refresh. In cursor mode, any URL-level `offset` is also partial, including
+`offset=0`, because cursor pagination does not advance offset pages; existing
+models from unseen pages are kept. Reconciliation requires reaching the
+terminal page from offset zero in offset mode, or with neither URL `offset` nor
+initial `after` in cursor mode.
 
 `--auth-mode` selects the authentication path of the endpoint: `api-key`
 (the default) reads the endpoint secret, `chatgpt` uses a ChatGPT

@@ -601,12 +601,12 @@ to switch back. `lmline use` applies the endpoint setting to the engine as
 A nonzero starting `offset` or a nonempty initial `after` cursor is a partial
 catalog: refresh adds or updates models found in the fetched suffix but keeps
 existing models from skipped pages, since their absence has not been
-established. This also applies if a nonzero `offset` remains in a URL while
-cursor pagination is selected. Start at offset zero or omit the initial cursor,
-then reach the terminal page, to let refresh reconcile removals. Offset
-auto-discovery stops
-at the first usable model, without fetching later pages, like cursor
-auto-discovery.
+established. In cursor mode, any `offset` query in the URL is also partial,
+even `offset=0`, because cursor pagination does not advance offset pages.
+Refresh reconciles removals only after offset-mode pagination from zero or
+cursor-mode pagination with no `offset` query or initial cursor reaches the
+terminal page. Offset auto-discovery stops at the first usable model, without
+fetching later pages, like cursor auto-discovery.
 
 Refresh updates the stored catalog only after every page succeeds. Malformed
 responses, invalid pagination, fetch errors, or page-bound exhaustion fail
@@ -617,8 +617,8 @@ not start inference. The `payload` command makes no catalog requests.
 preserves per-model temperature, max tokens, and tool mode. On a complete
 traversal it removes that endpoint's rows whose IDs are absent from the
 unfiltered catalog (only `--models-jq` applied), so a manually added model that
-is filtered out but still advertised is kept. On a partial starting offset or
-cursor it does not remove any unseen existing model. Other endpoints are
+is filtered out but still advertised is kept. On a partial offset URL or
+initial cursor it does not remove any unseen existing model. Other endpoints are
 untouched and `models.tsv` keeps its schema. Even when filters exclude every
 import candidate, a complete refresh still reconciles existing rows against
 the raw catalog; an empty or invalid raw catalog instead fails without
