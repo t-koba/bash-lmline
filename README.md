@@ -430,7 +430,11 @@ zero-based `offset` for its general catalog. The reference does not guarantee a
 stable catalog snapshot across requests; if the catalog changes while pages are
 fetched, offsets can shift and entries may be skipped or repeated, so rerun
 `model refresh` to reconcile the current list. Optional output-modality and
-endpoint filters are not added.
+endpoint filters are not added. The same reference documents an authenticated
+`/api/v1/models/user` catalog that reflects key access, workspace guardrails,
+and provider preferences. Point `--models-url` at it if needed, and configure
+pagination and extraction for that endpoint's response contract rather than
+assuming the general catalog settings.
 
 </details>
 
