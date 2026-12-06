@@ -603,6 +603,18 @@ profile_extract_model_candidates() {
       else
         false
       end;
+    def __lmline_task_audio_output:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | (\$p | map(tostring) | join(\".\")) as \$path
+         | select((\$path | test(\"task|capabilit\"; \"i\")) and
+                  (\$path | test(\"description\"; \"i\") | not))
+         | (getpath(\$p) | tostring | ascii_downcase) as \$task
+         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio)|text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?|(audio|speech)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech)|(audio|speech)[-_ ]+synthesis\"; \"i\"))]
+        | length > 0
+      else
+        false
+      end;
     def __lmline_task_text_output:
       if type == \"object\" then
         [paths(scalars) as \$p
@@ -612,9 +624,10 @@ profile_extract_model_candidates() {
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
+                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \"))
-                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\")))]
+                    | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
+                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0
       else
         false
@@ -626,10 +639,16 @@ profile_extract_model_candidates() {
       | if (\$output | length) > 0 then
           if \$output | __lmline_has_text_modality then \"explicit-text\" else \"explicit-nontext\" end
         else
-          __lmline_modality_signal as \$modalities
-          | (if (\$modalities | length) > 0 then \$modalities | __lmline_has_text_modality
-             else __lmline_task_text_output end)
-          | if . then \"inferred-text\" else \"unknown\" end
+          __lmline_task_audio_output as \$audio_output
+          | __lmline_task_text_output as \$task_output
+          | if \$audio_output and (\$task_output | not) then
+              \"explicit-nontext\"
+            else
+              __lmline_modality_signal as \$modalities
+              | (if (\$modalities | length) > 0 then \$modalities | __lmline_has_text_modality
+                 else \$task_output end)
+              | if . then \"inferred-text\" else \"unknown\" end
+            end
         end;
     def __lmline_endpoint_format:
       [(.endpoints // [])

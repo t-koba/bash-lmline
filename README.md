@@ -541,7 +541,8 @@ text alone does not disqualify an endpoint-backed candidate. Structured task
 labels that explicitly produce text, such as speech-to-text or generation of
 natural-language or plain text, remain eligible. Text-to-speech,
 text-to-audio, and audio generation from text (including `generation of audio
-from text`) describe audio output, not text; a combined task that independently
+from text`) describe audio output, not text; undirected modalities that also
+list text do not override those task labels. A combined task that independently
 names text generation remains eligible. Explicit output modalities take
 precedence.
 Without usable format metadata, refresh keeps an existing model's stored format

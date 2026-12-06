@@ -971,6 +971,7 @@ cat <<'JSON'
     {"id": "inferred-mixed-audio-capability-no-route", "api_format": "chat", "tasks": ["audio-generation"], "capabilities": ["text-generation"]},
     {"id": "inferred-audio-only-no-route", "api_format": "chat", "task": "audio-generation"},
     {"id": "inferred-audio-tts-no-route", "api_format": "chat", "task": "text-to-speech"},
+    {"id": "inferred-text-generation-to-speech-no-route", "api_format": "chat", "task": "text-generation-to-speech"},
     {"id": "inferred-tts-modalities-no-route", "api_format": "chat", "task": "text-to-speech", "modalities": ["text", "audio"]},
     {"id": "inferred-generic-text-audio-no-route", "api_format": "chat", "modalities": ["text", "audio"]},
     {"id": "inferred-speech-to-text-no-route", "api_format": "chat", "task": "speech-to-text", "modalities": ["text", "audio"]},
@@ -996,22 +997,25 @@ cat <<'JSON'
     {"id": "explicit-text-described-no-route", "output_modalities": ["text"], "description": "A text generation model that can also generate embeddings; its description mentions reranking"},
     {"id": "explicit-text-audio-no-route", "output_modalities": ["text", "audio"]},
     {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
+    {"id": "explicit-output-text-tts", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"], "output_modalities": ["text"]},
+    {"id": "mixed-textgen-tts-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "text-to-speech"], "modalities": ["text", "audio"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
-    {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text"},
+    {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["text", "audio"]},
     {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation"},
     {"id": "text-and-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text and audio generation"},
     {"id": "text-conditioned-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text-conditioned audio generation"},
-    {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation"},
-    {"id": "text-generation-with-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text generation and audio generation from text"},
+    {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation", "modalities": ["text", "audio"]},
+    {"id": "text-generation-with-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text generation and audio generation from text", "modalities": ["text", "audio"]},
     {"id": "audio-and-natural-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of natural language text"},
     {"id": "audio-and-plain-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of plain text"},
     {"id": "direct-text-generation", "endpoints": ["/v1/chat/completions"], "task": "generation of text"},
-    {"id": "generation-of-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text"},
-    {"id": "audio-generation-for-text-prompts", "endpoints": ["/v1/chat/completions"], "task": "audio generation for text prompts"},
-    {"id": "text-to-speech-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech and audio generation from text"},
-    {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech"},
-    {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation"},
+    {"id": "generation-of-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
+    {"id": "audio-generation-for-text-prompts", "endpoints": ["/v1/chat/completions"], "task": "audio generation for text prompts", "modalities": ["text", "audio"]},
+    {"id": "text-to-speech-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech and audio generation from text", "modalities": ["text", "audio"]},
+    {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"]},
+    {"id": "text-generation-to-speech-route", "endpoints": ["/v1/chat/completions"], "task": "text-generation-to-speech", "modalities": ["text", "audio"]},
+    {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation", "modalities": ["text", "audio"]},
     {"id": "speech_recognition", "endpoints": ["/v1/chat/completions"], "task": "speech_recognition"},
     {"id": "asr", "endpoints": ["/v1/chat/completions"], "task": "ASR"},
     {"id": "speech-to-text-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "output_modalities": ["audio"]},
@@ -1086,6 +1090,7 @@ grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_mod
 grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
 ! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
+! grep -q $'^catalog\tinferred-text-generation-to-speech-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as text output"
 ! grep -q $'^catalog\tinferred-tts-modalities-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat undirected text modalities as TTS text output"
 ! grep -q $'^catalog\tinferred-generic-text-audio-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not infer text output from undirected text/audio modalities"
 grep -Fxq $'catalog\tinferred-speech-to-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit speech-to-text output without an endpoint route hint"
@@ -1111,6 +1116,8 @@ grep -Fxq $'catalog\texplicit-text-no-route\t\t\t\tchat' <<<"$catalog_models" ||
 grep -Fxq $'catalog\texplicit-text-described-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text output when the description mentions unsupported tasks"
 grep -Fxq $'catalog\texplicit-text-audio-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio output without a route"
 grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
+grep -Fxq $'catalog\texplicit-output-text-tts\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output modalities take precedence over an audio-output task"
+grep -Fxq $'catalog\tmixed-textgen-tts-modalities\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation mixed with TTS"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
 ! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
