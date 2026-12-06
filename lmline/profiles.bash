@@ -575,10 +575,10 @@ profile_extract_model_candidates() {
       else
         []
       end;
-    # Task evidence comes only from task/capability values, not similarly named metadata.
+    # Task evidence comes only from task/task_type/capability values, not similarly named metadata.
     def __lmline_task_field_path(\$p):
       (if (\$p[-1] | type) == \"number\" then \$p[-2] else \$p[-1] end)
-      | tostring | ascii_downcase | test(\"^(task|tasks|capability|capabilities)$\");
+      | tostring | ascii_downcase | test(\"^(task|tasks|task_type|capability|capabilities)$\");
     def __lmline_structured_signal:
       if type == \"object\" then
         ([paths(scalars) as \$p
