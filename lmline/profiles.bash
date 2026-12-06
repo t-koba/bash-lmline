@@ -531,13 +531,9 @@ profile_model_catalog_url() {
 }
 
 profile_model_has_embedding_only_method() {
-  local signal has_text_generation_task=${2:-false}
+  local has_embedding_method=${1:-false} has_text_generation_task=${2:-false}
   [[ "$has_text_generation_task" == true ]] && return 1
-  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
-  case "$signal" in
-    *supportedgenerationmethods=embedcontent*|*supportedgenerationmethods.*=embedcontent*) return 0 ;;
-  esac
-  return 1
+  [[ "$has_embedding_method" == true ]]
 }
 
 profile_model_has_unsupported_non_audio_modality() {
@@ -573,7 +569,7 @@ profile_model_has_unsupported_modality() {
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output signal structured_signal
+  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output signal structured_signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_signal:
@@ -671,6 +667,17 @@ profile_extract_model_candidates() {
       else
         false
       end;
+    def __lmline_task_embedding_method:
+      if type == \"object\" then
+        [paths(scalars) as \$p
+         | select(__lmline_task_field_path(\$p))
+         | select(__lmline_task_field_name(\$p) == \"supportedgenerationmethods\")
+         | (getpath(\$p) | tostring | ascii_downcase)
+         | select(. == \"embedcontent\")]
+        | length > 0
+      else
+        false
+      end;
     def __lmline_task_visual_output:
       if type == \"object\" then
         [paths(scalars) as \$p
@@ -754,18 +761,19 @@ profile_extract_model_candidates() {
          (__lmline_endpoint_format // \"infer\"),
          __lmline_text_output,
          __lmline_task_text_generation,
+         __lmline_task_embedding_method,
          __lmline_task_visual_output,
          __lmline_task_text_output,
          __lmline_signal,
          __lmline_structured_signal]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", \"unknown\", false, false, false, ., \"\"]
+        [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, ., \"\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -774,15 +782,15 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_task_visual_output" "$has_task_text_output" "$signal" "$structured_signal"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_embedding_method" "$has_task_visual_output" "$has_task_text_output" "$signal" "$structured_signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
   candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output signal structured_signal; do
     has_text_output_task=$has_task_text_output
     if [[ "$has_task_text_output" == true ]]; then
       modality_signal=$structured_signal
@@ -791,7 +799,7 @@ profile_extract_model_records() {
     fi
     [[ -n "$id" ]] || continue
     # Only the guarded model-level method declaration can exclude embed-only entries.
-    profile_model_has_embedding_only_method "$structured_signal" "$has_text_generation_task" && continue
+    profile_model_has_embedding_only_method "$has_embedding_method" "$has_text_generation_task" && continue
     [[ "$has_task_visual_output" != true || "$has_task_text_output" == true ]] || continue
     # Explicit output modalities do not override unsupported non-audio tasks;
     # structured text tasks can keep mixed models usable without route hints.
