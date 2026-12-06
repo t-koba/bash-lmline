@@ -538,7 +538,8 @@ profile_model_has_embedding_only_method() {
 
 profile_model_has_unsupported_non_audio_modality() {
   local signal has_text_generation_task=${2:-false} has_text_output_task=${3:-false}
-  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  signal=${1-}
+  signal=${signal,,}
   signal=${signal//[-_]/ }
   case "$signal" in
     *embedding*|*rerank*|*moderation*|*image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
@@ -552,7 +553,8 @@ profile_model_has_unsupported_non_audio_modality() {
 # Broad catalog text is for modality filtering only, never API-format inference.
 profile_model_has_unsupported_modality() {
   local signal has_text_generation_task=${2:-false} has_text_output_task=${3:-false}
-  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  signal=${1-}
+  signal=${signal,,}
   profile_model_has_unsupported_non_audio_modality "$signal" "$has_text_generation_task" "$has_text_output_task" && return 0
   case "$signal" in
     *speech*|*audio*)

@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # shellcheck source=tests/lib.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# These helpers run for many catalog entries; keep case-insensitive filtering
+# correct while normalization remains a Bash builtin rather than per-record tr.
+(
+  source "$repo_dir/lmline/profiles.bash"
+  profile_model_has_unsupported_non_audio_modality 'EMBEDDING' || exit 1
+  profile_model_has_unsupported_non_audio_modality 'RERANK' || exit 1
+  if profile_model_has_unsupported_non_audio_modality 'EMBEDDING' true; then exit 1; fi
+  profile_model_has_unsupported_modality 'AUDIO' || exit 1
+) || fail "catalog modality filters lowercase without external normalization"
+ok "catalog modality filters lowercase without external normalization"
 # Risk: public CLI, config, profile, endpoint, and model contracts remain correct and safe.
 
 cfg_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-config-test.XXXXXX")
