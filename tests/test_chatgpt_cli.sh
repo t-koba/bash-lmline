@@ -13,9 +13,9 @@ lmline() {
   LMLINE_CONFIG_DIR="$config_dir" "$repo_dir/lmline/lmline" "$@"
 }
 
-# The authentication mode of an endpoint, as the last column of its line.
+# Endpoint list keeps authentication in column 14, before pagination.
 endpoint_auth_mode() {
-  awk -F '\t' -v name="$1" '$1 == name { print $NF }'
+  awk -F '\t' -v name="$1" '$1 == name { print $14 }'
 }
 
 # 1. An endpoint registers the subscription authentication mode.

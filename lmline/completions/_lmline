@@ -99,8 +99,10 @@ _lmline() {
             compadd -- auto openai text none
           elif [[ "$words[4]" == --auth-mode ]]; then
             compadd -- api-key chatgpt
+          elif [[ "$words[4]" == --models-pagination ]]; then
+            compadd -- cursor offset
           else
-            compadd -- --auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-jq --models-prefix --models-include --models-exclude --help
+            compadd -- --auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-pagination --models-jq --models-prefix --models-include --models-exclude --help
           fi
           ;;
         endpoint:remove) compadd -- --keep-secret --help ;;
@@ -122,8 +124,10 @@ _lmline() {
             compadd -- auto openai text none
           elif [[ "${words[$((CURRENT - 1))]}" == --auth-mode ]]; then
             compadd -- api-key chatgpt
+          elif [[ "${words[$((CURRENT - 1))]}" == --models-pagination ]]; then
+            compadd -- cursor offset
           else
-            compadd -- --auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-jq --models-prefix --models-include --models-exclude --help
+            compadd -- --auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-pagination --models-jq --models-prefix --models-include --models-exclude --help
           fi
           ;;
         model:add)

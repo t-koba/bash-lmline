@@ -293,6 +293,7 @@ LMLINE_MODEL	auto-discover	model ID; if unset, engine calls the configured model
 LMLINE_API_FORMAT	chat	chat, responses, or messages
 LMLINE_OPENCODE_GO	0	0 or 1; add OpenCode Go client and session headers only to Go inference requests
 LMLINE_MODELS_URL	$LMLINE_BASE_URL/models	model catalog URL used by model refresh and auto-discovery
+LMLINE_MODELS_PAGINATION	cursor	auto-discovery pagination: cursor or offset; offset requires a limit query parameter
 LMLINE_MODELS_MAX_PAGES	100	maximum catalog pages per model refresh or auto-discovery (positive integer up to 9223372036854775807)
 LMLINE_MODELS_JQ	built-in	model catalog jq expression that emits candidate model items
 LMLINE_MODELS_PREFIX	empty	keep only discovered model IDs with this prefix
@@ -459,6 +460,7 @@ __lmline_setting_value_candidates() {
     LMLINE_MICROSANDBOX_WORKSPACE_MODE) printf '%s\n' readonly writable none ;;
     LMLINE_API_FORMAT) printf '%s\n' chat responses messages ;;
     LMLINE_AUTH_MODE) printf '%s\n' api-key chatgpt ;;
+    LMLINE_MODELS_PAGINATION) printf '%s\n' cursor offset ;;
     LMLINE_TOOL_MODE) printf '%s\n' auto openai text none ;;
     LMLINE_TOOL_CHOICE) printf '%s\n' auto none ;;
     LMLINE_STATUS_MODE) printf '%s\n' inline transient log debug silent none ;;
@@ -771,7 +773,7 @@ Remove a project-local setting from ./.lmline.bash.
 EOF
       ;;
     endpoint:) cat <<'EOF'
-usage: lmline endpoint add NAME BASE_URL [--auth-header HEADER] [--auth-scheme SCHEME] [--auth-mode api-key|chatgpt] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
+usage: lmline endpoint add NAME BASE_URL [--auth-header HEADER] [--auth-scheme SCHEME] [--auth-mode api-key|chatgpt] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-pagination cursor|offset] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
        lmline endpoint list [--raw]
        lmline endpoint set-secret NAME [VALUE]
        lmline endpoint remove NAME [--keep-secret]
@@ -780,10 +782,12 @@ Manage provider endpoint profiles.
 EOF
       ;;
     endpoint:add) cat <<'EOF'
-usage: lmline endpoint add NAME BASE_URL [--auth-header HEADER] [--auth-scheme SCHEME] [--auth-mode api-key|chatgpt] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
+usage: lmline endpoint add NAME BASE_URL [--auth-header HEADER] [--auth-scheme SCHEME] [--auth-mode api-key|chatgpt] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-pagination cursor|offset] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
 
 Register or update a provider endpoint. Model catalog options are used by
-`model refresh` and engine auto-discovery.
+`model refresh` and engine auto-discovery. Use `--models-pagination offset`
+for a catalog URL with a positive decimal `limit` and optional nonnegative
+`offset`; pages must contain a top-level `data` array. `cursor` is the default.
 
 `--auth-mode` selects the authentication path of the endpoint: `api-key`
 (the default) reads the endpoint secret, `chatgpt` uses a ChatGPT

@@ -76,6 +76,7 @@ __lmline_validate_opencode_go "$LMLINE_OPENCODE_GO" || exit $?
 : "${LMLINE_AUTH_MODE:=api-key}"
 : "${LMLINE_WEB_SEARCH:=0}"
 : "${LMLINE_MODELS_URL:=}"
+: "${LMLINE_MODELS_PAGINATION:=cursor}"
 : "${LMLINE_MODELS_JQ:=}"
 : "${LMLINE_MODELS_PREFIX:=}"
 : "${LMLINE_MODELS_INCLUDE:=}"
@@ -312,6 +313,8 @@ fi
 models_url=
 if [[ -z "$LMLINE_MODEL" && "$dry_run_payload" != 1 ]]; then
   models_url=$(profile_model_catalog_url "$base" "$LMLINE_MODELS_URL")
+  declare -A seen_cursors
+  profile_model_catalog_prepare "$LMLINE_MODELS_PAGINATION" "$models_url" || exit $?
 fi
 if [[ "$LMLINE_AUTH_MODE" == chatgpt ]]; then
   __lmline_chatgpt_require_allowed_url "$base" || exit $?
@@ -425,41 +428,37 @@ if [[ -z "$LMLINE_MODEL" ]]; then
   max_pages=$(profile_model_catalog_max_pages) || exit $?
   models_jq=$(profile_model_catalog_jq "$LMLINE_MODELS_JQ" "$LMLINE_AUTH_MODE")
   models_page=$work_dir/models-page
-  page_url=$models_url
-  declare -A seen_cursors=()
   for ((page = 1; ; page++)); do
     # Provider errors must not disclose the catalog URL, cursor, or body.
     __lmline_http_get "$page_url" "$LMLINE_ENGINE_TIMEOUT" 2>/dev/null >"$models_page" || {
       printf 'lmline-engine: model discovery failed to fetch page %s\n' "$page" >&2
       exit 1
     }
-    cursor=$(profile_model_catalog_cursor 2>/dev/null <"$models_page") || {
+    continuation=$(profile_model_catalog_continuation "$LMLINE_MODELS_PAGINATION" 2>/dev/null <"$models_page") || {
       printf 'lmline-engine: invalid model discovery response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
-    if [[ -n "$cursor" ]]; then
-      # Keep the authorized destination; only the query cursor changes.
-      if [[ -n ${seen_cursors["$cursor"]+seen} ]] || ! page_url=$(profile_model_catalog_next_url "$models_url" "$cursor"); then
-        printf 'lmline-engine: repeated model catalog cursor on page %s\n' "$page" >&2
-        exit 1
-      fi
-      seen_cursors["$cursor"]=1
+    if [[ "$LMLINE_MODELS_PAGINATION" != offset && -n "$continuation" ]]; then
+      profile_model_catalog_advance "$LMLINE_MODELS_PAGINATION" "$continuation" "$models_url" "$page" lmline-engine || exit 1
     fi
     model_records=$(profile_extract_model_records "$models_jq" "$LMLINE_MODELS_PREFIX" "$LMLINE_MODELS_INCLUDE" "$LMLINE_MODELS_EXCLUDE" 2>/dev/null <"$models_page") || {
       printf 'lmline-engine: model discovery could not extract model IDs from page %s\n' "$page" >&2
       exit 1
     }
-    if [[ -n "$model_records" ]]; then
+    if [[ -z "$LMLINE_MODEL" && -n "$model_records" ]]; then
       IFS=$'\t' read -r LMLINE_MODEL LMLINE_API_FORMAT <<<"${model_records%%$'\n'*}"
       break
     fi
-    [[ -n "$cursor" ]] || {
+    if [[ -z "$continuation" ]]; then
       printf 'lmline-engine: LMLINE_MODEL is unset and models endpoint returned no usable model id\n' >&2
       exit 1
-    }
+    fi
     if (( page == max_pages )); then
       printf 'lmline-engine: model discovery exceeds LMLINE_MODELS_MAX_PAGES (%s)\n' "$max_pages" >&2
       exit 1
+    fi
+    if [[ "$LMLINE_MODELS_PAGINATION" == offset ]]; then
+      profile_model_catalog_advance "$LMLINE_MODELS_PAGINATION" "$continuation" "$models_url" "$page" lmline-engine || exit 1
     fi
   done
   [[ -n "$LMLINE_API_FORMAT" ]] || LMLINE_API_FORMAT=chat

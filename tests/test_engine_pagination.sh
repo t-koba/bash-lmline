@@ -13,7 +13,7 @@ export LMLINE_MODELS_URL='https://catalog.test.invalid/[literal]?tag=a%26b#previ
 export LMLINE_TEST_NEXT_URL='https://catalog.test.invalid/[literal]?tag=a%26b&after=cursor%20%2F%2B#preview'
 export LMLINE_MODELS_JQ='if has("private_body") then error(.private_body) else .entries[] end'
 export LMLINE_MODELS_PREFIX='keep/' LMLINE_MODELS_INCLUDE='(text|visual)' LMLINE_MODELS_EXCLUDE='skip'
-unset LMLINE_MODELS_MAX_PAGES
+unset LMLINE_MODELS_MAX_PAGES LMLINE_MODELS_PAGINATION
 : >"$tmp/line"
 : >"$tmp/context"
 
@@ -35,10 +35,11 @@ while (($# > 1)); do
   shift
 done
 case $url in
-  "$LMLINE_MODELS_URL"|"$LMLINE_TEST_NEXT_URL")
+  "${LMLINE_TEST_FIRST_URL:-$LMLINE_MODELS_URL}"|"$LMLINE_TEST_NEXT_URL"|"${LMLINE_TEST_LAST_URL:-}")
     [[ $globoff == 1 && $timeout == 17 && -z $payload ]] || exit 8
     page=$state/page1
     [[ $url != "$LMLINE_TEST_NEXT_URL" ]] || page=$state/page2
+    [[ $url != "${LMLINE_TEST_LAST_URL:-}" ]] || page=$state/page3
     if [[ ! -f $page ]]; then
       printf 'synthetic PRIVATE-BODY HTTP error from %s\n' "$url" >&2
       exit 22
@@ -109,4 +110,63 @@ reject 'failed to fetch page 2' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"
 LMLINE_MODELS_MAX_PAGES=0 run_engine --dry-run-payload || fail 'dry-run discovery'
 [[ ! -s "$tmp/requests" ]] || fail 'dry-run made a provider request'
 jq -e '.model == "<auto-discover>"' "$tmp/output" >/dev/null || fail 'dry-run model placeholder'
-ok 'engine paginates until a usable model, or fails without inference'
+# Apply the endpoint's persisted mode through lmline use. No model is selected
+# for these runs, and the offset is absent from the stored URL.
+cli="$repo_dir/lmline/lmline"
+catalog='https://catalog.test.invalid/[literal]?limit=2&tag=a%26b&tag=c'
+fragment='#preview?offset=999'
+export LMLINE_TEST_FIRST_URL="$catalog&offset=0$fragment"
+export LMLINE_TEST_NEXT_URL="$catalog&offset=2$fragment"
+export LMLINE_TEST_LAST_URL="$catalog&offset=4$fragment"
+"$cli" endpoint add catalog "$LMLINE_BASE_URL" --models-url "$catalog$fragment" --models-pagination offset \
+  --models-jq '.data[] | select(.id != "drop/text")' --models-prefix "$LMLINE_MODELS_PREFIX" \
+  --models-include "$LMLINE_MODELS_INCLUDE" --models-exclude "$LMLINE_MODELS_EXCLUDE" >/dev/null
+"$cli" model add catalog keep/text --api-format responses >/dev/null
+"$cli" use catalog keep/text >/dev/null
+"$cli" config unset LMLINE_MODEL
+printf '%s\n' '{"data":[{"id":"keep/visual","task":"image generation"},{"id":"drop/text"}]}' >"$tmp/page1"
+printf '%s\n' '{"data":[{"id":"keep/text","endpoints":["/responses"]}, {"id":"keep/skip-text"}]}' >"$tmp/page2"
+# A later page that would fail must not be fetched once a usable model exists.
+printf '%s\n' '{"data":{"private_body":"PRIVATE-BODY"}}' >"$tmp/page3"
+LMLINE_MODELS_MAX_PAGES=3 run_engine || fail "offset discovery: $(cat "$tmp/error")"
+expect_urls "$LMLINE_TEST_FIRST_URL" "$LMLINE_TEST_NEXT_URL" "$LMLINE_BASE_URL/responses"
+[[ $(candidates_of <"$tmp/output") == 'echo discovered' ]] || fail 'offset discovery candidate'
+
+# A full first page with a usable model stops without a second request.
+printf '%s\n' '{"data":[{"id":"keep/text","endpoints":["/responses"]}, {"id":"keep/visual","task":"image generation"}]}' >"$tmp/page1"
+printf '%s\n' '{"data":{"private_body":"PRIVATE-BODY"}}' >"$tmp/page2"
+LMLINE_MODELS_MAX_PAGES=3 run_engine || fail "offset first-page discovery: $(cat "$tmp/error")"
+expect_urls "$LMLINE_TEST_FIRST_URL" "$LMLINE_BASE_URL/responses"
+[[ $(candidates_of <"$tmp/output") == 'echo discovered' ]] || fail 'offset first-page candidate'
+
+# An oversized page is rejected even though exactly limit means more may exist.
+printf '%s\n' '{"data":[{"id":"keep/visual","task":"image generation"}, {"id":"keep/text","endpoints":["/responses"]}, {"id":"keep/other"}]}' >"$tmp/page1"
+reject 'invalid model discovery response or pagination metadata on page 1' "$LMLINE_TEST_FIRST_URL"
+
+# Failures still surface when no usable model was found yet.
+printf '%s\n' '{"data":[{"id":"keep/visual","task":"image generation"},{"id":"drop/text"}]}' >"$tmp/page1"
+printf '%s\n' '{"data":[{"id":"keep/text","endpoints":["/responses"]}, {"id":"keep/skip-text"}]}' >"$tmp/page2"
+LMLINE_MODELS_MAX_PAGES=1 reject 'model discovery exceeds LMLINE_MODELS_MAX_PAGES' "$LMLINE_TEST_FIRST_URL"
+printf '%s\n' '{"data":{"private_body":"PRIVATE-BODY"}}' >"$tmp/page2"
+reject 'invalid model discovery response or pagination metadata on page 2' "$LMLINE_TEST_FIRST_URL" "$LMLINE_TEST_NEXT_URL"
+printf '%s\n' '{"data":[42]}' >"$tmp/page2"
+reject 'model discovery could not extract model IDs from page 2' "$LMLINE_TEST_FIRST_URL" "$LMLINE_TEST_NEXT_URL"
+rm "$tmp/page2"
+reject 'failed to fetch page 2' "$LMLINE_TEST_FIRST_URL" "$LMLINE_TEST_NEXT_URL"
+# A short page ends pagination: no usable model means failure without a third request.
+printf '%s\n' '{"data":[{"id":"keep/visual","task":"image generation"},{"id":"drop/text"}]}' >"$tmp/page1"
+printf '%s\n' '{"data":[{"id":"keep/visual","task":"image generation"}]}' >"$tmp/page2"
+printf '%s\n' '{"data":{"private_body":"PRIVATE-BODY"}}' >"$tmp/page3"
+reject 'models endpoint returned no usable model id' "$LMLINE_TEST_FIRST_URL" "$LMLINE_TEST_NEXT_URL"
+
+"$cli" config set LMLINE_MODELS_URL "$catalog&offset=-1$fragment"
+reject 'invalid model catalog query'
+LMLINE_MODELS_MAX_PAGES=0 run_engine --dry-run-payload || fail 'offset dry-run validated the catalog URL'
+[[ ! -s "$tmp/requests" ]] || fail 'offset dry-run made a provider request'
+
+"$cli" endpoint add plain "$LMLINE_BASE_URL" >/dev/null
+"$cli" model add plain keep/text >/dev/null
+"$cli" use plain keep/text >/dev/null
+grep -qx 'value=cursor' < <("$cli" config describe LMLINE_MODELS_PAGINATION) || fail 'pagination mode leaked across endpoints'
+
+ok 'engine supports cursor and offset discovery and does not infer after a paging failure'

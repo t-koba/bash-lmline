@@ -136,8 +136,10 @@ __lmline_cli_complete() {
       __lmline_compgen_bash "auto openai text none" "$cur"
     elif [[ $prev == --auth-mode ]]; then
       __lmline_compgen_bash "api-key chatgpt" "$cur"
+    elif [[ $prev == --models-pagination ]]; then
+      __lmline_compgen_bash "cursor offset" "$cur"
     else
-      __lmline_compgen_bash "--auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-jq --models-prefix --models-include --models-exclude --help" "$cur"
+      __lmline_compgen_bash "--auth-header --auth-scheme --auth-mode --temperature --max-tokens --tool-mode --models-url --models-pagination --models-jq --models-prefix --models-include --models-exclude --help" "$cur"
     fi
   elif [[ $command == endpoint && $sub == remove && $COMP_CWORD -ge 4 ]]; then
     __lmline_compgen_bash "--keep-secret --help" "$cur"

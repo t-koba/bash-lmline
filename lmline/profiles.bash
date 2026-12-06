@@ -113,6 +113,13 @@ profile_require_auth_mode() {
   esac
 }
 
+profile_require_models_pagination() {
+  case "$1" in
+    cursor|offset) ;;
+    *) printf 'lmline: invalid models pagination: expected cursor or offset\n' >&2; exit 2 ;;
+  esac
+}
+
 profile_require_regex() {
   local label=$1 value=$2 status
   profile_require_field "$label" "$value"
@@ -213,11 +220,16 @@ profile_upsert_line() {
   chmod 600 "$file" 2>/dev/null || true
 }
 
+profile_endpoint_store() {
+  local IFS=$'\t'
+  profile_upsert_line "$endpoints_file" 1 "$*"
+}
+
 profile_endpoint_add() {
   local name=${1-} base_url=${2-} auth_header='' auth_scheme='' api_key_file='' temperature='' max_tokens='' tool_mode='' auth_mode=''
-  local models_url='' models_jq='' models_prefix='' models_include='' models_exclude=''
-  local line old_header old_scheme old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode
-  local header_set=0 scheme_set=0 models_url_set=0 models_jq_set=0 models_prefix_set=0 models_include_set=0 models_exclude_set=0 auth_mode_set=0
+  local models_url='' models_jq='' models_prefix='' models_include='' models_exclude='' models_pagination=''
+  local line old_header old_scheme old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
+  local header_set=0 scheme_set=0 models_url_set=0 models_jq_set=0 models_prefix_set=0 models_include_set=0 models_exclude_set=0 auth_mode_set=0 models_pagination_set=0
   [[ -n "$name" && -n "$base_url" ]] || { usage; exit 2; }
   profile_require_name endpoint "$name"
   profile_require_url "$base_url"
@@ -231,6 +243,12 @@ profile_endpoint_add() {
       --tool-mode) tool_mode=${2-}; shift 2 ;;
       --auth-mode) auth_mode=${2-}; auth_mode_set=1; shift 2 ;;
       --models-url) models_url=${2-}; models_url_set=1; shift 2 ;;
+      --models-pagination)
+        models_pagination=${2-}
+        profile_require_models_pagination "$models_pagination"
+        models_pagination_set=1
+        shift 2
+        ;;
       --models-jq) models_jq=${2-}; models_jq_set=1; shift 2 ;;
       --models-prefix) models_prefix=${2-}; models_prefix_set=1; shift 2 ;;
       --models-include) models_include=${2-}; models_include_set=1; shift 2 ;;
@@ -239,7 +257,7 @@ profile_endpoint_add() {
     esac
   done
   if line=$(profile_find_line "$endpoints_file" "$name"); then
-    profile_split_tsv "$line" _ _ old_header old_scheme api_key_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode
+    profile_split_tsv "$line" _ _ old_header old_scheme api_key_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
     old_models_exclude=$(profile_first_column "$old_models_exclude")
     old_auth_mode=$(profile_stored_auth_mode "$old_auth_mode")
     (( header_set == 0 )) && auth_header=$old_header
@@ -248,6 +266,7 @@ profile_endpoint_add() {
     [[ -z "$max_tokens" ]] && max_tokens=$old_tokens
     [[ -z "$tool_mode" ]] && tool_mode=$old_tool
     (( models_url_set == 0 )) && models_url=$old_models_url
+    (( models_pagination_set == 0 )) && models_pagination=$old_models_pagination
     (( models_jq_set == 0 )) && models_jq=$old_models_jq
     (( models_prefix_set == 0 )) && models_prefix=$old_models_prefix
     (( models_include_set == 0 )) && models_include=$old_models_include
@@ -268,12 +287,12 @@ profile_endpoint_add() {
   profile_require_field models_prefix "$models_prefix"
   profile_require_regex models_include "$models_include"
   profile_require_regex models_exclude "$models_exclude"
-  profile_upsert_line "$endpoints_file" 1 "$(printf '%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s' "$name" "$base_url" "$auth_header" "$auth_scheme" "$api_key_file" "$temperature" "$max_tokens" "$tool_mode" "$models_url" "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$auth_mode")"
+  profile_endpoint_store "$name" "$base_url" "$auth_header" "$auth_scheme" "$api_key_file" "$temperature" "$max_tokens" "$tool_mode" "$models_url" "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$auth_mode" "$models_pagination"
 }
 
 profile_endpoint_list() {
   [[ -f "$endpoints_file" ]] || return 0
-  awk -F '\t' 'NF && $1 !~ /^#/ { printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,($5 ? "configured" : ""),$6,$7,$8,$9,$10,$11,$12,$13,($14 ? $14 : "api-key") }' <"$endpoints_file"
+  awk -F '\t' 'NF && $1 !~ /^#/ { printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,($5 ? "configured" : ""),$6,$7,$8,$9,$10,$11,$12,$13,($14 ? $14 : "api-key"),($15 ? $15 : "cursor") }' <"$endpoints_file"
 }
 
 # Keep the raw profile adapter available to machine callers.
@@ -308,11 +327,11 @@ __lmline_secrets_dir_ready() {
 }
 
 profile_endpoint_set_secret() {
-  local name=${1-} value=${2-} line base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode secret_file safe_name quoted_name tmp
+  local name=${1-} value=${2-} line base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination secret_file safe_name quoted_name tmp
   [[ -n "$name" ]] || { usage; exit 2; }
   profile_require_name endpoint "$name"
   line=$(profile_find_line "$endpoints_file" "$name") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$name" )" >&2; exit 2; }
-  profile_split_tsv "$line" _ base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode
+  profile_split_tsv "$line" _ base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
   old_models_exclude=$(profile_first_column "$old_models_exclude")
   old_auth_mode=$(profile_stored_auth_mode "$old_auth_mode")
   if [[ -n "$value" ]]; then
@@ -356,7 +375,7 @@ profile_endpoint_set_secret() {
     printf 'lmline: credential path is occupied by a non-file: %s\n' "$secret_file" >&2
     exit 2
   fi
-  profile_upsert_line "$endpoints_file" 1 "$(printf '%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s	%s' "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode")"
+  profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination"
 }
 
 profile_endpoint_remove() {
@@ -833,6 +852,97 @@ profile_model_catalog_next_url() {
   printf '%s?%s%s\n' "${base%%\?*}" "${updated%&}" "$fragment"
 }
 
+# Both callers hold page_url, offset_limit, offset_value, offset_url_head,
+# offset_url_tail, and seen_cursors for the lifetime of one catalog read.
+profile_model_catalog_prepare() {
+  local mode=$1 url=$2
+  profile_require_models_pagination "${mode:-cursor}"
+  page_url=$url
+  seen_cursors=()
+  offset_limit='' offset_value='' offset_url_head='' offset_url_tail=''
+  if [[ $mode == offset ]] && ! profile_model_catalog_offset_init "$url"; then
+    printf 'lmline: invalid model catalog query: offset pagination requires one positive decimal limit and at most one nonnegative decimal offset, within the shell integer range\n' >&2
+    return 2
+  fi
+}
+
+profile_model_catalog_offset_init() {
+  local url=$1 base fragment query prefix pair raw_key key value LC_ALL=C
+  base=${url%%\#*}
+  fragment=${url#"$base"}
+  [[ $base == *\?* ]] || return 1
+  query=${base#*\?}
+  prefix=${base%%\?*}\?
+  while :; do
+    pair=${query%%&*}
+    raw_key=${pair%%=*}
+    profile_model_query_decode "$raw_key" key || return 1
+    case $key in
+      limit|offset)
+        [[ $pair == *=* ]] && profile_model_query_decode "${pair#*=}" value && [[ $value =~ ^[0-9]+$ ]] || return 1
+        # Bash interprets leading zeros as octal. Normalize only the value
+        # used for arithmetic, not the spelling in the configured URL.
+        value=${value#"${value%%[!0]*}"}
+        value=${value:-0}
+        if __lmline_decimal_gt "$value" 9223372036854775807; then return 1; fi
+        if [[ $key == limit ]]; then
+          [[ -z $offset_limit && $value != 0 ]] || return 1
+          offset_limit=$value
+        else
+          [[ -z $offset_value ]] || return 1
+          offset_value=$value
+          offset_url_head=$prefix$raw_key=
+          offset_url_tail=${query#"$pair"}$fragment
+        fi
+        ;;
+    esac
+    [[ $query == *'&'* ]] || break
+    prefix+="$pair&"
+    query=${query#*&}
+  done
+  [[ -n $offset_limit ]] || return 1
+  if [[ -z $offset_value ]]; then
+    offset_value=0
+    offset_url_head="$base&offset="
+    offset_url_tail=$fragment
+    page_url=$offset_url_head$offset_value$offset_url_tail
+  fi
+}
+
+profile_model_catalog_continuation() {
+  if [[ $1 != offset ]]; then
+    profile_model_catalog_cursor
+    return $?
+  fi
+  local count
+  count=$(jq -ers '
+    if length == 1 and (.[0] | type == "object" and (.data | type == "array"))
+    then .[0].data | length
+    else error("expected one catalog object with a data array") end
+  ') || return 1
+  if (( count > offset_limit )); then return 1; fi
+  if (( count == offset_limit )); then printf 'offset\n'; fi
+}
+
+profile_model_catalog_advance() {
+  local mode=$1 token=$2 url=$3 page_number=$4 program=$5
+  if [[ $mode == offset ]]; then
+    # The bounded sum and positive limit guarantee strictly increasing offsets.
+    if (( offset_value > 9223372036854775807 - offset_limit )); then
+      printf '%s: model catalog offset exceeds the shell integer range on page %s\n' "$program" "$page_number" >&2
+      return 1
+    fi
+    offset_value=$((offset_value + offset_limit))
+    page_url=$offset_url_head$offset_value$offset_url_tail
+  else
+    if [[ -n ${seen_cursors["$token"]+seen} ]] || ! page_url=$(profile_model_catalog_next_url "$url" "$token"); then
+      printf '%s: repeated model catalog cursor on page %s\n' "$program" "$page_number" >&2
+      return 1
+    fi
+    seen_cursors["$token"]=1
+  fi
+}
+
 profile_model_catalog_max_pages() {
   local max_pages=${LMLINE_MODELS_MAX_PAGES:-100}
   profile_require_positive_int LMLINE_MODELS_MAX_PAGES "$max_pages"
@@ -845,8 +955,9 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local url cursor page max_pages
-  local -A seen_cursors=()
+  local models_pagination page_url continuation page max_pages
+  local offset_limit offset_value offset_url_head offset_url_tail
+  local -A seen_cursors
   local -a removed_ids=() removed_labels=()
   [[ -n "$endpoint" ]] || { usage; exit 2; }
   # awk reads an operand shaped NAME=VALUE as a variable assignment, so a
@@ -855,12 +966,13 @@ profile_model_refresh() {
   [[ $awk_models_file == /* ]] || awk_models_file=./$awk_models_file
   profile_require_name endpoint "$endpoint"
   line=$(profile_find_line "$endpoints_file" "$endpoint") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$endpoint" )" >&2; exit 2; }
-  profile_split_tsv "$line" _ base auth_header auth_scheme api_key_file _ _ _ models_url models_jq models_prefix models_include models_exclude auth_mode
+  profile_split_tsv "$line" _ base auth_header auth_scheme api_key_file _ _ _ models_url models_jq models_prefix models_include models_exclude auth_mode models_pagination
   auth_mode=$(profile_stored_auth_mode "$auth_mode")
   profile_require_jq_expr models_jq "$models_jq"
   max_pages=$(profile_model_catalog_max_pages) || exit $?
   [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
   catalog_url=$(profile_model_catalog_url "$base" "$models_url")
+  profile_model_catalog_prepare "$models_pagination" "$catalog_url" || exit $?
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
   # Import filtering must not narrow removal membership: a plan row that is
   # hidden but still advertised stays selectable if it was added manually.
@@ -883,14 +995,13 @@ profile_model_refresh() {
   __lmline_mktemp body_file "$(__lmline_tmp_root)/lmline-model-page.XXXXXX"
   __lmline_mktemp records_file "$(__lmline_tmp_root)/lmline-model-records.XXXXXX"
   __lmline_mktemp catalog_file "$(__lmline_tmp_root)/lmline-model-catalog.XXXXXX"
-  url=$catalog_url
   for ((page = 1; ; page++)); do
-    # Neither curl nor jq errors may expose the catalog URL, cursor or body.
-    __lmline_http_get "$url" 20 >"$body_file" 2>/dev/null || {
+    # Neither curl nor jq errors may expose the catalog URL or body.
+    __lmline_http_get "$page_url" 20 >"$body_file" 2>/dev/null || {
       printf 'lmline: model refresh failed to fetch page %s\n' "$page" >&2
       exit 1
     }
-    cursor=$(profile_model_catalog_cursor <"$body_file" 2>/dev/null) || {
+    continuation=$(profile_model_catalog_continuation "$models_pagination" <"$body_file" 2>/dev/null) || {
       printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
@@ -911,17 +1022,12 @@ profile_model_refresh() {
       profile_require_name model "$id"
       printf '%s\n' "$id"
     done <<<"$catalog_raw" >>"$catalog_file"
-    [[ -n "$cursor" ]] || break
-    # Build from the already authorized URL; only the query cursor changes.
-    if [[ -n ${seen_cursors["$cursor"]+seen} ]] || ! url=$(profile_model_catalog_next_url "$catalog_url" "$cursor"); then
-      printf 'lmline: repeated model catalog cursor on page %s\n' "$page" >&2
-      exit 1
-    fi
+    [[ -n "$continuation" ]] || break
+    profile_model_catalog_advance "$models_pagination" "$continuation" "$catalog_url" "$page" lmline || exit 1
     if (( page == max_pages )); then
       printf 'lmline: model refresh exceeds LMLINE_MODELS_MAX_PAGES (%s); keeping existing models\n' "$max_pages" >&2
       exit 1
     fi
-    seen_cursors["$cursor"]=1
   done
   [[ -s "$catalog_file" ]] || { printf 'lmline: model refresh response did not contain model IDs\n' >&2; exit 1; }
   mkdir -p "$config_dir"
@@ -1060,7 +1166,7 @@ profile_model_refresh_warn_removed() {
 }
 
 profile_use() {
-  local endpoint=${1-} model=${2-} endpoint_line model_line quoted_model quoted_endpoint _ base auth_header auth_scheme api_key_file e_temp e_tokens e_tool e_models_url e_models_jq e_models_prefix e_models_include e_models_exclude e_auth_mode m_temp m_tokens m_tool m_api_format
+  local endpoint=${1-} model=${2-} endpoint_line model_line quoted_model quoted_endpoint _ base auth_header auth_scheme api_key_file e_temp e_tokens e_tool e_models_url e_models_jq e_models_prefix e_models_include e_models_exclude e_auth_mode e_models_pagination m_temp m_tokens m_tool m_api_format
   local -a available
   [[ -n "$endpoint" ]] || { usage; exit 2; }
   endpoint_line=$(profile_find_line "$endpoints_file" "$endpoint") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$endpoint" )" >&2; exit 2; }
@@ -1087,7 +1193,7 @@ profile_use() {
     printf 'lmline: unknown model for %s: %s\n' "$( __lmline_display_endpoint "$endpoint" )" "$( __lmline_display_catalog_model "$model" )" >&2
     exit 2
   }
-  profile_split_tsv "$endpoint_line" _ base auth_header auth_scheme api_key_file e_temp e_tokens e_tool e_models_url e_models_jq e_models_prefix e_models_include e_models_exclude e_auth_mode
+  profile_split_tsv "$endpoint_line" _ base auth_header auth_scheme api_key_file e_temp e_tokens e_tool e_models_url e_models_jq e_models_prefix e_models_include e_models_exclude e_auth_mode e_models_pagination
   e_models_exclude=$(profile_first_column "$e_models_exclude")
   e_auth_mode=$(profile_stored_auth_mode "$e_auth_mode")
   profile_split_tsv "$model_line" _ _ m_temp m_tokens m_tool m_api_format
@@ -1129,6 +1235,11 @@ profile_use() {
     write_config_value LMLINE_MODELS_URL "$e_models_url"
   else
     unset_config_value LMLINE_MODELS_URL
+  fi
+  if [[ -n "$e_models_pagination" ]]; then
+    write_config_value LMLINE_MODELS_PAGINATION "$e_models_pagination"
+  else
+    unset_config_value LMLINE_MODELS_PAGINATION
   fi
   if [[ -n "$e_models_jq" ]]; then
     write_config_value LMLINE_MODELS_JQ "$e_models_jq"

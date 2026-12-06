@@ -566,15 +566,29 @@ and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
 default plan catalog imports only entries whose `visibility` is `list`.
 
-Model refresh and auto-discovery follow a catalog page only when its top-level
-`has_more` is `true`, using its nonempty `last_id` string as the next `after`
-query parameter. Catalogs without `has_more` take one request. Both apply the
-same jq expression and filters to each page they inspect. Refresh merges only
-after all pages succeed; auto-discovery stops at the first usable model and
-makes no catalog requests for `payload`. On malformed pagination metadata, a
-missing or repeated cursor, or page-bound overflow (`LMLINE_MODELS_MAX_PAGES`,
-default 100), refresh fails without changing the catalog; auto-discovery likewise
-fails before inference.
+By default, refresh and auto-discovery follow cursor pagination: when
+`has_more` is `true`, the next request uses the nonempty `last_id` string as
+its `after` query parameter. Catalogs without `has_more` take one request.
+Cursor auto-discovery stops at the first usable model.
+
+For an offset-based catalog, register the endpoint with `--models-pagination offset`
+and a models URL containing one positive decimal `limit`, for example
+`--models-url 'https://catalog.example.invalid/models?limit=50'`. An optional
+nonnegative decimal `offset` sets the starting position; it defaults to zero.
+Each response must have a top-level `data` array. Refresh advances `offset`
+by `limit` until that array has fewer than `limit` entries, regardless of how
+many entries pass `--models-jq` and the filters. A page with more than `limit`
+entries is invalid; exactly `limit` entries means more may exist. Other query
+parameters and URL fragments are preserved. Use `--models-pagination cursor`
+to switch back. `lmline use` applies the endpoint setting to the engine as
+`LMLINE_MODELS_PAGINATION`.
+
+Refresh updates the stored catalog only after every page succeeds. Offset
+auto-discovery stops at the first usable model, without fetching later pages,
+like cursor auto-discovery. Malformed responses, invalid pagination, fetch
+errors, or page-bound exhaustion fail safely: refresh leaves the stored
+catalog unchanged, while auto-discovery does not start inference. The
+`payload` command makes no catalog requests.
 
 `model refresh` mirrors the endpoint catalog: it adds new models, updates the
 stored API format when known, preserves per-model temperature,
@@ -618,7 +632,7 @@ endpoint values; empty model values fall back to endpoint values.
 
 ```bash
 lmline endpoint list [--raw]
-lmline endpoint add ENDPOINT BASE_URL [--auth-header NAME] [--auth-scheme SCHEME] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
+lmline endpoint add ENDPOINT BASE_URL [--auth-header NAME] [--auth-scheme SCHEME] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-pagination cursor|offset] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
 lmline endpoint remove ENDPOINT [--keep-secret]
 lmline model add ENDPOINT MODEL [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--api-format chat|responses|messages]
 lmline model list [ENDPOINT]
@@ -1772,6 +1786,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_API_FORMAT` | `chat` | `chat`, `responses`, or `messages`; native local tools (`openai`/`auto`) work on `chat` and `responses`, streaming is chat-only, so `responses`/`messages` run buffered requests (`messages` without native tool calls) |
 | `LMLINE_OPENCODE_GO` | `0` | `0` or `1`; add client and per-invocation session headers only to OpenCode Go inference requests |
 | `LMLINE_MODELS_URL` | `$LMLINE_BASE_URL/models` | model catalog URL used by `model refresh` and auto-discovery |
+| `LMLINE_MODELS_PAGINATION` | `cursor` | auto-discovery pagination: `cursor` or `offset`; `offset` requires a `limit` query parameter |
 | `LMLINE_MODELS_MAX_PAGES` | `100` | maximum catalog pages per model refresh or auto-discovery (positive integer up to 9223372036854775807) |
 | `LMLINE_MODELS_JQ` | built-in | jq expression that emits candidate model items from the catalog response |
 | `LMLINE_MODELS_PREFIX` | empty | keep only discovered model IDs with this prefix |

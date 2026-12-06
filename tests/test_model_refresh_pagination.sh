@@ -6,7 +6,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-pagination-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export LMLINE_CONFIG_DIR="$tmp/config" LMLINE_TEST_PAGES="$tmp"
-unset LMLINE_MODELS_MAX_PAGES
+unset LMLINE_MODELS_MAX_PAGES LMLINE_MODELS_PAGINATION
 mkdir "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 cli="$repo_dir/lmline/lmline"
@@ -59,6 +59,10 @@ refresh() {
 }
 
 expect_urls() {
+  if (($# == 0)); then
+    [[ ! -e "$tmp/requests" ]] || fail 'unexpected catalog request'
+    return
+  fi
   printf '%s\n' "$@" >"$tmp/expected"
   diff -u "$tmp/expected" "$tmp/requests" || fail 'catalog request URLs or count'
 }
@@ -87,7 +91,7 @@ reject() {
   if refresh; then fail "$label: refresh succeeded"; fi
   expect_urls "$@"
   grep -Fq "$diagnostic" "$tmp/output" || fail "$label: wrong diagnostic"
-  ! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' "$tmp/output" || fail "$label: request details leaked"
+  ! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' -e 'catalog.test.invalid' "$tmp/output" || fail "$label: request details leaked"
   cmp -s "$tmp/original" "$models" || fail "$label: stored models changed"
 }
 
@@ -109,4 +113,45 @@ reject 'page extraction error' 'could not extract model IDs' "$url" "$next"
 rm "$tmp/page2"
 reject 'page HTTP error' 'failed to fetch page 2' "$url" "$next"
 
-ok 'model refresh paginates and commits only complete catalogs'
+if "$cli" endpoint add catalog "$base" --models-pagination unknown >"$tmp/output" 2>&1; then
+  fail 'invalid endpoint pagination mode accepted'
+fi
+url="$base/models?tag=a%26b&%6cimit=02&%6fffset=08&tag=c#view?offset=fragment"
+next="$base/models?tag=a%26b&%6cimit=02&%6fffset=10&tag=c#view?offset=fragment"
+last="$base/models?tag=a%26b&%6cimit=02&%6fffset=12&tag=c#view?offset=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$url" --models-pagination offset --models-jq '.data[]' >/dev/null
+# Both updates rewrite the endpoint row and must preserve the pagination mode.
+"$cli" endpoint add catalog "$base" --temperature 0.3 >/dev/null
+printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret catalog >/dev/null 2>/dev/null
+[[ $("$cli" endpoint list --raw | awk -F '\t' '$1 == "catalog" {print $15}') == offset ]] || fail 'endpoint list lost its pagination mode'
+printf '%s\n' '{"data":["keep/first","drop/filtered"],"has_more":false}' >"$tmp/page1"
+printf '%s\n' '{"data":["keep/second","manual"]}' >"$tmp/page2"
+printf '%s\n' '{"data":["keep/third"],"has_more":true}' >"$tmp/page3"
+LMLINE_MODELS_MAX_PAGES=3 refresh || fail "offset refresh: $(cat "$tmp/output")"
+expect_urls "$url" "$next" "$last"
+actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
+[[ $actual == "$expected" ]] || fail "offset catalog did not merge all pages: $actual"
+
+cp "$tmp/original" "$models"
+LMLINE_MODELS_MAX_PAGES=1 reject 'offset page bound' 'exceeds LMLINE_MODELS_MAX_PAGES' "$url"
+for malformed in '{"data":' '{"data":{}}' '{"data":null}' '{"entries":[]}' '{"data":[]} {"data":[]}'; do
+  printf '%s\n' "$malformed" >"$tmp/page2"
+  reject 'bad offset page' 'invalid model refresh response or pagination metadata on page 2' "$url" "$next"
+done
+rm "$tmp/page2"
+reject 'offset HTTP error' 'failed to fetch page 2' "$url" "$next"
+
+for query in 'tag=a#limit=2' 'limit=0' 'limit=' 'limit=-1' 'limit=1.5' 'limit=2&%6cimit=2' \
+    'limit=9223372036854775808' 'limit=2&offset' 'limit=2&offset=%2B1' 'limit=2&offset=0&%6fffset=0'; do
+  "$cli" endpoint add catalog "$base" --models-url "$base/models?$query" >/dev/null
+  reject "invalid offset query ($query)" 'invalid model catalog query'
+done
+url="$base/models?limit=2&offset=9223372036854775806"
+"$cli" endpoint add catalog "$base" --models-url "$url" >/dev/null
+reject 'offset overflow' 'model catalog offset exceeds the shell integer range' "$url"
+
+"$cli" endpoint add catalog "$base" --models-pagination cursor >/dev/null
+LMLINE_MODELS_MAX_PAGES=1 refresh || fail 'switched back to cursor with no next page'
+expect_urls "$url"
+
+ok 'model refresh supports cursor and offset pagination and commits only complete catalogs'
