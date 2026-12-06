@@ -436,11 +436,18 @@ __lmline_zsh_set_candidates() {
 node() { [[ $2 == accept ]] && print -r -- "$3" >> copilot-accepted; }
 previous_redraw() { redraw_hook=$WIDGET; return 1; }
 previous_finish() { [[ $BUFFER != 'echo ORIGINAL_RAN > original-entered' ]] || : > finish-hook; return 1; }
-previous_init() { print -r -- ready >> init-hook; }
+previous_init() { : > init-hook; }
 zle -N zle-line-pre-redraw previous_redraw
 zle -N zle-line-finish previous_finish
 zle -N zle-line-init previous_init
-probe() { zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing} count=${#__LMLINE_ZSH_CANDIDATES[@]};"; }
+probe() {
+  zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing} count=${#__LMLINE_ZSH_CANDIDATES[@]};"
+  if [[ $KEYMAP == main && -z $BUFFER && $CURSOR == 0 ]] &&
+    (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )); then
+    : > cleared-state
+  fi
+  return 0
+}
 original_tab() { LBUFFER+=T; }
 rebound_tab() { LBUFFER+=R; }
 switch_map() {
@@ -465,7 +472,6 @@ set timeout 15
 lassign $argv root tmp
 source "$root/tests/pty-expect-helpers.exp"
 cd $tmp
-set ::init_hook "$tmp/init-hook"
 set ::history_root $root
 set ::history_config $tmp/config
 set env(TERM) xterm
@@ -566,13 +572,16 @@ send -- "\025# interrupt-preview"
 preview
 # Confirm the edit is active before interrupting it.
 state main {# interrupt-preview} end 2
-set previous_line_init [file size $::init_hook]
+file delete -force cleared-state
 send -- "\003"
-# PREVIEW_READY comes from precmd, before ZLE can accept another key. Wait for
-# zle-line-init before probing the cleared buffer and restored key bindings.
-set line_init_deadline [expr {[clock milliseconds] + 3000}]
-while {([file size $::init_hook] <= $previous_line_init) && [clock milliseconds] < $line_init_deadline} {after 10}
-if {[file size $::init_hook] <= $previous_line_init} {error "timed out waiting for ZLE line initialization"}
+# Prompt hooks can run before ZLE accepts input. Probe until a ZLE widget
+# records the cleared line and restored map, or fail within the bounded wait.
+set interrupt_deadline [expr {[clock milliseconds] + 3000}]
+while {![file exists cleared-state] && [clock milliseconds] < $interrupt_deadline} {
+  send -- "\035"
+  after 50
+}
+if {![file exists cleared-state]} {error "timed out waiting for cleared ZLE line after Ctrl-C"}
 state main {} end 0
 send -- "\t\035"
 state main {R}
