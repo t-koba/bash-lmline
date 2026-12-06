@@ -936,6 +936,12 @@ cat <<'JSON'
     {"id": "model-chat-audio", "endpoints": ["/chat/completions"], "task": "text generation"},
     {"id": "omni", "endpoints": ["/v1/chat/completions"], "description": "Text and audio input"},
     {"id": "voice-only", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"]},
+    {"id": "audio-output-note-not-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "output_modalities_note": "Not text"},
+    {"id": "audio-output-display-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "output_modality_display_name": "Not text"},
+    {"id": "audio-output-example-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "examples": [{"output_modalities": ["text"]}]},
+    {"id": "nested-architecture-audio-output", "endpoints": ["/v1/chat/completions"], "architecture": {"output_modalities": ["audio"]}},
+    {"id": "nested-architecture-text-output", "endpoints": ["/v1/chat/completions"], "architecture": {"output_modalities": ["text"]}},
+    {"id": "nested-modalities-audio-output", "endpoints": ["/v1/chat/completions"], "modalities": {"input": ["text"], "output": ["audio"]}},
     {"id": "voice-generic", "endpoints": ["/v1/chat/completions"], "modalities": ["audio"]},
     {"id": "audio-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "modalities": ["text", "audio"]},
     {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
@@ -1287,6 +1293,12 @@ grep -Fxq $'catalog\tmixed-textgen-music-modalities\t\t\t\tchat' <<<"$catalog_mo
 grep -Fxq $'catalog\texplicit-output-text-music\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output modalities take precedence over a music-output task"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
 ! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"
+! grep -q $'^catalog\taudio-output-note-not-text\t' <<<"$catalog_models" || fail "output modality notes do not override audio-only declarations"
+! grep -q $'^catalog\taudio-output-display-label\t' <<<"$catalog_models" || fail "output modality display labels do not override audio-only declarations"
+! grep -q $'^catalog\taudio-output-example-text\t' <<<"$catalog_models" || fail "example output modalities do not override audio-only declarations"
+! grep -q $'^catalog\tnested-architecture-audio-output\t' <<<"$catalog_models" || fail "nested architecture output modalities retain audio precedence"
+grep -Fxq $'catalog\tnested-architecture-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested architecture text output remains eligible"
+! grep -q $'^catalog\tnested-modalities-audio-output\t' <<<"$catalog_models" || fail "nested modalities output retains audio-only precedence"
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"

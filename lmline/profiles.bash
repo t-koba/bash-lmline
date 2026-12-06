@@ -573,13 +573,21 @@ profile_extract_model_candidates() {
       else
         tostring
       end;
+    def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
     def __lmline_output_modalities:
       if type == \"object\" then
         [paths(scalars) as \$p
-         | (\$p | map(tostring) | join(\".\")) as \$path
-         | select((\$path | test(\"modalit\"; \"i\")) and
-                  (\$path | test(\"output\"; \"i\")) and
-                  (\$path | test(\"input|description\"; \"i\") | not))
+         | [\$p[] | select(type == \"string\")] as \$keys
+         | select((\$keys | length) > 0)
+         | (\$keys[-1] | __lmline_modality_key) as \$key
+         | (\$keys[-2] // \"\" | __lmline_modality_key) as \$parent
+         # Match declaration fields, not output-modality notes, display labels, or examples.
+         | select((\$key == \"outputmodalities\" or \$key == \"outputmodality\" or
+                  ((\$key == \"output\" or \$key == \"outputs\") and
+                   (\$parent == \"modalities\" or \$parent == \"modality\")) or
+                  ((\$key == \"modalities\" or \$key == \"modality\") and
+                   (\$parent == \"output\" or \$parent == \"outputs\"))) and
+                  (\$keys | all(.[]; ascii_downcase | test(\"input|description|example|sample|note|display|label\"; \"i\") | not)))
          | getpath(\$p) | select(. != null and . != \"\") | tostring]
       else
         []
