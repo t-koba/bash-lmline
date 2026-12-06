@@ -566,6 +566,14 @@ and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
 default plan catalog imports only entries whose `visibility` is `list`.
 
+`model refresh` follows a catalog page only when its top-level `has_more` is
+`true`, using its nonempty `last_id` string as the next `after` query parameter.
+Catalogs without `has_more` still take one request. Refresh applies the same jq
+expression and filters to every page, then merges only after all pages succeed.
+Malformed pagination metadata, missing or repeated cursors, or a catalog that
+needs more than `LMLINE_MODELS_MAX_PAGES` pages fail without a partial refresh.
+Auto-discovery still makes a single request.
+
 `model refresh` mirrors the endpoint catalog: it adds new models, updates the
 stored API format when known, preserves per-model temperature,
 max tokens, and tool mode, and removes that endpoint's rows whose IDs are no
@@ -1762,6 +1770,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_API_FORMAT` | `chat` | `chat`, `responses`, or `messages`; native local tools (`openai`/`auto`) work on `chat` and `responses`, streaming is chat-only, so `responses`/`messages` run buffered requests (`messages` without native tool calls) |
 | `LMLINE_OPENCODE_GO` | `0` | `0` or `1`; add client and per-invocation session headers only to OpenCode Go inference requests |
 | `LMLINE_MODELS_URL` | `$LMLINE_BASE_URL/models` | model catalog URL used by `model refresh` and auto-discovery |
+| `LMLINE_MODELS_MAX_PAGES` | `100` | maximum catalog pages per model refresh (positive integer); overflow fails without a partial refresh |
 | `LMLINE_MODELS_JQ` | built-in | jq expression that emits candidate model items from the catalog response |
 | `LMLINE_MODELS_PREFIX` | empty | keep only discovered model IDs with this prefix |
 | `LMLINE_MODELS_INCLUDE` | empty | keep only discovered model candidates matching this extended regex |

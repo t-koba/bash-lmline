@@ -41,7 +41,7 @@ __lmline_http_build_headers() {
 __lmline_http_get() {
   local url=$1 max_time=${2:-20}
   # -q first: ignore implicit curlrc so only the requested URL is contacted.
-  curl -q -fsS --max-time "$max_time" "${__LMLINE_HTTP_HEADERS[@]}" "$url"
+  curl -q -fsS --globoff --max-time "$max_time" "${__LMLINE_HTTP_HEADERS[@]}" "$url"
 }
 
 # Maps raw engine/curl error text to a short actionable user message.

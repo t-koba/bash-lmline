@@ -723,7 +723,8 @@ profile_extract_model_candidates() {
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude") || return 1
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_task_visual_output has_task_text_output signal structured_signal; do
     has_text_output_task=$has_task_text_output
     if [[ "$has_task_text_output" == true ]]; then
@@ -771,11 +772,71 @@ profile_extract_model_records() {
       *) continue ;;
     esac
     printf '%s\t%s\n' "$id" "$api_format"
-  done < <(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude")
+  done <<<"$candidates"
+}
+
+profile_model_catalog_cursor() {
+  jq -ers '
+    if length != 1 then error("expected one catalog response") else .[0] end
+    | if type != "object" then ""
+      elif (has("has_more") | not) or .has_more == false then ""
+      elif .has_more != true then error("invalid has_more")
+      elif (.last_id | type != "string" or length == 0) then error("invalid last_id")
+      else .last_id | @uri
+      end
+  '
+}
+
+# Decode query components only for comparison; untouched parameters retain
+# their original spelling. Bash strings cannot store NUL.
+profile_model_query_decode() {
+  local input=${1//+/ } decoded='' byte
+  while [[ $input =~ ^([^%]*)%([0-9A-Fa-f]{2})(.*)$ ]]; do
+    [[ ${BASH_REMATCH[2]} != 00 ]] || return 1
+    printf -v byte '%b' "\\x${BASH_REMATCH[2]}"
+    decoded+=${BASH_REMATCH[1]}$byte
+    input=${BASH_REMATCH[3]}
+  done
+  printf -v "$2" '%s' "$decoded$input"
+}
+
+profile_model_catalog_next_url() {
+  local url=$1 cursor=$2 base fragment query pair key value cursor_value='' updated='' placed=0
+  base=${url%%\#*}
+  fragment=${url#"$base"}
+  if [[ $base == *\?* && -n ${base#*\?} ]]; then
+    query=${base#*\?}
+    profile_model_query_decode "$cursor" cursor_value || true
+    while :; do
+      pair=${query%%&*}
+      if profile_model_query_decode "${pair%%=*}" key && [[ $key == after ]]; then
+        # The original URL may itself have started at this cursor.
+        if [[ $pair == *=* ]]; then
+          value=${pair#*=}
+          [[ $value != "$cursor" ]] || return 1
+          if [[ -n $cursor_value ]] && profile_model_query_decode "$value" value && [[ $value == "$cursor_value" ]]; then
+            return 1
+          fi
+        fi
+        if (( ! placed )); then
+          updated+="after=$cursor&"
+          placed=1
+        fi
+      else
+        updated+="$pair&"
+      fi
+      [[ $query == *'&'* ]] || break
+      query=${query#*&}
+    done
+  fi
+  (( placed )) || updated+="after=$cursor&"
+  printf '%s?%s%s\n' "${base%%\?*}" "${updated%&}" "$fragment"
 }
 
 profile_model_refresh() {
-  local endpoint=${1-} line base auth_header auth_scheme api_key_file body tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
+  local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
+  local url cursor page max_pages=${LMLINE_MODELS_MAX_PAGES:-100}
+  local -A seen_cursors=()
   local -a removed_ids=() removed_labels=()
   [[ -n "$endpoint" ]] || { usage; exit 2; }
   # awk reads an operand shaped NAME=VALUE as a variable assignment, so a
@@ -787,6 +848,11 @@ profile_model_refresh() {
   profile_split_tsv "$line" _ base auth_header auth_scheme api_key_file _ _ _ models_url models_jq models_prefix models_include models_exclude auth_mode
   auth_mode=$(profile_stored_auth_mode "$auth_mode")
   profile_require_jq_expr models_jq "$models_jq"
+  profile_require_positive_int LMLINE_MODELS_MAX_PAGES "$max_pages"
+  if __lmline_decimal_gt "$max_pages" 9223372036854775807; then
+    printf 'lmline: LMLINE_MODELS_MAX_PAGES exceeds the shell integer range\n' >&2
+    exit 2
+  fi
   [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
   catalog_url=$(profile_model_catalog_url "$base" "$models_url")
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
@@ -807,41 +873,51 @@ profile_model_refresh() {
   else
     __lmline_http_build_headers "$api_key_file" "$auth_header" "$auth_scheme" "$header_tmp" "$catalog_url" || exit $?
   fi
-  printf 'lmline: fetching model catalog from %s\n' "$catalog_url" >&2
-  body=$(__lmline_http_get "$catalog_url" 20) || {
-    printf 'lmline: model refresh failed for endpoint: %s\n' "$( __lmline_display_endpoint "$endpoint" )" >&2
-    exit 1
-  }
-  records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <<<"$body") || {
-    printf 'lmline: model refresh response did not contain model IDs\n' >&2
-    exit 1
-  }
-  if [[ "$auth_mode" == chatgpt ]]; then
-    # The plan route speaks the Responses API, whatever the model id suggests.
-    records=$(printf '%s\n' "$records" | awk -F '\t' -v OFS='\t' 'NF { $2="responses" } 1')
-  fi
+  printf 'lmline: fetching model catalog for %s\n' "$( __lmline_display_endpoint "$endpoint" )" >&2
+  __lmline_mktemp body_file "$(__lmline_tmp_root)/lmline-model-page.XXXXXX"
   __lmline_mktemp records_file "$(__lmline_tmp_root)/lmline-model-records.XXXXXX"
-  while IFS=$'\t' read -r id api_format; do
-    [[ -n "$id" ]] || continue
-    profile_require_name model "$id"
-    printf '%s\t%s\n' "$id" "$api_format"
-  done <<<"$records" >"$records_file"
-  # Derive the unfiltered catalog membership from the same response using only
-  # the configured models_jq (or the generic default when none is configured),
-  # before prefix/include/exclude filtering. The plan import filter does not
-  # narrow membership: a manually added row that is hidden but still advertised
-  # is kept as-is.
   __lmline_mktemp catalog_file "$(__lmline_tmp_root)/lmline-model-catalog.XXXXXX"
-  catalog_raw=$(profile_extract_model_candidates "$membership_jq" <<<"$body") || {
-    printf 'lmline: model refresh response did not contain model IDs\n' >&2
-    exit 1
-  }
-  [[ -n "$catalog_raw" ]] || { printf 'lmline: model refresh response did not contain model IDs\n' >&2; exit 1; }
-  awk -F '\t' '$1 != "" && !seen[$1]++ { print $1 }' <<<"$catalog_raw" >"$catalog_file"
+  url=$catalog_url
+  for ((page = 1; ; page++)); do
+    # Neither curl nor jq errors may expose the catalog URL, cursor or body.
+    __lmline_http_get "$url" 20 >"$body_file" 2>/dev/null || {
+      printf 'lmline: model refresh failed to fetch page %s\n' "$page" >&2
+      exit 1
+    }
+    cursor=$(profile_model_catalog_cursor <"$body_file" 2>/dev/null) || {
+      printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+      exit 1
+    }
+    if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
+       ! catalog_raw=$(profile_extract_model_candidates "$membership_jq" <"$body_file" 2>/dev/null); then
+      printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
+      exit 1
+    fi
+    while IFS=$'\t' read -r id api_format; do
+      [[ -n "$id" ]] || continue
+      profile_require_name model "$id"
+      # The plan speaks Responses regardless of the catalog's format hints.
+      [[ "$auth_mode" != chatgpt ]] || api_format=responses
+      printf '%s\t%s\n' "$id" "$api_format"
+    done <<<"$records" >>"$records_file"
+    while IFS=$'\t' read -r id _; do
+      [[ -n "$id" ]] || continue
+      profile_require_name model "$id"
+      printf '%s\n' "$id"
+    done <<<"$catalog_raw" >>"$catalog_file"
+    [[ -n "$cursor" ]] || break
+    # Build from the already authorized URL; only the query cursor changes.
+    if [[ -n ${seen_cursors[$cursor]+seen} ]] || ! url=$(profile_model_catalog_next_url "$catalog_url" "$cursor"); then
+      printf 'lmline: repeated model catalog cursor on page %s\n' "$page" >&2
+      exit 1
+    fi
+    if (( page == max_pages )); then
+      printf 'lmline: model refresh exceeds LMLINE_MODELS_MAX_PAGES (%s); keeping existing models\n' "$max_pages" >&2
+      exit 1
+    fi
+    seen_cursors[$cursor]=1
+  done
   [[ -s "$catalog_file" ]] || { printf 'lmline: model refresh response did not contain model IDs\n' >&2; exit 1; }
-  while IFS= read -r id; do
-    profile_require_name model "$id"
-  done <"$catalog_file"
   mkdir -p "$config_dir"
   touch "$models_file"
   # De-duplicate filtered records, keeping the first api_format per ID so the
