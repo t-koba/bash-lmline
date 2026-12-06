@@ -442,10 +442,6 @@ zle -N zle-line-finish previous_finish
 zle -N zle-line-init previous_init
 probe() {
   zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing} count=${#__LMLINE_ZSH_CANDIDATES[@]};"
-  if [[ $KEYMAP == main && -z $BUFFER && $CURSOR == 0 ]] &&
-    (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )); then
-    : > cleared-state
-  fi
   return 0
 }
 original_tab() { LBUFFER+=T; }
@@ -576,17 +572,26 @@ send -- "\025# interrupt-preview"
 preview
 # Confirm the edit is active before interrupting it.
 state main {# interrupt-preview} end 2
-file delete -force cleared-state
 send -- "\003"
-# Prompt hooks can run before ZLE accepts input. Probe until a ZLE widget
-# records the cleared line and restored map, or fail within the bounded wait.
-set interrupt_deadline [expr {[clock milliseconds] + 3000}]
-while {![file exists cleared-state] && [clock milliseconds] < $interrupt_deadline} {
+# Probe while reading the PTY. A shell repainting after the abort cannot
+# accept the probe until the harness drains that output, and an unread
+# repaint can fill the terminal output buffer (macOS keeps far less than
+# Linux) and block the shell. The probe's ZLE message carries the post-abort
+# buffer, cursor, keymap and candidate count.
+set interrupt_deadline [expr {[clock milliseconds] + 5000}]
+set interrupt_state "(no probe response)"
+set cleared 0
+set timeout 1
+while {!$cleared && [clock milliseconds] < $interrupt_deadline} {
   send -- "\035"
-  after 50
+  expect {
+    -exact "STATE main 0 \$'' zle-line-pre-redraw count=0;" { set cleared 1 }
+    -re {STATE [^\r\n]*} { set interrupt_state $expect_out(0,string) }
+    timeout {}
+  }
 }
-if {![file exists cleared-state]} {error "timed out waiting for cleared ZLE line after Ctrl-C"}
-state main {} end 0
+set timeout 15
+if {!$cleared} {error "timed out waiting for cleared ZLE line after Ctrl-C: $interrupt_state"}
 send -- "\t\035"
 state main {R}
 records 0
