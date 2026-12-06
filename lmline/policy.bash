@@ -2105,8 +2105,8 @@ __lmline_risk_recursive_remove() {
   local count cmd_index raw_index index subst_body backtick_body argument
   local -a words raw_words
   (( depth < 4 )) || return 1
-  # This scanner only follows literal rm text or a visible shell substitution.
-  [[ $cmd == *rm* || $cmd == *'$('* || $cmd == *'`'* ]] || return 1
+  # Quotes and escapes can separate the letters of a literal rm command.
+  [[ $cmd == *r*m* || $cmd == *'$('* || $cmd == *'`'* ]] || return 1
   # The structural splitter cuts at substitution parentheses, and the rm
   # itself can land in a later segment than the shell. Read the whole command
   # once so a command substitution feeding -c stays one argument.
@@ -2134,7 +2134,7 @@ __lmline_risk_recursive_remove() {
   fi
   while IFS= read -r segment || [[ -n $segment ]]; do
     [[ -n "${segment//[[:space:]]/}" ]] || continue
-    [[ "$segment" == *rm* ]] || continue
+    [[ $segment == *r*m* ]] || continue
     words=()
     while IFS= read -r word || [[ -n $word ]]; do
       words+=("$word")

@@ -61,6 +61,9 @@ bash -c '
   [[ $(__lmline_risk_reason "sh -c\"rm -fr /\"") == "recursive remove" ]]
   # A here-string payload given to a shell command word is a nested script.
   hsq=$(printf "\047")
+  [[ $(__lmline_risk_level "r${hsq}${hsq}m -rf build") == high ]]
+  [[ $(__lmline_risk_level "r\\m -rf build") == high ]]
+  [[ $(__lmline_risk_level "echo r${hsq}${hsq}m -rf build") == low ]]
   [[ $(__lmline_risk_level "bash <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_reason "bash <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
   # The source and dot builtins execute a here-string script too.
