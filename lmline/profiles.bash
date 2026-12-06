@@ -640,13 +640,15 @@ profile_extract_model_candidates() {
          | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
-                  ((\$task | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\")) and
-                   (\$task | test(\"(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|caption(ing|s)?[-_ ]+to[-_ ]+(image|video)|description(s)?[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\") | not)) or
+                  ((\$task
+                    | gsub(\"text[-_ ]+to[-_ ]+(image|video)[-_ ]+(caption(ing|s)?|description(s)?)\"; \" \")
+                    | gsub(\"(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)\"; \" \")
+                    | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
                   ((\$task
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
-                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generat(e|es|ed|ing)[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
+                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+(generation|creation)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+text|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0
       else
         false

@@ -550,14 +550,16 @@ even when undirected modalities list only audio, image, or video. Text-to-image
 tasks and image/video generation, creation, synthesis, or editing tasks describe
 visual output; caption/description tasks directed to image/video are also visual
 outputs, often with text as input. Undirected text alone does not make them
-eligible without a separate text-producing task. A mixed-output task that explicitly lists
-text alongside audio, music, image, or video generation (for example, `generation
-of audio and text`, `generate image and text`, or `generate video and text`)
-remains eligible regardless of order; `generation of audio from text` names an
-input, not a text output. Undirected modalities alone do not override task labels.
-Explicit output modalities take precedence over undirected modality signals, while
-unsupported-task filters still apply unless an independent text-producing task is
-present.
+eligible without a separate text-producing task. Mixed-output task labels that
+explicitly combine text with audio, music, image, or video generation or creation
+remain eligible regardless of order (for example, `generation of audio and text`,
+`generate image and text`, or `create a video and text`). An independent
+image/video captioning or description phrase also remains text-producing when the
+same task includes visual generation. By contrast, `generation of audio from text`
+names an input, not a text output. Undirected modalities alone do not override task
+labels. Explicit output modalities take precedence over undirected modality signals,
+while unsupported-task filters still apply unless an independent text-producing
+task is present.
 Without usable format metadata, refresh keeps an existing model's stored format
 and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the

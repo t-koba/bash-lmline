@@ -974,6 +974,11 @@ cat <<'JSON'
     {"id": "text-to-image-description", "endpoints": ["/v1/chat/completions"], "task": "text-to-image description", "modalities": ["text", "image"]},
     {"id": "mixed-text-to-image-description-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image description", "image-to-text"], "modalities": ["image"]},
     {"id": "mixed-caption-to-image-and-text-generation", "endpoints": ["/v1/chat/completions"], "task": "image caption to image and text generation", "modalities": ["image"]},
+    {"id": "mixed-captioning-and-text-to-image", "endpoints": ["/v1/chat/completions"], "task": "image captioning and text-to-image", "modalities": ["image"]},
+    {"id": "mixed-text-to-image-description-and-captioning", "endpoints": ["/v1/chat/completions"], "task": "text-to-image description and image captioning", "modalities": ["image"]},
+    {"id": "mixed-create-image-and-text", "endpoints": ["/v1/chat/completions"], "task": "create image and text", "modalities": ["text", "image"]},
+    {"id": "mixed-create-a-video-and-text", "endpoints": ["/v1/chat/completions"], "task": "create a video and text", "modalities": ["text", "video"]},
+    {"id": "mixed-create-text-and-image", "endpoints": ["/v1/chat/completions"], "task": "create text and image", "modalities": ["text", "image"]},
     {"id": "mixed-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["image-generation", "image-to-text"], "output_modalities": ["text", "image"]},
     {"id": "text-to-image-generation-only", "endpoints": ["/v1/chat/completions"], "task": "text-to-image-generation", "modalities": ["image"]},
     {"id": "mixed-text-to-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image-generation", "image-to-text"], "modalities": ["image"]},
@@ -1170,6 +1175,11 @@ grep -Fxq $'catalog\tcreate-video-descriptions\t\t\t\tchat' <<<"$catalog_models"
 ! grep -q $'^catalog\ttext-to-image-description\t' <<<"$catalog_models" || fail "catalog refresh does not treat a text-to-image description suffix as text output"
 grep -Fxq $'catalog\tmixed-text-to-image-description-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves independent image-to-text output alongside text-to-image"
 grep -Fxq $'catalog\tmixed-caption-to-image-and-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves an independent text-generation task alongside caption-to-image"
+grep -Fxq $'catalog\tmixed-captioning-and-text-to-image\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image captioning when text-to-image is an independent task"
+grep -Fxq $'catalog\tmixed-text-to-image-description-and-captioning\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh scopes the text-to-image description exclusion to that phrase"
+grep -Fxq $'catalog\tmixed-create-image-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed image-and-text creation"
+grep -Fxq $'catalog\tmixed-create-a-video-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed video-and-text creation with an article"
+grep -Fxq $'catalog\tmixed-create-text-and-image\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed creation when text is named first"
 grep -Fxq $'catalog\tmixed-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside image generation"
 ! grep -q $'^catalog\ttext-to-image-generation-only\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image-generation when text is only an input"
 grep -Fxq $'catalog\tmixed-text-to-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside text-to-image-generation"
