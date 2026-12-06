@@ -609,10 +609,13 @@ A nonzero starting `offset` or a nonempty initial `after` cursor is a partial
 catalog: refresh adds or updates models found in the fetched suffix but keeps
 existing models from skipped pages, since their absence has not been
 established. In cursor mode, any `offset` query in the URL is also partial,
-even `offset=0`, because cursor pagination does not advance offset pages. If a
-cursor-mode URL contains `limit`, every response must include `has_more` for
-refresh to treat the traversal as complete; a missing field keeps unseen
-models. Refresh reconciles removals only after offset-mode pagination from
+even `offset=0`, because cursor pagination does not advance offset pages. A
+first response without `has_more` takes one request; when the URL contains
+`limit`, that response is treated as partial and unseen models are preserved.
+After any response declares `has_more: true`, each fetched page must include
+`has_more`; only an explicit `false` establishes the terminal page. Missing
+metadata after a continuation is invalid, so refresh leaves stored models
+unchanged. Refresh reconciles removals only after offset-mode pagination from
 zero or cursor-mode pagination with no `offset` query or initial cursor reaches
 the terminal page. Offset auto-discovery stops at the first usable model,
 without fetching later pages, like cursor auto-discovery.

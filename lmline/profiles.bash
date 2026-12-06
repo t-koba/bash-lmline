@@ -1044,7 +1044,7 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata
+  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
   local -a removed_ids=() removed_labels=()
@@ -1069,6 +1069,7 @@ profile_model_refresh() {
     catalog_complete=0
   fi
   cursor_limit_url=0
+  cursor_continued=0
   if [[ $models_pagination != offset ]] && profile_model_catalog_url_has_parameter "$catalog_url" limit; then
     cursor_limit_url=1
   fi
@@ -1105,11 +1106,15 @@ profile_model_refresh() {
       printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
-    if (( cursor_limit_url )) && [[ -z $continuation ]]; then
+    if { (( cursor_continued )) || (( cursor_limit_url )); } && [[ -z $continuation ]]; then
       cursor_metadata=$(profile_model_catalog_has_more_metadata <"$body_file" 2>/dev/null) || {
         printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
         exit 1
       }
+      if (( cursor_continued )) && [[ $cursor_metadata != true ]]; then
+        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+        exit 1
+      fi
       [[ $cursor_metadata == true ]] || catalog_complete=0
     fi
     if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
@@ -1131,6 +1136,7 @@ profile_model_refresh() {
     done <<<"$catalog_raw" >>"$catalog_file"
     [[ -n "$continuation" ]] || break
     profile_model_catalog_advance "$models_pagination" "$continuation" "$catalog_url" "$page" lmline || exit 1
+    [[ $models_pagination == offset ]] || cursor_continued=1
     if (( page == max_pages )); then
       printf 'lmline: model refresh exceeds LMLINE_MODELS_MAX_PAGES (%s); keeping existing models\n' "$max_pages" >&2
       exit 1

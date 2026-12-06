@@ -136,6 +136,21 @@ actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
 [[ $actual == "$expected" ]] || fail "complete cursor refresh did not reconcile removals: $actual"
 grep -Fq '1 removed' "$tmp/output" || fail 'complete cursor refresh did not report the removed model'
 
+# After following a cursor, a later response without has_more is not proof
+# that the traversal reached its terminal page. Reject it before merging.
+missing_terminal_url="$base/models?tag=synthetic"
+missing_terminal_next="$base/models?tag=synthetic&after=next"
+"$cli" endpoint add catalog "$base" --models-url "$missing_terminal_url" --models-pagination cursor >/dev/null
+"$cli" model add catalog keep/third --temperature 0.5 --api-format chat >/dev/null
+cp "$models" "$tmp/missing-terminal-before"
+printf '%s\n' '{"entries":["keep/first"],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"entries":["keep/second"]}' >"$tmp/page2"
+printf '%s\n' '{"entries":["keep/third"],"has_more":false,"last_id":null}' >"$tmp/page3"
+if refresh; then fail 'missing has_more after a cursor continuation was accepted'; fi
+expect_urls "$missing_terminal_url" "$missing_terminal_next"
+grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail 'missing terminal metadata reported the wrong diagnostic'
+cmp -s "$tmp/missing-terminal-before" "$models" || fail 'malformed cursor traversal changed stored models or settings'
+
 cp "$tmp/original" "$models"
 "$cli" endpoint add catalog "$base" --models-url "$url" --models-pagination cursor >/dev/null
 printf '%s\n' "$first" >"$tmp/page1"
@@ -162,7 +177,7 @@ reject 'repeated initial cursor' 'repeated model catalog cursor' "$url" "$next"
 LMLINE_MODELS_MAX_PAGES=1 reject 'page bound' 'exceeds LMLINE_MODELS_MAX_PAGES' "$url"
 printf '{"entries":["keep/second"],"has_more":fal\000se}\n' >"$tmp/page2"
 reject 'invalid JSON' 'invalid model refresh response or pagination metadata' "$url" "$next"
-printf '%s\n' '{"entries":42}' >"$tmp/page2"
+printf '%s\n' '{"entries":42,"has_more":false}' >"$tmp/page2"
 reject 'page extraction error' 'could not extract model IDs' "$url" "$next"
 rm "$tmp/page2"
 reject 'page HTTP error' 'failed to fetch page 2' "$url" "$next"
