@@ -415,11 +415,19 @@ lmline use openai <model-id>
 <summary>Command example: OpenRouter</summary>
 
 ```bash
-lmline endpoint add openrouter https://openrouter.ai/api/v1 --auth-header Authorization --auth-scheme Bearer --tool-mode auto
+lmline endpoint add openrouter https://openrouter.ai/api/v1 \
+  --auth-header Authorization --auth-scheme Bearer --tool-mode auto \
+  --models-url 'https://openrouter.ai/api/v1/models?limit=100' \
+  --models-pagination offset
 lmline endpoint set-secret openrouter
 lmline model refresh openrouter
 lmline use openrouter <model-id>
 ```
+
+This explicitly opts the endpoint into offset pagination: the [OpenRouter Models
+API](https://openrouter.ai/docs/api_reference/models) documents `limit` and
+zero-based `offset` for its general catalog. Optional output-modality and
+endpoint filters are not added.
 
 </details>
 
