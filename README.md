@@ -426,7 +426,10 @@ lmline use openrouter <model-id>
 
 This explicitly opts the endpoint into offset pagination: the [OpenRouter Models
 API](https://openrouter.ai/docs/api_reference/models) documents `limit` and
-zero-based `offset` for its general catalog. Optional output-modality and
+zero-based `offset` for its general catalog. The reference does not guarantee a
+stable catalog snapshot across requests; if the catalog changes while pages are
+fetched, offsets can shift and entries may be skipped or repeated, so rerun
+`model refresh` to reconcile the current list. Optional output-modality and
 endpoint filters are not added.
 
 </details>
