@@ -949,6 +949,15 @@ cat <<'JSON'
     {"id": "image-to-text-image-only", "endpoints": ["/v1/chat/completions"], "task": "image-to-text", "modalities": ["image"]},
     {"id": "text-to-image-display-label", "endpoints": ["/v1/chat/completions"], "task": "text-to-image", "task_display_name": "text-generation", "modalities": ["text", "image"]},
     {"id": "text-to-image-description-does-not-hide-text", "endpoints": ["/v1/chat/completions"], "task": "text generation", "description": "also supports text-to-image"},
+    {"id": "verb-generate-image-only", "endpoints": ["/v1/chat/completions"], "task": "generate image", "modalities": ["text", "image"]},
+    {"id": "verb-generate-video-only", "endpoints": ["/v1/chat/completions"], "task": "generate video", "modalities": ["text", "video"]},
+    {"id": "image-editing-only", "endpoints": ["/v1/chat/completions"], "task": "image editing", "modalities": ["text", "image"]},
+    {"id": "mixed-generate-image-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate image and text", "modalities": ["image"]},
+    {"id": "mixed-generate-video-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate video and text", "modalities": ["video"]},
+    {"id": "mixed-generate-image-explicit-image", "endpoints": ["/v1/chat/completions"], "task": "generate image and text", "output_modalities": ["image"]},
+    {"id": "video-to-text-video-only", "endpoints": ["/v1/chat/completions"], "task": "video-to-text", "modalities": ["video"]},
+    {"id": "mixed-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["image-generation", "image-to-text"], "output_modalities": ["text", "image"]},
+    {"id": "mixed-video-generation-video-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["video-generation", "video-to-text"], "output_modalities": ["text", "video"]},
     {"id": "explicit-text-vector-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "embedding"},
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
     {"id": "explicit-text-visual-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image-generation"},
@@ -1116,6 +1125,15 @@ grep -Fxq $'catalog\tmixed-text-to-image-task\t\t\t\tchat' <<<"$catalog_models" 
 grep -Fxq $'catalog\timage-to-text-image-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes image-to-text output with image-only undirected modalities"
 ! grep -q $'^catalog\ttext-to-image-display-label\t' <<<"$catalog_models" || fail "display labels do not override an exact text-to-image task"
 grep -Fxq $'catalog\ttext-to-image-description-does-not-hide-text\t\t\t\tchat' <<<"$catalog_models" || fail "descriptions do not suppress an independently explicit text-generation task"
+! grep -q $'^catalog\tverb-generate-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form image output tasks whose text modality is input"
+! grep -q $'^catalog\tverb-generate-video-only\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form video output tasks whose text modality is input"
+! grep -q $'^catalog\timage-editing-only\t' <<<"$catalog_models" || fail "catalog refresh excludes image editing without a text-producing task"
+grep -Fxq $'catalog\tmixed-generate-image-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains mixed image-and-text generation with image-only modalities"
+grep -Fxq $'catalog\tmixed-generate-video-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains mixed video-and-text generation with video-only modalities"
+! grep -q $'^catalog\tmixed-generate-image-explicit-image\t' <<<"$catalog_models" || fail "explicit image output remains authoritative for mixed tasks"
+grep -Fxq $'catalog\tvideo-to-text-video-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes video-to-text output with video-only modalities"
+grep -Fxq $'catalog\tmixed-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside image generation"
+grep -Fxq $'catalog\tmixed-video-generation-video-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves video-to-text alongside video generation"
 grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text-and-image output takes precedence over generic image modalities for a supported task"
 ! grep -q $'^catalog\texplicit-text-vector-task\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
