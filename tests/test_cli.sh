@@ -1011,6 +1011,7 @@ cat <<'JSON'
     {"id": "mixed-textgen-music-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "music-generation"], "modalities": ["text", "audio"]},
     {"id": "mixed-output-audio-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["text", "audio"]},
     {"id": "mixed-output-music-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of music and text", "modalities": ["text", "audio"]},
+    {"id": "mixed-output-textural-effects", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and textural sound effects", "modalities": ["text", "audio"]},
     {"id": "mixed-output-audio-only-modality", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["audio"]},
     {"id": "mixed-output-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generation of text and audio", "modalities": ["text", "audio"]},
     {"id": "mixed-output-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
@@ -1129,6 +1130,7 @@ grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_mod
 grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
 grep -Fxq $'catalog\tmixed-output-audio-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed generation lists audio before text"
 grep -Fxq $'catalog\tmixed-output-music-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed music generation lists text second"
+! grep -q $'^catalog\tmixed-output-textural-effects\t' <<<"$catalog_models" || fail "catalog refresh does not treat textural audio effects as text output"
 grep -Fxq $'catalog\tmixed-output-audio-only-modality\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh lets explicit mixed text output beat undirected audio-only modalities"
 grep -Fxq $'catalog\tmixed-output-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the text-first mixed-output control"
 ! grep -q $'^catalog\tmixed-output-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat input text as generated output"
