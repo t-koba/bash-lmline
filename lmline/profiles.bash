@@ -575,12 +575,16 @@ profile_extract_model_candidates() {
       else
         []
       end;
+    # Task evidence comes only from task/capability values, not similarly named metadata.
+    def __lmline_task_field_path(\$p):
+      (if (\$p[-1] | type) == \"number\" then \$p[-2] else \$p[-1] end)
+      | tostring | ascii_downcase | test(\"^(task|tasks|capability|capabilities)$\");
     def __lmline_structured_signal:
       if type == \"object\" then
         ([paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"description\"; \"i\") | not) and
-                  ((\$path | test(\"task|capabilit\"; \"i\")) or
+                  (__lmline_task_field_path(\$p) or
                    (\$p
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
                     | tostring | ascii_downcase == \"type\")))
@@ -593,8 +597,7 @@ profile_extract_model_candidates() {
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
-         | select((\$path | test(\"task|capabilit\"; \"i\")) and
-                  (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase
             | gsub(\"[-_]\"; \" \")
             | gsub(\"^ +| +$\"; \"\")) as \$task
@@ -607,8 +610,7 @@ profile_extract_model_candidates() {
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
-         | select((\$path | test(\"task|capabilit\"; \"i\")) and
-                  (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
         | length > 0
@@ -619,8 +621,7 @@ profile_extract_model_candidates() {
       if type == \"object\" then
         [paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
-         | select((\$path | test(\"task|capabilit\"; \"i\")) and
-                  (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
