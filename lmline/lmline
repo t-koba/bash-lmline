@@ -791,9 +791,10 @@ for a catalog URL with a positive decimal `limit` and optional nonnegative
 A nonzero starting offset or nonempty initial `after` cursor is a partial
 refresh. In cursor mode, any URL-level `offset` is also partial, including
 `offset=0`, because cursor pagination does not advance offset pages; existing
-models from unseen pages are kept. Reconciliation requires reaching the
-terminal page from offset zero in offset mode, or with neither URL `offset` nor
-initial `after` in cursor mode.
+models from unseen pages are kept. For a cursor-mode URL with `limit`, every
+response must include `has_more`; a missing field also keeps unseen models.
+Reconciliation requires reaching the terminal page from offset zero in offset
+mode, or with neither URL `offset` nor initial `after` in cursor mode.
 
 `--auth-mode` selects the authentication path of the endpoint: `api-key`
 (the default) reads the endpoint secret, `chatgpt` uses a ChatGPT

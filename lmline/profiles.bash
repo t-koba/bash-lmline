@@ -861,22 +861,32 @@ profile_model_catalog_has_initial_after() {
   return 1
 }
 
-# Cursor mode does not advance URL-level offset pages, so any offset query
-# is partial there, including offset=0 when the response is only one page.
-profile_model_catalog_has_offset_parameter() {
-  local url=$1 base query pair key
+# Compare decoded query keys without changing the URL or inspecting fragments.
+profile_model_catalog_url_has_parameter() {
+  local url=$1 wanted=$2 base query pair key
   base=${url%%\#*}
   [[ $base == *\?* ]] || return 1
   query=${base#*\?}
   while :; do
     pair=${query%%&*}
-    if profile_model_query_decode "${pair%%=*}" key && [[ $key == offset ]]; then
+    if profile_model_query_decode "${pair%%=*}" key && [[ $key == "$wanted" ]]; then
       return 0
     fi
     [[ $query == *'&'* ]] || break
     query=${query#*&}
   done
   return 1
+}
+
+# A cursor URL with a limit is incomplete if any response omits has_more:
+# the server may have returned only a capped page.
+profile_model_catalog_has_more_metadata() {
+  jq -rs '
+    if length != 1 then error("expected one catalog response")
+    elif (.[0] | type) != "object" then false
+    else .[0] | has("has_more")
+    end
+  '
 }
 
 profile_model_catalog_next_url() {
@@ -1015,7 +1025,7 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local models_pagination page_url continuation page max_pages catalog_complete
+  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
   local -a removed_ids=() removed_labels=()
@@ -1036,8 +1046,12 @@ profile_model_refresh() {
   catalog_complete=1
   if { [[ $models_pagination == offset ]] && [[ $offset_value != 0 ]]; } || \
       profile_model_catalog_has_initial_after "$catalog_url" || \
-      { [[ $models_pagination != offset ]] && profile_model_catalog_has_offset_parameter "$catalog_url"; }; then
+      { [[ $models_pagination != offset ]] && profile_model_catalog_url_has_parameter "$catalog_url" offset; }; then
     catalog_complete=0
+  fi
+  cursor_limit_url=0
+  if [[ $models_pagination != offset ]] && profile_model_catalog_url_has_parameter "$catalog_url" limit; then
+    cursor_limit_url=1
   fi
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
   # Import filtering must not narrow removal membership: a plan row that is
@@ -1072,6 +1086,13 @@ profile_model_refresh() {
       printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
+    if (( cursor_limit_url )) && [[ -z $continuation ]]; then
+      cursor_metadata=$(profile_model_catalog_has_more_metadata <"$body_file" 2>/dev/null) || {
+        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+        exit 1
+      }
+      [[ $cursor_metadata == true ]] || catalog_complete=0
+    fi
     if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
        ! catalog_raw=$(profile_extract_model_candidates "$membership_jq" <"$body_file" 2>/dev/null); then
       printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2

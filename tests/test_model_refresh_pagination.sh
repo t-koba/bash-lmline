@@ -112,6 +112,15 @@ refresh || fail "cursor-mode zero-offset refresh: $(cat "$tmp/output")"
 expect_urls "$cursor_zero_offset_url"
 grep -q $'^catalog\tobsolete\t' "$models" || fail 'cursor-mode zero offset caused pruning of an unseen model'
 
+# A cursor-mode limit URL is ambiguous if the server omits has_more metadata.
+cursor_limit_url="$base/models?%6cimit=2#view?limit=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$cursor_limit_url" --models-pagination cursor >/dev/null
+printf '%s\n' '{"entries":["keep/first"]}' >"$tmp/page1"
+refresh || fail "cursor-mode limit-only refresh: $(cat "$tmp/output")"
+expect_urls "$cursor_limit_url"
+grep -q $'^catalog\tobsolete\t' "$models" || fail 'cursor-mode limit-only response without has_more pruned an unseen model'
+grep -Fq '0 removed' "$tmp/output" || fail 'partial cursor-mode limit refresh reported removals'
+
 # A cursor URL without an initial `after` traverses the catalog from its start,
 # so a model absent from every successfully fetched page is removable.
 full_cursor_url="$base/models?limit=2&tag=a%26b&tag=c#view?after=fragment"
