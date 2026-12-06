@@ -601,8 +601,10 @@ to switch back. `lmline use` applies the endpoint setting to the engine as
 A nonzero starting `offset` or a nonempty initial `after` cursor is a partial
 catalog: refresh adds or updates models found in the fetched suffix but keeps
 existing models from skipped pages, since their absence has not been
-established. Start at offset zero or omit the initial cursor, then reach the
-terminal page, to let refresh reconcile removals. Offset auto-discovery stops
+established. This also applies if a nonzero `offset` remains in a URL while
+cursor pagination is selected. Start at offset zero or omit the initial cursor,
+then reach the terminal page, to let refresh reconcile removals. Offset
+auto-discovery stops
 at the first usable model, without fetching later pages, like cursor
 auto-discovery.
 

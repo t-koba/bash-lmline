@@ -94,6 +94,15 @@ refresh || fail "encoded cursor start refresh: $(cat "$tmp/output")"
 expect_urls "$encoded_after_url"
 grep -q $'^catalog\tobsolete\t' "$models" || fail 'encoded initial cursor caused pruning of an unseen model'
 
+# A URL with a nonzero offset stays partial if the endpoint was left in the
+# default cursor mode; it must not prune rows from the skipped prefix.
+cursor_offset_url="$base/models?limit=2&%6fffset=01#view?offset=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$cursor_offset_url" --models-pagination cursor >/dev/null
+printf '%s\n' '{"entries":["keep/first"]}' >"$tmp/page1"
+refresh || fail "cursor-mode offset refresh: $(cat "$tmp/output")"
+expect_urls "$cursor_offset_url"
+grep -q $'^catalog\tobsolete\t' "$models" || fail 'cursor-mode nonzero offset caused pruning of an unseen model'
+
 # A cursor URL without an initial `after` traverses the catalog from its start,
 # so a model absent from every successfully fetched page is removable.
 full_cursor_url="$base/models?limit=2&tag=a%26b&tag=c#view?after=fragment"

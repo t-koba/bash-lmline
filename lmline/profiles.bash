@@ -861,6 +861,29 @@ profile_model_catalog_has_initial_after() {
   return 1
 }
 
+# A nonzero offset is partial even when cursor mode remains selected; that
+# mode does not advance the offset and cannot prove the skipped prefix absent.
+profile_model_catalog_has_nonzero_initial_offset() {
+  local url=$1 base query pair key value LC_ALL=C
+  base=${url%%\#*}
+  [[ $base == *\?* ]] || return 1
+  query=${base#*\?}
+  while :; do
+    pair=${query%%&*}
+    if profile_model_query_decode "${pair%%=*}" key && [[ $key == offset ]]; then
+      [[ $pair == *=* ]] || return 0
+      if ! profile_model_query_decode "${pair#*=}" value || [[ ! $value =~ ^[0-9]+$ ]]; then
+        return 0
+      fi
+      value=${value#"${value%%[!0]*}"}
+      [[ -z $value || $value == 0 ]] || return 0
+    fi
+    [[ $query == *'&'* ]] || break
+    query=${query#*&}
+  done
+  return 1
+}
+
 profile_model_catalog_next_url() {
   local url=$1 cursor=$2 base fragment query pair key value cursor_value='' updated='' placed=0
   base=${url%%\#*}
@@ -1017,7 +1040,8 @@ profile_model_refresh() {
   profile_model_catalog_prepare "$models_pagination" "$catalog_url" || exit $?
   catalog_complete=1
   if { [[ $models_pagination == offset ]] && [[ $offset_value != 0 ]]; } || \
-      profile_model_catalog_has_initial_after "$catalog_url"; then
+      profile_model_catalog_has_initial_after "$catalog_url" || \
+      { [[ $models_pagination != offset ]] && profile_model_catalog_has_nonzero_initial_offset "$catalog_url"; }; then
     catalog_complete=0
   fi
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
