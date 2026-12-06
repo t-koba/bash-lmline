@@ -979,6 +979,13 @@ cat <<'JSON'
     {"id": "mixed-create-image-and-text", "endpoints": ["/v1/chat/completions"], "task": "create image and text", "modalities": ["text", "image"]},
     {"id": "mixed-create-a-video-and-text", "endpoints": ["/v1/chat/completions"], "task": "create a video and text", "modalities": ["text", "video"]},
     {"id": "mixed-create-text-and-image", "endpoints": ["/v1/chat/completions"], "task": "create text and image", "modalities": ["text", "image"]},
+    {"id": "create-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "create text to image", "modalities": ["text", "image"]},
+    {"id": "generate-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "generate text to image", "modalities": ["text", "image"]},
+    {"id": "create-text-to-video-only", "endpoints": ["/v1/chat/completions"], "task": "create text to video", "modalities": ["text", "video"]},
+    {"id": "text-generation-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "text generation to image", "modalities": ["text", "image"]},
+    {"id": "generation-of-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "generation of text to image", "modalities": ["text", "image"]},
+    {"id": "creation-of-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "creation of text to image", "modalities": ["text", "image"]},
+    {"id": "create-text-to-audio-only", "endpoints": ["/v1/chat/completions"], "task": "create text to audio", "modalities": ["text", "audio"]},
     {"id": "mixed-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["image-generation", "image-to-text"], "output_modalities": ["text", "image"]},
     {"id": "text-to-image-generation-only", "endpoints": ["/v1/chat/completions"], "task": "text-to-image-generation", "modalities": ["image"]},
     {"id": "mixed-text-to-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image-generation", "image-to-text"], "modalities": ["image"]},
@@ -1180,6 +1187,13 @@ grep -Fxq $'catalog\tmixed-text-to-image-description-and-captioning\t\t\t\tchat'
 grep -Fxq $'catalog\tmixed-create-image-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed image-and-text creation"
 grep -Fxq $'catalog\tmixed-create-a-video-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed video-and-text creation with an article"
 grep -Fxq $'catalog\tmixed-create-text-and-image\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed creation when text is named first"
+! grep -q $'^catalog\tcreate-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-image text as input"
+! grep -q $'^catalog\tgenerate-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats generate-text-to-image text as input"
+! grep -q $'^catalog\tcreate-text-to-video-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-video text as input"
+! grep -q $'^catalog\ttext-generation-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats text-generation-to-image as visual output"
+! grep -q $'^catalog\tgeneration-of-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes noun-form text-to-image generation"
+! grep -q $'^catalog\tcreation-of-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes noun-form text-to-image creation"
+! grep -q $'^catalog\tcreate-text-to-audio-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-audio text as input"
 grep -Fxq $'catalog\tmixed-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside image generation"
 ! grep -q $'^catalog\ttext-to-image-generation-only\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image-generation when text is only an input"
 grep -Fxq $'catalog\tmixed-text-to-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside text-to-image-generation"

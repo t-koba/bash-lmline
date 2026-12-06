@@ -617,7 +617,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
-         | select(\$task | test(\"(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))]
+         | select(\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))]
         | length > 0
       else
         false
@@ -645,8 +645,9 @@ profile_extract_model_candidates() {
                     | gsub(\"(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)\"; \" \")
                     | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
                   ((\$task
-                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
                    | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+(generation|creation)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+text|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0
