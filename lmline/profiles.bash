@@ -566,6 +566,25 @@ profile_model_has_unsupported_modality() {
   return 1
 }
 
+# Membership-only ID extractor for refresh removals. It accepts the same jq
+# expression and JSON stdin as the candidate extractor but emits only
+# TSV-encoded IDs with identical ID semantics (object fallback
+# .id // .model // .name // .slug // "" with tostring, string entries passed
+# through, all other values and empty IDs omitted) and no
+# prefix/include/exclude filtering, so plan and custom catalog membership
+# stays broad while import filtering never narrows removals.
+profile_extract_model_ids() {
+  local models_jq=$1
+  jq -r "
+    def __lmline_items: $models_jq;
+    __lmline_items
+    | if type == \"object\" then ((.id // .model // .name // .slug // \"\") | tostring)
+      elif type == \"string\" then .
+      else empty end
+    | select(. != \"\") | [.] | @tsv
+  " || return 1
+}
+
 # Task labels count text output only from explicit output phrases, not text conditions.
 # Keep generic and structured modality signals separate from API-format evidence.
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
@@ -1100,7 +1119,7 @@ profile_model_refresh() {
       [[ $cursor_metadata == true ]] || catalog_complete=0
     fi
     if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
-       ! catalog_raw=$(profile_extract_model_candidates "$membership_jq" <"$body_file" 2>/dev/null); then
+       ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then
       printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
       exit 1
     fi

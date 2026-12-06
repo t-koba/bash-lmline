@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# Risk: refresh membership uses the ID-only extractor without narrowing removals.
+source "$repo_dir/lmline/profiles.bash"
+
+# Unit: the ID-only extractor matches the candidate first column byte-for-byte
+# across object fallback, strings, invalid entries, and TSV metacharacters.
+mixed='{"data":[{"id":"explicit","model":"ignored-model","name":"ignored-name","slug":"ignored-slug"},{"model":"fallback-model"},{"name":"fallback-name"},{"slug":"fallback-slug"},{"id":123},{"id":null,"model":"null-falls-through"},{"id":false,"name":"false-falls-through"},{"id":"","model":""},{"model":""},{"id":"gone,model"},"plain-string","",42,null,false,true,{"foo":"bar"},[1,2],{"id":null},{"id":"a\tb"}]}'
+ids=$(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]') || fail 'ID extractor failed on mixed catalog'
+candidates=$(printf '%s\n' "$mixed" | profile_extract_model_candidates '.data[]') || fail 'candidate extractor failed on mixed catalog'
+candidate_ids=$(cut -f1 <<<"$candidates")
+[[ "$ids" == "$candidate_ids" ]] || fail "ID-only output differs from candidate first column: [$ids] vs [$candidate_ids]"
+
+# Object fallback precedence and tostring.
+fallback_ids=$(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]')
+grep -Fxq 'explicit' <<<"$fallback_ids" || fail 'object id fallback missed explicit id'
+grep -Fxq 'fallback-model' <<<"$fallback_ids" || fail 'object id fallback missed .model'
+grep -Fxq 'fallback-name' <<<"$fallback_ids" || fail 'object id fallback missed .name'
+grep -Fxq 'fallback-slug' <<<"$fallback_ids" || fail 'object id fallback missed .slug'
+grep -Fxq '123' <<<"$fallback_ids" || fail 'object numeric id was not stringified'
+grep -Fxq 'null-falls-through' <<<"$fallback_ids" || fail 'null id did not fall through to .model'
+grep -Fxq 'false-falls-through' <<<"$fallback_ids" || fail 'false id did not fall through to .name'
+grep -Fxq 'gone,model' <<<"$fallback_ids" || fail 'comma ID was not preserved'
+
+# String entries pass through; all other values and empty IDs are omitted.
+grep -Fxq 'plain-string' <<<"$fallback_ids" || fail 'string entry was not passed through'
+[[ $(printf '%s\n' "$fallback_ids" | grep -c '^$' || true) == 0 ]] || fail 'empty IDs were not omitted'
+! grep -Fxq '42' <<<"$fallback_ids" || fail 'numeric entry was not omitted'
+! grep -Fxq 'true' <<<"$fallback_ids" || fail 'boolean entry was not omitted'
+! grep -Fxq 'foo' <<<"$fallback_ids" || fail 'object without an ID was not omitted'
+# An encoded tab stays one TSV field and matches the candidate encoding.
+tab_encoded=$(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]' | grep -F 'a' || true)
+printf '%s\n' "$tab_encoded" | grep -Fq 'a\tb' || fail 'tab ID TSV encoding differs from candidate semantics'
+[[ $(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]' | wc -l) == "$(printf '%s\n' "$mixed" | profile_extract_model_candidates '.data[]' | wc -l)" ]] || fail 'ID-only row count differs from candidate row count'
+
+# Plan membership stays broad while the plan display filter narrows imports.
+plan_json='{"models":[{"slug":"gpt-plan-one","visibility":"list"},{"slug":"gpt-plan-hidden","visibility":"hidden"},{"slug":"gpt-plan-no-visibility"}]}'
+plan_catalog_jq='.models[] | select(.visibility == "list")'
+plan_membership_jq=$(profile_default_model_catalog_jq)
+plan_records=$(printf '%s\n' "$plan_json" | profile_extract_model_records "$plan_catalog_jq") || fail 'plan record extraction failed'
+plan_ids=$(printf '%s\n' "$plan_json" | profile_extract_model_ids "$plan_membership_jq") || fail 'plan ID extraction failed'
+grep -Fq 'gpt-plan-one' <<<"$plan_records" || fail 'plan import missed the listed model'
+! grep -Fq 'gpt-plan-hidden' <<<"$plan_records" || fail 'plan import included a hidden model'
+! grep -Fq 'gpt-plan-no-visibility' <<<"$plan_records" || fail 'plan import included a model without visibility'
+grep -Fq 'gpt-plan-one' <<<"$plan_ids" || fail 'plan membership missed the listed model'
+grep -Fq 'gpt-plan-hidden' <<<"$plan_ids" || fail 'plan membership missed a manually added hidden model'
+grep -Fq 'gpt-plan-no-visibility' <<<"$plan_ids" || fail 'plan membership missed a model without visibility'
+
+# Custom jq membership uses the configured expression for both paths.
+custom_json='{"payload":{"items":[{"name":"nested-a"},{"name":"nested-b"},{"id":42},"plain",null,{"foo":"bar"},{"id":""}]}}'
+custom_ids=$(printf '%s\n' "$custom_json" | profile_extract_model_ids '.payload.items[]') || fail 'custom jq ID extraction failed'
+custom_candidates=$(printf '%s\n' "$custom_json" | profile_extract_model_candidates '.payload.items[]') || fail 'custom jq candidate extraction failed'
+[[ "$custom_ids" == "$(cut -f1 <<<"$custom_candidates")" ]] || fail 'custom jq ID-only output differs from candidate first column'
+grep -Fxq 'nested-a' <<<"$custom_ids" || fail 'custom jq missed nested-a'
+grep -Fxq 'nested-b' <<<"$custom_ids" || fail 'custom jq missed nested-b'
+grep -Fxq '42' <<<"$custom_ids" || fail 'custom jq numeric id was not stringified'
+grep -Fxq 'plain' <<<"$custom_ids" || fail 'custom jq string entry was not passed through'
+
+ok 'model refresh ID-only membership matches candidate semantics and keeps removals broad'
