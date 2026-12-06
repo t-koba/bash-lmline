@@ -1163,7 +1163,7 @@ cat <<'JSON'
     {"id": "model-audio"},
     {"id": "model-image", "task": "image generation"},
     {"id": "method-embed-only", "supportedGenerationMethods": ["embedContent"]},
-    {"id": "task-mentions-embed-method-label", "task": "supportedGenerationMethods=embedContent", "api_format": "chat"},
+    {"id": "field-label-mentions-embed-method", "task": "supportedGenerationMethods=embedContent", "api_format": "chat"},
     {"id": "type-mentions-embed-method-label", "type": "supportedGenerationMethods=embedContent", "api_format": "chat"},
     {"id": "method-value-contains-embed-content", "supportedGenerationMethods": ["not-embedContent"], "api_format": "chat"},
     {"id": "method-embed-explicit-text", "supportedGenerationMethods": ["embedContent"], "output_modalities": ["text"]},
@@ -1397,7 +1397,7 @@ grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" |
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
 ! grep -q $'^catalog\tmethod-embed-only\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods"
-grep -Fxq $'catalog\ttask-mentions-embed-method-label\t\t\t\tchat' <<<"$catalog_models" || fail "task text containing a method label does not exclude a model"
+grep -Fxq $'catalog\tfield-label-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "task text containing a method label does not exclude a model"
 grep -Fxq $'catalog\ttype-mentions-embed-method-label\t\t\t\tchat' <<<"$catalog_models" || fail "type text containing a method label does not exclude a model"
 grep -Fxq $'catalog\tmethod-value-contains-embed-content\t\t\t\tchat' <<<"$catalog_models" || fail "only the exact embedContent method value is embedding-only"
 ! grep -q $'^catalog\tmethod-embed-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods despite explicit text modality"
