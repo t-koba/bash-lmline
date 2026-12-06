@@ -610,7 +610,7 @@ profile_extract_model_candidates() {
          | select((\$path | test(\"task|capabilit\"; \"i\")) and
                   (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
-         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio)|text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?|(audio|speech)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech)|(audio|speech)[-_ ]+synthesis\"; \"i\"))]
+         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
         | length > 0
       else
         false
@@ -624,8 +624,8 @@ profile_extract_model_candidates() {
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
-                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
+                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
                    | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|speech)[-_ ]+generation|generat(e|es|ed|ing)[-_ ]+text|generation[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))]
         | length > 0

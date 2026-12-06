@@ -999,6 +999,8 @@ cat <<'JSON'
     {"id": "generic-text-audio", "endpoints": ["/v1/chat/completions"], "modalities": ["text", "audio"]},
     {"id": "explicit-output-text-tts", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "mixed-textgen-tts-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "text-to-speech"], "modalities": ["text", "audio"]},
+    {"id": "mixed-textgen-music-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "music-generation"], "modalities": ["text", "audio"]},
+    {"id": "explicit-output-text-music", "endpoints": ["/v1/chat/completions"], "task": "music-generation", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["text", "audio"]},
@@ -1016,6 +1018,14 @@ cat <<'JSON'
     {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"]},
     {"id": "text-generation-to-speech-route", "endpoints": ["/v1/chat/completions"], "task": "text-generation-to-speech", "modalities": ["text", "audio"]},
     {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation", "modalities": ["text", "audio"]},
+    {"id": "voice-generation", "endpoints": ["/v1/chat/completions"], "task": "voice generation", "modalities": ["text", "audio"]},
+    {"id": "voice-synthesis", "endpoints": ["/v1/chat/completions"], "task": "voice synthesis", "modalities": ["text", "audio"]},
+    {"id": "music-generation", "endpoints": ["/v1/chat/completions"], "task": "music generation", "modalities": ["text", "audio"]},
+    {"id": "music-generation-from-text", "endpoints": ["/v1/chat/completions"], "task": "music generation from text", "modalities": ["text", "audio"]},
+    {"id": "sound-generation", "endpoints": ["/v1/chat/completions"], "task": "sound generation", "modalities": ["text", "audio"]},
+    {"id": "sound-synthesis", "endpoints": ["/v1/chat/completions"], "task": "sound synthesis", "modalities": ["text", "audio"]},
+    {"id": "text-to-music", "endpoints": ["/v1/chat/completions"], "task": "text-to-music", "modalities": ["text", "audio"]},
+    {"id": "text-generation-to-music", "endpoints": ["/v1/chat/completions"], "task": "text-generation-to-music", "modalities": ["text", "audio"]},
     {"id": "speech_recognition", "endpoints": ["/v1/chat/completions"], "task": "speech_recognition"},
     {"id": "asr", "endpoints": ["/v1/chat/completions"], "task": "ASR"},
     {"id": "speech-to-text-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "output_modalities": ["audio"]},
@@ -1118,6 +1128,8 @@ grep -Fxq $'catalog\texplicit-text-audio-no-route\t\t\t\tchat' <<<"$catalog_mode
 grep -Fxq $'catalog\tgeneric-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh uses generic modality fallback"
 grep -Fxq $'catalog\texplicit-output-text-tts\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output modalities take precedence over an audio-output task"
 grep -Fxq $'catalog\tmixed-textgen-tts-modalities\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation mixed with TTS"
+grep -Fxq $'catalog\tmixed-textgen-music-modalities\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation mixed with music output"
+grep -Fxq $'catalog\texplicit-output-text-music\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text output modalities take precedence over a music-output task"
 grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps endpoint models with audio input"
 ! grep -q $'^catalog\tvoice-only\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only output models"
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
@@ -1137,6 +1149,14 @@ grep -Fxq $'catalog\tdirect-text-generation\t\t\t\tchat' <<<"$catalog_models" ||
 ! grep -q $'^catalog\ttext-to-speech-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only generation from text input"
 ! grep -q $'^catalog\ttext-to-speech\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-speech-only tasks"
 ! grep -q $'^catalog\ttext-to-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-audio generation tasks"
+! grep -q $'^catalog\tvoice-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes voice-generation tasks despite undirected text modalities"
+! grep -q $'^catalog\tvoice-synthesis\t' <<<"$catalog_models" || fail "catalog refresh excludes voice-synthesis tasks despite undirected text modalities"
+! grep -q $'^catalog\tmusic-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes music-generation tasks despite undirected text modalities"
+! grep -q $'^catalog\tmusic-generation-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes music generation from text input"
+! grep -q $'^catalog\tsound-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes sound-generation tasks despite undirected text modalities"
+! grep -q $'^catalog\tsound-synthesis\t' <<<"$catalog_models" || fail "catalog refresh excludes sound-synthesis tasks despite undirected text modalities"
+! grep -q $'^catalog\ttext-to-music\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-music tasks"
+! grep -q $'^catalog\ttext-generation-to-music\t' <<<"$catalog_models" || fail "catalog refresh does not treat text generation to music as text output"
 grep -Fxq $'catalog\tspeech_recognition\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-recognition tasks across separator variants"
 grep -Fxq $'catalog\tasr\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps ASR tasks"
 ! grep -q $'^catalog\tspeech-to-text-audio-only\t' <<<"$catalog_models" || fail "explicit audio-only output overrides task text evidence"
