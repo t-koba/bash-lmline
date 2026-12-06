@@ -964,10 +964,10 @@ cat <<'JSON'
     {"id": "explicit-text-image-type-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["image-generation"], "type": "text-generation"},
     {"id": "inferred-mixed-image-no-route", "api_format": "chat", "tasks": ["text-generation", "image-generation"]},
     {"id": "inferred-mixed-video-no-route", "api_format": "chat", "tasks": ["text-generation", "video-generation"]},
-    {"id": "task-type-speech-to-text-audio", "endpoints": ["/v1/chat/completions"], "task_type": "speech-to-text", "modalities": ["audio"]},
-    {"id": "task-type-text-to-speech-modalities", "endpoints": ["/v1/chat/completions"], "task_type": "text-to-speech", "modalities": ["text", "audio"]},
-    {"id": "task-type-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": "text-generation"},
-    {"id": "task-type-array-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": ["text-generation"]},
+    {"id": "task_type-speech-to-text-audio", "endpoints": ["/v1/chat/completions"], "task_type": "speech-to-text", "modalities": ["audio"]},
+    {"id": "task_type-text-to-speech-modalities", "endpoints": ["/v1/chat/completions"], "task_type": "text-to-speech", "modalities": ["text", "audio"]},
+    {"id": "task_type-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": "text-generation"},
+    {"id": "task_type-array-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": ["text-generation"]},
     {"id": "inferred-nested-type-video-route", "endpoints": ["/v1/chat/completions"], "tasks": ["video-generation"], "capabilities": {"metadata": {"type": "text-generation"}}},
     {"id": "inferred-display-task-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_display_name": "text-generation"},
     {"id": "inferred-nested-type-audio-route", "endpoints": ["/v1/chat/completions"], "task": "audio-generation", "capabilities": {"metadata": {"type": "text-generation"}}},
@@ -1105,10 +1105,10 @@ grep -Fxq $'catalog\texplicit-text-mixed-image-capability\t\t\t\tchat' <<<"$cata
 ! grep -q $'^catalog\texplicit-text-image-type-label\t' <<<"$catalog_models" || fail "catalog refresh does not use a type label as a text-generation task for image generation"
 grep -Fxq $'catalog\tinferred-mixed-image-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/image tasks without an endpoint route hint"
 grep -Fxq $'catalog\tinferred-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/video tasks without an endpoint route hint"
-grep -Fxq $'catalog\ttask-type-speech-to-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes task_type speech-to-text despite audio-only modalities"
-! grep -q $'^catalog\ttask-type-text-to-speech-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes task_type text-to-speech despite undirected text modality"
-grep -Fxq $'catalog\ttask-type-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts task_type text generation alongside video tasks"
-grep -Fxq $'catalog\ttask-type-array-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts direct task_type array values"
+grep -Fxq $'catalog\ttask_type-speech-to-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes task_type speech-to-text despite audio-only modalities"
+! grep -q $'^catalog\ttask_type-text-to-speech-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes task_type text-to-speech despite undirected text modality"
+grep -Fxq $'catalog\ttask_type-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts task_type text generation alongside video tasks"
+grep -Fxq $'catalog\ttask_type-array-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts direct task_type array values"
 ! grep -q $'^catalog\tinferred-nested-type-video-route\t' <<<"$catalog_models" || fail "nested capability type metadata is not task evidence for video generation"
 ! grep -q $'^catalog\tinferred-display-task-video-no-route\t' <<<"$catalog_models" || fail "task display names are not task evidence for video generation"
 ! grep -q $'^catalog\tinferred-nested-type-audio-route\t' <<<"$catalog_models" || fail "nested capability type metadata cannot override audio generation"
