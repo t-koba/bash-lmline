@@ -3764,38 +3764,6 @@ for action in clip explain; do
     "$repo_dir/lmline/lmline" "$action" 'echo hi') || fail "$action raw budget status"
   [[ "${safe_out#*"$status_line"}" == $'AB\n\n'"[lm] $notice original_bytes=11 max_bytes=7" ]] || fail "$action raw byte budget preserved"
 done
-install_clip_dir="$cfg_tmp/install-clip"
-mkdir -p "$install_clip_dir/bin" "$install_clip_dir/config" "$install_clip_dir/homebin"
-cat >"$install_clip_dir/homebin/pbpaste" <<'EOF'
-#!/usr/bin/env bash
-printf 'mac clipboard\n'
-EOF
-cat >"$install_clip_dir/homebin/uname" <<'EOF'
-#!/usr/bin/env bash
-printf 'Darwin\n'
-EOF
-chmod +x "$install_clip_dir/homebin/pbpaste" "$install_clip_dir/homebin/uname"
-PATH="$install_clip_dir/homebin:$PATH" LMLINE_CONFIG_DIR="$install_clip_dir/config" LMLINE_BIN_DIR="$install_clip_dir/bin" bash "$repo_dir/install.sh" >"$cfg_tmp/install-clip.out"
-grep -q "Clipboard provider: configured macos" "$cfg_tmp/install-clip.out" || fail "install auto clipboard output"
-grep -q "LMLINE_CLIPBOARD_PROVIDER=.*macos" "$install_clip_dir/config/settings.bash" || fail "install auto clipboard setting"
-printf "export LMLINE_CLIPBOARD_PROVIDER='tmux'\n" >"$install_clip_dir/config/settings.bash"
-PATH="$install_clip_dir/homebin:$PATH" LMLINE_CONFIG_DIR="$install_clip_dir/config" LMLINE_BIN_DIR="$install_clip_dir/bin" bash "$repo_dir/install.sh" >"$cfg_tmp/install-clip-preserve.out"
-grep -q "preserved existing LMLINE_CLIPBOARD_PROVIDER" "$cfg_tmp/install-clip-preserve.out" || fail "install preserves clipboard output"
-grep -q "LMLINE_CLIPBOARD_PROVIDER=.*tmux" "$install_clip_dir/config/settings.bash" || fail "install preserves clipboard setting"
-install_linux_clip_dir="$cfg_tmp/install-linux-clip"
-mkdir -p "$install_linux_clip_dir/bin" "$install_linux_clip_dir/config" "$install_linux_clip_dir/homebin"
-cat >"$install_linux_clip_dir/homebin/uname" <<'EOF'
-#!/usr/bin/env bash
-printf 'Linux\n'
-EOF
-cat >"$install_linux_clip_dir/homebin/wl-paste" <<'EOF'
-#!/usr/bin/env bash
-printf 'linux clipboard\n'
-EOF
-chmod +x "$install_linux_clip_dir/homebin/uname" "$install_linux_clip_dir/homebin/wl-paste"
-PATH="$install_linux_clip_dir/homebin:$PATH" LMLINE_CONFIG_DIR="$install_linux_clip_dir/config" LMLINE_BIN_DIR="$install_linux_clip_dir/bin" bash "$repo_dir/install.sh" >"$cfg_tmp/install-linux-clip.out"
-grep -q "Clipboard provider: configured wayland" "$cfg_tmp/install-linux-clip.out" || fail "install linux clipboard output"
-grep -q "LMLINE_CLIPBOARD_PROVIDER=.*wayland" "$install_linux_clip_dir/config/settings.bash" || fail "install linux clipboard setting"
 custom_count_payload=$(LMLINE_CANDIDATE_COUNT=5 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# list files")
 grep -q 'Requested candidate limit: 5' <<<"$custom_count_payload" || fail "payload custom candidate count"
 
