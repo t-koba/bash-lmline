@@ -544,12 +544,13 @@ explicitly produce text, such as speech-to-text or generation of natural-languag
 or plain text, remain eligible even when undirected modalities list only audio.
 Text-to-speech, text-to-audio, text-to-music, and audio/speech/voice/music/sound
 generation or synthesis (including `generate audio` or `generate music`) describe
-audio output, not text. Audio captioning, image/video captions and descriptions,
-and image/video-to-text tasks produce text and remain eligible even when
-undirected modalities list only audio, image, or video. Text-to-image tasks and
-image/video generation, creation, synthesis, or editing tasks describe visual
-output, often with text as input; undirected text alone does not make them eligible
-without a separate text-producing task. A mixed-output task that explicitly lists
+audio output, not text. Audio captioning, captions/descriptions generated from
+image/video inputs, and image/video-to-text tasks produce text and remain eligible
+even when undirected modalities list only audio, image, or video. Text-to-image
+tasks and image/video generation, creation, synthesis, or editing tasks describe
+visual output; caption/description tasks directed to image/video are also visual
+outputs, often with text as input. Undirected text alone does not make them
+eligible without a separate text-producing task. A mixed-output task that explicitly lists
 text alongside audio, music, image, or video generation (for example, `generation
 of audio and text`, `generate image and text`, or `generate video and text`)
 remains eligible regardless of order; `generation of audio from text` names an

@@ -969,6 +969,11 @@ cat <<'JSON'
     {"id": "generate-image-descriptions", "endpoints": ["/v1/chat/completions"], "task": "generate image descriptions", "modalities": ["text"]},
     {"id": "create-image-captions", "endpoints": ["/v1/chat/completions"], "task": "create image captions", "modalities": ["image"]},
     {"id": "create-video-descriptions", "endpoints": ["/v1/chat/completions"], "task": "create video descriptions", "modalities": ["video"]},
+    {"id": "image-caption-to-image", "endpoints": ["/v1/chat/completions"], "task": "image caption to image", "modalities": ["image"]},
+    {"id": "image-description-to-image", "endpoints": ["/v1/chat/completions"], "task": "image description to image", "modalities": ["image"]},
+    {"id": "text-to-image-description", "endpoints": ["/v1/chat/completions"], "task": "text-to-image description", "modalities": ["text", "image"]},
+    {"id": "mixed-text-to-image-description-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image description", "image-to-text"], "modalities": ["image"]},
+    {"id": "mixed-caption-to-image-and-text-generation", "endpoints": ["/v1/chat/completions"], "task": "image caption to image and text generation", "modalities": ["image"]},
     {"id": "mixed-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["image-generation", "image-to-text"], "output_modalities": ["text", "image"]},
     {"id": "text-to-image-generation-only", "endpoints": ["/v1/chat/completions"], "task": "text-to-image-generation", "modalities": ["image"]},
     {"id": "mixed-text-to-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image-generation", "image-to-text"], "modalities": ["image"]},
@@ -1160,6 +1165,11 @@ grep -Fxq $'catalog\tgenerate-video-captions\t\t\t\tchat' <<<"$catalog_models" |
 grep -Fxq $'catalog\tgenerate-image-descriptions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps image-description text output despite the visual-generation prefix"
 grep -Fxq $'catalog\tcreate-image-captions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps image captions as text despite the visual-creation prefix"
 grep -Fxq $'catalog\tcreate-video-descriptions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps video descriptions as text despite the visual-creation prefix"
+! grep -q $'^catalog\timage-caption-to-image\t' <<<"$catalog_models" || fail "catalog refresh treats captions directed to image output as visual generation"
+! grep -q $'^catalog\timage-description-to-image\t' <<<"$catalog_models" || fail "catalog refresh treats descriptions directed to image output as visual generation"
+! grep -q $'^catalog\ttext-to-image-description\t' <<<"$catalog_models" || fail "catalog refresh does not treat a text-to-image description suffix as text output"
+grep -Fxq $'catalog\tmixed-text-to-image-description-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves independent image-to-text output alongside text-to-image"
+grep -Fxq $'catalog\tmixed-caption-to-image-and-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves an independent text-generation task alongside caption-to-image"
 grep -Fxq $'catalog\tmixed-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside image generation"
 ! grep -q $'^catalog\ttext-to-image-generation-only\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image-generation when text is only an input"
 grep -Fxq $'catalog\tmixed-text-to-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside text-to-image-generation"
