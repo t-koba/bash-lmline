@@ -546,17 +546,17 @@ Text-to-speech, text-to-audio, text-to-music, and audio/speech/voice/music/sound
 generation or synthesis (including `generate audio` or `generate music`) describe
 audio output, not text. Audio captioning, image/video captions and descriptions,
 and image/video-to-text tasks produce text and remain eligible even when
-undirected modalities list only audio, image, or video. Text-to-image,
-image/video generation, and image/video editing
-tasks describe visual output, with text often as input; undirected text alone does
-not make them eligible without a separate text-producing task. A mixed-output task
-that explicitly lists text alongside audio, music, image, or video generation (for
-example, `generation of audio and text`, `generate image and text`, or `generate
-video and text`) remains eligible regardless of order; `generation of audio from
-text` names an input, not a text output. Undirected modalities alone do not override
-task labels. Explicit output modalities take precedence over undirected modality
-signals, while unsupported-task filters still apply unless an independent
-text-producing task is present.
+undirected modalities list only audio, image, or video. Text-to-image tasks and
+image/video generation, creation, synthesis, or editing tasks describe visual
+output, often with text as input; undirected text alone does not make them eligible
+without a separate text-producing task. A mixed-output task that explicitly lists
+text alongside audio, music, image, or video generation (for example, `generation
+of audio and text`, `generate image and text`, or `generate video and text`)
+remains eligible regardless of order; `generation of audio from text` names an
+input, not a text output. Undirected modalities alone do not override task labels.
+Explicit output modalities take precedence over undirected modality signals, while
+unsupported-task filters still apply unless an independent text-producing task is
+present.
 Without usable format metadata, refresh keeps an existing model's stored format
 and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
