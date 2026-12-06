@@ -1009,6 +1009,12 @@ cat <<'JSON'
     {"id": "explicit-output-text-tts", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "mixed-textgen-tts-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "text-to-speech"], "modalities": ["text", "audio"]},
     {"id": "mixed-textgen-music-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "music-generation"], "modalities": ["text", "audio"]},
+    {"id": "mixed-output-audio-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["text", "audio"]},
+    {"id": "mixed-output-music-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of music and text", "modalities": ["text", "audio"]},
+    {"id": "mixed-output-audio-only-modality", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["audio"]},
+    {"id": "mixed-output-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generation of text and audio", "modalities": ["text", "audio"]},
+    {"id": "mixed-output-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
+    {"id": "mixed-output-explicit-audio-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "output_modalities": ["audio"]},
     {"id": "explicit-output-text-music", "endpoints": ["/v1/chat/completions"], "task": "music-generation", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
@@ -1121,6 +1127,12 @@ grep -Fxq $'catalog\ttask_type-array-mixed-video-no-route\t\t\t\tchat' <<<"$cata
 ! grep -q $'^catalog\tinferred-image-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
 grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/audio tasks without an endpoint route hint"
 grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
+grep -Fxq $'catalog\tmixed-output-audio-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed generation lists audio before text"
+grep -Fxq $'catalog\tmixed-output-music-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed music generation lists text second"
+grep -Fxq $'catalog\tmixed-output-audio-only-modality\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh lets explicit mixed text output beat undirected audio-only modalities"
+grep -Fxq $'catalog\tmixed-output-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the text-first mixed-output control"
+! grep -q $'^catalog\tmixed-output-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat input text as generated output"
+! grep -q $'^catalog\tmixed-output-explicit-audio-negative\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over mixed task labels"
 ! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-text-generation-to-speech-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as text output"

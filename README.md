@@ -542,11 +542,13 @@ Only values in actual task, task_type, or capability fields establish structured
 evidence; display names and nested type metadata do not. Task labels that
 explicitly produce text, such as speech-to-text or generation of natural-language
 or plain text, remain eligible even when undirected modalities list only audio.
-Text-to-speech, text-to-audio, text-to-music, voice/music/sound generation or
-synthesis, and audio generation from text (including `generation of audio from
-text`) describe audio output, not text; undirected modalities that also list text
-do not override those task labels. A combined task that independently names
-text generation remains eligible. Explicit output modalities take precedence.
+Text-to-speech, text-to-audio, text-to-music, and voice/music/sound generation or
+synthesis describe audio output, not text. A mixed-output task that explicitly
+lists text alongside audio or music generation (for example, `generation of audio
+and text` or `generation of music and text`) remains eligible regardless of
+order; `generation of audio from text` names an input, not a text output. Undirected
+modalities alone do not override task labels. Explicit output modalities take
+precedence.
 Without usable format metadata, refresh keeps an existing model's stored format
 and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
