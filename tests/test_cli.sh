@@ -1051,6 +1051,11 @@ cat <<'JSON'
     {"id": "explicit-text-description-only", "output_modalities": ["text"], "description": "A text generation model suitable for video generation tasks"},
     {"id": "explicit-text-generation", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text generation"},
     {"id": "explicit-text-generation-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text_generation"},
+    {"id": "mixed-textgen-embedding-task", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "embedding"]},
+    {"id": "mixed-capability-rerank-task", "endpoints": ["/v1/chat/completions"], "task": "rerank", "capabilities": ["text-generation"]},
+    {"id": "mixed-speech-to-text-moderation-task", "endpoints": ["/v1/chat/completions"], "tasks": ["speech-to-text", "moderation"]},
+    {"id": "rerank-task-only", "endpoints": ["/v1/chat/completions"], "task": "rerank"},
+    {"id": "moderation-task-only", "endpoints": ["/v1/chat/completions"], "task": "moderation"},
     {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
     {"id": "rank-v2", "endpoints": ["/v1/chat/completions"], "metadata": {"type": "rerank"}, "output_modalities": ["text"]},
     {"id": "rank-v3", "type": ["rerank"], "output_modalities": ["text"]},
@@ -1285,6 +1290,11 @@ grep -Fxq $'catalog\texplicit-text-mixed-video-capability\t\t\t\tchat' <<<"$cata
 grep -Fxq $'catalog\texplicit-text-description-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores description-only video-generation mentions"
 grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation with explicit text output"
 grep -Fxq $'catalog\texplicit-text-generation-underscore\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps underscored text_generation tasks with explicit text output"
+grep -Fxq $'catalog\tmixed-textgen-embedding-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation alongside an embedding task"
+grep -Fxq $'catalog\tmixed-capability-rerank-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation capability alongside reranking"
+grep -Fxq $'catalog\tmixed-speech-to-text-moderation-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text alongside moderation"
+! grep -q $'^catalog\trerank-task-only\t' <<<"$catalog_models" || fail "catalog refresh excludes reranking without a text-producing task"
+! grep -q $'^catalog\tmoderation-task-only\t' <<<"$catalog_models" || fail "catalog refresh excludes moderation without a text-producing task"
 ! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"
 ! grep -q $'^catalog\trank-v2\t' <<<"$catalog_models" || fail "catalog refresh excludes nested rerank types despite explicit text output"
 ! grep -q $'^catalog\trank-v3\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank type arrays despite explicit text output"

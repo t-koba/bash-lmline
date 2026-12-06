@@ -545,8 +545,7 @@ profile_model_has_unsupported_non_audio_modality() {
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
-    *embedding*|*rerank*|*moderation*) return 0 ;;
-    *image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
+    *embedding*|*rerank*|*moderation*|*image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
       [[ "$has_text_generation_task" == true || "$has_text_output_task" == true ]] && return 1
       return 0
       ;;
