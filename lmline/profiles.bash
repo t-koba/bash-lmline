@@ -628,7 +628,7 @@ profile_extract_model_candidates() {
          | (\$p | map(tostring) | join(\".\")) as \$path
          | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
-         | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
+         | select((\$task | test(\"(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?\"; \" \")

@@ -544,7 +544,8 @@ explicitly produce text, such as speech-to-text or generation of natural-languag
 or plain text, remain eligible even when undirected modalities list only audio.
 Text-to-speech, text-to-audio, text-to-music, and audio/speech/voice/music/sound
 generation or synthesis (including `generate audio` or `generate music`) describe
-audio output, not text. A mixed-output task that explicitly
+audio output, not text. Audio captioning produces text and remains eligible even
+when undirected modalities list only audio. A mixed-output task that explicitly
 lists text alongside audio or music generation (for example, `generation of audio
 and text`, `generation of music and text`, or `generate audio and text`) remains
 eligible regardless of order; `generation of audio from text` names an input, not
