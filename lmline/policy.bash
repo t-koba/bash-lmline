@@ -1296,6 +1296,10 @@ __lmline_expand_braces_for_risk() {
 __lmline_risk_piped_shell() {
   local cmd=$1 stripped segment token word base cmd_index
   local -a words subs
+  # No shell control or substitution marker can create a later segment.
+  [[ $cmd == *'|'* || $cmd == *';'* || $cmd == *'&'* ||
+    $cmd == *$'\n'* || $cmd == *'$('* || $cmd == *'`'* ||
+    $cmd == *'('* || $cmd == *')'* || $cmd == *'<'* || $cmd == *'>'* ]] || return 1
   stripped=$(__lmline_split_pipeline "$cmd" 1 "" bash structural-substitution 0)
   local idx=0
   while IFS= read -r segment || [[ -n $segment ]]; do
@@ -1852,6 +1856,8 @@ __lmline_risk_dynamic_c_script() {
 # substitution payloads, so data in an argument is not mistaken for syntax.
 __lmline_risk_shell_c_substitution_payloads() {
   local cmd=$1 carried literal generated
+  # The shell-command parser only obtains script operands from options.
+  [[ $cmd == *-* ]] || return 0
   while IFS= read -r carried || [[ -n $carried ]]; do
     [[ -n $carried ]] || continue
     # A substitution inside a single-quoted -c operand belongs to the inner
@@ -1871,6 +1877,8 @@ __lmline_risk_shell_c_substitution_payloads() {
 __lmline_risk_shell_c_command_strings_in() {
   local cmd=$1 preserve_escapes=${2:-0} segment word index cmd_index raw_index
   local -a words raw_words source_words
+  # Without a hyphen, the option parser cannot find a shell script operand.
+  [[ $cmd == *-* ]] || return 0
   if [[ $cmd == *'$('* || $cmd == *'`'* ]]; then
     raw_words=()
     source_words=()
@@ -2006,6 +2014,7 @@ __lmline_risk_substitution_context() {
 
 __lmline_risk_substitution_in_command_position() {
   local text=$1 normalized rest prefix offset=0
+  [[ $text == *'$('* || $text == *'`'* ]] || return 1
   normalized=$(__lmline_risk_substitution_normalize "$text")
   rest=$normalized
   while [[ $rest == *'$('* ]]; do
@@ -2096,6 +2105,8 @@ __lmline_risk_recursive_remove() {
   local count cmd_index raw_index index subst_body backtick_body argument
   local -a words raw_words
   (( depth < 4 )) || return 1
+  # This scanner only follows literal rm text or a visible shell substitution.
+  [[ $cmd == *rm* || $cmd == *'$('* || $cmd == *'`'* ]] || return 1
   # The structural splitter cuts at substitution parentheses, and the rm
   # itself can land in a later segment than the shell. Read the whole command
   # once so a command substitution feeding -c stays one argument.
@@ -3270,6 +3281,7 @@ __lmline_risk_generated_script_source() {
   local alias_fd alias_matches numbered='^([0-9]+)<$' source_fd dup_target
   local -a plain=() quoted=()
   local IFS=$' \t\n'
+  [[ $cmd == *'<('* ]] || return 1
   printf -v marker '\002'
   # The structural splitter reads & and | as command separators, even inside
   # redirection operators. Fold those operators into their base marker so
@@ -3712,6 +3724,7 @@ __lmline_risk_has_unresolved_var_command() {
   local cmd=$1 stripped segment token dt
   local IFS=$' \t'
   local -a segment_words=()
+  [[ $cmd == *'$'* ]] || return 1
   stripped=$(__lmline_split_pipeline "$cmd" 1)
   while IFS= read -r segment; do
     read -r -a segment_words <<<"$segment"
