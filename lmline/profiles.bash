@@ -638,12 +638,13 @@ profile_extract_model_candidates() {
           ([\$p[] | select(type == \"number\")] | length) == 0
         end
       )
-      and (__lmline_task_field_name(\$p) | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"));
+      and (__lmline_task_field_name(\$p) | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"))
+      and ([\$p[] | select(type == \"string\") | ascii_downcase | select(test(\"description|example|sample\"))] | length == 0);
     def __lmline_structured_signal:
       if type == \"object\" then
         ([paths(scalars) as \$p
          | (\$p | map(tostring) | join(\".\")) as \$path
-         | select((\$path | test(\"description\"; \"i\") | not) and
+         | select((\$path | test(\"description|example|sample\"; \"i\") | not) and
                   (__lmline_task_field_path(\$p) or
                    (\$p
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
@@ -660,8 +661,7 @@ profile_extract_model_candidates() {
     def __lmline_task_text_generation:
       if type == \"object\" then
         [paths(scalars) as \$p
-         | (\$p | map(tostring) | join(\".\")) as \$path
-         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p))
          | __lmline_task_field_name(\$p) as \$field
          | (getpath(\$p) | tostring | ascii_downcase
             | gsub(\"[-_]\"; \" \")
@@ -675,8 +675,7 @@ profile_extract_model_candidates() {
     def __lmline_task_visual_output:
       if type == \"object\" then
         [paths(scalars) as \$p
-         | (\$p | map(tostring) | join(\".\")) as \$path
-         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select(\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))]
         | length > 0
@@ -686,8 +685,7 @@ profile_extract_model_candidates() {
     def __lmline_task_audio_output:
       if type == \"object\" then
         [paths(scalars) as \$p
-         | (\$p | map(tostring) | join(\".\")) as \$path
-         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
         | length > 0
@@ -697,8 +695,7 @@ profile_extract_model_candidates() {
     def __lmline_task_text_output:
       if type == \"object\" then
         [paths(scalars) as \$p
-         | (\$p | map(tostring) | join(\".\")) as \$path
-         | select(__lmline_task_field_path(\$p) and (\$path | test(\"description\"; \"i\") | not))
+         | select(__lmline_task_field_path(\$p))
          | (getpath(\$p) | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
