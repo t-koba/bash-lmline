@@ -579,15 +579,21 @@ send -- "\003"
 # Linux) and block the shell. The probe's ZLE message carries the post-abort
 # buffer, cursor, keymap and candidate count.
 set interrupt_deadline [expr {[clock milliseconds] + 5000}]
-set interrupt_state "(no probe response)"
+set interrupt_state "(no complete probe response)"
+set cleared_state {STATE main 0 $'' zle-line-pre-redraw count=0;}
 set cleared 0
 set timeout 1
+# PTY reads may split output anywhere. Consume only a complete state line,
+# then compare it; a partial "STATE ..." prefix is not a response.
 while {!$cleared && [clock milliseconds] < $interrupt_deadline} {
   send -- "\035"
   expect {
-    -exact "STATE main 0 \$'' zle-line-pre-redraw count=0;" { set cleared 1 }
-    -re {STATE [^\r\n]*} { set interrupt_state $expect_out(0,string) }
+    -re {STATE [^\r\n]*;(\r\n|\r|\n)} {
+      set interrupt_state [string trimright $expect_out(0,string) "\r\n"]
+      if {$interrupt_state eq $cleared_state} {set cleared 1}
+    }
     timeout {}
+    eof {error "ZLE exited while waiting for cleared line after Ctrl-C"}
   }
 }
 set timeout 15
