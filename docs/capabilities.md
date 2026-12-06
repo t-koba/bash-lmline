@@ -49,9 +49,17 @@ with an actionable message instead of billing an API key.
 
 ## Model
 
+Catalog membership alone does not establish suitability for command generation.
+Refresh and auto-discovery use output-modality and task metadata to screen
+catalog candidates. Explicit non-text output modalities take precedence.
+Otherwise, image/video-to-text and caption/description task labels preserve
+eligibility when task metadata establishes text production. This is a heuristic:
+catalog presence or missing output metadata does not prove provider acceptance or
+text output; manually configured model IDs are not screened by catalog evidence.
+
 | Model | Result |
 | --- | --- |
-| a model the endpoint catalog serves | supported |
+| a text-producing model the endpoint catalog serves | supported |
 | a model the endpoint catalog does not serve | unsupported — `lmline model refresh` lists the served models, and `lmline use` rejects an unknown model |
 | a model that only a ChatGPT plan serves | allowed, unverified — needs a real ChatGPT account; the offline suite proves the request shape, not the plan access |
 
