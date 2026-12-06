@@ -574,21 +574,34 @@ profile_extract_model_candidates() {
         tostring
       end;
     def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
+    def __lmline_output_modality_field(\$keys):
+      (\$keys[-1] | __lmline_modality_key) as \$key
+      | (\$keys[-2] // \"\" | __lmline_modality_key) as \$parent
+      | \$key == \"outputmodalities\" or \$key == \"outputmodality\" or
+        ((\$key == \"output\" or \$key == \"outputs\") and
+         (\$parent == \"modalities\" or \$parent == \"modality\")) or
+        ((\$key == \"modalities\" or \$key == \"modality\") and
+         (\$parent == \"output\" or \$parent == \"outputs\"));
+    def __lmline_output_modality_values:
+      if type == \"array\" then .[]
+      elif type == \"object\" then (.type?, .types?)
+      else .
+      end
+      | if type == \"array\" then .[] else . end
+      | if type == \"object\" then (.type?, .types?) else . end
+      | if type == \"array\" then .[] else . end
+      | select(type == \"string\" or type == \"number\" or type == \"boolean\")
+      | tostring;
     def __lmline_output_modalities:
       if type == \"object\" then
-        [paths(scalars) as \$p
+        [paths as \$p
+         | select((\$p[-1] | type) == \"string\")
          | [\$p[] | select(type == \"string\")] as \$keys
          | select((\$keys | length) > 0)
-         | (\$keys[-1] | __lmline_modality_key) as \$key
-         | (\$keys[-2] // \"\" | __lmline_modality_key) as \$parent
-         # Match declaration fields, not output-modality notes, display labels, or examples.
-         | select((\$key == \"outputmodalities\" or \$key == \"outputmodality\" or
-                  ((\$key == \"output\" or \$key == \"outputs\") and
-                   (\$parent == \"modalities\" or \$parent == \"modality\")) or
-                  ((\$key == \"modalities\" or \$key == \"modality\") and
-                   (\$parent == \"output\" or \$parent == \"outputs\"))) and
+         # Read values beneath declaration fields, not note/label fields or example records.
+         | select(__lmline_output_modality_field(\$keys) and
                   (\$keys | all(.[]; ascii_downcase | test(\"input|description|example|sample|note|display|label\"; \"i\") | not)))
-         | getpath(\$p) | select(. != null and . != \"\") | tostring]
+         | getpath(\$p) | select(. != null) | __lmline_output_modality_values]
       else
         []
       end;
