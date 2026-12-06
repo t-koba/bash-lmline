@@ -1004,8 +1004,11 @@ cat <<'JSON'
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
     {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["text", "audio"]},
-    {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation"},
-    {"id": "text-and-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text and audio generation"},
+    {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation", "modalities": ["text", "audio"]},
+    {"id": "text-and-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text and audio generation", "modalities": ["text", "audio"]},
+    {"id": "text-and-music-generation", "endpoints": ["/v1/chat/completions"], "task": "text and music generation", "modalities": ["text", "audio"]},
+    {"id": "text-and-voice-generation", "endpoints": ["/v1/chat/completions"], "task": "text and voice generation", "modalities": ["text", "audio"]},
+    {"id": "text-and-sound-generation", "endpoints": ["/v1/chat/completions"], "task": "text and sound generation", "modalities": ["text", "audio"]},
     {"id": "text-conditioned-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text-conditioned audio generation"},
     {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation", "modalities": ["text", "audio"]},
     {"id": "text-generation-with-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text generation and audio generation from text", "modalities": ["text", "audio"]},
@@ -1138,6 +1141,9 @@ grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "cata
 grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
 grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-and-speech generation tasks"
 grep -Fxq $'catalog\ttext-and-audio-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio generation tasks"
+grep -Fxq $'catalog\ttext-and-music-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-music tasks"
+grep -Fxq $'catalog\ttext-and-voice-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-voice tasks"
+grep -Fxq $'catalog\ttext-and-sound-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-sound tasks"
 grep -Fxq $'catalog\ttext-generation-with-audio-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text generation in combined task scalars"
 grep -Fxq $'catalog\ttext-generation-with-audio-from-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation alongside audio-from-text"
 grep -Fxq $'catalog\taudio-and-natural-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of natural-language text task clauses"
