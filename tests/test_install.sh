@@ -68,8 +68,10 @@ chmod +x "$clipboard_bin/"*
     LMLINE_CONFIG_DIR="$clipboard_tmp/config" LMLINE_BIN_DIR="$clipboard_tmp/bin" \
     bash "$repo_dir/install.sh" >"$clipboard_tmp/install.out"
 ) || fail "synthetic clipboard install failed"
-grep -Fxq "export LMLINE_CLIPBOARD_PROVIDER='auto'" "$clipboard_tmp/config/settings.bash" ||
-  fail "fresh install pinned a provider instead of retaining auto fallback"
+if [[ -f "$clipboard_tmp/config/settings.bash" ]] &&
+  grep -q '^export LMLINE_CLIPBOARD_PROVIDER=' "$clipboard_tmp/config/settings.bash"; then
+  fail "fresh install persisted a clipboard provider and shadowed runtime choices"
+fi
 
 fallback_provider=$(PATH="$clipboard_bin:$PATH" bash -c '
   set -euo pipefail
@@ -77,7 +79,7 @@ fallback_provider=$(PATH="$clipboard_bin:$PATH" bash -c '
   export LMLINE_CONFIG_DIR="$config" LMLINE_USER_RULES_DIR="$config"
   export LMLINE_DEFAULTS_DIR="$config/defaults"
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$config/defaults/clipboard_providers.tsv"
-  source "$config/settings.bash"
+  [[ ! -r "$config/settings.bash" ]] || source "$config/settings.bash"
   source "$config/config.bash"
   source "$config/actions.bash"
   __lmline_clipboard_read "$2"
@@ -111,36 +113,12 @@ grep -Fq 'preserved existing LMLINE_CLIPBOARD_PROVIDER environment setting' \
   "$clipboard_tmp/environment-install.out" || fail "installer ignored the clipboard environment setting"
 [[ ! -e "$environment_config/settings.bash" ]] ||
   fail "installer wrote a setting over the existing environment choice"
+environment_description=$(LMLINE_CONFIG_DIR="$environment_config" LMLINE_CLIPBOARD_PROVIDER=xclip \
+  "$clipboard_tmp/environment-bin/lmline" config describe LMLINE_CLIPBOARD_PROVIDER) ||
+  fail "installed CLI failed to read the environment clipboard choice"
+grep -Fxq 'value=xclip' <<<"$environment_description" ||
+  fail "fresh installation shadowed the effective environment provider"
 ok "fresh installs preserve clipboard auto fallback and existing choices"
-
-# The installer's temporary config file must use a safe operand when TMPDIR
-# is a dash-leading relative directory; it must not silently fall back to /tmp
-# or rewrite the caller's setting.
-fake_bin="$install_tmp/fake-bin"
-mkdir -m 700 "$fake_bin" "$install_tmp/work/-tmp"
-: >"$install_tmp/install-mktemp.log"
-real_mktemp=$(command -v mktemp)
-cat >"$fake_bin/mktemp" <<'EOF'
-#!/usr/bin/env bash
-for last do :; done
-printf '%s\n' "$last" >>"$LMLINE_MKTEMP_LOG"
-exec "$LMLINE_REAL_MKTEMP" "$@"
-EOF
-chmod +x "$fake_bin/mktemp"
-# Give the installer a clipboard provider so it actually creates a config
-# entry through mktemp; detection is otherwise environment dependent.
-printf '#!/bin/sh\nexit 0\n' >"$fake_bin/xclip"
-chmod +x "$fake_bin/xclip"
-(
-  cd "$install_tmp/work" || exit 1
-  PATH="$fake_bin:$PATH" TMPDIR=-tmp     LMLINE_MKTEMP_LOG="$install_tmp/install-mktemp.log"     LMLINE_REAL_MKTEMP="$real_mktemp"     HOME="$install_tmp/home" LMLINE_CONFIG_DIR=dash-config LMLINE_BIN_DIR=dash-bin     bash "project dir/install.sh" >"$install_tmp/dash-install.out" 2>&1
-) || {
-  cat "$install_tmp/dash-install.out" >&2
-  fail "installer failed with a dash-leading TMPDIR"
-}
-grep -q '^\./-tmp/lmline-cfg' "$install_tmp/install-mktemp.log" ||
-  fail "installer did not use a safe dash-leading TMPDIR operand"
-ok "installer normalizes a dash-leading TMPDIR"
 
 # Printed setup commands must stay pasteable when config_dir contains shell
 # metacharacters: a double-quoted "$edition" would expand when pasted. Parse

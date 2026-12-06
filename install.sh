@@ -42,25 +42,11 @@ install_config_has() {
   [[ -f "$config_file" ]] && grep -Eq "^export $1=" "$config_file"
 }
 
-install_config_set_if_unset() {
-  local key=$1 value=$2 tmp
-  install_config_has "$key" && return 1
-  touch "$config_file"
-  tmp=$(mktemp "$(__lmline_tmp_root)/lmline-cfg.XXXXXX")
-  grep -v -E "^export ${key}=" "$config_file" >"$tmp" || true
-  printf 'export %s=%s\n' "$key" "$(__lmline_quote_single "$value")" >>"$tmp"
-  mv "$tmp" "$config_file"
-  chmod 600 "$config_file" 2>/dev/null || true
-  return 0
-}
-
 clipboard_note="Clipboard provider: auto (tries configured providers in order, falling back when one fails)"
 if install_config_has LMLINE_CLIPBOARD_PROVIDER; then
   clipboard_note="Clipboard provider: preserved existing LMLINE_CLIPBOARD_PROVIDER"
 elif [[ ${LMLINE_CLIPBOARD_PROVIDER+x} ]]; then
   clipboard_note="Clipboard provider: preserved existing LMLINE_CLIPBOARD_PROVIDER environment setting"
-elif install_config_set_if_unset LMLINE_CLIPBOARD_PROVIDER auto; then
-  clipboard_note="Clipboard provider: configured auto (tries providers in order and falls back when one fails)"
 fi
 
 # Print command paths and the config-dir setup as single-quoted literal words
