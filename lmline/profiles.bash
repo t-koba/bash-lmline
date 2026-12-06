@@ -840,6 +840,27 @@ profile_model_query_decode() {
   printf -v "$2" '%s' "$decoded$input"
 }
 
+# A configured cursor can begin after models that a refresh cannot see.
+# Treat that traversal as partial so its suffix cannot justify removals.
+profile_model_catalog_has_initial_after() {
+  local url=$1 base query pair key value
+  base=${url%%\#*}
+  [[ $base == *\?* ]] || return 1
+  query=${base#*\?}
+  while :; do
+    pair=${query%%&*}
+    if profile_model_query_decode "${pair%%=*}" key && [[ $key == after && $pair == *=* ]]; then
+      if ! profile_model_query_decode "${pair#*=}" value; then
+        return 0
+      fi
+      [[ -z $value ]] || return 0
+    fi
+    [[ $query == *'&'* ]] || break
+    query=${query#*&}
+  done
+  return 1
+}
+
 profile_model_catalog_next_url() {
   local url=$1 cursor=$2 base fragment query pair key value cursor_value='' updated='' placed=0
   base=${url%%\#*}
@@ -976,7 +997,7 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local models_pagination page_url continuation page max_pages
+  local models_pagination page_url continuation page max_pages catalog_complete
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
   local -a removed_ids=() removed_labels=()
@@ -994,6 +1015,11 @@ profile_model_refresh() {
   [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
   catalog_url=$(profile_model_catalog_url "$base" "$models_url")
   profile_model_catalog_prepare "$models_pagination" "$catalog_url" || exit $?
+  catalog_complete=1
+  if { [[ $models_pagination == offset ]] && [[ $offset_value != 0 ]]; } || \
+      profile_model_catalog_has_initial_after "$catalog_url"; then
+    catalog_complete=0
+  fi
   catalog_jq=$(profile_model_catalog_jq "$models_jq" "$auth_mode")
   # Import filtering must not narrow removal membership: a plan row that is
   # hidden but still advertised stays selectable if it was added manually.
@@ -1091,26 +1117,26 @@ profile_model_refresh() {
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   }
-  # Mirror the catalog for this endpoint only: drop rows whose ID is absent
-  # from the unfiltered catalog, keep filtered-out but still-served rows as-is,
-  # and leave other endpoints untouched. TSV schema is unchanged.
+  # Only a traversal from the catalog start proves that an unseen ID was
+  # removed. Partial cursor/offset starts update discovered rows without
+  # pruning the skipped prefix; other endpoints are always untouched.
   # Keep the replacement beside models.tsv so mv is a same-filesystem atomic rename.
   __lmline_mktemp tmp "${awk_models_file}.XXXXXX"
-  awk -F '\t' -v endpoint="$endpoint" '
+  awk -F '\t' -v endpoint="$endpoint" -v complete="$catalog_complete" '
     FILENAME == ARGV[1] { catalog[$1] = 1; next }
-    $1 == endpoint && !($2 in catalog) { next }
+    $1 == endpoint && complete == 1 && !($2 in catalog) { next }
     { print }
   ' "$catalog_file" "$merge_tmp" >"$tmp" || {
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   }
-  # The final keys must be exactly the union of imported IDs and existing
-  # endpoint IDs still advertised by the raw catalog, with no duplicates.
-  if ! awk -F '\t' -v endpoint="$endpoint" '
+  # Validate exactly the imported IDs plus existing IDs retained by the
+  # unfiltered catalog, or all existing IDs for a partial traversal.
+  if ! awk -F '\t' -v endpoint="$endpoint" -v complete="$catalog_complete" '
     FILENAME == ARGV[1] { catalog[$1] = 1; next }
     FILENAME == ARGV[2] { expected[$1] = 1; next }
     FILENAME == ARGV[3] {
-      if ($1 == endpoint && ($2 in catalog)) expected[$2] = 1
+      if ($1 == endpoint && (complete != 1 || ($2 in catalog))) expected[$2] = 1
       next
     }
     $1 == endpoint {
@@ -1134,7 +1160,10 @@ profile_model_refresh() {
   fi
   added_count=$(comm -23 <(cut -f1 "$records_file" | sort -u) <(printf '%s\n' "$old_ids" | sort -u) | grep -c . || true)
   updated_count=$(comm -12 <(cut -f1 "$records_file" | sort -u) <(printf '%s\n' "$old_ids" | sort -u) | grep -c . || true)
-  removed_names=$(comm -23 <(printf '%s\n' "$old_ids" | sort -u) <(sort -u "$catalog_file") | grep . || true)
+  removed_names=
+  if (( catalog_complete )); then
+    removed_names=$(comm -23 <(printf '%s\n' "$old_ids" | sort -u) <(sort -u "$catalog_file") | grep . || true)
+  fi
   if [[ -n "$removed_names" ]]; then
     removed_count=$(printf '%s\n' "$removed_names" | grep -c . || true)
   else

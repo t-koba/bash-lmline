@@ -788,6 +788,9 @@ Register or update a provider endpoint. Model catalog options are used by
 `model refresh` and engine auto-discovery. Use `--models-pagination offset`
 for a catalog URL with a positive decimal `limit` and optional nonnegative
 `offset`; pages must contain a top-level `data` array. `cursor` is the default.
+A nonzero starting offset or nonempty initial `after` cursor is a partial
+refresh: it keeps existing models from skipped pages. Start at offset zero or
+omit the initial cursor to reconcile removals.
 
 `--auth-mode` selects the authentication path of the endpoint: `api-key`
 (the default) reads the endpoint secret, `chatgpt` uses a ChatGPT
@@ -840,9 +843,10 @@ EOF
 usage: lmline model refresh ENDPOINT
 
 Mirror model IDs from the endpoint catalog into that endpoint's model profiles.
-Adds new models, updates the stored API format, preserves per-model temperature,
-max tokens, and tool mode, and removes models the catalog no longer serves.
-Filtered-out but still-served models are kept; other endpoints are unchanged.
+Adds new models, updates the stored API format, and preserves per-model settings.
+A complete catalog traversal removes models no longer served; a nonzero offset
+or nonempty initial cursor keeps unseen models from skipped pages. Filtered-out
+but still-served models are kept; other endpoints are unchanged.
 EOF
       ;;
     model:remove) cat <<'EOF'

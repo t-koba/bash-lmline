@@ -598,26 +598,33 @@ parameters and URL fragments are preserved. Use `--models-pagination cursor`
 to switch back. `lmline use` applies the endpoint setting to the engine as
 `LMLINE_MODELS_PAGINATION`.
 
-Refresh updates the stored catalog only after every page succeeds. Offset
-auto-discovery stops at the first usable model, without fetching later pages,
-like cursor auto-discovery. Malformed responses, invalid pagination, fetch
-errors, or page-bound exhaustion fail safely: refresh leaves the stored
-catalog unchanged, while auto-discovery does not start inference. The
-`payload` command makes no catalog requests.
+A nonzero starting `offset` or a nonempty initial `after` cursor is a partial
+catalog: refresh adds or updates models found in the fetched suffix but keeps
+existing models from skipped pages, since their absence has not been
+established. Start at offset zero or omit the initial cursor, then reach the
+terminal page, to let refresh reconcile removals. Offset auto-discovery stops
+at the first usable model, without fetching later pages, like cursor
+auto-discovery.
 
-`model refresh` mirrors the endpoint catalog: it adds new models, updates the
-stored API format when known, preserves per-model temperature,
-max tokens, and tool mode, and removes that endpoint's rows whose IDs are no
-longer served. Removal is decided against the unfiltered catalog IDs (only
-`--models-jq` applied), so a manually added model that is filtered out but
-still advertised is kept. Other endpoints are untouched and `models.tsv`
-keeps its schema. Even when filters exclude every import candidate, refresh
-still reconciles existing rows against the raw catalog; an empty or invalid raw
-catalog instead fails without changing the stored models. The summary line
-reports the final stored model count, added/updated/removed counts, and removed
-names; when the active selection points at a removed model it warns with the
-next `lmline use` command but leaves configuration unchanged. A failed fetch,
-parse, or merge keeps the existing `models.tsv`.
+Refresh updates the stored catalog only after every page succeeds. Malformed
+responses, invalid pagination, fetch errors, or page-bound exhaustion fail
+safely: refresh leaves the stored catalog unchanged, while auto-discovery does
+not start inference. The `payload` command makes no catalog requests.
+
+`model refresh` adds new models, updates the stored API format when known, and
+preserves per-model temperature, max tokens, and tool mode. On a complete
+traversal it removes that endpoint's rows whose IDs are absent from the
+unfiltered catalog (only `--models-jq` applied), so a manually added model that
+is filtered out but still advertised is kept. On a partial starting offset or
+cursor it does not remove any unseen existing model. Other endpoints are
+untouched and `models.tsv` keeps its schema. Even when filters exclude every
+import candidate, a complete refresh still reconciles existing rows against
+the raw catalog; an empty or invalid raw catalog instead fails without
+changing the stored models. The summary line reports the final stored model
+count, added/updated/removed counts, and removed names; when the active
+selection points at a removed model it warns with the next `lmline use`
+command but leaves configuration unchanged. A failed fetch, parse, or merge
+keeps the existing `models.tsv`.
 
 For endpoints that expect the raw API key in a custom header, use an empty auth
 scheme:

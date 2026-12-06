@@ -47,7 +47,7 @@ chmod +x "$tmp/bin/curl"
   --models-jq '.entries[]' --models-prefix 'keep/' --models-include '(first|second|third|manual|blocked)' \
   --models-exclude 'blocked' >/dev/null
 printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret catalog >/dev/null 2>/dev/null
-"$cli" model add catalog obsolete >/dev/null
+"$cli" model add catalog obsolete --api-format chat >/dev/null
 "$cli" model add catalog manual --api-format messages >/dev/null
 "$cli" endpoint add other "$base" >/dev/null
 "$cli" model add other untouched --api-format chat >/dev/null
@@ -74,8 +74,10 @@ printf '%s\n' '{"entries":["keep/third","keep/first"],"has_more":false,"last_id"
 LMLINE_MODELS_MAX_PAGES=3 refresh || fail "multi-page refresh: $(cat "$tmp/output")"
 expect_urls "$url" "$next" "$last"
 expected=$'catalog\tkeep/first\tchat\ncatalog\tkeep/second\tchat\ncatalog\tkeep/third\tchat\ncatalog\tmanual\tmessages\nother\tuntouched\tchat'
+partial_cursor_expected=$'catalog\tkeep/first\tchat\ncatalog\tkeep/second\tchat\ncatalog\tkeep/third\tchat\ncatalog\tmanual\tmessages\ncatalog\tobsolete\tchat\nother\tuntouched\tchat'
 actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
-[[ $actual == "$expected" ]] || fail "merged rows do not match paginated imports and unfiltered membership: $actual"
+[[ $actual == "$partial_cursor_expected" ]] || fail "partial cursor refresh pruned unseen models or merged rows incorrectly: $actual"
+grep -Fq '(3 added, 0 updated, 0 removed)' "$tmp/output" || fail 'partial cursor refresh reported removals'
 ! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' "$tmp/output" || fail 'request details leaked in progress output'
 
 printf '%s\n' '{"entries":["keep/first"]}' >"$tmp/page1"
@@ -83,7 +85,32 @@ refresh || fail 'unpaginated refresh'
 expect_urls "$url"
 grep -q $'^catalog\tkeep/first\t' "$models" || fail 'unpaginated refresh did not import model'
 
+# URL-encoded cursor keys are still partial starts, even when they are the
+# only cursor parameter in the configured URL.
+encoded_after_url="$base/models?limit=2&%61fter=seed&tag=c#view?after=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$encoded_after_url" --models-pagination cursor >/dev/null
+printf '%s\n' '{"entries":["keep/first"]}' >"$tmp/page1"
+refresh || fail "encoded cursor start refresh: $(cat "$tmp/output")"
+expect_urls "$encoded_after_url"
+grep -q $'^catalog\tobsolete\t' "$models" || fail 'encoded initial cursor caused pruning of an unseen model'
+
+# A cursor URL without an initial `after` traverses the catalog from its start,
+# so a model absent from every successfully fetched page is removable.
+full_cursor_url="$base/models?limit=2&tag=a%26b&tag=c#view?after=fragment"
+full_cursor_next="$base/models?limit=2&tag=a%26b&tag=c&after=page%202%2F%2B%3F%26%23%25%0A%C3%A9#view?after=fragment"
+full_cursor_last="$base/models?limit=2&tag=a%26b&tag=c&after=next#view?after=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$full_cursor_url" --models-pagination cursor >/dev/null
+printf '%s\n' "$first" >"$tmp/page1"
+printf '%s\n' '{"entries":["keep/second","manual","keep/blocked","keep/not-included"],"has_more":true,"last_id":"next"}' >"$tmp/page2"
+printf '%s\n' '{"entries":["keep/third","keep/first"],"has_more":false,"last_id":null}' >"$tmp/page3"
+refresh || fail "complete cursor refresh: $(cat "$tmp/output")"
+expect_urls "$full_cursor_url" "$full_cursor_next" "$full_cursor_last"
+actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
+[[ $actual == "$expected" ]] || fail "complete cursor refresh did not reconcile removals: $actual"
+grep -Fq '1 removed' "$tmp/output" || fail 'complete cursor refresh did not report the removed model'
+
 cp "$tmp/original" "$models"
+"$cli" endpoint add catalog "$base" --models-url "$url" --models-pagination cursor >/dev/null
 printf '%s\n' "$first" >"$tmp/page1"
 reject() {
   local label=$1 diagnostic=$2
@@ -129,8 +156,46 @@ printf '%s\n' '{"data":["keep/second","manual"]}' >"$tmp/page2"
 printf '%s\n' '{"data":["keep/third"],"has_more":true}' >"$tmp/page3"
 LMLINE_MODELS_MAX_PAGES=3 refresh || fail "offset refresh: $(cat "$tmp/output")"
 expect_urls "$url" "$next" "$last"
+partial_offset_expected=$'catalog\tkeep/first\tchat\ncatalog\tkeep/second\tchat\ncatalog\tkeep/third\tchat\ncatalog\tmanual\tmessages\ncatalog\tobsolete\tchat\nother\tuntouched\tchat'
 actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
-[[ $actual == "$expected" ]] || fail "offset catalog did not merge all pages: $actual"
+[[ $actual == "$partial_offset_expected" ]] || fail "partial offset refresh pruned unseen models or merged rows incorrectly: $actual"
+grep -Fq '0 removed' "$tmp/output" || fail 'partial offset refresh reported removals'
+
+# A full offset traversal from zero still removes IDs absent from every page
+# and preserves settings for models that remain in the catalog.
+"$cli" model add catalog keep/first --temperature 0.3 --api-format chat >/dev/null
+offset_full_url="$base/models?tag=a%26b&%6cimit=02&%6fffset=00&tag=c#view?offset=fragment"
+offset_full_next="$base/models?tag=a%26b&%6cimit=02&%6fffset=2&tag=c#view?offset=fragment"
+offset_full_last="$base/models?tag=a%26b&%6cimit=02&%6fffset=4&tag=c#view?offset=fragment"
+"$cli" endpoint add catalog "$base" --models-url "$offset_full_url" --models-pagination offset >/dev/null
+url=$offset_full_url
+next=$offset_full_next
+last=$offset_full_last
+printf '%s\n' '{"data":["keep/first","drop/filtered"],"has_more":false}' >"$tmp/page1"
+printf '%s\n' '{"data":["keep/second","manual"]}' >"$tmp/page2"
+printf '%s\n' '{"data":["keep/third"],"has_more":true}' >"$tmp/page3"
+LMLINE_MODELS_MAX_PAGES=3 refresh || fail "complete offset refresh: $(cat "$tmp/output")"
+expect_urls "$url" "$next" "$last"
+actual=$(awk -F '\t' 'BEGIN { OFS="\t" } {print $1,$2,$6}' "$models" | sort)
+[[ $actual == "$expected" ]] || fail "complete offset refresh did not reconcile removals: $actual"
+grep -q $'^catalog\tkeep/first\t0.3\t' "$models" || fail 'complete offset refresh lost saved model settings'
+grep -Fq '1 removed' "$tmp/output" || fail 'complete offset refresh did not report the removed model'
+
+# A suffix refresh must preserve a stored model from a skipped offset page.
+partial_url="$base/models?limit=1&offset=1"
+partial_next="$base/models?limit=1&offset=2"
+partial_last="$base/models?limit=1&offset=3"
+"$cli" endpoint add catalog "$base" --models-url "$partial_url" --models-pagination offset >/dev/null
+url=$partial_url
+next=$partial_next
+last=$partial_last
+printf '%s\n' '{"data":["keep/second"]}' >"$tmp/page1"
+printf '%s\n' '{"data":["keep/third"]}' >"$tmp/page2"
+printf '%s\n' '{"data":[]}' >"$tmp/page3"
+LMLINE_MODELS_MAX_PAGES=3 refresh || fail "partial suffix refresh: $(cat "$tmp/output")"
+expect_urls "$url" "$next" "$last"
+grep -q $'^catalog\tkeep/first\t0.3\t' "$models" || fail 'partial suffix refresh deleted a model from the skipped page or lost its settings'
+grep -Fq '0 removed' "$tmp/output" || fail 'partial suffix refresh reported removals'
 
 cp "$tmp/original" "$models"
 LMLINE_MODELS_MAX_PAGES=1 reject 'offset page bound' 'exceeds LMLINE_MODELS_MAX_PAGES' "$url"
@@ -148,6 +213,7 @@ for query in 'tag=a#limit=2' 'limit=0' 'limit=' 'limit=-1' 'limit=1.5' 'limit=2&
 done
 url="$base/models?limit=2&offset=9223372036854775806"
 "$cli" endpoint add catalog "$base" --models-url "$url" >/dev/null
+printf '%s\n' '{"data":["keep/first","drop/filtered"],"has_more":false}' >"$tmp/page1"
 reject 'offset overflow' 'model catalog offset exceeds the shell integer range' "$url"
 
 "$cli" endpoint add catalog "$base" --models-pagination cursor >/dev/null
