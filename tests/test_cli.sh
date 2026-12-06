@@ -1150,7 +1150,8 @@ cat <<'JSON'
     {"id": "method-embed-only", "supportedGenerationMethods": ["embedContent"]},
     {"id": "method-embed-explicit-text", "supportedGenerationMethods": ["embedContent"], "output_modalities": ["text"]},
     {"id": "method-text-and-embed", "supportedGenerationMethods": ["embedContent", "generateContent"]},
-    {"id": "description-mentions-embed-method", "description": "This model also supports embedContent"},
+    {"id": "example-mentions-embed-method", "examples": [{"supportedGenerationMethods": ["embedContent"]}]},
+    {"id": "description-mentions-embed-method", "description": "supportedGenerationMethods=embedContent available elsewhere"},
     {"id": "model-embed", "task": "embedding", "api_format": "chat"}
   ]
 }
@@ -1373,7 +1374,8 @@ grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" |
 ! grep -q $'^catalog\tmethod-embed-only\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods"
 ! grep -q $'^catalog\tmethod-embed-explicit-text\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods despite explicit text modality"
 grep -Fxq $'catalog\tmethod-text-and-embed\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains a model with generateContent and embedContent methods"
-grep -Fxq $'catalog\tdescription-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh does not infer embedContent-only status from description text"
+grep -Fxq $'catalog\texample-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores methods declared only in example records"
+grep -Fxq $'catalog\tdescription-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores method names in description text"
 ! grep -q $'\timage-generation-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation by slug or bare ID"
 ! grep -q $'\tmodel-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes audio by object ID"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" use catalog model-responses

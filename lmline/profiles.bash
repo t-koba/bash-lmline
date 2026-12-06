@@ -530,16 +530,22 @@ profile_model_catalog_url() {
   [[ -n "$override" ]] && printf '%s\n' "$override" || printf '%s/models\n' "$base"
 }
 
+profile_model_has_embedding_only_method() {
+  local signal has_text_generation_task=${2:-false}
+  [[ "$has_text_generation_task" == true ]] && return 1
+  signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
+  case "$signal" in
+    *supportedgenerationmethods=embedcontent*|*supportedgenerationmethods.*=embedcontent*) return 0 ;;
+  esac
+  return 1
+}
+
 profile_model_has_unsupported_non_audio_modality() {
   local signal has_text_generation_task=${2:-false} has_text_output_task=${3:-false}
   signal=$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')
   signal=${signal//[-_]/ }
   case "$signal" in
     *embedding*|*rerank*|*moderation*) return 0 ;;
-    *supportedgenerationmethods=embedcontent*|*supportedgenerationmethods.*=embedcontent*)
-      [[ "$has_text_generation_task" == true ]] && return 1
-      return 0
-      ;;
     *image\ generation*|*video\ generation*|*text\ to\ video*|*image\ to\ video*)
       [[ "$has_text_generation_task" == true || "$has_text_output_task" == true ]] && return 1
       return 0
@@ -788,6 +794,8 @@ profile_extract_model_records() {
       modality_signal=$signal
     fi
     [[ -n "$id" ]] || continue
+    # Only the guarded model-level method declaration can exclude embed-only entries.
+    profile_model_has_embedding_only_method "$structured_signal" "$has_text_generation_task" && continue
     [[ "$has_task_visual_output" != true || "$has_task_text_output" == true ]] || continue
     # Explicit output modalities do not override unsupported non-audio tasks;
     # structured text tasks can keep mixed models usable without route hints.

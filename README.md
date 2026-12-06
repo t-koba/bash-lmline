@@ -553,10 +553,11 @@ and incidental text are not used to guess it. A recognized endpoint establishes
 wire format, not text-output capability: structured output modality metadata
 that identifies an audio-only model still excludes it, while free-form audio
 text alone does not disqualify an endpoint-backed candidate.
-Values in actual task, task_type, capability, and scalar `type` fields, plus
-recognized `embedContent` and `generateContent` values in
-`supportedGenerationMethods`, establish structured task evidence; display names
-and nested type metadata do not. Entries that advertise
+Structured task evidence comes from values in actual task, task_type,
+capability, and scalar `type` fields, plus recognized `embedContent` and
+`generateContent` values in the model's `supportedGenerationMethods` declaration.
+Example records, descriptions, display names, and nested type metadata do not
+count. Entries that advertise
 `embedContent` alone are excluded, while entries that also advertise
 `generateContent` remain eligible. Task labels that
 explicitly produce text, such as speech-to-text or generation of natural-language
