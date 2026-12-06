@@ -42,6 +42,77 @@ grep -q '^usage: lmline ' "$install_tmp/help.out" || fail "installed CLI help ou
 
 ok "relative installer and overrides create a usable CLI"
 
+# A fresh install must retain runtime clipboard fallback when an installed
+# provider command exists but cannot access the current clipboard session.
+clipboard_tmp="$install_tmp/clipboard-fallback"
+clipboard_bin="$clipboard_tmp/bin"
+mkdir -p "$clipboard_bin" "$clipboard_tmp/home"
+cat >"$clipboard_bin/uname" <<'EOF'
+#!/bin/sh
+printf 'Linux\n'
+EOF
+for provider in pbpaste wl-paste xsel powershell.exe tmux; do
+  cat >"$clipboard_bin/$provider" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+done
+cat >"$clipboard_bin/xclip" <<'EOF'
+#!/bin/sh
+printf 'synthetic-fallback\n'
+EOF
+chmod +x "$clipboard_bin/"*
+(
+  unset LMLINE_CLIPBOARD_PROVIDER
+  PATH="$clipboard_bin:$PATH" HOME="$clipboard_tmp/home" \
+    LMLINE_CONFIG_DIR="$clipboard_tmp/config" LMLINE_BIN_DIR="$clipboard_tmp/bin" \
+    bash "$repo_dir/install.sh" >"$clipboard_tmp/install.out"
+) || fail "synthetic clipboard install failed"
+grep -Fxq "export LMLINE_CLIPBOARD_PROVIDER='auto'" "$clipboard_tmp/config/settings.bash" ||
+  fail "fresh install pinned a provider instead of retaining auto fallback"
+
+fallback_provider=$(PATH="$clipboard_bin:$PATH" bash -c '
+  set -euo pipefail
+  config=$1
+  export LMLINE_CONFIG_DIR="$config" LMLINE_USER_RULES_DIR="$config"
+  export LMLINE_DEFAULTS_DIR="$config/defaults"
+  export LMLINE_CLIPBOARD_PROVIDERS_FILE="$config/defaults/clipboard_providers.tsv"
+  source "$config/settings.bash"
+  source "$config/config.bash"
+  source "$config/actions.bash"
+  __lmline_clipboard_read "$2"
+  printf "%s\n" "$__LMLINE_CLIPBOARD_PROVIDER_USED"
+' bash "$clipboard_tmp/config" "$clipboard_tmp/result") ||
+  fail "auto clipboard fallback failed after install"
+[[ "$fallback_provider" == xclip ]] || fail "auto fallback chose $fallback_provider instead of xclip"
+[[ $(cat "$clipboard_tmp/result") == synthetic-fallback ]] ||
+  fail "auto fallback did not read the synthetic xclip result"
+
+explicit_config="$clipboard_tmp/explicit-config"
+mkdir -p "$explicit_config"
+printf "export LMLINE_CLIPBOARD_PROVIDER='xsel'\n" >"$explicit_config/settings.bash"
+(
+  unset LMLINE_CLIPBOARD_PROVIDER
+  PATH="$clipboard_bin:$PATH" HOME="$clipboard_tmp/home" \
+    LMLINE_CONFIG_DIR="$explicit_config" LMLINE_BIN_DIR="$clipboard_tmp/explicit-bin" \
+    bash "$repo_dir/install.sh" >"$clipboard_tmp/explicit-install.out"
+) || fail "installer failed with an explicit clipboard setting"
+grep -Fxq "export LMLINE_CLIPBOARD_PROVIDER='xsel'" "$explicit_config/settings.bash" ||
+  fail "installer replaced an explicit clipboard provider setting"
+
+environment_config="$clipboard_tmp/environment-config"
+(
+  export LMLINE_CLIPBOARD_PROVIDER=tmux
+  PATH="$clipboard_bin:$PATH" HOME="$clipboard_tmp/home" \
+    LMLINE_CONFIG_DIR="$environment_config" LMLINE_BIN_DIR="$clipboard_tmp/environment-bin" \
+    bash "$repo_dir/install.sh" >"$clipboard_tmp/environment-install.out"
+) || fail "installer failed with an explicit environment provider"
+grep -Fq 'preserved existing LMLINE_CLIPBOARD_PROVIDER environment setting' \
+  "$clipboard_tmp/environment-install.out" || fail "installer ignored the clipboard environment setting"
+[[ ! -e "$environment_config/settings.bash" ]] ||
+  fail "installer wrote a setting over the existing environment choice"
+ok "fresh installs preserve clipboard auto fallback and existing choices"
+
 # The installer's temporary config file must use a safe operand when TMPDIR
 # is a dash-leading relative directory; it must not silently fall back to /tmp
 # or rewrite the caller's setting.

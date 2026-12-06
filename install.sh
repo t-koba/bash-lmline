@@ -54,38 +54,13 @@ install_config_set_if_unset() {
   return 0
 }
 
-detect_clipboard_provider() {
-  local item name cmd os
-  os=$(uname -s 2>/dev/null || printf unknown)
-  case "$os" in
-    Darwin)
-      set -- macos:pbpaste tmux:tmux wayland:wl-paste xclip:xclip xsel:xsel wsl:powershell.exe
-      ;;
-    Linux)
-      set -- wayland:wl-paste xclip:xclip xsel:xsel wsl:powershell.exe tmux:tmux
-      ;;
-    *)
-      set -- macos:pbpaste wayland:wl-paste xclip:xclip xsel:xsel wsl:powershell.exe tmux:tmux
-      ;;
-  esac
-  for item in "$@"; do
-    name=${item%%:*}
-    cmd=${item#*:}
-    if command -v "$cmd" >/dev/null 2>&1; then
-      printf '%s\n' "$name"
-      return 0
-    fi
-  done
-  return 1
-}
-
-clipboard_note="Clipboard provider: not configured (no supported clipboard reader found)"
+clipboard_note="Clipboard provider: auto (tries configured providers in order, falling back when one fails)"
 if install_config_has LMLINE_CLIPBOARD_PROVIDER; then
   clipboard_note="Clipboard provider: preserved existing LMLINE_CLIPBOARD_PROVIDER"
-elif clipboard_provider=$(detect_clipboard_provider); then
-  if install_config_set_if_unset LMLINE_CLIPBOARD_PROVIDER "$clipboard_provider"; then
-    clipboard_note="Clipboard provider: configured $clipboard_provider"
-  fi
+elif [[ ${LMLINE_CLIPBOARD_PROVIDER+x} ]]; then
+  clipboard_note="Clipboard provider: preserved existing LMLINE_CLIPBOARD_PROVIDER environment setting"
+elif install_config_set_if_unset LMLINE_CLIPBOARD_PROVIDER auto; then
+  clipboard_note="Clipboard provider: configured auto (tries providers in order and falls back when one fails)"
 fi
 
 # Print command paths and the config-dir setup as single-quoted literal words
