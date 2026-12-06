@@ -3,13 +3,15 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # These helpers run for many catalog entries; keep case-insensitive filtering
 # correct while normalization remains a Bash builtin rather than per-record tr.
-(
-  source "$repo_dir/lmline/profiles.bash"
-  profile_model_has_unsupported_non_audio_modality 'EMBEDDING' || exit 1
-  profile_model_has_unsupported_non_audio_modality 'RERANK' || exit 1
-  if profile_model_has_unsupported_non_audio_modality 'EMBEDDING' true; then exit 1; fi
-  profile_model_has_unsupported_modality 'AUDIO' || exit 1
-) || fail "catalog modality filters lowercase without external normalization"
+# Source in this shell rather than a subshell: ShellCheck treats a sourced
+# file inside a subshell as changing repo_dir there and flags later uses.
+source "$repo_dir/lmline/profiles.bash"
+{
+  profile_model_has_unsupported_non_audio_modality 'EMBEDDING' &&
+    profile_model_has_unsupported_non_audio_modality 'RERANK' &&
+    ! profile_model_has_unsupported_non_audio_modality 'EMBEDDING' true &&
+    profile_model_has_unsupported_modality 'AUDIO'
+} || fail "catalog modality filters lowercase without external normalization"
 ok "catalog modality filters lowercase without external normalization"
 # Risk: public CLI, config, profile, endpoint, and model contracts remain correct and safe.
 
