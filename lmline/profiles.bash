@@ -683,25 +683,26 @@ profile_extract_model_candidates() {
          | (.[1] | tostring | ascii_downcase)
          | select(. == \"embedcontent\")]
        | length > 0);
+    # These token guards must remain necessary conditions for the longer task regexes.
     def __lmline_task_visual_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
-         | select(\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))]
+         | select(((\$task | test(\"image|video\"; \"i\")) and (\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))))]
        | length > 0);
     def __lmline_task_audio_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
-         | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
+         | select(((\$task | test(\"speech|audio|voice|music|sound\"; \"i\")) and (\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))))]
        | length > 0);
     def __lmline_task_text_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
-         | select((\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
-                  ((\$task
+         | select(((\$task | test(\"image|video|speech|audio|transcri|caption|asr\"; \"i\")) and (\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\"))) or
+                  (((\$task | test(\"image|video\"; \"i\")) and (\$task | test(\"caption|description\"; \"i\"))) and (\$task
                     | gsub(\"text[-_ ]+to[-_ ]+(image|video)[-_ ]+(caption(ing|s)?|description(s)?)\"; \" \")
                     | gsub(\"(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)\"; \" \")
                     | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
-                  ((\$task
+                  (((\$task | test(\"text\"; \"i\")) and (\$task | test(\"generat|creat\"; \"i\"))) and (\$task
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
