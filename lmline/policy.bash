@@ -1148,6 +1148,80 @@ __lmline_decode_ansi_c_for_risk() {
   printf '%s' "$out"
 }
 
+# Join shell line continuations for risk matching only (not execution).
+# Bash removes backslash-newline before parsing in unquoted and double-quoted
+# words, joining the word it splits (so `r\<newline>m` reads as `rm`), while
+# a backslash-newline inside single quotes is literal data. Comments remain
+# physical lines so a backslash cannot hide the next command from the scan.
+# Joining is for classification only; it never executes the resulting text.
+__lmline_risk_join_line_continuations() {
+  local str=$1 outvar=$2 quote="" out="" i ch next n comment=0 word_boundary=1
+  n=${#str}
+  for ((i = 0; i < n; i++)); do
+    ch=${str:i:1}
+    if (( comment )); then
+      out+=$ch
+      if [[ $ch == $'\n' ]]; then
+        comment=0
+        word_boundary=1
+      fi
+      continue
+    fi
+    if [[ $quote == "'" ]]; then
+      out+=$ch
+      if [[ $ch == "'" ]]; then
+        quote=""
+        word_boundary=0
+      fi
+      continue
+    fi
+    if [[ $ch == "\\" ]]; then
+      next=${str:i+1:1}
+      if [[ $next == $'\n' ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      out+=$ch
+      if [[ -n $next ]]; then
+        out+=$next
+        i=$((i + 1))
+      fi
+      word_boundary=0
+      continue
+    fi
+    if [[ $quote == '"' ]]; then
+      out+=$ch
+      if [[ $ch == '"' ]]; then
+        quote=""
+        word_boundary=0
+      fi
+      continue
+    fi
+    if [[ $ch == "'" || $ch == '"' ]]; then
+      quote=$ch
+      word_boundary=0
+      out+=$ch
+      continue
+    fi
+    if [[ $ch == '#' && $word_boundary == 1 ]]; then
+      comment=1
+      out+=$ch
+      continue
+    fi
+    case "$ch" in
+      ' '|$'\t'|$'\n'|';'|'&'|'|'|'('|')'|'<'|'>')
+        out+=$ch
+        word_boundary=1
+        ;;
+      *)
+        out+=$ch
+        word_boundary=0
+        ;;
+    esac
+  done
+  printf -v "$outvar" '%s' "$out"
+}
+
 # Minimal fail-closed canonicalization for risk matching only (not execution).
 # Strips quoting/backslash escapes (including legacy backtick command
 # substitution, symmetric with the paren handling that already covers $())
@@ -2111,6 +2185,7 @@ __lmline_risk_substitution_payload_remove() {
 __lmline_risk_recursive_remove() {
   local cmd=$1 depth=${2:-0} segment word base
   local count cmd_index raw_index index subst_body backtick_body argument
+  __lmline_risk_join_line_continuations "$cmd" cmd
   local -a words raw_words
   (( depth < 4 )) || return 1
   # Quotes and escapes can separate the letters of a literal rm command.
@@ -3499,6 +3574,9 @@ __lmline_risk_match_inner() {
     __LMLINE_RISK_HEREDOC_DATA=$expanded
     __LMLINE_RISK_HEREDOC_PAYLOADS=()
   fi
+  # The heredoc scanner removes inert bodies first, so continuation joining
+  # only changes shell syntax that the structural scans need to parse.
+  __lmline_risk_join_line_continuations "$expanded" expanded
   heredoc_payloads=
   if ((${#__LMLINE_RISK_HEREDOC_PAYLOADS[@]})); then
     heredoc_payloads=$(printf '%s\n' "${__LMLINE_RISK_HEREDOC_PAYLOADS[@]}")
