@@ -593,10 +593,11 @@ profile_extract_model_candidates() {
   local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
+    # Cache rendered paths because generic and structured signals both emit them.
     def __lmline_scalar_entries:
-      [paths(scalars) as \$p | [\$p, getpath(\$p)]];
+      [paths(scalars) as \$p | [\$p, getpath(\$p), (\$p | map(tostring) | join(\".\"))]];
     def __lmline_signal_from(\$entries):
-      ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\" and .[0][0] != \"slug\") | ((.[0] | map(tostring) | join(\".\")) + \"=\" + (.[1] | tostring))] | join(\" \"));
+      ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\" and .[0][0] != \"slug\") | (.[2] + \"=\" + (.[1] | tostring))] | join(\" \"));
     def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
     def __lmline_output_modality_base(\$n):
       if ((\$n | length) > 1) and (\$n[0] == \"architecture\" or \$n[0] == \"capabilities\" or \$n[0] == \"capability\" or \$n[0] == \"metadata\")
@@ -645,7 +646,7 @@ profile_extract_model_candidates() {
         end;
     def __lmline_modality_signal_from(\$entries):
       [\$entries[]
-         | (.[0] | map(tostring) | join(\".\")) as \$path
+         | .[2] as \$path
          | select((\$path | test(\"modalit\"; \"i\")) and
                   (\$path | test(\"input|output|description\"; \"i\") | not))
          | \$path + \"=\" + (.[1] | tostring)];
@@ -667,12 +668,12 @@ profile_extract_model_candidates() {
     def __lmline_annotated_entries_from(\$entries):
       [\$entries[] | . + [__lmline_task_field_path(.[0])]];
     def __lmline_task_entries_from(\$annotated):
-      [\$annotated[] | select(.[2]) | .[0:2]];
+      [\$annotated[] | select(.[3]) | .[0:2]];
     def __lmline_structured_signal_from(\$annotated; \$entries):
       (([\$annotated[]
-         | (.[0] | map(tostring) | join(\".\")) as \$path
+         | .[2] as \$path
          | select((\$path | test(\"description|example|sample\"; \"i\") | not) and
-                  (.[2] or
+                  (.[3] or
                    (.[0]
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
                     | tostring | ascii_downcase == \"type\")))
