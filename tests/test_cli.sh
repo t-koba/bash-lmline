@@ -958,6 +958,13 @@ cat <<'JSON'
     {"id": "nested-types-text-output", "endpoints": ["/v1/chat/completions"], "output_modalities": {"types": ["text"]}},
     {"id": "nested-types-output-labels", "endpoints": ["/v1/chat/completions"], "output_modalities": {"types": ["audio"], "note": "Not text", "display_name": "Not text", "name": "Not text"}},
     {"id": "nested-modalities-output-types-audio", "endpoints": ["/v1/chat/completions"], "modalities": {"input": ["text"], "output": {"types": ["audio"]}}},
+    {"id": "nested-output-modalities-audio-output", "endpoints": ["/v1/chat/completions"], "output": {"modalities": ["audio"]}},
+    {"id": "audio-output-ui-alternatives-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "ui": {"alternatives": [{"output_modalities": ["text"]}]}},
+    {"id": "audio-output-alternatives-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "alternatives": [{"output_modalities": ["text"]}]},
+    {"id": "audio-output-history-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "history": {"output_modality": "text"}},
+    {"id": "nested-capabilities-audio-output", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "capabilities": {"output_modalities": {"types": ["audio"]}}},
+    {"id": "nested-capabilities-text-output", "endpoints": ["/v1/chat/completions"], "capabilities": {"output_modalities": {"types": ["text"]}}},
+    {"id": "nested-capabilities-text-task", "endpoints": ["/v1/chat/completions"], "task": "text generation", "capabilities": {"output_modalities": {"types": ["text"]}}},
     {"id": "voice-generic", "endpoints": ["/v1/chat/completions"], "modalities": ["audio"]},
     {"id": "audio-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "modalities": ["text", "audio"]},
     {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
@@ -1346,6 +1353,13 @@ grep -Fxq $'catalog\tnested-architecture-text-output\t\t\t\tchat' <<<"$catalog_m
 grep -Fxq $'catalog\tnested-types-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested output type text remains eligible"
 ! grep -q $'^catalog\tnested-types-output-labels\t' <<<"$catalog_models" || fail "nested output notes and labels do not override declared audio type"
 ! grep -q $'^catalog\tnested-modalities-output-types-audio\t' <<<"$catalog_models" || fail "nested modalities output type values retain audio precedence"
+! grep -q $'^catalog\tnested-output-modalities-audio-output\t' <<<"$catalog_models" || fail "output.modalities retains audio precedence"
+! grep -q $'^catalog\taudio-output-ui-alternatives-text\t' <<<"$catalog_models" || fail "incidental ui alternatives do not override audio-only declarations"
+! grep -q $'^catalog\taudio-output-alternatives-text\t' <<<"$catalog_models" || fail "incidental alternatives do not override audio-only declarations"
+! grep -q $'^catalog\taudio-output-history-text\t' <<<"$catalog_models" || fail "history output modality does not override audio-only declarations"
+! grep -q $'^catalog\tnested-capabilities-audio-output\t' <<<"$catalog_models" || fail "nested capabilities output type audio retains audio precedence"
+grep -Fxq $'catalog\tnested-capabilities-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested capabilities text output remains eligible"
+grep -Fxq $'catalog\tnested-capabilities-text-task\t\t\t\tchat' <<<"$catalog_models" || fail "nested capabilities text output with text task remains eligible"
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"

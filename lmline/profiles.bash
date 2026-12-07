@@ -598,14 +598,21 @@ profile_extract_model_candidates() {
     def __lmline_signal_from(\$entries):
       ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\" and .[0][0] != \"slug\") | ((.[0] | map(tostring) | join(\".\")) + \"=\" + (.[1] | tostring))] | join(\" \"));
     def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
+    def __lmline_output_modality_base(\$n):
+      if ((\$n | length) > 1) and (\$n[0] == \"architecture\" or \$n[0] == \"capabilities\" or \$n[0] == \"capability\")
+      then __lmline_output_modality_base(\$n[1:])
+      elif (\$n | length) == 1
+      then \$n[0] == \"outputmodalities\" or \$n[0] == \"outputmodality\"
+      elif (\$n | length) == 2
+      then ((\$n[0] == \"output\" or \$n[0] == \"outputs\") and (\$n[1] == \"modalities\" or \$n[1] == \"modality\")) or
+           ((\$n[0] == \"modalities\" or \$n[0] == \"modality\") and (\$n[1] == \"output\" or \$n[1] == \"outputs\"))
+      else false end;
     def __lmline_output_modality_field(\$keys):
-      (\$keys[-1] | __lmline_modality_key) as \$key
-      | (\$keys[-2] // \"\" | __lmline_modality_key) as \$parent
-      | \$key == \"outputmodalities\" or \$key == \"outputmodality\" or
-        ((\$key == \"output\" or \$key == \"outputs\") and
-         (\$parent == \"modalities\" or \$parent == \"modality\")) or
-        ((\$key == \"modalities\" or \$key == \"modality\") and
-         (\$parent == \"output\" or \$parent == \"outputs\"));
+      ([\$keys[] | __lmline_modality_key]) as \$n
+      | if ((\$n | length) > 1) and ((\$n[-1] == \"types\") or (\$n[-1] == \"type\"))
+        then __lmline_output_modality_base(\$n[:-1])
+        else __lmline_output_modality_base(\$n)
+        end;
     def __lmline_output_modality_values:
       if type == \"array\" then .[]
       elif type == \"object\" then (.type?, .types?)
@@ -622,9 +629,8 @@ profile_extract_model_candidates() {
          | select((\$p[-1] | type) == \"string\")
          | [\$p[] | select(type == \"string\")] as \$keys
          | select((\$keys | length) > 0)
-         # Read values beneath declaration fields, not note/label fields or example records.
-         | select(__lmline_output_modality_field(\$keys) and
-                  (\$keys | all(.[]; ascii_downcase | test(\"input|description|example|sample|note|display|label\"; \"i\") | not)))
+         # Read values beneath explicit model declaration paths only.
+         | select(__lmline_output_modality_field(\$keys))
          | getpath(\$p) | select(. != null) | __lmline_output_modality_values]
       else
         []
