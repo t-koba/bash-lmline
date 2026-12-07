@@ -1165,6 +1165,13 @@ cat <<'JSON'
     {"id": "model-audio"},
     {"id": "model-image", "task": "image generation"},
     {"id": "method-embed-only", "supportedGenerationMethods": ["embedContent"]},
+    {"id": "method-embed-with-text-task", "supportedGenerationMethods": ["embedContent"], "task": "text-generation"},
+    {"id": "method-embed-with-display-task", "supportedGenerationMethods": ["embedContent"], "display": {"task": "text-generation"}},
+    {"id": "method-embed-with-nested-tasks", "supportedGenerationMethods": ["embedContent"], "tasks": ["text-generation"]},
+    {"id": "method-embed-with-capability-task", "supportedGenerationMethods": ["embedContent"], "capabilities": ["text-generation"]},
+    {"id": "method-both-with-text-task", "supportedGenerationMethods": ["embedContent", "generateContent"], "task": "text-generation"},
+    {"id": "method-embed-with-unrelated-task", "supportedGenerationMethods": ["embedContent"], "task": "summarization", "api_format": "chat"},
+    {"id": "method-embed-with-unrelated-type", "supportedGenerationMethods": ["embedContent"], "type": "text-generation", "api_format": "chat"},
     {"id": "field-label-mentions-embed-method", "task": "supportedGenerationMethods=embedContent", "api_format": "chat"},
     {"id": "type-mentions-embed-method-label", "type": "supportedGenerationMethods=embedContent", "api_format": "chat"},
     {"id": "method-value-contains-embed-content", "supportedGenerationMethods": ["not-embedContent"], "api_format": "chat"},
@@ -1399,6 +1406,13 @@ grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" |
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
 ! grep -q $'^catalog\tmethod-embed-only\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-text-task\t' <<<"$catalog_models" || fail "task text-generation does not rescue embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-display-task\t' <<<"$catalog_models" || fail "nested display task does not rescue embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-nested-tasks\t' <<<"$catalog_models" || fail "nested tasks array does not rescue embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-capability-task\t' <<<"$catalog_models" || fail "capability text-generation does not rescue embedContent-only methods"
+grep -Fxq $'catalog\tmethod-both-with-text-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains generateContent alongside embedContent with a text task"
+! grep -q $'^catalog\tmethod-embed-with-unrelated-task\t' <<<"$catalog_models" || fail "unrelated task text does not rescue embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-unrelated-type\t' <<<"$catalog_models" || fail "unrelated type text does not rescue embedContent-only methods"
 grep -Fxq $'catalog\tfield-label-mentions-embed-method\t\t\t\tchat' <<<"$catalog_models" || fail "task text containing a method label does not exclude a model"
 grep -Fxq $'catalog\ttype-mentions-embed-method-label\t\t\t\tchat' <<<"$catalog_models" || fail "type text containing a method label does not exclude a model"
 grep -Fxq $'catalog\tmethod-value-contains-embed-content\t\t\t\tchat' <<<"$catalog_models" || fail "only the exact embedContent method value is embedding-only"

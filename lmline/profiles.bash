@@ -531,8 +531,8 @@ profile_model_catalog_url() {
 }
 
 profile_model_has_embedding_only_method() {
-  local has_embedding_method=${1:-false} has_text_generation_task=${2:-false}
-  [[ "$has_text_generation_task" == true ]] && return 1
+  local has_embedding_method=${1:-false} has_generate_method=${2:-false}
+  [[ "$has_generate_method" == true ]] && return 1
   [[ "$has_embedding_method" == true ]]
 }
 
@@ -590,7 +590,7 @@ profile_extract_model_ids() {
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output signal structured_signal
+  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_scalar_entries:
@@ -666,23 +666,20 @@ profile_extract_model_candidates() {
            then \$path + \"=\" + (.[1] | tostring)
            else .[1] | tostring
            end] + __lmline_modality_signal_from(\$entries) | join(\" \")));
-    # Keep this separate from the flattened signal; only exact task values and
-    # the known text-generation method establish text-generation capability.
-    def __lmline_task_text_generation_from(\$task_entries):
-      ([\$task_entries[]
-         | __lmline_task_field_name(.[0]) as \$field
-         | (.[1] | tostring | ascii_downcase
-            | gsub(\"[-_]\"; \" \")
-            | gsub(\"^ +| +$\"; \"\")) as \$task
-         | select(\$task == \"text generation\" or
-                 (\$field == \"supportedgenerationmethods\" and \$task == \"generatecontent\"))]
-       | length > 0);
-    def __lmline_task_embedding_method_from(\$task_entries):
+    def __lmline_task_method_flags_from(\$task_entries):
       ([\$task_entries[]
          | select(__lmline_task_field_name(.[0]) == \"supportedgenerationmethods\")
-         | (.[1] | tostring | ascii_downcase)
-         | select(. == \"embedcontent\")]
-       | length > 0);
+         | (.[1] | tostring | ascii_downcase)] as \$methods
+       | [(\$methods | any(. == \"embedcontent\")), (\$methods | any(. == \"generatecontent\"))]);
+    # Keep task evidence separate from the exact methods that catalog entries advertise.
+    def __lmline_task_text_generation_from(\$task_entries; \$has_generate_method):
+      (([\$task_entries[]
+          | select(__lmline_task_field_name(.[0]) != \"supportedgenerationmethods\")
+          | (.[1] | tostring | ascii_downcase
+             | gsub(\"[-_]\"; \" \")
+             | gsub(\"^ +| +$\"; \"\"))
+          | select(. == \"text generation\")]
+        | length > 0) or \$has_generate_method);
     # These token guards must remain necessary conditions for the longer task regexes.
     def __lmline_task_visual_output_from(\$task_entries):
       ([\$task_entries[]
@@ -750,24 +747,26 @@ profile_extract_model_candidates() {
         __lmline_scalar_entries as \$entries
         | __lmline_annotated_entries_from(\$entries) as \$annotated
         | __lmline_task_entries_from(\$annotated) as \$task_entries
+        | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
         | [((.id // .model // .name // .slug // \"\") | tostring),
            ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
            (__lmline_endpoint_format // \"infer\"),
            __lmline_text_output_from(\$entries; \$task_entries),
-           __lmline_task_text_generation_from(\$task_entries),
-           __lmline_task_embedding_method_from(\$task_entries),
+           __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
+           \$method_flags[0],
+           \$method_flags[1],
            __lmline_task_visual_output_from(\$task_entries),
            __lmline_task_text_output_from(\$task_entries),
            __lmline_signal_from(\$entries),
            __lmline_structured_signal_from(\$annotated; \$entries)]
       elif type == \"string\" then
-        [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, ., \"\"]
+        [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
       else
         empty
       end
     | select(.[0] != \"\") | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
@@ -776,15 +775,15 @@ profile_extract_model_candidates() {
     if [[ -n "$models_exclude" ]]; then
       [[ ! "$id" =~ $models_exclude && ! "$signal" =~ $models_exclude ]] || continue
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_embedding_method" "$has_task_visual_output" "$has_task_text_output" "$signal" "$structured_signal"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_embedding_method" "$has_generate_method" "$has_task_visual_output" "$has_task_text_output" "$signal" "$structured_signal"
   done <<<"$parsed"
 }
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
   candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
     has_text_output_task=$has_task_text_output
     if [[ "$has_task_text_output" == true ]]; then
       modality_signal=$structured_signal
@@ -792,8 +791,8 @@ profile_extract_model_records() {
       modality_signal=$signal
     fi
     [[ -n "$id" ]] || continue
-    # Only the guarded model-level method declaration can exclude embed-only entries.
-    profile_model_has_embedding_only_method "$has_embedding_method" "$has_text_generation_task" && continue
+    # Only the exact generateContent method declaration can rescue embed-declared entries.
+    profile_model_has_embedding_only_method "$has_embedding_method" "$has_generate_method" && continue
     [[ "$has_task_visual_output" != true || "$has_task_text_output" == true ]] || continue
     # Explicit output modalities do not override unsupported non-audio tasks;
     # structured text tasks can keep mixed models usable without route hints.
