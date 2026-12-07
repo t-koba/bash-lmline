@@ -1488,6 +1488,40 @@ if PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/l
   fail "refresh failure rejected"
 fi
 [[ "$(cat "$profiles_dir/models.tsv")" == "$before_failed_refresh" ]] || fail "refresh failure preserved models"
+# Default result envelopes exclude wrapper metadata from validation and membership.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add result-envelope https://result-envelope.example/v1 >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add result-envelope keep-model --temperature 0.6 --max-tokens 77 --api-format chat >/dev/null
+result_before=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list result-envelope)
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '{"result":{"models":[],"status":"ok"},"has_more":false}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+if PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh result-envelope >"$cfg_tmp/result-empty.out" 2>"$cfg_tmp/result-empty.err"; then
+  fail "empty result.models envelope with metadata cannot authorize removal"
+fi
+[[ "$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list result-envelope)" == "$result_before" ]] || fail "empty result.models envelope preserves saved settings"
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '{"result":{"models":[{"id":"keep-model","api_format":"chat"}],"data":[{"id":"new-model","api_format":"chat"}],"status":"ok"},"has_more":false}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh result-envelope >"$cfg_tmp/result-populated.out" 2>"$cfg_tmp/result-populated.err" || fail "populated result envelope refresh"
+result_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list result-envelope)
+grep -Fxq $'result-envelope\tkeep-model\t0.6\t77\t\tchat' <<<"$result_models" || fail "result envelope keeps saved model settings"
+grep -Fxq $'result-envelope\tnew-model\t\t\t\tchat' <<<"$result_models" || fail "result envelope extracts nested data model"
+! grep -q $'^result-envelope\tok\t' <<<"$result_models" || fail "result status is not a model"
+# A genuine result map without wrapper collections still lists its values.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add result-map https://result-map.example/v1 >/dev/null
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '{"result":{"model-one":{"id":"model-one","api_format":"chat"},"model-two":{"id":"model-two","api_format":"chat"}},"has_more":false}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh result-map >"$cfg_tmp/result-map.out" 2>"$cfg_tmp/result-map.err" || fail "genuine result map refresh"
+result_map_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list result-map)
+grep -Fxq $'result-map\tmodel-one\t\t\t\tchat' <<<"$result_map_models" || fail "genuine result map extracts first model"
+grep -Fxq $'result-map\tmodel-two\t\t\t\tchat' <<<"$result_map_models" || fail "genuine result map extracts second model"
 # Shrinking catalog: removed IDs drop out, surviving settings are preserved,
 # counts/names are reported, and a selected removed model warns without switching.
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add shrink https://shrink.example/v1 >/dev/null

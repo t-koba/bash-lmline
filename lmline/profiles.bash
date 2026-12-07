@@ -508,8 +508,36 @@ profile_model_list_display() {
   done
 }
 
+# Prefer nested result collections over sibling metadata; plain result objects remain model maps.
+__lmline_default_model_catalog_functions='
+    def __lmline_default_is_collection: type == "array" or type == "object";
+    def __lmline_default_rows:
+      if __lmline_default_is_collection then .[] else empty end;
+    def __lmline_default_collections:
+      . as $root
+      | [
+          (if ($root.data | __lmline_default_is_collection) then $root.data else empty end),
+          (if ($root.result | type) == "array" then $root.result
+           elif ($root.result | type) == "object" then
+             if (($root.result.models | __lmline_default_is_collection)
+                 or ($root.result.data | __lmline_default_is_collection)) then
+               (if ($root.result.models | __lmline_default_is_collection) then $root.result.models else empty end),
+               (if ($root.result.data | __lmline_default_is_collection) then $root.result.data else empty end)
+             else $root.result end
+           else empty end),
+          (if ($root.models | __lmline_default_is_collection) then $root.models else empty end)
+        ];
+    def __lmline_default_items:
+      __lmline_default_collections[] | __lmline_default_rows;
+'
+
+profile_default_model_catalog_jq_functions() {
+  printf '%s\n' "$__lmline_default_model_catalog_functions"
+}
+
 profile_default_model_catalog_jq() {
-  printf '(.data[]?), (.result[]?), (.models[]?), (try .result.models[] catch empty), (try .result.data[] catch empty)\n'
+  profile_default_model_catalog_jq_functions
+  printf '\n__lmline_default_items\n'
 }
 
 # The expression a refresh or discovery uses. A plan catalog lists the models
@@ -971,10 +999,9 @@ profile_model_catalog_url_has_parameter() {
 # separator preserves an empty cursor as a field.
 profile_model_catalog_page_metadata() {
   local mode=$1 cursor_continued=${2:-0} offset_limit=${3:-} validate_default=${4:-0}
-  local page_state raw_continuation envelope has_more
-  page_state=$(jq -ers --arg mode "$mode" --arg cursor_continued "$cursor_continued" \
-    --arg validate_default "$validate_default" '
-    def collection: type == "array" or type == "object";
+  local page_state raw_continuation envelope has_more default_collection_functions page_filter
+  default_collection_functions=$__lmline_default_model_catalog_functions
+  page_filter="${default_collection_functions}"'
     def is_row:
       if type == "string" then . != ""
       elif type == "object" then
@@ -986,19 +1013,11 @@ profile_model_catalog_page_metadata() {
     def rows_ok: all(.[]; is_row);
     def default_envelope:
       if type != "object" then false
-      elif (.data | collection) or (.result | collection) or (.models | collection) then
-        . as $r
-        | (($r.data | if collection then rows_ok else true end)
-          and ($r.models | if collection then rows_ok else true end)
-          and ($r.result
-            | if type == "array" then rows_ok
-              elif type == "object" then
-                if ((.models | collection) or (.data | collection)) then
-                  ((.models | if collection then rows_ok else true end)
-                    and (.data | if collection then rows_ok else true end))
-                else rows_ok end
-              else true end))
-      else false end;
+      else
+        . as $root
+        | ($root | __lmline_default_collections) as $collections
+        | ($collections | length) > 0 and all($collections[]; rows_ok)
+      end;
     def cursor_continuation($continued):
       if type != "object" then
         if $continued == "1" then error("missing has_more after cursor continuation") else "" end
@@ -1024,7 +1043,9 @@ profile_model_catalog_page_metadata() {
         ]
       | map(tostring) | join("\u001c")
     end
-  ') || return 1
+  '
+  page_state=$(jq -ers --arg mode "$mode" --arg cursor_continued "$cursor_continued" \
+    --arg validate_default "$validate_default" "$page_filter") || return 1
   IFS=$'\034' read -r raw_continuation envelope has_more <<<"$page_state"
   if [[ $mode == offset ]]; then
     (( raw_continuation <= offset_limit )) || return 1
