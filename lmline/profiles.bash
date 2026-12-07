@@ -623,11 +623,15 @@ profile_extract_model_ids() {
 # Keep generic and structured modality signals separate from API-format evidence.
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
 # Tagged rows keep distinct candidate and membership selectors in one jq pass.
-# Membership IDs are captured before import filters to preserve removals.
+# IDs are bound before cheap prefix rejection; implicit membership reuses the
+# same custom-selector rows before prefix and signal filters.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-} models_membership_jq=${6-}
-  local parsed row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids=
-  parsed=$(jq -r "
+  local parsed row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids= collect_candidate_membership=0
+  if [[ -n "$models_membership_file" && -z "$models_membership_jq" ]]; then
+    collect_candidate_membership=1
+  fi
+  parsed=$(jq -r --arg models_prefix "$models_prefix" --arg collect_candidate_membership "$collect_candidate_membership" "
     def __lmline_items: $models_jq;
     def __lmline_membership_items: ${models_membership_jq:-empty};
     def __lmline_check_model_id:
@@ -809,29 +813,42 @@ profile_extract_model_candidates() {
           \$__lmline_root
           | __lmline_items
           | if type == \"object\" then
-              __lmline_scalar_entries as \$entries
-              | __lmline_annotated_entries_from(\$entries) as \$annotated
-              | __lmline_task_entries_from(\$annotated) as \$task_entries
-              | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
-              | __lmline_task_text_output_from(\$task_entries) as \$task_output
-              | [((.id // .model // .name // .slug // \"\") | tostring | __lmline_check_model_id),
-                 ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
-                 (__lmline_endpoint_format // \"infer\"),
-                 __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
-                 __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
-                 \$method_flags[0],
-                 \$method_flags[1],
-                 __lmline_task_visual_output_from(\$task_entries),
-                 \$task_output,
-                 __lmline_signal_from(\$entries),
-                 __lmline_structured_signal_from(\$annotated; \$entries)]
+              . as \$model
+              | ((\$model.id // \$model.model // \$model.name // \$model.slug // \"\") | tostring | __lmline_check_model_id) as \$id
+              | (
+                  (if \$collect_candidate_membership == \"1\" and \$id != \"\" then [\"membership\", \$id] else empty end),
+                  (if \$id != \"\" and (\$models_prefix == \"\" or (\$id | startswith(\$models_prefix))) then
+                     \$model
+                     | __lmline_scalar_entries as \$entries
+                     | __lmline_annotated_entries_from(\$entries) as \$annotated
+                     | __lmline_task_entries_from(\$annotated) as \$task_entries
+                     | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
+                     | __lmline_task_text_output_from(\$task_entries) as \$task_output
+                     | [\$id,
+                        ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
+                        (__lmline_endpoint_format // \"infer\"),
+                        __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
+                        __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
+                        \$method_flags[0],
+                        \$method_flags[1],
+                        __lmline_task_visual_output_from(\$task_entries),
+                        \$task_output,
+                        __lmline_signal_from(\$entries),
+                        __lmline_structured_signal_from(\$annotated; \$entries)]
+                     | [\"candidate\"] + .
+                   else empty end)
+                )
             elif type == \"string\" then
-              [(__lmline_check_model_id), \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
+              __lmline_check_model_id as \$id
+              | (
+                  (if \$collect_candidate_membership == \"1\" and \$id != \"\" then [\"membership\", \$id] else empty end),
+                  (if \$id != \"\" and (\$models_prefix == \"\" or (\$id | startswith(\$models_prefix))) then
+                     [\"candidate\", \$id, \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, \$id, \"\"]
+                   else empty end)
+                )
             else
               empty
             end
-          | select(.[0] != \"\")
-          | [\"candidate\"] + .
         ),
         (
           \$__lmline_root
@@ -854,9 +871,6 @@ profile_extract_model_candidates() {
     fi
     [[ "$row_type" == candidate ]] || continue
     [[ -n "$id" ]] || continue
-    if [[ -n "$models_membership_file" && -z "$models_membership_jq" ]]; then
-      membership_ids+="$id"$'\n'
-    fi
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
       [[ "$id" =~ $models_include || "$signal" =~ $models_include ]] || continue

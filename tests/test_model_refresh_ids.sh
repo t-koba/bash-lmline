@@ -34,6 +34,38 @@ if printf '%s\n' "$invalid_id_json" | profile_extract_model_ids '.data[]' >/dev/
 if printf '%s\n' "$invalid_id_json" | profile_extract_model_candidates '.data[]' >/dev/null 2>&1; then fail 'candidate extractor accepted an unrepresentable tab ID' ; fi
 [[ $(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]' | wc -l) == "$(printf '%s\n' "$mixed" | profile_extract_model_candidates '.data[]' | wc -l)" ]] || fail 'ID-only row count differs from candidate row count'
 
+# A literal prefix skips classification for rejected IDs without narrowing membership.
+prefix_json='{"data":[{"id":"match/a","task":"text-generation","api_format":"chat"},{"id":"skip/b","task":"text-generation","api_format":"chat"},{"id":"match\\literal","task":"text-generation","api_format":"chat"},"match-string","skip-string"]}'
+prefix_membership_file=$(mktemp "${TMPDIR:-/tmp}/lmline-prefix-membership.XXXXXX") || fail 'could not create prefix membership fixture'
+trap 'rm -f "$prefix_membership_file"' EXIT
+prefix_candidates=$(printf '%s\n' "$prefix_json" | profile_extract_model_candidates '.data[]' 'match' '' '' "$prefix_membership_file") || fail 'prefix candidate extraction failed'
+expected_prefix_ids=$'match/a\nmatch\\literal\nmatch-string'
+expected_membership_ids=$'match/a\nskip/b\nmatch\\literal\nmatch-string\nskip-string'
+[[ $(cut -f1 <<<"$prefix_candidates") == "$expected_prefix_ids" ]] || fail 'prefix filtering changed candidate IDs or literal backslashes'
+[[ $(cat "$prefix_membership_file") == "$expected_membership_ids" ]] || fail 'prefix filtering narrowed membership IDs'
+prefix_records=$(printf '%s\n' "$prefix_json" | profile_extract_model_records '.data[]' 'match') || fail 'prefix record extraction failed'
+[[ $(cut -f1 <<<"$prefix_records") == "$expected_prefix_ids" ]] || fail 'prefix filtering changed extracted records'
+grep -Fq $'match/a\tchat' <<<"$prefix_records" || fail 'prefix-matched task classification was skipped'
+
+# Custom selectors still define both candidate and implicit membership rows.
+custom_prefix_json='{"data":[{"id":"match-selected","selected":true},{"id":"skip-selected","selected":true},{"id":"match-unselected","selected":false}]}'
+custom_prefix_file=$(mktemp "${TMPDIR:-/tmp}/lmline-custom-prefix.XXXXXX") || fail 'could not create custom prefix fixture'
+trap 'rm -f "$prefix_membership_file" "$custom_prefix_file"' EXIT
+custom_prefix_candidates=$(printf '%s\n' "$custom_prefix_json" | profile_extract_model_candidates '.data[] | select(.selected)' 'match' '' '' "$custom_prefix_file") || fail 'custom prefix extraction failed'
+[[ $(cut -f1 <<<"$custom_prefix_candidates") == 'match-selected' ]] || fail 'custom selector/prefix candidate semantics changed'
+[[ $(cat "$custom_prefix_file") == $'match-selected\nskip-selected' ]] || fail 'custom selector membership was narrowed or expanded'
+
+# Include/exclude signals are still evaluated for prefix-matched candidates.
+filter_json='{"data":[{"id":"match-text","task":"text-generation"},{"id":"match-block","task":"block"},{"id":"other-text","task":"text-generation"}]}'
+filtered_prefix=$(printf '%s\n' "$filter_json" | profile_extract_model_candidates '.data[]' 'match' 'match|text-generation' 'block' "$prefix_membership_file") || fail 'prefix include/exclude extraction failed'
+[[ $(cut -f1 <<<"$filtered_prefix") == 'match-text' ]] || fail 'prefix filtering changed include/exclude signal behavior'
+[[ $(cat "$prefix_membership_file") == $'match-text\nmatch-block\nother-text' ]] || fail 'include/exclude filtering narrowed membership'
+
+# Prefix comparison remains literal even when it contains glob metacharacters.
+literal_prefix_json='{"data":[{"id":"literal.item"},{"id":"literalXitem"}]}'
+literal_prefix=$(printf '%s\n' "$literal_prefix_json" | profile_extract_model_candidates '.data[]' 'literal.' | cut -f1) || fail 'literal prefix extraction failed'
+[[ "$literal_prefix" == 'literal.item' ]] || fail 'prefix comparison treated a literal dot as a pattern'
+
 # Plan membership stays broad while the plan display filter narrows imports.
 plan_json='{"models":[{"slug":"gpt-plan-one","visibility":"list"},{"slug":"gpt-plan-hidden","visibility":"hidden"},{"slug":"gpt-plan-no-visibility"}]}'
 plan_catalog_jq='.models[] | select(.visibility == "list")'
