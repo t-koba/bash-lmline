@@ -1612,6 +1612,35 @@ literal_config=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" con
 grep -Fq "$literal_id" <<<"$literal_config" || fail "literal model ID stays data in persisted config"
 [[ ! -e "$literal_marker" ]] || fail "catalog model ID must not execute shell syntax"
 rm -f "$literal_marker"
+# Catalog IDs containing literal backslashes round-trip and retain saved settings.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add backslash-id https://backslash.example/v1 >/dev/null
+backslash_model='slash\name'
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add backslash-id "$backslash_model" --temperature 0.6 --max-tokens 88 --api-format chat >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add backslash-id ordinary --temperature 0.4 --max-tokens 44 --api-format chat >/dev/null
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '{"data":[{"id":"slash\\name"},{"id":"ordinary"}]}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh backslash-id >"$cfg_tmp/backslash-id.out" 2>"$cfg_tmp/backslash-id.err" || fail "backslash-ID refresh"
+backslash_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list backslash-id)
+backslash_expected=$(printf 'backslash-id\t%s\t0.6\t88\t\tchat\nbackslash-id\tordinary\t0.4\t44\t\tchat' "$backslash_model")
+[[ "$backslash_models" == "$backslash_expected" ]] || fail "refresh did not preserve literal backslash ID and settings: $backslash_models"
+grep -q 'refreshed 2 models for backslash-id (0 added, 2 updated, 0 removed)' "$cfg_tmp/backslash-id.err" || fail "backslash-ID refresh compared literal IDs"
+# A model ID containing NUL cannot be represented in the line-oriented catalog;
+# reject the whole page before it can authorize removal of existing settings.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add nul-id https://nul-id.example/v1 >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add nul-id keep-settings --temperature 0.5 --max-tokens 55 >/dev/null
+nul_before=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list nul-id)
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '{"data":[{"id":"bad\u0000id"}]}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+if PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh nul-id >"$cfg_tmp/nul-id.out" 2>"$cfg_tmp/nul-id.err"; then
+  fail "refresh with unrepresentable NUL model ID rejected"
+fi
+[[ "$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list nul-id)" == "$nul_before" ]] || fail "unrepresentable model ID refresh preserved settings"
 # Base-URL fallback warns only when the active endpoint is unset.
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add fb https://fb.example/v1 >/dev/null
 cat >"$fake_refresh_bin/curl" <<'EOF'

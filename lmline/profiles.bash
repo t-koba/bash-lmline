@@ -567,22 +567,28 @@ profile_model_has_unsupported_modality() {
 }
 
 # Membership-only ID extractor for refresh removals. It accepts the same jq
-# expression and JSON stdin as the candidate extractor but emits only
-# TSV-encoded IDs with identical ID semantics (object fallback
+# expression and JSON stdin as the candidate extractor and emits decoded IDs
+# one per line with identical ID semantics (object fallback
 # .id // .model // .name // .slug // "" with tostring, string entries passed
-# through, all other values and empty IDs omitted) and no
-# prefix/include/exclude filtering, so plan and custom catalog membership
-# stays broad while import filtering never narrows removals.
+# through, all other values and empty IDs omitted) and no prefix/include/exclude
+# filtering, so plan and custom catalog membership stays broad while import
+# filtering never narrows removals.
 profile_extract_model_ids() {
-  local models_jq=$1
-  jq -r "
+  local models_jq=$1 parsed id
+  parsed=$(jq -r "
     def __lmline_items: $models_jq;
+    def __lmline_check_model_id:
+      if (explode | any(. < 32 or . == 127)) then error(\"catalog model ID contains control characters\") else . end;
     __lmline_items
     | if type == \"object\" then ((.id // .model // .name // .slug // \"\") | tostring)
       elif type == \"string\" then .
       else empty end
-    | select(. != \"\") | [.] | @tsv
-  " || return 1
+    | select(. != \"\") | __lmline_check_model_id | [.] | @tsv
+  " ) || return 1
+  while IFS= read -r id; do
+    printf -v id '%b' "$id"
+    printf '%s\n' "$id"
+  done <<<"$parsed"
 }
 
 # Task labels count text output only from explicit output phrases, not text conditions.
@@ -596,6 +602,8 @@ profile_extract_model_candidates() {
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     def __lmline_membership_items: ${models_membership_jq:-empty};
+    def __lmline_check_model_id:
+      if (explode | any(. < 32 or . == 127)) then error(\"catalog model ID contains control characters\") else . end;
     # Cache rendered paths because generic and structured signals both emit them.
     def __lmline_scalar_entries:
       [paths(scalars) as \$p | [\$p, getpath(\$p), (\$p | map(tostring) | join(\".\"))]];
@@ -778,7 +786,7 @@ profile_extract_model_candidates() {
               | __lmline_task_entries_from(\$annotated) as \$task_entries
               | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
               | __lmline_task_text_output_from(\$task_entries) as \$task_output
-              | [((.id // .model // .name // .slug // \"\") | tostring),
+              | [((.id // .model // .name // .slug // \"\") | tostring | __lmline_check_model_id),
                  ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
                  (__lmline_endpoint_format // \"infer\"),
                  __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
@@ -790,7 +798,7 @@ profile_extract_model_candidates() {
                  __lmline_signal_from(\$entries),
                  __lmline_structured_signal_from(\$annotated; \$entries)]
             elif type == \"string\" then
-              [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
+              [(__lmline_check_model_id), \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
             else
               empty
             end
@@ -800,8 +808,8 @@ profile_extract_model_candidates() {
         (
           \$__lmline_root
           | __lmline_membership_items
-          | if type == \"object\" then ((.id // .model // .name // .slug // \"\") | tostring)
-            elif type == \"string\" then .
+          | if type == \"object\" then ((.id // .model // .name // .slug // \"\") | tostring | __lmline_check_model_id)
+            elif type == \"string\" then __lmline_check_model_id
             else empty end
           | select(. != \"\")
           | [\"membership\", .]
@@ -810,6 +818,8 @@ profile_extract_model_candidates() {
     | @tsv
   ") || return 1
   while IFS=$'\t' read -r row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
+    # jq @tsv escapes backslashes too; restore literal IDs before filtering and membership comparison.
+    printf -v id '%b' "$id"
     if [[ "$row_type" == membership ]]; then
       [[ -n "$models_membership_file" ]] && membership_ids+="$id"$'\n'
       continue

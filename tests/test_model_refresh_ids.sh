@@ -6,7 +6,7 @@ source "$repo_dir/lmline/profiles.bash"
 
 # Unit: the ID-only extractor matches the candidate first column byte-for-byte
 # across object fallback, strings, invalid entries, and TSV metacharacters.
-mixed='{"data":[{"id":"explicit","model":"ignored-model","name":"ignored-name","slug":"ignored-slug"},{"model":"fallback-model"},{"name":"fallback-name"},{"slug":"fallback-slug"},{"id":123},{"id":null,"model":"null-falls-through"},{"id":false,"name":"false-falls-through"},{"id":"","model":""},{"model":""},{"id":"gone,model"},"plain-string","",42,null,false,true,{"foo":"bar"},[1,2],{"id":null},{"id":"a\tb"}]}'
+mixed='{"data":[{"id":"explicit","model":"ignored-model","name":"ignored-name","slug":"ignored-slug"},{"model":"fallback-model"},{"name":"fallback-name"},{"slug":"fallback-slug"},{"id":123},{"id":null,"model":"null-falls-through"},{"id":false,"name":"false-falls-through"},{"id":"","model":""},{"model":""},{"id":"gone,model"},"plain-string","",42,null,false,true,{"foo":"bar"},[1,2],{"id":null}]}'
 ids=$(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]') || fail 'ID extractor failed on mixed catalog'
 candidates=$(printf '%s\n' "$mixed" | profile_extract_model_candidates '.data[]') || fail 'candidate extractor failed on mixed catalog'
 candidate_ids=$(cut -f1 <<<"$candidates")
@@ -29,9 +29,9 @@ grep -Fxq 'plain-string' <<<"$fallback_ids" || fail 'string entry was not passed
 ! grep -Fxq '42' <<<"$fallback_ids" || fail 'numeric entry was not omitted'
 ! grep -Fxq 'true' <<<"$fallback_ids" || fail 'boolean entry was not omitted'
 ! grep -Fxq 'foo' <<<"$fallback_ids" || fail 'object without an ID was not omitted'
-# An encoded tab stays one TSV field and matches the candidate encoding.
-tab_encoded=$(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]' | grep -F 'a' || true)
-printf '%s\n' "$tab_encoded" | grep -Fq 'a\tb' || fail 'tab ID TSV encoding differs from candidate semantics'
+invalid_id_json='{"data":[{"id":"a\tb"}]}'
+if printf '%s\n' "$invalid_id_json" | profile_extract_model_ids '.data[]' >/dev/null 2>&1; then fail 'tab ID must be rejected as unrepresentable' ; fi
+if printf '%s\n' "$invalid_id_json" | profile_extract_model_candidates '.data[]' >/dev/null 2>&1; then fail 'candidate extractor accepted an unrepresentable tab ID' ; fi
 [[ $(printf '%s\n' "$mixed" | profile_extract_model_ids '.data[]' | wc -l) == "$(printf '%s\n' "$mixed" | profile_extract_model_candidates '.data[]' | wc -l)" ]] || fail 'ID-only row count differs from candidate row count'
 
 # Plan membership stays broad while the plan display filter narrows imports.
@@ -83,5 +83,10 @@ echo "$embed_candidates" | awk -F'\t' '$1 == "embed-ui-method" && $6 == "true" &
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-nested-task" && $5 == "true" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'nested task text must not set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "both-with-task" && $5 == "true" && $6 == "true" && $7 == "true" { found=1 } END { exit !found }' || fail 'both methods must set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-unrelated-type" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'unrelated type text must not set the generateContent flag'
+
+backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
+backslash_id='slash\name'
+backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
+[[ "$backslash_records" == "$(printf '%s\tchat' "$backslash_id")" ]] || fail 'backslash model ID did not round-trip literally'
 
 ok 'model refresh ID-only membership matches candidate semantics and keeps removals broad'
