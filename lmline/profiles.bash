@@ -588,12 +588,14 @@ profile_extract_model_ids() {
 # Task labels count text output only from explicit output phrases, not text conditions.
 # Keep generic and structured modality signals separate from API-format evidence.
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
-# Optional membership output is written before import filters to preserve removals.
+# Tagged rows keep distinct candidate and membership selectors in one jq pass.
+# Membership IDs are captured before import filters to preserve removals.
 profile_extract_model_candidates() {
-  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-}
-  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids=
+  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-} models_membership_jq=${6-}
+  local parsed row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids=
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
+    def __lmline_membership_items: ${models_membership_jq:-empty};
     # Cache rendered paths because generic and structured signals both emit them.
     def __lmline_scalar_entries:
       [paths(scalars) as \$p | [\$p, getpath(\$p), (\$p | map(tostring) | join(\".\"))]];
@@ -762,34 +764,56 @@ profile_extract_model_candidates() {
          end]
       | unique
       | if length == 1 then .[0] else empty end;
-    __lmline_items
-    | if type == \"object\" then
-        __lmline_scalar_entries as \$entries
-        | __lmline_annotated_entries_from(\$entries) as \$annotated
-        | __lmline_task_entries_from(\$annotated) as \$task_entries
-        | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
-        | __lmline_task_text_output_from(\$task_entries) as \$task_output
-        | [((.id // .model // .name // .slug // \"\") | tostring),
-           ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
-           (__lmline_endpoint_format // \"infer\"),
-           __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
-           __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
-           \$method_flags[0],
-           \$method_flags[1],
-           __lmline_task_visual_output_from(\$task_entries),
-           \$task_output,
-           __lmline_signal_from(\$entries),
-           __lmline_structured_signal_from(\$annotated; \$entries)]
-      elif type == \"string\" then
-        [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
-      else
-        empty
-      end
-    | select(.[0] != \"\") | @tsv
+    . as \$__lmline_root
+    | (
+        (
+          \$__lmline_root
+          | __lmline_items
+          | if type == \"object\" then
+              __lmline_scalar_entries as \$entries
+              | __lmline_annotated_entries_from(\$entries) as \$annotated
+              | __lmline_task_entries_from(\$annotated) as \$task_entries
+              | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
+              | __lmline_task_text_output_from(\$task_entries) as \$task_output
+              | [((.id // .model // .name // .slug // \"\") | tostring),
+                 ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
+                 (__lmline_endpoint_format // \"infer\"),
+                 __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
+                 __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
+                 \$method_flags[0],
+                 \$method_flags[1],
+                 __lmline_task_visual_output_from(\$task_entries),
+                 \$task_output,
+                 __lmline_signal_from(\$entries),
+                 __lmline_structured_signal_from(\$annotated; \$entries)]
+            elif type == \"string\" then
+              [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, ., \"\"]
+            else
+              empty
+            end
+          | select(.[0] != \"\")
+          | [\"candidate\"] + .
+        ),
+        (
+          \$__lmline_root
+          | __lmline_membership_items
+          | if type == \"object\" then ((.id // .model // .name // .slug // \"\") | tostring)
+            elif type == \"string\" then .
+            else empty end
+          | select(. != \"\")
+          | [\"membership\", .]
+        )
+      )
+    | @tsv
   ") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
+    if [[ "$row_type" == membership ]]; then
+      [[ -n "$models_membership_file" ]] && membership_ids+="$id"$'\n'
+      continue
+    fi
+    [[ "$row_type" == candidate ]] || continue
     [[ -n "$id" ]] || continue
-    if [[ -n "$models_membership_file" ]]; then
+    if [[ -n "$models_membership_file" && -z "$models_membership_jq" ]]; then
       membership_ids+="$id"$'\n'
     fi
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
@@ -807,9 +831,9 @@ profile_extract_model_candidates() {
 }
 
 profile_extract_model_records() {
-  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-}
+  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-} models_membership_jq=${6-}
   local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
-  candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$models_membership_file") || return 1
+  candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$models_membership_file" "$models_membership_jq") || return 1
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
     has_text_output_task=$has_task_text_output
     if [[ "$has_task_text_output" == true ]]; then
@@ -1215,16 +1239,14 @@ profile_model_refresh() {
       fi
     fi
     if [[ "$catalog_jq" == "$membership_jq" ]]; then
-      if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" "$catalog_page_ids_file" <"$body_file" 2>/dev/null); then
-        printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
-        exit 1
-      fi
-      catalog_raw=$(<"$catalog_page_ids_file")
-    elif ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
-         ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then
+      records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" "$catalog_page_ids_file" <"$body_file" 2>/dev/null)
+    else
+      records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" "$catalog_page_ids_file" "$membership_jq" <"$body_file" 2>/dev/null)
+    fi || {
       printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
       exit 1
-    fi
+    }
+    catalog_raw=$(<"$catalog_page_ids_file")
     if [[ -z "$models_jq" ]]; then
       # A default page without an interpretable envelope proves nothing, even
       # when its pagination metadata is valid. Reject it before merging so a
