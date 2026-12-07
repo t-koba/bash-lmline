@@ -588,9 +588,10 @@ profile_extract_model_ids() {
 # Task labels count text output only from explicit output phrases, not text conditions.
 # Keep generic and structured modality signals separate from API-format evidence.
 # Route hints use path-only values or HTTP(S) URLs, never arbitrary URI schemes.
+# Optional membership output is written before import filters to preserve removals.
 profile_extract_model_candidates() {
-  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
-  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal
+  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-}
+  local parsed id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids=
   parsed=$(jq -r "
     def __lmline_items: $models_jq;
     # Cache rendered paths because generic and structured signals both emit them.
@@ -788,6 +789,9 @@ profile_extract_model_candidates() {
   ") || return 1
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
     [[ -n "$id" ]] || continue
+    if [[ -n "$models_membership_file" ]]; then
+      membership_ids+="$id"$'\n'
+    fi
     [[ -z "$models_prefix" || "$id" == "$models_prefix"* ]] || continue
     if [[ -n "$models_include" ]]; then
       [[ "$id" =~ $models_include || "$signal" =~ $models_include ]] || continue
@@ -797,12 +801,15 @@ profile_extract_model_candidates() {
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$format_hint" "$endpoint_hint" "$text_output" "$has_text_generation_task" "$has_embedding_method" "$has_generate_method" "$has_task_visual_output" "$has_task_text_output" "$signal" "$structured_signal"
   done <<<"$parsed"
+  if [[ -n "$models_membership_file" ]]; then
+    printf '%s' "$membership_ids" > "$models_membership_file" || return 1
+  fi
 }
 
 profile_extract_model_records() {
-  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-}
+  local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-}
   local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
-  candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude") || return 1
+  candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$models_membership_file") || return 1
   while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
     has_text_output_task=$has_task_text_output
     if [[ "$has_task_text_output" == true ]]; then
@@ -1123,7 +1130,7 @@ profile_model_catalog_max_pages() {
 }
 
 profile_model_refresh() {
-  local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
+  local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_page_ids_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
   local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
@@ -1175,6 +1182,7 @@ profile_model_refresh() {
   __lmline_mktemp body_file "$(__lmline_tmp_root)/lmline-model-page.XXXXXX"
   __lmline_mktemp records_file "$(__lmline_tmp_root)/lmline-model-records.XXXXXX"
   __lmline_mktemp catalog_file "$(__lmline_tmp_root)/lmline-model-catalog.XXXXXX"
+  __lmline_mktemp catalog_page_ids_file "$(__lmline_tmp_root)/lmline-model-page-ids.XXXXXX"
   for ((page = 1; ; page++)); do
     # Neither curl nor jq errors may expose the catalog URL or body.
     __lmline_http_get "$page_url" 20 >"$body_file" 2>/dev/null || {
@@ -1206,8 +1214,14 @@ profile_model_refresh() {
         exit 1
       fi
     fi
-    if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
-       ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then
+    if [[ "$catalog_jq" == "$membership_jq" ]]; then
+      if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" "$catalog_page_ids_file" <"$body_file" 2>/dev/null); then
+        printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
+        exit 1
+      fi
+      catalog_raw=$(<"$catalog_page_ids_file")
+    elif ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
+         ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then
       printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
       exit 1
     fi
