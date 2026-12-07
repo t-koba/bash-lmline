@@ -262,4 +262,61 @@ reject 'offset overflow' 'model catalog offset exceeds the shell integer range' 
 LMLINE_MODELS_MAX_PAGES=1 refresh || fail 'switched back to cursor with no next page'
 expect_urls "$url"
 
+# A terminal page with valid pagination metadata but no interpretable default
+# envelope must fail before merging, while an explicit empty data array is a
+# valid empty page that can reconcile membership.
+envelope_url="$base/models?tag=envelope"
+envelope_next="$base/models?tag=envelope&after=next"
+"$cli" endpoint add envelope "$base" --models-url "$envelope_url" --models-pagination cursor >/dev/null
+printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret envelope >/dev/null 2>/dev/null
+"$cli" model add envelope keep-a --temperature 0.5 --api-format chat >/dev/null
+"$cli" model add envelope stale --api-format chat >/dev/null
+cp "$models" "$tmp/envelope-before"
+printf '%s\n' '{"data":[{"id":"keep-a"}],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"has_more":false,"status":"catalog unavailable"}' >"$tmp/page2"
+rm -f "$tmp/requests"
+if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1; then
+  fail 'clipped terminal page without a default envelope was accepted'
+fi
+printf '%s\n' "$envelope_url" "$envelope_next" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'clipped terminal catalog request URLs or count'
+grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail 'clipped terminal page reported the wrong diagnostic'
+! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' -e 'catalog.test.invalid' "$tmp/output" || fail 'clipped terminal request details leaked'
+cmp -s "$tmp/envelope-before" "$models" || fail 'clipped terminal page changed stored models or settings'
+printf '%s\n' '{"data":[],"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "explicit empty data page refresh: $(cat "$tmp/output")"
+printf '%s\n' "$envelope_url" "$envelope_next" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'explicit empty page catalog request URLs or count'
+grep -q $'^envelope\tkeep-a\t0.5\t' "$models" || fail 'explicit empty page lost surviving model settings'
+! grep -q $'^envelope\tstale\t' "$models" || fail 'explicit empty page did not reconcile removals'
+grep -Fq '1 removed' "$tmp/output" || fail 'explicit empty page did not report the removed model'
+
+# The default selector also supports object-valued collections.
+"$cli" model add envelope map-model --temperature 0.7 --api-format chat >/dev/null
+"$cli" model add envelope old-map --api-format chat >/dev/null
+printf '%s\n' '{"data":{"entry":{"id":"map-model"}},"has_more":false}' >"$tmp/page1"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "object-valued default collection: $(cat "$tmp/output")"
+printf '%s\n' "$envelope_url" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'object-valued catalog request URL or count'
+grep -q $'^envelope\tmap-model\t0.7\t' "$models" || fail 'object-valued collection lost surviving model settings'
+! grep -q $'^envelope\tkeep-a\t' "$models" || fail 'object-valued collection did not reconcile stale model'
+
+# A custom optional selector with no result cannot prove that old models disappeared.
+custom_empty_url="$base/models?tag=custom-empty"
+custom_empty_next="$base/models?tag=custom-empty&after=next"
+"$cli" endpoint add custom-empty "$base" --models-url "$custom_empty_url" --models-jq '.entries[]?' --models-pagination cursor >/dev/null
+printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret custom-empty >/dev/null 2>/dev/null
+"$cli" model add custom-empty old-model --temperature 0.4 --api-format chat >/dev/null
+printf '%s\n' '{"entries":["new-model"],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"has_more":false,"status":"catalog unavailable"}' >"$tmp/page2"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh custom-empty >"$tmp/output" 2>&1 || fail "empty custom-selector page: $(cat "$tmp/output")"
+printf '%s\n' "$custom_empty_url" "$custom_empty_next" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'custom-selector catalog request URLs or count'
+grep -q $'^custom-empty\tnew-model\t' "$models" || fail 'custom selector did not import discovered model'
+grep -q $'^custom-empty\told-model\t0.4\t' "$models" || fail 'empty custom-selector page pruned an unproven model'
+grep -Fq '0 removed' "$tmp/output" || fail 'empty custom-selector page reported removals'
+
 ok 'model refresh supports cursor and offset pagination and commits only complete catalogs'

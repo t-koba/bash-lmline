@@ -914,6 +914,19 @@ profile_model_catalog_has_more_metadata() {
   '
 }
 
+# A default catalog page proves membership only when it carries a
+# recognized collection envelope. A terminal page with valid pagination
+# metadata but no such envelope must not justify removals.
+profile_model_catalog_has_default_envelope() {
+  jq -rs '
+    def collection: type == "array" or type == "object";
+    if length != 1 then error("expected one catalog response")
+    elif (.[0] | type) != "object" then false
+    elif (.[0].data | collection) or (.[0].result | collection) or (.[0].models | collection) then true
+    else false end
+  '
+}
+
 profile_model_catalog_next_url() {
   local url=$1 cursor=$2 base fragment query pair key value cursor_value='' updated='' placed=0
   base=${url%%\#*}
@@ -1051,7 +1064,7 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued
+  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
   local -a removed_ids=() removed_labels=()
@@ -1124,6 +1137,23 @@ profile_model_refresh() {
        ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then
       printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
       exit 1
+    fi
+    if [[ -z "$models_jq" ]]; then
+      # A default page without an interpretable envelope proves nothing, even
+      # when its pagination metadata is valid. Reject it before merging so a
+      # clipped terminal page cannot prune stored models.
+      if ! envelope=$(profile_model_catalog_has_default_envelope <"$body_file" 2>/dev/null); then
+        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+        exit 1
+      fi
+      if [[ $envelope != true ]]; then
+        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+        exit 1
+      fi
+    elif [[ -z "$catalog_raw" ]]; then
+      # An arbitrary custom selector can return empty without proving absence,
+      # so an empty custom page keeps the traversal partial instead of pruning.
+      catalog_complete=0
     fi
     while IFS=$'\t' read -r id api_format; do
       [[ -n "$id" ]] || continue
