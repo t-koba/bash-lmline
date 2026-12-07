@@ -283,6 +283,19 @@ diff -u "$tmp/expected" "$tmp/requests" || fail 'clipped terminal catalog reques
 grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail 'clipped terminal page reported the wrong diagnostic'
 ! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' -e 'catalog.test.invalid' "$tmp/output" || fail 'clipped terminal request details leaked'
 cmp -s "$tmp/envelope-before" "$models" || fail 'clipped terminal page changed stored models or settings'
+# A collection envelope with malformed nonempty members is not evidence of
+# absence, even when the membership extractor would silently drop those rows.
+for invalid_row in null '[]' '{}' false 42 '""' '{"id":""}'; do
+  printf '{"data":[%s],"has_more":false}\n' "$invalid_row" >"$tmp/page2"
+  rm -f "$tmp/requests"
+  if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1; then
+    fail "malformed catalog member $invalid_row was accepted"
+  fi
+  printf '%s\n' "$envelope_url" "$envelope_next" >"$tmp/expected"
+  diff -u "$tmp/expected" "$tmp/requests" || fail "malformed catalog member $invalid_row request URLs or count"
+  grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail "malformed catalog member $invalid_row reported the wrong diagnostic"
+  cmp -s "$tmp/envelope-before" "$models" || fail "malformed catalog member $invalid_row changed stored models or settings"
+done
 printf '%s\n' '{"data":[],"has_more":false}' >"$tmp/page2"
 rm -f "$tmp/requests"
 LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "explicit empty data page refresh: $(cat "$tmp/output")"
@@ -291,6 +304,12 @@ diff -u "$tmp/expected" "$tmp/requests" || fail 'explicit empty page catalog req
 grep -q $'^envelope\tkeep-a\t0.5\t' "$models" || fail 'explicit empty page lost surviving model settings'
 ! grep -q $'^envelope\tstale\t' "$models" || fail 'explicit empty page did not reconcile removals'
 grep -Fq '1 removed' "$tmp/output" || fail 'explicit empty page did not report the removed model'
+"$cli" model add envelope empty-object-stale --temperature 0.6 --api-format chat >/dev/null
+printf '%s\n' '{"data":{},"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "explicit empty object page: $(cat "$tmp/output")"
+grep -q $'^envelope\tkeep-a\t0.5\t' "$models" || fail 'explicit empty object lost surviving model settings'
+! grep -q $'^envelope\tempty-object-stale\t' "$models" || fail 'explicit empty object did not reconcile removals'
 
 # The default selector also supports object-valued collections.
 "$cli" model add envelope map-model --temperature 0.7 --api-format chat >/dev/null
@@ -302,6 +321,27 @@ printf '%s\n' "$envelope_url" >"$tmp/expected"
 diff -u "$tmp/expected" "$tmp/requests" || fail 'object-valued catalog request URL or count'
 grep -q $'^envelope\tmap-model\t0.7\t' "$models" || fail 'object-valued collection lost surviving model settings'
 ! grep -q $'^envelope\tkeep-a\t' "$models" || fail 'object-valued collection did not reconcile stale model'
+
+# Nested result.models and result.data collections remain recognized and each
+# membership row is validated before a cursor page can merge.
+"$cli" model add envelope nested-model --temperature 0.8 --api-format chat >/dev/null
+"$cli" model add envelope nested-data-model --temperature 0.9 --api-format chat >/dev/null
+"$cli" model add envelope old-result --api-format chat >/dev/null
+printf '%s\n' '{"result":{"models":[{"id":"nested-model"}],"data":[{"id":"nested-data-model"}]},"has_more":false}' >"$tmp/page1"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "nested result collections: $(cat "$tmp/output")"
+grep -q $'^envelope\tnested-model\t0.8\t' "$models" || fail 'nested result.models lost surviving settings'
+grep -q $'^envelope\tnested-data-model\t0.9\t' "$models" || fail 'nested result.data lost surviving settings'
+! grep -q $'^envelope\told-result\t' "$models" || fail 'nested result collections did not reconcile stale model'
+"$cli" model add envelope nested-stale --temperature 0.4 --api-format chat >/dev/null
+cp "$models" "$tmp/nested-malformed-before"
+printf '%s\n' '{"result":{"models":[{"id":"nested-model"}]},"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"result":{"models":[{"id":"nested-model"}],"data":[null]},"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1; then
+  fail 'malformed nested result member was accepted'
+fi
+cmp -s "$tmp/nested-malformed-before" "$models" || fail 'malformed nested result member changed stored models or settings'
 
 # A custom optional selector with no result cannot prove that old models disappeared.
 custom_empty_url="$base/models?tag=custom-empty"

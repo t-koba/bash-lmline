@@ -919,15 +919,31 @@ profile_model_catalog_has_more_metadata() {
   '
 }
 
-# A default catalog page proves membership only when it carries a
-# recognized collection envelope. A terminal page with valid pagination
-# metadata but no such envelope must not justify removals.
+# Default pages prove membership only when a recognized collection exists
+# and every row has an ID the membership extractor can retain. An explicit
+# empty collection is valid; missing envelopes and malformed rows are not.
 profile_model_catalog_has_default_envelope() {
   jq -rs '
     def collection: type == "array" or type == "object";
+    def is_row:
+      if type == "string" then . != ""
+      elif type == "object" then ((.id // .model // .name // .slug // "") | tostring) != ""
+      else false end;
+    def rows_ok: all(.[]; is_row);
     if length != 1 then error("expected one catalog response")
     elif (.[0] | type) != "object" then false
-    elif (.[0].data | collection) or (.[0].result | collection) or (.[0].models | collection) then true
+    elif (.[0].data | collection) or (.[0].result | collection) or (.[0].models | collection) then
+      .[0] as $r
+      | (($r.data | if collection then rows_ok else true end)
+        and ($r.models | if collection then rows_ok else true end)
+        and ($r.result
+          | if type == "array" then rows_ok
+            elif type == "object" then
+              if ((.models | collection) or (.data | collection)) then
+                ((.models | if collection then rows_ok else true end)
+                  and (.data | if collection then rows_ok else true end))
+              else rows_ok end
+            else true end))
     else false end
   '
 }
