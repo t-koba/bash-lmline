@@ -655,7 +655,7 @@ profile_extract_model_candidates() {
       (\$p
        | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
        | tostring | ascii_downcase);
-    def __lmline_task_field_path(\$p):
+    def __lmline_task_field_path(\$p; \$field_name):
       (
         if (\$p[-1] | type) == \"number\" then
           ([\$p[:-2][] | select(type == \"number\")] | length) == 0
@@ -663,12 +663,13 @@ profile_extract_model_candidates() {
           ([\$p[] | select(type == \"number\")] | length) == 0
         end
       )
-      and (__lmline_task_field_name(\$p) | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"))
+      and (\$field_name | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"))
       and ([\$p[] | select(type == \"string\") | ascii_downcase | select(test(\"description|example|sample\"))] | length == 0);
+    # Cache terminal task names and normalized values for repeated classifiers.
     def __lmline_annotated_entries_from(\$entries):
-      [\$entries[] | . + [__lmline_task_field_path(.[0])]];
+      [\$entries[] | (.[0] as \$path | __lmline_task_field_name(\$path) as \$field_name | . + [__lmline_task_field_path(\$path; \$field_name), \$field_name])];
     def __lmline_task_entries_from(\$annotated):
-      [\$annotated[] | select(.[3]) | .[0:2]];
+      [\$annotated[] | select(.[3]) | [.[0], .[1], .[4], (.[1] | tostring | ascii_downcase)]];
     def __lmline_structured_signal_from(\$annotated; \$entries):
       (([\$annotated[]
          | .[2] as \$path
@@ -677,20 +678,20 @@ profile_extract_model_candidates() {
                    (.[0]
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
                     | tostring | ascii_downcase == \"type\")))
-         | if __lmline_task_field_name(.[0]) == \"supportedgenerationmethods\"
+         | if .[4] == \"supportedgenerationmethods\"
            then \$path + \"=\" + (.[1] | tostring)
            else .[1] | tostring
            end] + __lmline_modality_signal_from(\$entries) | join(\" \")));
     def __lmline_task_method_flags_from(\$task_entries):
       ([\$task_entries[]
-         | select(__lmline_task_field_name(.[0]) == \"supportedgenerationmethods\")
-         | (.[1] | tostring | ascii_downcase)] as \$methods
+         | select(.[2] == \"supportedgenerationmethods\")
+         | (.[3])] as \$methods
        | [(\$methods | any(. == \"embedcontent\")), (\$methods | any(. == \"generatecontent\"))]);
     # Keep task evidence separate from the exact methods that catalog entries advertise.
     def __lmline_task_text_generation_from(\$task_entries; \$has_generate_method):
       (([\$task_entries[]
-          | select(__lmline_task_field_name(.[0]) != \"supportedgenerationmethods\")
-          | (.[1] | tostring | ascii_downcase
+          | select(.[2] != \"supportedgenerationmethods\")
+          | (.[3]
              | gsub(\"[-_]\"; \" \")
              | gsub(\"^ +| +$\"; \"\"))
           | select(. == \"text generation\")]
@@ -698,7 +699,7 @@ profile_extract_model_candidates() {
     # These token guards must remain necessary conditions for the longer task regexes.
     def __lmline_task_visual_output_from(\$task_entries):
       ([\$task_entries[]
-         | (.[1] | tostring | ascii_downcase) as \$task
+         | (.[3]) as \$task
          # Common exact phrases bypass the longer mixed-task regex.
          | select((\$task == \"text-to-image\" or \$task == \"text_to_image\" or \$task == \"text generation to image\" or \$task == \"text to image\") or
                   ((\$task | test(\"image|video\"; \"i\")) and
@@ -706,7 +707,7 @@ profile_extract_model_candidates() {
        | length > 0);
     def __lmline_task_audio_output_from(\$task_entries):
       ([\$task_entries[]
-         | (.[1] | tostring | ascii_downcase) as \$task
+         | (.[3]) as \$task
          | select(((\$task | test(\"speech|audio|voice|music|sound\"; \"i\")) and (\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))))]
        | length > 0);
     # A task match is boolean evidence; stop at the first match.
