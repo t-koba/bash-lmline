@@ -624,17 +624,25 @@ profile_extract_model_candidates() {
       | select(type == \"string\" or type == \"number\" or type == \"boolean\")
       | tostring;
     def __lmline_output_modalities:
-      if type == \"object\" then
-        [paths as \$p
-         | select((\$p[-1] | type) == \"string\")
-         | [\$p[] | select(type == \"string\")] as \$keys
-         | select((\$keys | length) > 0)
-         # Read values beneath explicit model declaration paths only.
-         | select(__lmline_output_modality_field(\$keys))
-         | getpath(\$p) | select(. != null) | __lmline_output_modality_values]
-      else
-        []
-      end;
+      [try .output_modalities catch empty,
+       try .capabilities.output_modalities catch empty] as \$direct
+      # A direct text declaration makes the broader path scan unnecessary.
+      | if any(\$direct[] | __lmline_output_modality_values;
+               test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"))
+        then [\"text\"]
+        else
+          if type == \"object\" then
+            [paths as \$p
+             | select((\$p[-1] | type) == \"string\")
+             | [\$p[] | select(type == \"string\")] as \$keys
+             | select((\$keys | length) > 0)
+             # Read values beneath explicit model declaration paths only.
+             | select(__lmline_output_modality_field(\$keys))
+             | getpath(\$p) | select(. != null) | __lmline_output_modality_values]
+          else
+            []
+          end
+        end;
     def __lmline_modality_signal_from(\$entries):
       [\$entries[]
          | (.[0] | map(tostring) | join(\".\")) as \$path
