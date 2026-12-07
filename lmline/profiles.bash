@@ -706,6 +706,7 @@ profile_extract_model_candidates() {
                     | gsub(\"text[-_ ]+to[-_ ]+(image|video)[-_ ]+(caption(ing|s)?|description(s)?)\"; \" \")
                     | gsub(\"(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)\"; \" \")
                     | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
+                  (\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\") or
                   (((\$task | test(\"text\"; \"i\")) and (\$task | test(\"generat|creat\"; \"i\"))) and (\$task
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
