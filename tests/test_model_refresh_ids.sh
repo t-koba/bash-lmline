@@ -62,11 +62,11 @@ custom_empty_json='{"payload":{"items":[]}}'
 [[ $(printf '%s\n' "$custom_empty_json" | profile_model_catalog_has_custom_membership '.payload.items[]') == true ]] || fail 'custom membership did not treat zero emissions as non-malformed'
 
 # Embed-only exclusion follows the exact generateContent method, not task text.
-embed_json='{"data":[{"id":"embed-alone","supportedGenerationMethods":["embedContent"],"api_format":"chat"},{"id":"embed-top-task","supportedGenerationMethods":["embedContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-nested-task","supportedGenerationMethods":["embedContent"],"display":{"task":"text-generation"},"api_format":"chat"},{"id":"embed-tasks-array","supportedGenerationMethods":["embedContent"],"tasks":["text-generation"],"api_format":"chat"},{"id":"both-methods","supportedGenerationMethods":["embedContent","generateContent"],"api_format":"chat"},{"id":"both-with-task","supportedGenerationMethods":["embedContent","generateContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-unrelated-task","supportedGenerationMethods":["embedContent"],"task":"summarization","api_format":"chat"},{"id":"embed-unrelated-type","supportedGenerationMethods":["embedContent"],"type":"text-generation","api_format":"chat"}]}'
+embed_json='{"data":[{"id":"embed-alone","supportedGenerationMethods":["embedContent"],"api_format":"chat"},{"id":"embed-ui-method","supportedGenerationMethods":["embedContent"],"ui":{"supportedGenerationMethods":["generateContent"]},"api_format":"chat"},{"id":"embed-top-task","supportedGenerationMethods":["embedContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-nested-task","supportedGenerationMethods":["embedContent"],"display":{"task":"text-generation"},"api_format":"chat"},{"id":"embed-tasks-array","supportedGenerationMethods":["embedContent"],"tasks":["text-generation"],"api_format":"chat"},{"id":"both-methods","supportedGenerationMethods":["embedContent","generateContent"],"api_format":"chat"},{"id":"both-with-task","supportedGenerationMethods":["embedContent","generateContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-unrelated-task","supportedGenerationMethods":["embedContent"],"task":"summarization","api_format":"chat"},{"id":"embed-unrelated-type","supportedGenerationMethods":["embedContent"],"type":"text-generation","api_format":"chat"}]}'
 embed_candidates=$(printf '%s\n' "$embed_json" | profile_extract_model_candidates '.data[]') || fail 'embed candidate extraction failed'
 embed_records=$(printf '%s\n' "$embed_json" | profile_extract_model_records '.data[]') || fail 'embed record extraction failed'
 # Candidates keep every row with a consistent 11-column layout.
-for embed_id in embed-alone embed-top-task embed-nested-task embed-tasks-array both-methods both-with-task embed-unrelated-task embed-unrelated-type; do
+for embed_id in embed-alone embed-ui-method embed-top-task embed-nested-task embed-tasks-array both-methods both-with-task embed-unrelated-task embed-unrelated-type; do
   grep -Fq "$embed_id" <<<"$embed_candidates" || fail "embed candidates missed $embed_id"
 done
 [[ $(awk -F'\t' 'NF != 11 { count++ } END { print count + 0 }' <<<"$embed_candidates") == 0 ]] || fail 'embed candidate layout is not 11 columns'
@@ -74,11 +74,12 @@ done
 for embed_id in both-methods both-with-task; do
   grep -Fq "$embed_id" <<<"$embed_records" || fail "embed records missed $embed_id"
 done
-for embed_id in embed-alone embed-top-task embed-nested-task embed-tasks-array embed-unrelated-task embed-unrelated-type; do
+for embed_id in embed-alone embed-ui-method embed-top-task embed-nested-task embed-tasks-array embed-unrelated-task embed-unrelated-type; do
   ! grep -Fq "$embed_id" <<<"$embed_records" || fail "embed records kept $embed_id without generateContent"
 done
 # The task label still marks text generation while the method flag stays exact.
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-top-task" && $5 == "true" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'top-level task text must not set the generateContent flag'
+echo "$embed_candidates" | awk -F'\t' '$1 == "embed-ui-method" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'nested UI method metadata must not set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-nested-task" && $5 == "true" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'nested task text must not set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "both-with-task" && $5 == "true" && $6 == "true" && $7 == "true" { found=1 } END { exit !found }' || fail 'both methods must set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-unrelated-type" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'unrelated type text must not set the generateContent flag'

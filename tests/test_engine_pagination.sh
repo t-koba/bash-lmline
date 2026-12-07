@@ -99,6 +99,10 @@ expect_urls "$LMLINE_MODELS_URL" "$LMLINE_BASE_URL/responses"
 [[ $(candidates_of <"$tmp/output") == 'echo discovered' ]] || fail 'top-level array inference candidate'
 export LMLINE_MODELS_JQ=$original_models_jq
 
+# Incidental nested method metadata cannot promote an embedding-only model.
+printf '%s\n' '{"entries":[{"id":"keep/text","supportedGenerationMethods":["embedContent"],"ui":{"supportedGenerationMethods":["generateContent"]},"endpoints":["/responses"]}],"has_more":false}' >"$tmp/page1"
+reject 'models endpoint returned no usable model id' "$LMLINE_MODELS_URL"
+
 printf '%s\n' "$visual" >"$tmp/page1"
 printf '%s\n' '{"entries":[{"id":"keep/visual-later","task":"image generation"}],"has_more":false}' >"$tmp/page2"
 reject 'models endpoint returned no usable model id' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"

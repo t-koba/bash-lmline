@@ -1176,6 +1176,7 @@ cat <<'JSON'
     {"id": "model-audio"},
     {"id": "model-image", "task": "image generation"},
     {"id": "method-embed-only", "supportedGenerationMethods": ["embedContent"]},
+    {"id": "method-embed-with-ui-method", "supportedGenerationMethods": ["embedContent"], "ui": {"supportedGenerationMethods": ["generateContent"]}},
     {"id": "method-embed-with-text-task", "supportedGenerationMethods": ["embedContent"], "task": "text-generation"},
     {"id": "method-embed-with-display-task", "supportedGenerationMethods": ["embedContent"], "display": {"task": "text-generation"}},
     {"id": "method-embed-with-nested-tasks", "supportedGenerationMethods": ["embedContent"], "tasks": ["text-generation"]},
@@ -1428,6 +1429,7 @@ grep -Fxq $'catalog\tmodel-default-responses\t\t\t\tchat' <<<"$catalog_models" |
 ! grep -q 'model-image' <<<"$catalog_models" || fail "catalog refresh excluded image model"
 ! grep -q 'model-embed' <<<"$catalog_models" || fail "catalog refresh excluded embedding model"
 ! grep -q $'^catalog\tmethod-embed-only\t' <<<"$catalog_models" || fail "catalog refresh excludes embedContent-only methods"
+! grep -q $'^catalog\tmethod-embed-with-ui-method\t' <<<"$catalog_models" || fail "incidental UI method metadata does not rescue embedContent-only methods"
 ! grep -q $'^catalog\tmethod-embed-with-text-task\t' <<<"$catalog_models" || fail "task text-generation does not rescue embedContent-only methods"
 ! grep -q $'^catalog\tmethod-embed-with-display-task\t' <<<"$catalog_models" || fail "nested display task does not rescue embedContent-only methods"
 ! grep -q $'^catalog\tmethod-embed-with-nested-tasks\t' <<<"$catalog_models" || fail "nested tasks array does not rescue embedContent-only methods"

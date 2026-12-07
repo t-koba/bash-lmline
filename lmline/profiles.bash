@@ -667,6 +667,9 @@ profile_extract_model_candidates() {
         end
       )
       and (\$field_name | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"))
+      # Exact methods are model-root declarations, not incidental nested UI metadata.
+      and (\$field_name != \"supportedgenerationmethods\" or
+           ([\$p[] | select(type == \"string\") | ascii_downcase] == [\"supportedgenerationmethods\"]))
       and ([\$p[] | select(type == \"string\") | ascii_downcase | select(test(\"description|example|sample\"))] | length == 0);
     # Cache terminal task names and normalized values for repeated classifiers.
     def __lmline_annotated_entries_from(\$entries):
