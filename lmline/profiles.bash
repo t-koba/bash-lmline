@@ -627,7 +627,7 @@ profile_extract_model_ids() {
 # same custom-selector rows before prefix and signal filters.
 profile_extract_model_candidates() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-} models_membership_jq=${6-}
-  local parsed row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids= collect_candidate_membership=0
+  local parsed row_type id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output signal structured_signal membership_ids='' collect_candidate_membership=0
   if [[ -n "$models_membership_file" && -z "$models_membership_jq" ]]; then
     collect_candidate_membership=1
   fi
