@@ -90,6 +90,15 @@ LMLINE_MODELS_MAX_PAGES=1 run_engine || fail "unpaginated discovery: $(cat "$tmp
 expect_urls "$LMLINE_MODELS_URL" "$LMLINE_BASE_URL/responses"
 [[ $(candidates_of <"$tmp/output") == 'echo discovered' ]] || fail 'unpaginated inference candidate'
 
+# A custom selector over a top-level array remains valid for auto-discovery.
+original_models_jq=$LMLINE_MODELS_JQ
+export LMLINE_MODELS_JQ='.[]'
+printf '%s\n' '[{"id":"keep/text","endpoints":["/responses"]}]' >"$tmp/page1"
+LMLINE_MODELS_MAX_PAGES=1 run_engine || fail "top-level array discovery: $(cat "$tmp/error")"
+expect_urls "$LMLINE_MODELS_URL" "$LMLINE_BASE_URL/responses"
+[[ $(candidates_of <"$tmp/output") == 'echo discovered' ]] || fail 'top-level array inference candidate'
+export LMLINE_MODELS_JQ=$original_models_jq
+
 printf '%s\n' "$visual" >"$tmp/page1"
 printf '%s\n' '{"entries":[{"id":"keep/visual-later","task":"image generation"}],"has_more":false}' >"$tmp/page2"
 reject 'models endpoint returned no usable model id' "$LMLINE_MODELS_URL" "$LMLINE_TEST_NEXT_URL"

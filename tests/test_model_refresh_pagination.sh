@@ -417,4 +417,16 @@ grep -q $'^custom-mixed\tkeep-last\t0.5\t' "$models" || fail 'valid custom-selec
 ! grep -q $'^custom-mixed\told-model\t' "$models" || fail 'valid custom-selector page did not reconcile removals'
 grep -Fq '1 removed' "$tmp/output" || fail 'valid custom-selector page did not report the removed model'
 
+# A custom selector over a top-level array remains valid for model refresh.
+array_url="$base/array"
+"$cli" endpoint add array "$base" --models-url "$array_url" --models-jq '.[]' --models-pagination cursor >/dev/null
+printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret array >/dev/null 2>/dev/null
+"$cli" model add array array-old --temperature 0.4 --api-format chat >/dev/null
+printf '%s\n' '[{"id":"array-new"}]' >"$tmp/page1"
+rm -f "$tmp/requests"
+"$cli" model refresh array >"$tmp/output" 2>&1 || fail "top-level array refresh: $(cat "$tmp/output")"
+expect_urls "$array_url"
+grep -q $'^array\tarray-new\t' "$models" || fail 'top-level array refresh did not import its model'
+! grep -q $'^array\tarray-old\t' "$models" || fail 'top-level array refresh did not reconcile removals'
+
 ok 'model refresh supports cursor and offset pagination and commits only complete catalogs'

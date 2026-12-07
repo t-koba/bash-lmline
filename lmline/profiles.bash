@@ -999,13 +999,15 @@ profile_model_catalog_page_metadata() {
       if type == "object" and (.data | type == "array")
       then .data | length
       else error("expected one catalog object with a data array") end;
+    def has_more_metadata:
+      if type == "object" then has("has_more") else false end;
     if length != 1 then error("expected one catalog response")
     else .[0] as $root
       | [
           (if $mode == "offset" then ($root | offset_count | tostring)
            else ($root | cursor_continuation($cursor_continued)) end),
           (if $validate_default == "1" then ($root | default_envelope | tostring) else "skip" end),
-          ($root | has("has_more") | tostring)
+          ($root | has_more_metadata | tostring)
         ]
       | map(tostring) | join("\u001c")
     end
