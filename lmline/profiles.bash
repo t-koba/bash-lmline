@@ -650,11 +650,15 @@ profile_extract_model_candidates() {
       )
       and (__lmline_task_field_name(\$p) | test(\"^(task|tasks|task_type|capability|capabilities|supportedgenerationmethods)$\"))
       and ([\$p[] | select(type == \"string\") | ascii_downcase | select(test(\"description|example|sample\"))] | length == 0);
-    def __lmline_structured_signal_from(\$entries):
-      (([\$entries[]
+    def __lmline_annotated_entries_from(\$entries):
+      [\$entries[] | . + [__lmline_task_field_path(.[0])]];
+    def __lmline_task_entries_from(\$annotated):
+      [\$annotated[] | select(.[2]) | .[0:2]];
+    def __lmline_structured_signal_from(\$annotated; \$entries):
+      (([\$annotated[]
          | (.[0] | map(tostring) | join(\".\")) as \$path
          | select((\$path | test(\"description|example|sample\"; \"i\") | not) and
-                  (__lmline_task_field_path(.[0]) or
+                  (.[2] or
                    (.[0]
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
                     | tostring | ascii_downcase == \"type\")))
@@ -664,9 +668,8 @@ profile_extract_model_candidates() {
            end] + __lmline_modality_signal_from(\$entries) | join(\" \")));
     # Keep this separate from the flattened signal; only exact task values and
     # the known text-generation method establish text-generation capability.
-    def __lmline_task_text_generation_from(\$entries):
-      ([\$entries[]
-         | select(__lmline_task_field_path(.[0]))
+    def __lmline_task_text_generation_from(\$task_entries):
+      ([\$task_entries[]
          | __lmline_task_field_name(.[0]) as \$field
          | (.[1] | tostring | ascii_downcase
             | gsub(\"[-_]\"; \" \")
@@ -674,28 +677,24 @@ profile_extract_model_candidates() {
          | select(\$task == \"text generation\" or
                  (\$field == \"supportedgenerationmethods\" and \$task == \"generatecontent\"))]
        | length > 0);
-    def __lmline_task_embedding_method_from(\$entries):
-      ([\$entries[]
-         | select(__lmline_task_field_path(.[0]))
+    def __lmline_task_embedding_method_from(\$task_entries):
+      ([\$task_entries[]
          | select(__lmline_task_field_name(.[0]) == \"supportedgenerationmethods\")
          | (.[1] | tostring | ascii_downcase)
          | select(. == \"embedcontent\")]
        | length > 0);
-    def __lmline_task_visual_output_from(\$entries):
-      ([\$entries[]
-         | select(__lmline_task_field_path(.[0]))
+    def __lmline_task_visual_output_from(\$task_entries):
+      ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
          | select(\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))]
        | length > 0);
-    def __lmline_task_audio_output_from(\$entries):
-      ([\$entries[]
-         | select(__lmline_task_field_path(.[0]))
+    def __lmline_task_audio_output_from(\$task_entries):
+      ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
          | select(\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))]
        | length > 0);
-    def __lmline_task_text_output_from(\$entries):
-      ([\$entries[]
-         | select(__lmline_task_field_path(.[0]))
+    def __lmline_task_text_output_from(\$task_entries):
+      ([\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
          | select((\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\")) or
                   ((\$task
@@ -710,13 +709,13 @@ profile_extract_model_candidates() {
        | length > 0);
     def __lmline_has_text_modality:
       any(.[]; test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"));
-    def __lmline_text_output_from(\$entries):
+    def __lmline_text_output_from(\$entries; \$task_entries):
       __lmline_output_modalities as \$output
       | if (\$output | length) > 0 then
           if \$output | __lmline_has_text_modality then \"explicit-text\" else \"explicit-nontext\" end
         else
-          __lmline_task_audio_output_from(\$entries) as \$audio_output
-          | __lmline_task_text_output_from(\$entries) as \$task_output
+          __lmline_task_audio_output_from(\$task_entries) as \$audio_output
+          | __lmline_task_text_output_from(\$task_entries) as \$task_output
           | if \$audio_output and (\$task_output | not) then
               \"explicit-nontext\"
             elif \$task_output then
@@ -748,16 +747,18 @@ profile_extract_model_candidates() {
     __lmline_items
     | if type == \"object\" then
         __lmline_scalar_entries as \$entries
+        | __lmline_annotated_entries_from(\$entries) as \$annotated
+        | __lmline_task_entries_from(\$annotated) as \$task_entries
         | [((.id // .model // .name // .slug // \"\") | tostring),
            ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
            (__lmline_endpoint_format // \"infer\"),
-           __lmline_text_output_from(\$entries),
-           __lmline_task_text_generation_from(\$entries),
-           __lmline_task_embedding_method_from(\$entries),
-           __lmline_task_visual_output_from(\$entries),
-           __lmline_task_text_output_from(\$entries),
+           __lmline_text_output_from(\$entries; \$task_entries),
+           __lmline_task_text_generation_from(\$task_entries),
+           __lmline_task_embedding_method_from(\$task_entries),
+           __lmline_task_visual_output_from(\$task_entries),
+           __lmline_task_text_output_from(\$task_entries),
            __lmline_signal_from(\$entries),
-           __lmline_structured_signal_from(\$entries)]
+           __lmline_structured_signal_from(\$annotated; \$entries)]
       elif type == \"string\" then
         [., \"id-only\", \"infer\", \"unknown\", false, false, false, false, ., \"\"]
       else
