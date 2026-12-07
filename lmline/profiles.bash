@@ -713,13 +713,12 @@ profile_extract_model_candidates() {
        | length > 0);
     def __lmline_has_text_modality:
       any(.[]; test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"));
-    def __lmline_text_output_from(\$entries; \$task_entries):
+    def __lmline_text_output_from(\$entries; \$task_entries; \$task_output):
       __lmline_output_modalities as \$output
       | if (\$output | length) > 0 then
           if \$output | __lmline_has_text_modality then \"explicit-text\" else \"explicit-nontext\" end
         else
           __lmline_task_audio_output_from(\$task_entries) as \$audio_output
-          | __lmline_task_text_output_from(\$task_entries) as \$task_output
           | if \$audio_output and (\$task_output | not) then
               \"explicit-nontext\"
             elif \$task_output then
@@ -754,15 +753,16 @@ profile_extract_model_candidates() {
         | __lmline_annotated_entries_from(\$entries) as \$annotated
         | __lmline_task_entries_from(\$annotated) as \$task_entries
         | __lmline_task_method_flags_from(\$task_entries) as \$method_flags
+        | __lmline_task_text_output_from(\$task_entries) as \$task_output
         | [((.id // .model // .name // .slug // \"\") | tostring),
            ((.api_format | strings | ascii_downcase | select(. == \"chat\" or . == \"responses\" or . == \"messages\")) // \"infer\"),
            (__lmline_endpoint_format // \"infer\"),
-           __lmline_text_output_from(\$entries; \$task_entries),
+           __lmline_text_output_from(\$entries; \$task_entries; \$task_output),
            __lmline_task_text_generation_from(\$task_entries; \$method_flags[1]),
            \$method_flags[0],
            \$method_flags[1],
            __lmline_task_visual_output_from(\$task_entries),
-           __lmline_task_text_output_from(\$task_entries),
+           \$task_output,
            __lmline_signal_from(\$entries),
            __lmline_structured_signal_from(\$annotated; \$entries)]
       elif type == \"string\" then
