@@ -599,7 +599,7 @@ profile_extract_model_candidates() {
       ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\" and .[0][0] != \"slug\") | ((.[0] | map(tostring) | join(\".\")) + \"=\" + (.[1] | tostring))] | join(\" \"));
     def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
     def __lmline_output_modality_base(\$n):
-      if ((\$n | length) > 1) and (\$n[0] == \"architecture\" or \$n[0] == \"capabilities\" or \$n[0] == \"capability\")
+      if ((\$n | length) > 1) and (\$n[0] == \"architecture\" or \$n[0] == \"capabilities\" or \$n[0] == \"capability\" or \$n[0] == \"metadata\")
       then __lmline_output_modality_base(\$n[1:])
       elif (\$n | length) == 1
       then \$n[0] == \"outputmodalities\" or \$n[0] == \"outputmodality\"

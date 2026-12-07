@@ -965,6 +965,10 @@ cat <<'JSON'
     {"id": "nested-capabilities-audio-output", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "capabilities": {"output_modalities": {"types": ["audio"]}}},
     {"id": "nested-capabilities-text-output", "endpoints": ["/v1/chat/completions"], "capabilities": {"output_modalities": {"types": ["text"]}}},
     {"id": "nested-capabilities-text-task", "endpoints": ["/v1/chat/completions"], "task": "text generation", "capabilities": {"output_modalities": {"types": ["text"]}}},
+    {"id": "nested-metadata-audio-output", "endpoints": ["/v1/chat/completions"], "task": "text-generation", "metadata": {"output_modalities": ["audio"]}},
+    {"id": "nested-metadata-text-output", "endpoints": ["/v1/chat/completions"], "metadata": {"output_modalities": ["text"]}},
+    {"id": "nested-metadata-mixed-output", "endpoints": ["/v1/chat/completions"], "metadata": {"output_modalities": ["text", "audio"]}},
+    {"id": "nested-metadata-incidental-text", "endpoints": ["/v1/chat/completions"], "task": "text-generation", "metadata": {"output_modalities": ["audio"], "ui": {"alternatives": [{"output_modalities": ["text"]}]}, "history": {"output_modality": "text"}, "examples": [{"output_modalities": ["text"]}]}},
     {"id": "voice-generic", "endpoints": ["/v1/chat/completions"], "modalities": ["audio"]},
     {"id": "audio-output-generic-text", "endpoints": ["/v1/chat/completions"], "output_modalities": ["audio"], "modalities": ["text", "audio"]},
     {"id": "text-audio-output", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "audio"]},
@@ -1360,6 +1364,10 @@ grep -Fxq $'catalog\tnested-types-text-output\t\t\t\tchat' <<<"$catalog_models" 
 ! grep -q $'^catalog\tnested-capabilities-audio-output\t' <<<"$catalog_models" || fail "nested capabilities output type audio retains audio precedence"
 grep -Fxq $'catalog\tnested-capabilities-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested capabilities text output remains eligible"
 grep -Fxq $'catalog\tnested-capabilities-text-task\t\t\t\tchat' <<<"$catalog_models" || fail "nested capabilities text output with text task remains eligible"
+! grep -q $'^catalog\tnested-metadata-audio-output\t' <<<"$catalog_models" || fail "nested metadata audio output retains audio precedence"
+grep -Fxq $'catalog\tnested-metadata-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested metadata text output remains eligible"
+grep -Fxq $'catalog\tnested-metadata-mixed-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested metadata mixed audio and text output remains eligible"
+! grep -q $'^catalog\tnested-metadata-incidental-text\t' <<<"$catalog_models" || fail "incidental metadata descendants override audio-only output"
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
