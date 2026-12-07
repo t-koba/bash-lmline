@@ -927,7 +927,11 @@ profile_model_catalog_has_default_envelope() {
     def collection: type == "array" or type == "object";
     def is_row:
       if type == "string" then . != ""
-      elif type == "object" then ((.id // .model // .name // .slug // "") | tostring) != ""
+      elif type == "object" then
+        (.id // .model // .name // .slug // "") as $s
+        | if ($s | type) == "string" then $s != ""
+          elif ($s | type) == "number" then true
+          else false end
       else false end;
     def rows_ok: all(.[]; is_row);
     if length != 1 then error("expected one catalog response")

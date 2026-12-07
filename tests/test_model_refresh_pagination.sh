@@ -285,7 +285,7 @@ grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp
 cmp -s "$tmp/envelope-before" "$models" || fail 'clipped terminal page changed stored models or settings'
 # A collection envelope with malformed nonempty members is not evidence of
 # absence, even when the membership extractor would silently drop those rows.
-for invalid_row in null '[]' '{}' false 42 '""' '{"id":""}'; do
+for invalid_row in null '[]' '{}' false 42 '""' '{"id":""}' '{"id":{}}' '{"id":[]}' '{"id":true}'; do
   printf '{"data":[%s],"has_more":false}\n' "$invalid_row" >"$tmp/page2"
   rm -f "$tmp/requests"
   if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1; then
@@ -296,6 +296,14 @@ for invalid_row in null '[]' '{}' false 42 '""' '{"id":""}'; do
   grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail "malformed catalog member $invalid_row reported the wrong diagnostic"
   cmp -s "$tmp/envelope-before" "$models" || fail "malformed catalog member $invalid_row changed stored models or settings"
 done
+# Numeric object IDs have historically been stringified and remain supported.
+"$cli" model add envelope 123 --temperature 0.3 --api-format chat >/dev/null
+printf '%s\n' '{"data":[{"id":"keep-a"}],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"data":[{"id":123}],"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "numeric object ID: $(cat "$tmp/output")"
+grep -q $'^envelope\t123\t0.3\t' "$models" || fail 'numeric object ID did not retain its existing string form'
+grep -q $'^envelope\tkeep-a\t0.5\t' "$models" || fail 'numeric object ID page removed a valid prior-page row'
 printf '%s\n' '{"data":[],"has_more":false}' >"$tmp/page2"
 rm -f "$tmp/requests"
 LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh envelope >"$tmp/output" 2>&1 || fail "explicit empty data page refresh: $(cat "$tmp/output")"
