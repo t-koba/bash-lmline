@@ -367,4 +367,51 @@ grep -q $'^custom-empty\tnew-model\t' "$models" || fail 'custom selector did not
 grep -q $'^custom-empty\told-model\t0.4\t' "$models" || fail 'empty custom-selector page pruned an unproven model'
 grep -Fq '0 removed' "$tmp/output" || fail 'empty custom-selector page reported removals'
 
+# A custom selector must prove every emitted row is interpretable before it
+# can prune: a terminal null alongside a valid ID is not evidence of absence.
+custom_mixed_url="$base/models?tag=custom-mixed"
+custom_mixed_next="$base/models?tag=custom-mixed&after=next"
+"$cli" endpoint add custom-mixed "$base" --models-url "$custom_mixed_url" --models-jq '.entries[]?' --models-pagination cursor >/dev/null
+printf 'SYNTHETIC-PAGE-HEADER\n' | "$cli" endpoint set-secret custom-mixed >/dev/null 2>/dev/null
+"$cli" model add custom-mixed keep-last --temperature 0.5 --api-format chat >/dev/null
+"$cli" model add custom-mixed old-model --temperature 0.4 --api-format chat >/dev/null
+cp "$models" "$tmp/custom-mixed-before"
+printf '%s\n' '{"entries":["keep-last"],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"entries":["keep-last",null],"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh custom-mixed >"$tmp/output" 2>&1; then
+  fail 'mixed custom-selector page with null was accepted'
+fi
+printf '%s\n' "$custom_mixed_url" "$custom_mixed_next" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'mixed custom-selector catalog request URLs or count'
+grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail 'mixed custom-selector page reported the wrong diagnostic'
+! grep -Fq -e 'SYNTHETIC-PAGE-HEADER' -e 'after=' -e 'catalog.test.invalid' "$tmp/output" || fail 'mixed custom-selector request details leaked'
+cmp -s "$tmp/custom-mixed-before" "$models" || fail 'mixed custom-selector page changed stored models or settings'
+grep -q $'^custom-mixed\tkeep-last\t0.5\t' "$models" || fail 'mixed custom-selector page lost surviving model settings'
+grep -q $'^custom-mixed\told-model\t0.4\t' "$models" || fail 'mixed custom-selector page pruned an unproven model'
+# Other uninterpretable custom rows also fail before state changes.
+for invalid_row in '42' '""' '{}' '{"id":""}' '{"id":{}}' '{"id":[]}' '{"id":true}' '{"foo":"bar"}' 'false' '[1,2]'; do
+  printf '{"entries":["keep-last",%s],"has_more":false}\n' "$invalid_row" >"$tmp/page2"
+  rm -f "$tmp/requests"
+  if LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh custom-mixed >"$tmp/output" 2>&1; then
+    fail "malformed custom-selector member $invalid_row was accepted"
+  fi
+  printf '%s\n' "$custom_mixed_url" "$custom_mixed_next" >"$tmp/expected"
+  diff -u "$tmp/expected" "$tmp/requests" || fail "malformed custom-selector member $invalid_row request URLs or count"
+  grep -Fq 'invalid model refresh response or pagination metadata on page 2' "$tmp/output" || fail "malformed custom-selector member $invalid_row reported the wrong diagnostic"
+  cmp -s "$tmp/custom-mixed-before" "$models" || fail "malformed custom-selector member $invalid_row changed stored models or settings"
+done
+# Numeric object IDs remain supported and fully valid custom pages still prune.
+"$cli" model add custom-mixed 123 --temperature 0.3 --api-format chat >/dev/null
+printf '%s\n' '{"entries":[{"id":123}],"has_more":true,"last_id":"next"}' >"$tmp/page1"
+printf '%s\n' '{"entries":["keep-last"],"has_more":false}' >"$tmp/page2"
+rm -f "$tmp/requests"
+LMLINE_MODELS_MAX_PAGES=3 "$cli" model refresh custom-mixed >"$tmp/output" 2>&1 || fail "numeric custom-selector refresh: $(cat "$tmp/output")"
+printf '%s\n' "$custom_mixed_url" "$custom_mixed_next" >"$tmp/expected"
+diff -u "$tmp/expected" "$tmp/requests" || fail 'numeric custom-selector catalog request URLs or count'
+grep -q $'^custom-mixed\t123\t0.3\t' "$models" || fail 'numeric custom-selector ID did not retain its existing string form'
+grep -q $'^custom-mixed\tkeep-last\t0.5\t' "$models" || fail 'valid custom-selector page lost surviving model settings'
+! grep -q $'^custom-mixed\told-model\t' "$models" || fail 'valid custom-selector page did not reconcile removals'
+grep -Fq '1 removed' "$tmp/output" || fail 'valid custom-selector page did not report the removed model'
+
 ok 'model refresh supports cursor and offset pagination and commits only complete catalogs'

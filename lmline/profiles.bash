@@ -952,6 +952,27 @@ profile_model_catalog_has_default_envelope() {
   '
 }
 
+# Custom pages prove membership only when every emitted row has a usable
+# nonempty string or numeric ID. Empty emission is valid but proves nothing;
+# malformed rows are not evidence of absence.
+profile_model_catalog_has_custom_membership() {
+  local membership_jq=$1
+  jq -rs '
+    def __lmline_items: '"$membership_jq"';
+    def is_row:
+      if type == "string" then . != ""
+      elif type == "object" then
+        (.id // .model // .name // .slug // "") as $s
+        | if ($s | type) == "string" then $s != ""
+          elif ($s | type) == "number" then true
+          else false end
+      else false end;
+    if length != 1 then error("expected one catalog response")
+    else .[0] | [__lmline_items] | all(.[]; is_row)
+    end
+  '
+}
+
 profile_model_catalog_next_url() {
   local url=$1 cursor=$2 base fragment query pair key value cursor_value='' updated='' placed=0
   base=${url%%\#*}
@@ -1157,6 +1178,19 @@ profile_model_refresh() {
         exit 1
       }
       [[ $cursor_metadata == true ]] || catalog_complete=0
+    fi
+    if [[ -n "$models_jq" ]]; then
+      # Validate raw custom-selector rows before extraction can drop or
+      # stringify malformed values; otherwise a mixed page can authorize
+      # removal of models it did not actually describe.
+      if ! envelope=$(profile_model_catalog_has_custom_membership "$membership_jq" <"$body_file" 2>/dev/null); then
+        printf 'lmline: model refresh could not extract model IDs from page %s\n' "$page" >&2
+        exit 1
+      fi
+      if [[ $envelope != true ]]; then
+        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+        exit 1
+      fi
     fi
     if ! records=$(profile_extract_model_records "$catalog_jq" "$models_prefix" "$models_include" "$models_exclude" <"$body_file" 2>/dev/null) ||
        ! catalog_raw=$(profile_extract_model_ids "$membership_jq" <"$body_file" 2>/dev/null); then

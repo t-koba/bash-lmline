@@ -56,6 +56,10 @@ grep -Fxq 'nested-a' <<<"$custom_ids" || fail 'custom jq missed nested-a'
 grep -Fxq 'nested-b' <<<"$custom_ids" || fail 'custom jq missed nested-b'
 grep -Fxq '42' <<<"$custom_ids" || fail 'custom jq numeric id was not stringified'
 grep -Fxq 'plain' <<<"$custom_ids" || fail 'custom jq string entry was not passed through'
+custom_valid_json='{"payload":{"items":[{"id":false,"name":"false-fallback"},{"id":null,"model":"null-fallback"},{"id":0},"plain"]}}'
+[[ $(printf '%s\n' "$custom_valid_json" | profile_model_catalog_has_custom_membership '.payload.items[]') == true ]] || fail 'custom membership rejected a valid fallback, numeric ID, or string row'
+custom_empty_json='{"payload":{"items":[]}}'
+[[ $(printf '%s\n' "$custom_empty_json" | profile_model_catalog_has_custom_membership '.payload.items[]') == true ]] || fail 'custom membership did not treat zero emissions as non-malformed'
 
 # Embed-only exclusion follows the exact generateContent method, not task text.
 embed_json='{"data":[{"id":"embed-alone","supportedGenerationMethods":["embedContent"],"api_format":"chat"},{"id":"embed-top-task","supportedGenerationMethods":["embedContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-nested-task","supportedGenerationMethods":["embedContent"],"display":{"task":"text-generation"},"api_format":"chat"},{"id":"embed-tasks-array","supportedGenerationMethods":["embedContent"],"tasks":["text-generation"],"api_format":"chat"},{"id":"both-methods","supportedGenerationMethods":["embedContent","generateContent"],"api_format":"chat"},{"id":"both-with-task","supportedGenerationMethods":["embedContent","generateContent"],"task":"text-generation","api_format":"chat"},{"id":"embed-unrelated-task","supportedGenerationMethods":["embedContent"],"task":"summarization","api_format":"chat"},{"id":"embed-unrelated-type","supportedGenerationMethods":["embedContent"],"type":"text-generation","api_format":"chat"}]}'
