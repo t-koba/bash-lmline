@@ -953,22 +953,14 @@ profile_model_catalog_url_has_parameter() {
   return 1
 }
 
-# A cursor URL with a limit is incomplete if any response omits has_more:
-# the server may have returned only a capped page.
-profile_model_catalog_has_more_metadata() {
-  jq -rs '
-    if length != 1 then error("expected one catalog response")
-    elif (.[0] | type) != "object" then false
-    else .[0] | has("has_more")
-    end
-  '
-}
-
-# Default pages prove membership only when a recognized collection exists
-# and every row has an ID the membership extractor can retain. An explicit
-# empty collection is valid; missing envelopes and malformed rows are not.
-profile_model_catalog_has_default_envelope() {
-  jq -rs '
+# A default page proves membership only if a recognized collection exists
+# and every row has a usable ID; combine that check with page metadata. The
+# separator preserves an empty cursor as a field.
+profile_model_catalog_page_metadata() {
+  local mode=$1 cursor_continued=${2:-0} offset_limit=${3:-} validate_default=${4:-0}
+  local page_state raw_continuation envelope has_more
+  page_state=$(jq -ers --arg mode "$mode" --arg cursor_continued "$cursor_continued" \
+    --arg validate_default "$validate_default" '
     def collection: type == "array" or type == "object";
     def is_row:
       if type == "string" then . != ""
@@ -979,22 +971,59 @@ profile_model_catalog_has_default_envelope() {
           else false end
       else false end;
     def rows_ok: all(.[]; is_row);
+    def default_envelope:
+      if type != "object" then false
+      elif (.data | collection) or (.result | collection) or (.models | collection) then
+        . as $r
+        | (($r.data | if collection then rows_ok else true end)
+          and ($r.models | if collection then rows_ok else true end)
+          and ($r.result
+            | if type == "array" then rows_ok
+              elif type == "object" then
+                if ((.models | collection) or (.data | collection)) then
+                  ((.models | if collection then rows_ok else true end)
+                    and (.data | if collection then rows_ok else true end))
+                else rows_ok end
+              else true end))
+      else false end;
+    def cursor_continuation($continued):
+      if type != "object" then
+        if $continued == "1" then error("missing has_more after cursor continuation") else "" end
+      elif $continued == "1" and (has("has_more") | not) then error("missing has_more after cursor continuation")
+      elif (has("has_more") | not) or .has_more == false then ""
+      elif .has_more != true then error("invalid has_more")
+      elif (.last_id | type != "string" or length == 0) then error("invalid last_id")
+      else .last_id | @uri
+      end;
+    def offset_count:
+      if type == "object" and (.data | type == "array")
+      then .data | length
+      else error("expected one catalog object with a data array") end;
     if length != 1 then error("expected one catalog response")
-    elif (.[0] | type) != "object" then false
-    elif (.[0].data | collection) or (.[0].result | collection) or (.[0].models | collection) then
-      .[0] as $r
-      | (($r.data | if collection then rows_ok else true end)
-        and ($r.models | if collection then rows_ok else true end)
-        and ($r.result
-          | if type == "array" then rows_ok
-            elif type == "object" then
-              if ((.models | collection) or (.data | collection)) then
-                ((.models | if collection then rows_ok else true end)
-                  and (.data | if collection then rows_ok else true end))
-              else rows_ok end
-            else true end))
-    else false end
-  '
+    else .[0] as $root
+      | [
+          (if $mode == "offset" then ($root | offset_count | tostring)
+           else ($root | cursor_continuation($cursor_continued)) end),
+          (if $validate_default == "1" then ($root | default_envelope | tostring) else "skip" end),
+          ($root | has("has_more") | tostring)
+        ]
+      | map(tostring) | join("\u001c")
+    end
+  ') || return 1
+  IFS=$'\034' read -r raw_continuation envelope has_more <<<"$page_state"
+  if [[ $mode == offset ]]; then
+    (( raw_continuation <= offset_limit )) || return 1
+    if (( raw_continuation == offset_limit )); then raw_continuation=offset; else raw_continuation=''; fi
+  fi
+  printf '%s\034%s\034%s\n' "$raw_continuation" "$envelope" "$has_more"
+}
+
+# Discovery-only callers need continuation without the refresh envelope check.
+profile_model_catalog_continuation() {
+  local page_state continuation _envelope _has_more
+  page_state=$(profile_model_catalog_page_metadata "$1" "${2:-0}" "${offset_limit:-}" 0) || return 1
+  IFS=$'\034' read -r continuation _envelope _has_more <<<"$page_state"
+  printf '%s\n' "$continuation"
 }
 
 # Custom pages prove membership only when every emitted row has a usable
@@ -1108,22 +1137,6 @@ profile_model_catalog_offset_init() {
   fi
 }
 
-profile_model_catalog_continuation() {
-  local cursor_continued=${2:-0}
-  if [[ $1 != offset ]]; then
-    profile_model_catalog_cursor "$cursor_continued"
-    return $?
-  fi
-  local count
-  count=$(jq -ers '
-    if length == 1 and (.[0] | type == "object" and (.data | type == "array"))
-    then .[0].data | length
-    else error("expected one catalog object with a data array") end
-  ') || return 1
-  if (( count > offset_limit )); then return 1; fi
-  if (( count == offset_limit )); then printf 'offset\n'; fi
-}
-
 profile_model_catalog_advance() {
   local mode=$1 token=$2 url=$3 page_number=$4 program=$5
   if [[ $mode == offset ]]; then
@@ -1155,7 +1168,7 @@ profile_model_catalog_max_pages() {
 
 profile_model_refresh() {
   local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_page_ids_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
-  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope
+  local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope page_metadata default_envelope_check
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
   local -a removed_ids=() removed_labels=()
@@ -1188,6 +1201,8 @@ profile_model_refresh() {
   # Import filtering must not narrow removal membership: a plan row that is
   # hidden but still advertised stays selectable if it was added manually.
   membership_jq=${models_jq:-$(profile_default_model_catalog_jq)}
+  default_envelope_check=0
+  [[ -n "$models_jq" ]] || default_envelope_check=1
   __lmline_mktemp header_tmp "$(__lmline_tmp_root)/lmline-hdr.XXXXXX"
   if [[ "$auth_mode" == chatgpt ]]; then
     # A plan endpoint has no endpoint secret: the account catalog is served
@@ -1214,16 +1229,17 @@ profile_model_refresh() {
         "$( __lmline_display_endpoint "$endpoint" )" "$page" >&2
       exit 1
     }
-    continuation=$(profile_model_catalog_continuation "$models_pagination" "$cursor_continued" <"$body_file" 2>/dev/null) || {
+    page_metadata=$(profile_model_catalog_page_metadata "$models_pagination" "$cursor_continued" "$offset_limit" "$default_envelope_check" <"$body_file" 2>/dev/null) || {
       printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
       exit 1
     }
+    IFS=$'\034' read -r continuation envelope cursor_metadata <<<"$page_metadata"
     if (( cursor_limit_url )) && [[ -z $continuation ]]; then
-      cursor_metadata=$(profile_model_catalog_has_more_metadata <"$body_file" 2>/dev/null) || {
-        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
-        exit 1
-      }
       [[ $cursor_metadata == true ]] || catalog_complete=0
+    fi
+    if [[ $default_envelope_check == 1 && $envelope != true ]]; then
+      printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
+      exit 1
     fi
     if [[ -n "$models_jq" ]]; then
       # Validate raw custom-selector rows before extraction can drop or
@@ -1247,19 +1263,7 @@ profile_model_refresh() {
       exit 1
     }
     catalog_raw=$(<"$catalog_page_ids_file")
-    if [[ -z "$models_jq" ]]; then
-      # A default page without an interpretable envelope proves nothing, even
-      # when its pagination metadata is valid. Reject it before merging so a
-      # clipped terminal page cannot prune stored models.
-      if ! envelope=$(profile_model_catalog_has_default_envelope <"$body_file" 2>/dev/null); then
-        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
-        exit 1
-      fi
-      if [[ $envelope != true ]]; then
-        printf 'lmline: invalid model refresh response or pagination metadata on page %s\n' "$page" >&2
-        exit 1
-      fi
-    elif [[ -z "$catalog_raw" ]]; then
+    if [[ -n "$models_jq" && -z "$catalog_raw" ]]; then
       # An arbitrary custom selector can return empty without proving absence,
       # so an empty custom page keeps the traversal partial instead of pruning.
       catalog_complete=0
