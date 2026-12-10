@@ -152,16 +152,13 @@ profile_split_tsv() {
   IFS=$sep read -r "$@" <<<"$line"
 }
 
-# Print the rows of a stored file whose key fields do not match the given
-# ones. The keys travel through a file, not through an awk assignment: an
-# assignment decodes the escape sequences its value carries, and a key that
-# is stored byte for byte must be compared byte for byte.
+# Remove stored rows whose key columns exactly match the supplied text keys.
 profile_filter_out_key() {
   local file=$1 key_fields=$2 tmp
   shift 2
   __lmline_mktemp tmp "$(__lmline_tmp_root)/lmline-profile.XXXXXX"
-  # The keys travel through the environment, which keeps the bytes the user
-  # gave, where an awk assignment decodes the escape sequences they carry.
+  # ENVIRON preserves backslashes; concatenation forces textual comparison so
+  # numeric-looking identifiers (01 and 1) do not alias.
   LM_PROFILE_KEY_1=${1-} LM_PROFILE_KEY_2=${2-} \
     awk -F '\t' -v key_fields="$key_fields" '
       BEGIN {
@@ -171,7 +168,7 @@ profile_filter_out_key() {
       {
         drop=1
         for (i=1; i<=key_fields; i++) {
-          if (i == 1) { if ($i != k1) drop=0 } else { if ($i != k2) drop=0 }
+          if (i == 1) { if (($i "") != (k1 "")) drop=0 } else { if (($i "") != (k2 "")) drop=0 }
         }
         if (!drop) print
       }
@@ -203,6 +200,8 @@ profile_upsert_line() {
   # assignment decodes the escape sequences its value carries, and the row
   # must be stored byte for byte.
   printf '%s\n' "$line" >"$newfile"
+  # Keys compare as text: concatenating "" keeps numeric-looking keys such
+  # as 01 and 1 distinct, where a plain ==/!= would coerce them numerically.
   awk -F '\t' -v key_fields="$key_fields" -v new_file="$newfile" '
     BEGIN {
       if ((getline new_line < new_file) > 0) { n=split(new_line, nf, "\t") }
@@ -210,7 +209,7 @@ profile_upsert_line() {
     }
     {
       keep=0
-      for (i=1; i<=key_fields; i++) if ($i != nf[i]) keep=1
+      for (i=1; i<=key_fields; i++) if (($i "") != (nf[i] "")) keep=1
       if (keep) print
     }
   ' "$file" >"$tmp" || { rm -f "$tmp" "$newfile"; return 1; }
@@ -474,7 +473,7 @@ profile_model_list() {
   LM_PROFILE_KEY_1="$endpoint" \
     awk -F '\t' '
       BEGIN { k1=ENVIRON["LM_PROFILE_KEY_1"] }
-      NF && $1 !~ /^#/ && $1 == k1 { printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6 }
+      NF && $1 !~ /^#/ && ($1 "") == (k1 "") { printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6 }
     ' <"$models_file"
 }
 
@@ -1342,36 +1341,40 @@ profile_model_refresh() {
   # De-duplicate filtered records, keeping the first api_format per ID so the
   # endpoint/model key stays unique in models.tsv.
   __lmline_mktemp dedup_tmp "$(__lmline_tmp_root)/lmline-model-dedup.XXXXXX"
-  awk -F '\t' '!seen[$1]++' "$records_file" >"$dedup_tmp" || {
+  # Array keys stay textual: ($1 "") keeps numeric-looking IDs such as 02
+  # and 2 distinct even where an awk would coerce numeric-string subscripts.
+  awk -F '\t' '!seen[($1 "")]++' "$records_file" >"$dedup_tmp" || {
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   }
   mv "$dedup_tmp" "$records_file"
   __lmline_mktemp merge_tmp "$(__lmline_tmp_root)/lmline-models-merge.XXXXXX"
   # Pass endpoint bytes through ENVIRON: awk -v decodes escapes in values.
+  # Keys compare as text: ($1 "") forces string comparison and textual array
+  # keys, so numeric-looking endpoints/IDs (01 vs 1, 02 vs 2) stay distinct.
   LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v OFS='\t' '
     BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
     FILENAME == ARGV[1] {
-      if ($1 == "") next
-      order[++n] = $1
-      new_format[$1] = $2
-      refresh[$1] = 1
+      if (($1 "") == "") next
+      order[++n] = $1 ""
+      new_format[$1 ""] = $2
+      refresh[$1 ""] = 1
       next
     }
-    $1 == endpoint && ($2 in refresh) {
-      old_temp[$2] = $3
-      old_tokens[$2] = $4
-      old_tool[$2] = $5
-      old_format[$2] = $6
+    ($1 "") == (endpoint "") && (($2 "") in refresh) {
+      old_temp[$2 ""] = $3
+      old_tokens[$2 ""] = $4
+      old_tool[$2 ""] = $5
+      old_format[$2 ""] = $6
       next
     }
     { print }
     END {
       for (i = 1; i <= n; i++) {
         id = order[i]
-        format = new_format[id]
-        if (format == "") format = (id in old_format) ? old_format[id] : "chat"
-        print endpoint, id, old_temp[id], old_tokens[id], old_tool[id], format
+        format = new_format[id ""]
+        if ((format "") == "") format = ((id "") in old_format) ? old_format[id ""] : "chat"
+        print endpoint, id, old_temp[id ""], old_tokens[id ""], old_tool[id ""], format
       }
     }
   ' "$records_file" "$awk_models_file" >"$merge_tmp" || {
@@ -1385,8 +1388,8 @@ profile_model_refresh() {
   __lmline_mktemp tmp "${awk_models_file}.XXXXXX"
   LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
     BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
-    FILENAME == ARGV[1] { catalog[$1] = 1; next }
-    $1 == endpoint && complete == 1 && !($2 in catalog) { next }
+    FILENAME == ARGV[1] { catalog[$1 ""] = 1; next }
+    ($1 "") == (endpoint "") && complete == 1 && !(($2 "") in catalog) { next }
     { print }
   ' "$catalog_file" "$merge_tmp" >"$tmp" || {
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
@@ -1396,18 +1399,18 @@ profile_model_refresh() {
   # unfiltered catalog, or all existing IDs for a partial traversal.
   if ! LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
     BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
-    FILENAME == ARGV[1] { catalog[$1] = 1; next }
-    FILENAME == ARGV[2] { expected[$1] = 1; next }
+    FILENAME == ARGV[1] { catalog[$1 ""] = 1; next }
+    FILENAME == ARGV[2] { expected[$1 ""] = 1; next }
     FILENAME == ARGV[3] {
-      if ($1 == endpoint && (complete != 1 || ($2 in catalog))) expected[$2] = 1
+      if ((($1 "") == (endpoint "")) && (complete != 1 || ((($2 "") in catalog)))) expected[$2 ""] = 1
       next
     }
-    $1 == endpoint {
-      if (!($2 in expected) || seen[$2]++) invalid = 1
-      found[$2] = 1
+    ($1 "") == (endpoint "") {
+      if (!(($2 "") in expected) || seen[$2 ""]++) invalid = 1
+      found[$2 ""] = 1
     }
     END {
-      for (id in expected) if (!(id in found)) invalid = 1
+      for (id in expected) if (!((id "") in found)) invalid = 1
       exit invalid
     }
   ' "$catalog_file" "$records_file" "$awk_models_file" "$tmp"; then
@@ -1417,7 +1420,7 @@ profile_model_refresh() {
   # Counts: added = filtered IDs not previously stored; updated = filtered IDs
   # already stored (format updated when known); removed = stored IDs absent
   # from the unfiltered catalog.
-  if ! old_ids=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } $1 == endpoint { print $2 }' <"$models_file" | sort -u); then
+  if ! old_ids=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } (($1 "") == (endpoint "")) { print $2 }' <"$models_file" | sort -u); then
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   fi
@@ -1439,7 +1442,7 @@ profile_model_refresh() {
     mapfile -t removed_labels <<<"$removed_labels_text"
     ((${#removed_labels[@]} == removed_count)) || return 1
   fi
-  final_count=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } $1 == endpoint { c++ } END { print c + 0 }' "$tmp")
+  final_count=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } (($1 "") == (endpoint "")) { c++ } END { print c + 0 }' "$tmp")
   mv "$tmp" "$models_file"
   chmod 600 "$models_file" 2>/dev/null || true
   removed_display=

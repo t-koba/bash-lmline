@@ -1557,8 +1557,8 @@ case "$cmd" in
           awk -F '\t' 'NF && $1 !~ /^#/ { print "E\t" $1 }' <"$endpoints_file"
           awk -F '\t' 'NF && $1 !~ /^#/ { print "M\t" $1 "\t" $2 }' <"$models_file"
         } | awk -F '\t' '
-          $1 == "E" { ep[$2] = 1; next }
-          $1 == "M" && !($2 in ep) { print $2 "/" $3 }
+          ($1 "") == "E" { ep[$2 ""] = 1; next }
+          ($1 "") == "M" && !(($2 "") in ep) { print $2 "/" $3 }
         '
       )
     fi

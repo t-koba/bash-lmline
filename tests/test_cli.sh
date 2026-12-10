@@ -1688,6 +1688,46 @@ dotted_tsv_after=$(grep -F "$(printf 'team.prod\t')" "$profiles_dir/models.tsv")
 grep -Fq 'refreshed 2 models for team\056prod (1 added, 1 updated, 0 removed)' "$cfg_tmp/backslash-endpoint.err" || fail "backslash-endpoint refresh counts literal endpoint only"
 ! grep -Fq $'team.prod\tbackslash-new' "$profiles_dir/models.tsv" || fail "backslash catalog leaked into dotted endpoint"
 ! grep -Fq $'team\\056prod\tdotted-model' "$profiles_dir/models.tsv" || fail "dotted model leaked into backslash endpoint"
+# Numeric-looking endpoint and model IDs must compare as text: 01 is not 1
+# and 02 is not 2, even where mawk would otherwise coerce numeric strings.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add 01 https://numeric-01.example/v1 >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add 1 https://numeric-1.example/v1 >/dev/null
+numeric_endpoints=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint list)
+grep -Fq $'01\thttps://numeric-01.example/v1' <<<"$numeric_endpoints" || fail "numeric endpoints retain distinct URL for 01: $numeric_endpoints"
+grep -Fq $'1\thttps://numeric-1.example/v1' <<<"$numeric_endpoints" || fail "numeric endpoints retain distinct URL for 1: $numeric_endpoints"
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add 01 02 --temperature 0.6 --max-tokens 88 --api-format chat >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add 01 2 --temperature 0.4 --max-tokens 44 --api-format chat >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add 1 other-model --temperature 0.1 --max-tokens 11 --api-format chat >/dev/null
+numeric_01_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 01)
+numeric_01_expected=$(printf '01\t02\t0.6\t88\t\tchat\n01\t2\t0.4\t44\t\tchat')
+[[ "$numeric_01_models" == "$numeric_01_expected" ]] || fail "numeric model IDs retain distinct saved settings: $numeric_01_models"
+numeric_1_before=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 1)
+[[ "$numeric_1_before" == "$(printf '1\tother-model\t0.1\t11\t\tchat')" ]] || fail "numeric endpoint 1 setup: $numeric_1_before"
+# Removing one numeric ID must not drop its numeric-looking sibling.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model remove 01 02 >/dev/null
+numeric_01_after_remove=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 01)
+[[ "$numeric_01_after_remove" == "$(printf '01\t2\t0.4\t44\t\tchat')" ]] || fail "numeric model remove kept sibling: $numeric_01_after_remove"
+[[ "$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 1)" == "$numeric_1_before" ]] || fail "numeric model remove touched sibling endpoint"
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add 01 02 --temperature 0.6 --max-tokens 88 --api-format chat >/dev/null
+numeric_other_tsv_before=$(grep $'^1\t' "$profiles_dir/models.tsv")
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url=${@: -1}
+[[ "$url" == "https://numeric-01.example/v1/models" ]] || { echo "unexpected url: $url" >&2; exit 8; }
+printf '%s\n' '{"data":[{"id":"02"},{"id":"2"},{"id":"02-new"}]}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh 01 >"$cfg_tmp/numeric-01.out" 2>"$cfg_tmp/numeric-01.err" || fail "numeric endpoint refresh"
+numeric_01_refreshed=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 01)
+numeric_01_refreshed_expected=$(printf '01\t02\t0.6\t88\t\tchat\n01\t2\t0.4\t44\t\tchat\n01\t02-new\t\t\t\tchat')
+[[ "$numeric_01_refreshed" == "$numeric_01_refreshed_expected" ]] || fail "numeric refresh kept distinct IDs and settings: $numeric_01_refreshed"
+numeric_1_after=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list 1)
+[[ "$numeric_1_after" == "$numeric_1_before" ]] || fail "numeric refresh touched sibling endpoint: $numeric_1_after"
+numeric_other_tsv_after=$(grep $'^1\t' "$profiles_dir/models.tsv")
+[[ "$numeric_other_tsv_after" == "$numeric_other_tsv_before" ]] || fail "sibling endpoint rows not preserved byte-for-byte"
+grep -Fq 'refreshed 3 models for 01 (1 added, 2 updated, 0 removed)' "$cfg_tmp/numeric-01.err" || fail "numeric refresh counts literal endpoint only"
+! grep -q $'^1\t02-new' "$profiles_dir/models.tsv" || fail "numeric catalog leaked into sibling endpoint"
+! grep -q $'^01\tother-model' "$profiles_dir/models.tsv" || fail "sibling model leaked into numeric endpoint"
 # A model ID containing NUL cannot be represented in the line-oriented catalog;
 # reject the whole page before it can authorize removal of existing settings.
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add nul-id https://nul-id.example/v1 >/dev/null
