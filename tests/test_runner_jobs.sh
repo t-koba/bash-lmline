@@ -383,3 +383,105 @@ assert_no_parallel_dir "$fake_only_tmpdir" "shellcheck-only-huge"
 assert_no_stray_tests "$fake_only" "shellcheck-only-huge"
 assert_no_background_jobs "shellcheck-only-huge"
 ok "parallel runner stays serial with only test_shellcheck.sh and huge --jobs"
+
+
+# Case 9: interrupting the runner stops an isolated worker and its child,
+# without signaling an unrelated process owned by the test harness.
+fake_interrupt="$runner_jobs_tmp/interrupt"
+fake_interrupt_tmpdir="$runner_jobs_tmp/interrupt-tmpdir"
+mkdir -p "$fake_interrupt/tests" "$fake_interrupt/shared" "$fake_interrupt_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_interrupt/tests/run.sh"
+cat > "$fake_interrupt/tests/test_aaa_waiting.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+sleep 60 &
+child=$!
+printf '%s\n' "$$" > "$shared_dir/worker.pid"
+printf '%s\n' "$child" > "$shared_dir/child.pid"
+wait "$child"
+STUB
+cat > "$fake_interrupt/tests/test_bbb_quick.sh" <<'STUB'
+printf 'quick worker completed\n'
+STUB
+(
+  interrupt_runner_pid=''
+  interrupt_worker_pid=''
+  interrupt_child_pid=''
+  interrupt_sentinel_pid=''
+  cleanup_interrupt_test() {
+    if [[ -n $interrupt_worker_pid ]]; then
+      kill -KILL "$interrupt_worker_pid" 2>/dev/null || true
+    fi
+    if [[ -n $interrupt_child_pid ]]; then
+      kill -KILL "$interrupt_child_pid" 2>/dev/null || true
+    fi
+    if [[ -n $interrupt_runner_pid ]]; then
+      kill -KILL "$interrupt_runner_pid" 2>/dev/null || true
+      wait "$interrupt_runner_pid" 2>/dev/null || true
+    fi
+    if [[ -n $interrupt_sentinel_pid ]]; then
+      kill "$interrupt_sentinel_pid" 2>/dev/null || true
+      wait "$interrupt_sentinel_pid" 2>/dev/null || true
+    fi
+  }
+  trap cleanup_interrupt_test EXIT
+  sleep 60 &
+  interrupt_sentinel_pid=$!
+  TMPDIR="$fake_interrupt_tmpdir" bash "$fake_interrupt/tests/run.sh" --jobs 2 >"$fake_interrupt/output" 2>"$fake_interrupt/stderr" &
+  interrupt_runner_pid=$!
+  deadline=$((SECONDS + 10))
+  while [[ ! -s "$fake_interrupt/shared/child.pid" || ! -s "$fake_interrupt/shared/worker.pid" ]]; do
+    if ((SECONDS >= deadline)); then
+      cat "$fake_interrupt/output" "$fake_interrupt/stderr" >&2
+      fail "interrupt fixture did not start its child"
+    fi
+    sleep 0.05
+  done
+  child_pid=$(<"$fake_interrupt/shared/child.pid")
+  interrupt_child_pid=$child_pid
+  interrupt_worker_pid=$(<"$fake_interrupt/shared/worker.pid")
+  if ! kill -0 "$child_pid" 2>/dev/null; then
+    fail "interrupt fixture child exited before cancellation"
+  fi
+  kill -TERM "$interrupt_runner_pid"
+  deadline=$((SECONDS + 10))
+  while true; do
+    runner_state=$(ps -o stat= -p "$interrupt_runner_pid" 2>/dev/null || true)
+    runner_state=${runner_state//[[:space:]]/}
+    [[ -z $runner_state || $runner_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      cat "$fake_interrupt/output" "$fake_interrupt/stderr" >&2
+      fail "interrupted runner did not exit"
+    fi
+    sleep 0.05
+  done
+  if wait "$interrupt_runner_pid"; then
+    interrupt_status=0
+  else
+    interrupt_status=$?
+  fi
+  interrupt_runner_pid=''
+  ((interrupt_status == 143)) || fail "interrupted runner exited $interrupt_status, expected 143"
+  deadline=$((SECONDS + 10))
+  while true; do
+    child_state=$(ps -o stat= -p "$child_pid" 2>/dev/null || true)
+    child_state=${child_state//[[:space:]]/}
+    [[ -z $child_state || $child_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      ps -o pid=,ppid=,pgid=,stat=,args= -p "$child_pid" >&2 || true
+      fail "interrupted runner left its test child alive"
+    fi
+    sleep 0.05
+  done
+  if ! kill -0 "$interrupt_sentinel_pid" 2>/dev/null; then
+    fail "interrupting the runner signaled an unrelated process"
+  fi
+  interrupt_worker_pid=''
+  interrupt_child_pid=''
+  assert_no_parallel_dir "$fake_interrupt_tmpdir" "interrupted-runner"
+  assert_no_stray_tests "$fake_interrupt" "interrupted-runner"
+  kill "$interrupt_sentinel_pid" 2>/dev/null || true
+  wait "$interrupt_sentinel_pid" 2>/dev/null || true
+  interrupt_sentinel_pid=''
+  assert_no_background_jobs "interrupted-runner"
+)
+ok "parallel runner stops worker subprocesses on interruption without signaling unrelated processes"

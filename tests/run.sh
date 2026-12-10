@@ -120,18 +120,29 @@ else
   # without changing the umask test scripts inherit.
   chmod u+rwx -- "$parallel_dir"
 
+  # Isolate each background test in its own process group so interruption
+  # cleanup can stop the test and its subprocesses without signaling others.
+  set -m
   pids=()
   parallel_names=()
   parallel_logs=()
   parallel_starts=()
 
   runner_cleanup() {
+    local __runner_pid
+    local -a __runner_active=()
     set +u
-    for __runner_pid in "${pids[@]}"; do
-      kill "$__runner_pid" 2>/dev/null || true
+    trap - EXIT
+    while IFS= read -r __runner_pid; do
+      [[ -z $__runner_pid ]] || __runner_active+=("$__runner_pid")
+    done < <(jobs -pr 2>/dev/null || true)
+    for __runner_pid in "${pids[@]}" "${__runner_active[@]}"; do
+      kill -TERM -- "-$__runner_pid" 2>/dev/null || true
+    done
+    for __runner_pid in "${pids[@]}" "${__runner_active[@]}"; do
+      wait "$__runner_pid" 2>/dev/null || true
     done
     set -u
-    wait 2>/dev/null || true
     rm -rf -- "$parallel_dir"
   }
   trap runner_cleanup EXIT
