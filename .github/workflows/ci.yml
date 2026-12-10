@@ -22,11 +22,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both platforms run the full test suite. macOS owns the full pinned
-        # ShellCheck lint because Ubuntu's release-asset download has been
-        # intermittently unavailable; Ubuntu skips only that lint while retaining
-        # its bounded monitor regression. Both jobs keep native OS coverage.
-        os: [ubuntu-latest, macos-latest]
+        # Pin the Linux release so `ubuntu-latest` image transitions cannot
+        # silently change the system dependencies available to the full suite.
+        # macOS owns the full pinned ShellCheck lint because Ubuntu's release-asset
+        # download has been intermittently unavailable; Ubuntu skips only that lint
+        # while retaining its bounded monitor regression.
+        os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
