@@ -473,6 +473,7 @@ else
 fi
 EOF
 chmod +x "$fake_bin/spoofer"
+printf 'spoofer\n' >"$cfg_tmp/spoofer-local-commands.txt"
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 out=
@@ -507,7 +508,7 @@ printf '200'
 EOF
 chmod +x "$fake_bin/curl"
 printf '0\n' >"$cfg_tmp/fake-curl-state"
-spoof_tool_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=text LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1)
+spoof_tool_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=text LMLINE_LOCAL_COMMANDS_FILE="$cfg_tmp/spoofer-local-commands.txt" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1)
 [[ "$(candidates_of <<<"$spoof_tool_out")" == "echo spoof-contained" ]] || fail "spoof-contained tool output"
 [[ $(cat "$cfg_tmp/fake-curl-state") == 2 ]] || fail "spoof-contained tool count"
 cat >"$fake_bin/curl" <<'EOF'
