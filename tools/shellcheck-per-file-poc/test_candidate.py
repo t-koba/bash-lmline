@@ -6,8 +6,9 @@ import io
 import json
 import os
 from pathlib import Path
-import signal
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,55 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(report["source_counts"]["in_manifest"], 1)
         codes = {row["code"] for row in report["target_diagnostics"]}
         self.assertFalse({1091, 2034, 2154} & codes, report["target_diagnostics"])
+
+    def test_grouped_command_preserves_per_target_source_context(self):
+        # This synthetic parity probe does not enable grouping in the runner.
+        dependency = self.file("shared.sh", "#!/bin/bash\nshared_value=ok\n")
+        relative = os.path.relpath(dependency, c.ROOT)
+        first = self.file("first.sh", f"#!/bin/bash\n# shellcheck source={relative}\n"
+                                       ". /dev/null\nprintf '%s\\n' \"$shared_value\"\n"
+                                       "printf '%s\\n' \"$unset_first\"\n")
+        second = self.file("second.sh", f"#!/bin/bash\n# shellcheck source={relative}\n"
+                                         ". /dev/null\nprintf '%s\\n' \"$shared_value\"\n"
+                                         "printf '%s\\n' \"$unset_second\"\n")
+        files = [first, second, dependency]
+        baseline = self.run_candidate(files)
+        self.assertEqual(baseline["source_counts"]["in_manifest"], 2)
+        for entry in baseline["targets"][:2]:
+            self.assertIn(2154, [row["code"] for row in entry["target_diagnostics"]])
+            self.assertFalse(any(row["code"] == 2154 and "shared_value" in row["message"]
+                                 for row in entry["target_diagnostics"]))
+
+        root, first_relative, _, names = c.mirror_sources(
+            first, set(baseline["manifest"]), None)
+        try:
+            second_relative = Path(second).resolve().relative_to(c.ROOT).as_posix()
+            second_mirror = root / second_relative
+            original = Path(second).read_text().splitlines(keepends=True)
+            staged = second_mirror.read_text().splitlines(keepends=True)
+            self.assertEqual(len(original), len(staged))
+            second_mirror.write_text("".join(
+                source if c.SOURCE_ANNOTATION.match(source) else copy
+                for source, copy in zip(original, staged)))
+            command = [self.shellcheck, "-s", "bash", "--format=json", "-x",
+                       "--rcfile=" + str(root / ".shellcheckrc"),
+                       first_relative, second_relative]
+            measured = c.measure(command, cwd=root, timeout=20)
+            self.assertFalse(measured["errors"], measured)
+            self.assertFalse(measured["stderr"], measured)
+            self.assertIn(measured["status"], (0, 1))
+            rows = json.loads(measured["stdout"])
+            self.assertIsInstance(rows, list)
+            allowed = {str((c.ROOT / name).resolve()) for name in names}
+            for row in rows:
+                row["file"] = c.real_diagnostic_file(row["file"], root)
+                self.assertIn(row["file"], allowed)
+            self.assertEqual(measured["status"], int(bool(rows)))
+            for entry in baseline["targets"][:2]:
+                target_rows = [row for row in rows if row["file"] == entry["target"]]
+                self.assert_rows(target_rows, entry["target_diagnostics"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
     def test_pinned_invocation_uses_one_mirrored_input(self):
         dependency = self.file("peer.sh", '#!/bin/bash\n# shellcheck source=/dev/null\n'

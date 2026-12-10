@@ -47,10 +47,13 @@ failure, per-child rather than cumulative RSS, and mirror path normalization.
 JSONL tests check lossless reconstruction of the in-memory report, header/target
 visibility from running child processes, retention after later tool failure or
 cancellation, and fail-closed flush errors. The real three-file endpoint subset
-is a bounded regression test. A drift test checks the production manifest
-path list/order without invoking ShellCheck on the full list. The runner's
-summary reports source counts from the current manifest; each target is a
-singleton group, so `source_counts.max_group_size` is 1.
+is a bounded regression test. A synthetic two-target `-x` probe compares
+grouped diagnostics with each target's per-file result for a shared source; it
+checks CLI diagnostic routing only and leaves the production runner unchanged.
+A drift test checks the production manifest path list/order without invoking
+ShellCheck on the full list. The runner's summary reports source counts from the
+current manifest; each target is a singleton group, so
+`source_counts.max_group_size` is 1.
 
 ## Runner entry points
 
