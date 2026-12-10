@@ -1,24 +1,57 @@
 #!/usr/bin/env bash
-# Test runner: executes every tests/test_*.sh in order, reports all failures
-# instead of stopping at the first failing file, and exits non-zero if any
-# file failed. Individual files fail fast internally via lib.sh fail().
-# With no arguments runs every test. With exactly --skip-shellcheck, skips
+# Test runner: by default executes every tests/test_*.sh serially in order,
+# reports all failures instead of stopping at the first failing file, and
+# exits non-zero if any file failed. Individual files fail fast internally
+# via lib.sh fail().
+# With no arguments runs every test. With --skip-shellcheck, skips
 # the full pinned lint but still runs the bounded monitor regression; macOS CI
 # runs the complete pinned lint.
+# With --jobs N (positive integer, default 1) every test except
+# test_shellcheck.sh runs with at most N workers concurrently, so tests may
+# overlap; test_shellcheck.sh always runs last and serially so the pinned
+# lint never overlaps another test.
+# N larger than the parallel test count is clamped to that count without
+# converting the raw argument in Bash arithmetic, so huge values cannot
+# overflow (( )).
 set -u
 
 skip_shellcheck=0
-if (($# > 1)); then
-  printf 'usage: %s [--skip-shellcheck]\n' "$0" >&2
-  exit 2
-elif (($# == 1)); then
-  if [[ "$1" == "--skip-shellcheck" ]]; then
-    skip_shellcheck=1
-  else
-    printf 'usage: %s [--skip-shellcheck]\n' "$0" >&2
-    exit 2
-  fi
-fi
+jobs=1
+usage() {
+  printf 'usage: %s [--skip-shellcheck] [--jobs N]\n' "$0" >&2
+}
+while (($# > 0)); do
+  case "$1" in
+    --skip-shellcheck)
+      skip_shellcheck=1
+      shift
+      ;;
+    --jobs)
+      if (($# < 2)); then
+        usage
+        exit 2
+      fi
+      jobs=$2
+      if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+        usage
+        exit 2
+      fi
+      shift 2
+      ;;
+    --jobs=*)
+      jobs=${1#--jobs=}
+      if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+        usage
+        exit 2
+      fi
+      shift
+      ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+done
 
 tests_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 failed=()
@@ -26,36 +59,205 @@ failed=()
 suite_started=$SECONDS
 
 test_files=()
+parallel_tests=()
 shellcheck_test=''
 for test_file in "$tests_dir"/test_*.sh; do
   if [[ ${test_file##*/} == test_shellcheck.sh ]]; then
     shellcheck_test=$test_file
   else
     test_files+=("$test_file")
+    parallel_tests+=("$test_file")
   fi
 done
 [[ -z "$shellcheck_test" ]] || test_files+=("$shellcheck_test")
 
-for test_file in "${test_files[@]}"; do
-  name=$(basename "$test_file")
-  test_started=$SECONDS
-  # The builtin writes immediately, even when CI captures stdout.
-  printf 'start - %s\n' "$name"
-  if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
-    printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-    if ! bash "$test_file" --monitor-self-test; then
-      printf 'not ok - %s (monitor regression)\n' "$name" >&2
+# Clamp --jobs to the parallel test count without overflowing Bash
+# arithmetic on huge arguments: compare decimal strings by length, then
+# lexicographically when the lengths match, so 10^30 never enters (( )).
+num_parallel_tests=${#parallel_tests[@]}
+if ((num_parallel_tests == 0)); then
+  # No parallel work: force serial mode before any arithmetic so a huge
+  # --jobs value never enters (( )) and cannot overflow.
+  jobs=1
+else
+  num_parallel_str=$num_parallel_tests
+  if ((${#jobs} > ${#num_parallel_str})); then
+    jobs=$num_parallel_tests
+  elif ((${#jobs} == ${#num_parallel_str})) && [[ $jobs > $num_parallel_str ]]; then
+    jobs=$num_parallel_tests
+  fi
+fi
+
+# Serial path preserves the historical start/result/duration output exactly.
+if ((jobs == 1)); then
+  for test_file in "${test_files[@]}"; do
+    name=$(basename "$test_file")
+    test_started=$SECONDS
+    # The builtin writes immediately, even when CI captures stdout.
+    printf 'start - %s\n' "$name"
+    if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
+      printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
+      if ! bash "$test_file" --monitor-self-test; then
+        printf 'not ok - %s (monitor regression)\n' "$name" >&2
+        failed+=("$name")
+      fi
+      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
+      continue
+    fi
+    if ! bash "$test_file"; then
+      printf 'not ok - %s\n' "$name" >&2
       failed+=("$name")
     fi
     printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
-    continue
+  done
+else
+  parallel_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-parallel.XXXXXX") \
+    || { printf 'could not create parallel result directory\n' >&2; exit 1; }
+  # mktemp honors the caller umask, so a restrictive mask (e.g. 0222) would
+  # leave the directory without owner write/search; restore owner access
+  # without changing the umask test scripts inherit.
+  chmod u+rwx -- "$parallel_dir"
+
+  pids=()
+  parallel_names=()
+  parallel_logs=()
+  parallel_starts=()
+
+  runner_cleanup() {
+    set +u
+    for __runner_pid in "${pids[@]}"; do
+      kill "$__runner_pid" 2>/dev/null || true
+    done
+    set -u
+    wait 2>/dev/null || true
+    rm -rf -- "$parallel_dir"
+  }
+  trap runner_cleanup EXIT
+
+  start_parallel_test() {
+    local test_file=$1 name log_file test_started
+    name=$(basename "$test_file")
+    printf 'start - %s\n' "$name"
+    log_file="$parallel_dir/$name.log"
+    # Create the capture log with owner read/write even under a restrictive
+    # caller umask (e.g. 0222) without changing the umask test scripts
+    # inherit: the subshell mask applies only to the truncation, and chmod
+    # restores owner access when the file already exists.
+    (umask 077; : >"$log_file")
+    chmod u+rw -- "$log_file"
+    test_started=$SECONDS
+    bash "$test_file" >"$log_file" 2>&1 &
+    pids+=("$!")
+    parallel_names+=("$name")
+    parallel_logs+=("$log_file")
+    parallel_starts+=("$test_started")
+  }
+
+  # Completion-driven scheduling stays Bash 4.2 compatible by polling the
+  # builtin job table: each pass frees the first PID no longer listed as
+  # running, then refills the slot, so a fast later test never waits behind
+  # a slow first test.
+  wait_for_any_completion() {
+    local __wait_idx pid __running __normalized
+    while true; do
+      __running=$(jobs -pr 2>/dev/null || true)
+      __normalized=" ${__running//$'\n'/ } "
+      for __wait_idx in "${!pids[@]}"; do
+        pid=${pids[$__wait_idx]}
+        if [[ $__normalized != *" $pid "* ]]; then
+          __completed_index=$__wait_idx
+          return 0
+        fi
+      done
+      sleep 0.1 2>/dev/null || sleep 1
+    done
+  }
+
+  reap_completed_test() {
+    local reap_idx=$1 pid test_name log_file test_started test_status=0 test_duration
+    local __keep_idx
+    local new_pids new_names new_logs new_starts
+    pid=${pids[$reap_idx]}
+    test_name=${parallel_names[$reap_idx]}
+    log_file=${parallel_logs[$reap_idx]}
+    test_started=${parallel_starts[$reap_idx]}
+    if wait "$pid"; then
+      test_status=0
+    else
+      test_status=$?
+    fi
+    if [[ -s $log_file ]]; then
+      cat -- "$log_file"
+    fi
+    test_duration=$((SECONDS - test_started))
+    if ((test_status != 0)); then
+      printf 'not ok - %s\n' "$test_name" >&2
+      failed+=("$test_name")
+    fi
+    printf 'duration - %s: %ss\n' "$test_name" "$test_duration"
+    new_pids=()
+    new_names=()
+    new_logs=()
+    new_starts=()
+    for __keep_idx in "${!pids[@]}"; do
+      if ((__keep_idx != reap_idx)); then
+        new_pids+=("${pids[$__keep_idx]}")
+        new_names+=("${parallel_names[$__keep_idx]}")
+        new_logs+=("${parallel_logs[$__keep_idx]}")
+        new_starts+=("${parallel_starts[$__keep_idx]}")
+      fi
+    done
+    set +u
+    pids=("${new_pids[@]}")
+    parallel_names=("${new_names[@]}")
+    parallel_logs=("${new_logs[@]}")
+    parallel_starts=("${new_starts[@]}")
+    set -u
+  }
+
+  next_index=0
+  total_parallel=${#parallel_tests[@]}
+  # Fill the initial wave without waiting.
+  while ((next_index < total_parallel)) && ((${#pids[@]} < jobs)); do
+    start_parallel_test "${parallel_tests[$next_index]}"
+    next_index=$((next_index + 1))
+  done
+  # Drain: each iteration frees the first finished slot, then refills it
+  # while work remains, so a fast later test never waits behind a slow
+  # first test.
+  while ((${#pids[@]} > 0)); do
+    wait_for_any_completion
+    reap_completed_test "$__completed_index"
+    while ((next_index < total_parallel)) && ((${#pids[@]} < jobs)); do
+      start_parallel_test "${parallel_tests[$next_index]}"
+      next_index=$((next_index + 1))
+    done
+  done
+
+  # test_shellcheck.sh always runs last and serially, even with --jobs.
+  if [[ -n "$shellcheck_test" ]]; then
+    name=$(basename "$shellcheck_test")
+    test_started=$SECONDS
+    printf 'start - %s\n' "$name"
+    if ((skip_shellcheck)); then
+      printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
+      if ! bash "$shellcheck_test" --monitor-self-test; then
+        printf 'not ok - %s (monitor regression)\n' "$name" >&2
+        failed+=("$name")
+      fi
+      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
+    else
+      if ! bash "$shellcheck_test"; then
+        printf 'not ok - %s\n' "$name" >&2
+        failed+=("$name")
+      fi
+      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
+    fi
   fi
-  if ! bash "$test_file"; then
-    printf 'not ok - %s\n' "$name" >&2
-    failed+=("$name")
-  fi
-  printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
-done
+
+  rm -rf -- "$parallel_dir"
+  trap - EXIT
+fi
 
 suite_elapsed=$((SECONDS - suite_started))
 if ((${#failed[@]} > 0)); then

@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# Risk: bounded parallel mode must cap workers, still run every test once
+# after a failure, and keep test_shellcheck.sh last and serial.
+
+runner_jobs_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-jobs.XXXXXX")
+trap 'rm -rf "$runner_jobs_tmp"' EXIT
+
+# Leak checks: every parallel run must remove its log directory and leave
+# no test process or background job behind.
+assert_no_parallel_dir() {
+  local tmpdir=$1 label=$2 leftover
+  leftover=$(compgen -G "$tmpdir/lmline-runner-parallel.*" || true)
+  [[ -z $leftover ]] || fail "parallel runner left temp directory $leftover ($label)"
+}
+
+assert_no_stray_tests() {
+  local fake_dir=$1 label=$2 ps_output stray
+  ps_output=$(ps -eo pid,args 2>/dev/null || true)
+  [[ -n $ps_output ]] || return 0
+  stray=$(printf '%s\n' "$ps_output" | grep -F "$fake_dir" | grep -v -e 'grep -F' || true)
+  [[ -z $stray ]] || { printf '%s\n' "$stray" >&2; fail "parallel runner left processes behind ($label)"; }
+}
+
+assert_no_background_jobs() {
+  local label=$1 leftover
+  leftover=$(jobs -pr 2>/dev/null || true)
+  [[ -z $leftover ]] || fail "parallel runner left background jobs behind ($label): $leftover"
+}
+
+# Portable worker body: tracks concurrent entries with a mkdir lock so the
+# bound can be asserted from the filesystem without timing assumptions.
+write_concurrency_worker() {
+  local file=$1 marker=$2 sleep_secs=$3 exit_status=$4
+  cat > "$file" <<EOF
+shared_dir=\$(CDPATH='' cd -- "\$(dirname -- "\$0")/../shared" && pwd)
+name=\$(basename -- "\$0")
+lock="\$shared_dir/lock"
+while ! mkdir "\$lock" 2>/dev/null; do
+  sleep 1
+done
+active=\$(cat "\$shared_dir/active" 2>/dev/null || printf '0')
+case "\$active" in ''|*[!0-9]*) active=0 ;; esac
+active=\$((active + 1))
+printf '%s\n' "\$active" > "\$shared_dir/active"
+max=\$(cat "\$shared_dir/max" 2>/dev/null || printf '0')
+case "\$max" in ''|*[!0-9]*) max=0 ;; esac
+if ((active > max)); then
+  printf '%s\n' "\$active" > "\$shared_dir/max"
+fi
+rmdir "\$lock"
+sleep $sleep_secs
+while ! mkdir "\$lock" 2>/dev/null; do
+  sleep 1
+done
+active=\$(cat "\$shared_dir/active" 2>/dev/null || printf '1')
+case "\$active" in ''|*[!0-9]*) active=1 ;; esac
+active=\$((active - 1))
+printf '%s\n' "\$active" > "\$shared_dir/active"
+rmdir "\$lock"
+printf 'output-%s\n' "\$name"
+touch "\$shared_dir/$marker"
+exit $exit_status
+EOF
+  chmod +x "$file"
+}
+
+# Case 1: worker limit and complete coverage after a failure.
+fake_limit="$runner_jobs_tmp/limit"
+fake_limit_tmpdir="$runner_jobs_tmp/limit-tmpdir"
+mkdir -p "$fake_limit/tests" "$fake_limit/shared" "$fake_limit_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_limit/tests/run.sh"
+printf '0\n' > "$fake_limit/shared/active"
+printf '0\n' > "$fake_limit/shared/max"
+write_concurrency_worker "$fake_limit/tests/test_aaa_fail.sh" "done.test_aaa_fail.sh" 2 1
+write_concurrency_worker "$fake_limit/tests/test_bbb.sh" "done.test_bbb.sh" 2 0
+write_concurrency_worker "$fake_limit/tests/test_ccc.sh" "done.test_ccc.sh" 2 0
+write_concurrency_worker "$fake_limit/tests/test_ddd.sh" "done.test_ddd.sh" 2 0
+if TMPDIR="$fake_limit_tmpdir" bash "$fake_limit/tests/run.sh" --jobs 2 >"$fake_limit/output" 2>"$fake_limit/stderr"; then
+  cat "$fake_limit/output" "$fake_limit/stderr" >&2
+  fail "parallel runner must report the failing test"
+fi
+for marker in done.test_aaa_fail.sh done.test_bbb.sh done.test_ccc.sh done.test_ddd.sh; do
+  [[ -f "$fake_limit/shared/$marker" ]] || fail "parallel runner skipped $marker after a failure"
+done
+for name in test_aaa_fail.sh test_bbb.sh test_ccc.sh test_ddd.sh; do
+  count=$(grep -c "^start - $name\$" "$fake_limit/output" || true)
+  [[ "$count" == 1 ]] || fail "parallel runner ran $name $count times"
+  grep -q "^duration - $name: [0-9]*s\$" "$fake_limit/output" || fail "parallel runner lost duration for $name"
+  grep -q "output-$name" "$fake_limit/output" || fail "parallel runner lost diagnostic output for $name"
+done
+grep -q '^not ok - test_aaa_fail.sh$' "$fake_limit/stderr" || fail "parallel runner did not report the failing file"
+grep -q 'FAILED files: .*test_aaa_fail.sh' "$fake_limit/stderr" || fail "parallel runner did not list the failing file"
+max=$(<"$fake_limit/shared/max")
+[[ "$max" =~ ^[0-9]+$ ]] || fail "parallel runner left unreadable worker maximum"
+((max <= 2)) || fail "parallel runner exceeded --jobs 2 (max $max)"
+((max >= 2)) || fail "parallel runner did not overlap workers (max $max)"
+assert_no_parallel_dir "$fake_limit_tmpdir" "limit"
+assert_no_stray_tests "$fake_limit" "limit"
+assert_no_background_jobs "limit"
+ok "parallel runner bounds workers and completes coverage after a failure"
+
+# Case 2: test_shellcheck.sh runs last and serially.
+fake_last="$runner_jobs_tmp/last"
+fake_last_tmpdir="$runner_jobs_tmp/last-tmpdir"
+mkdir -p "$fake_last/tests" "$fake_last/shared" "$fake_last_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_last/tests/run.sh"
+cat > "$fake_last/tests/test_aaa.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+sleep 1
+touch "$shared_dir/done.test_aaa.sh"
+printf 'output-test_aaa.sh\n'
+STUB
+cat > "$fake_last/tests/test_bbb.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+sleep 1
+touch "$shared_dir/done.test_bbb.sh"
+printf 'output-test_bbb.sh\n'
+STUB
+cat > "$fake_last/tests/test_shellcheck.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+[[ -f "$shared_dir/done.test_aaa.sh" ]] || { printf 'shellcheck ran before test_aaa\n' >&2; exit 1; }
+[[ -f "$shared_dir/done.test_bbb.sh" ]] || { printf 'shellcheck ran before test_bbb\n' >&2; exit 1; }
+printf 'output-test_shellcheck.sh\n'
+STUB
+if ! TMPDIR="$fake_last_tmpdir" bash "$fake_last/tests/run.sh" --jobs 2 >"$fake_last/output" 2>"$fake_last/stderr"; then
+  cat "$fake_last/output" "$fake_last/stderr" >&2
+  fail "parallel runner failed the shellcheck-last fixture"
+fi
+last_start=$(grep '^start - ' "$fake_last/output" | tail -n 1)
+[[ "$last_start" == "start - test_shellcheck.sh" ]] || fail "parallel runner did not run test_shellcheck.sh last ($last_start)"
+grep -q '^duration - test_shellcheck.sh: [0-9]*s$' "$fake_last/output" || fail "parallel runner lost shellcheck duration"
+assert_no_parallel_dir "$fake_last_tmpdir" "shellcheck-last"
+assert_no_stray_tests "$fake_last" "shellcheck-last"
+assert_no_background_jobs "shellcheck-last"
+ok "parallel runner keeps test_shellcheck.sh last and serial"
+
+# Case 3: --skip-shellcheck still runs the monitor regression with --jobs.
+fake_skip="$runner_jobs_tmp/skip"
+fake_skip_tmpdir="$runner_jobs_tmp/skip-tmpdir"
+mkdir -p "$fake_skip/tests" "$fake_skip/shared" "$fake_skip_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_skip/tests/run.sh"
+cat > "$fake_skip/tests/test_aaa.sh" <<'STUB'
+printf 'output-test_aaa.sh\n'
+STUB
+cat > "$fake_skip/tests/test_shellcheck.sh" <<'STUB'
+if [[ "${1:-}" == "--monitor-self-test" ]]; then
+  printf 'monitor ok\n'
+  exit 0
+fi
+printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+exit 1
+STUB
+if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --jobs 2 --skip-shellcheck >"$fake_skip/output" 2>"$fake_skip/stderr"; then
+  cat "$fake_skip/output" "$fake_skip/stderr" >&2
+  fail "parallel runner failed --jobs 2 --skip-shellcheck"
+fi
+grep -q '^skip - test_shellcheck.sh' "$fake_skip/output" || fail "parallel runner lost the skip notice"
+grep -q 'monitor ok' "$fake_skip/output" || fail "parallel runner did not run the monitor regression with --jobs"
+if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --skip-shellcheck --jobs 2 >"$fake_skip/output2" 2>"$fake_skip/stderr2"; then
+  cat "$fake_skip/output2" "$fake_skip/stderr2" >&2
+  fail "parallel runner failed --skip-shellcheck --jobs 2"
+fi
+grep -q '^skip - test_shellcheck.sh' "$fake_skip/output2" || fail "parallel runner lost the skip notice in reversed order"
+assert_no_parallel_dir "$fake_skip_tmpdir" "skip"
+assert_no_stray_tests "$fake_skip" "skip"
+assert_no_background_jobs "skip"
+ok "parallel runner preserves --skip-shellcheck with --jobs"
+
+# Case 4: --jobs rejects non-positive integers without running tests.
+for bad in 0 -1 abc 1.5 ''; do
+  if bash "$repo_dir/tests/run.sh" --jobs "$bad" >"$runner_jobs_tmp/bad" 2>&1; then
+    fail "runner accepted --jobs '$bad'"
+  else
+    status=$?
+    ((status == 2)) || fail "runner exited $status for --jobs '$bad', expected 2"
+  fi
+done
+if bash "$repo_dir/tests/run.sh" --jobs >"$runner_jobs_tmp/bad" 2>&1; then
+  fail "runner accepted bare --jobs"
+fi
+ok "parallel runner validates --jobs"
+
+# Case 5: completion-driven scheduling starts new work when any worker
+# finishes. The first worker is slow, the second fails quickly, and the third
+# must start before the first ends; the runner still runs every test, reports
+# the child failure, and cleans its parallel directory.
+fake_hol="$runner_jobs_tmp/hol"
+fake_hol_tmpdir="$runner_jobs_tmp/hol-tmpdir"
+mkdir -p "$fake_hol/tests" "$fake_hol/shared" "$fake_hol_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_hol/tests/run.sh"
+cat > "$fake_hol/tests/test_aaa_slow.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+sleep 3
+touch "$shared_dir/done.test_aaa_slow.sh"
+printf 'output-test_aaa_slow.sh\n'
+STUB
+cat > "$fake_hol/tests/test_bbb_fast.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+sleep 1
+touch "$shared_dir/done.test_bbb_fast.sh"
+printf 'output-test_bbb_fast.sh\n'
+exit 1
+STUB
+cat > "$fake_hol/tests/test_ccc_third.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+if [[ -f "$shared_dir/done.test_aaa_slow.sh" ]]; then
+  printf 'third started after slow finished (head-of-line blocking)\n' >&2
+  exit 1
+fi
+[[ -f "$shared_dir/done.test_bbb_fast.sh" ]] || { printf 'third started before fast finished\n' >&2; exit 1; }
+touch "$shared_dir/done.test_ccc_third.sh"
+printf 'output-test_ccc_third.sh\n'
+STUB
+if TMPDIR="$fake_hol_tmpdir" bash "$fake_hol/tests/run.sh" --jobs 2 >"$fake_hol/output" 2>"$fake_hol/stderr"; then
+  cat "$fake_hol/output" "$fake_hol/stderr" >&2
+  fail "parallel runner must report the fast child failure"
+fi
+for marker in done.test_aaa_slow.sh done.test_bbb_fast.sh done.test_ccc_third.sh; do
+  [[ -f "$fake_hol/shared/$marker" ]] || fail "parallel runner skipped $marker"
+done
+for name in test_aaa_slow.sh test_bbb_fast.sh test_ccc_third.sh; do
+  count=$(grep -c "^start - $name$" "$fake_hol/output" || true)
+  [[ "$count" == 1 ]] || fail "parallel runner ran $name $count times"
+  grep -q "^duration - $name: [0-9]*s$" "$fake_hol/output" || fail "parallel runner lost duration for $name"
+done
+grep -q 'output-test_aaa_slow.sh' "$fake_hol/output" || fail "parallel runner lost slow output"
+grep -q 'output-test_ccc_third.sh' "$fake_hol/output" || fail "parallel runner lost third output after a failure"
+grep -q '^not ok - test_bbb_fast.sh$' "$fake_hol/stderr" || fail "parallel runner did not report the failing fast child"
+if grep -q '^not ok - test_ccc_third.sh$' "$fake_hol/stderr"; then
+  cat "$fake_hol/output" "$fake_hol/stderr" >&2
+  fail "third test must start before the slow first ends"
+fi
+grep -q 'FAILED files: .*test_bbb_fast.sh' "$fake_hol/stderr" || fail "parallel runner did not list the failing fast child"
+hol_leftover=$(compgen -G "$fake_hol_tmpdir/lmline-runner-parallel.*" || true)
+[[ -z "$hol_leftover" ]] || fail "parallel runner left temp directory $hol_leftover"
+assert_no_stray_tests "$fake_hol" "head-of-line"
+assert_no_background_jobs "head-of-line"
+ok "parallel runner starts new work when any worker finishes"
+
+# Case 6: huge --jobs values clamp to the test count without overflowing
+# Bash arithmetic and leave no parallel directory behind.
+fake_huge="$runner_jobs_tmp/huge"
+fake_huge_tmpdir="$runner_jobs_tmp/huge-tmpdir"
+mkdir -p "$fake_huge/tests" "$fake_huge/shared" "$fake_huge_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_huge/tests/run.sh"
+cat > "$fake_huge/tests/test_aaa.sh" <<'STUB'
+printf 'output-test_aaa.sh\n'
+STUB
+cat > "$fake_huge/tests/test_bbb.sh" <<'STUB'
+printf 'output-test_bbb.sh\n'
+STUB
+if ! TMPDIR="$fake_huge_tmpdir" bash "$fake_huge/tests/run.sh" --jobs 99999999999999999999999999 >"$fake_huge/output" 2>"$fake_huge/stderr"; then
+  cat "$fake_huge/output" "$fake_huge/stderr" >&2
+  fail "parallel runner must clamp huge --jobs instead of overflowing"
+fi
+grep -q 'output-test_aaa.sh' "$fake_huge/output" || fail "parallel runner skipped a test with huge --jobs"
+grep -q 'output-test_bbb.sh' "$fake_huge/output" || fail "parallel runner skipped a test with huge --jobs"
+grep -q '^duration - test_aaa.sh: [0-9]*s$' "$fake_huge/output" || fail "parallel runner lost duration with huge --jobs"
+if ! TMPDIR="$fake_huge_tmpdir" bash "$fake_huge/tests/run.sh" --jobs=99999999999999999999999999 >"$fake_huge/output2" 2>"$fake_huge/stderr2"; then
+  cat "$fake_huge/output2" "$fake_huge/stderr2" >&2
+  fail "parallel runner must clamp huge --jobs= form instead of overflowing"
+fi
+grep -q 'output-test_aaa.sh' "$fake_huge/output2" || fail "parallel runner skipped a test with huge --jobs= form"
+huge_leftover=$(compgen -G "$fake_huge_tmpdir/lmline-runner-parallel.*" || true)
+[[ -z "$huge_leftover" ]] || fail "parallel runner left temp directory $huge_leftover with huge --jobs"
+assert_no_stray_tests "$fake_huge" "huge-jobs"
+assert_no_background_jobs "huge-jobs"
+ok "parallel runner clamps huge --jobs safely"
+# Case 7: restrictive caller umask still captures per-test logs without
+# changing the umask test scripts inherit.
+fake_umask="$runner_jobs_tmp/umask"
+fake_umask_tmpdir="$runner_jobs_tmp/umask-tmpdir"
+mkdir -p "$fake_umask/tests" "$fake_umask/shared" "$fake_umask_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_umask/tests/run.sh"
+cat > "$fake_umask/tests/test_aaa.sh" <<'STUB'
+printf 'output-test_aaa.sh\n'
+printf 'umask-%s\n' "$(umask)"
+STUB
+cat > "$fake_umask/tests/test_bbb.sh" <<'STUB'
+printf 'output-test_bbb.sh\n'
+printf 'umask-%s\n' "$(umask)"
+STUB
+: >"$fake_umask/output"
+: >"$fake_umask/stderr"
+if ! (
+  umask 0222
+  TMPDIR="$fake_umask_tmpdir" bash "$fake_umask/tests/run.sh" --jobs 2 >"$fake_umask/output" 2>"$fake_umask/stderr"
+); then
+  cat "$fake_umask/output" "$fake_umask/stderr" >&2
+  fail "parallel runner must capture logs under umask 0222"
+fi
+grep -q 'output-test_aaa.sh' "$fake_umask/output" || fail "parallel runner lost output under umask 0222"
+grep -q 'output-test_bbb.sh' "$fake_umask/output" || fail "parallel runner lost output under umask 0222"
+grep -q 'umask-0222' "$fake_umask/output" || fail "parallel runner changed the umask test scripts inherit"
+grep -q '^duration - test_aaa.sh: [0-9]*s$' "$fake_umask/output" || fail "parallel runner lost duration under umask 0222"
+assert_no_parallel_dir "$fake_umask_tmpdir" "restrictive-umask"
+assert_no_stray_tests "$fake_umask" "restrictive-umask"
+assert_no_background_jobs "restrictive-umask"
+ok "parallel runner captures logs under a restrictive umask"
+
+# Case 8: shellcheck-only tree stays serial with huge --jobs and never lets
+# the raw value enter Bash arithmetic.
+fake_only="$runner_jobs_tmp/only-shellcheck"
+fake_only_tmpdir="$runner_jobs_tmp/only-shellcheck-tmpdir"
+mkdir -p "$fake_only/tests" "$fake_only_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_only/tests/run.sh"
+cat > "$fake_only/tests/test_shellcheck.sh" <<'STUB'
+printf 'output-test_shellcheck.sh\n'
+STUB
+if ! TMPDIR="$fake_only_tmpdir" bash "$fake_only/tests/run.sh" --jobs 99999999999999999999999999 >"$fake_only/output" 2>"$fake_only/stderr"; then
+  cat "$fake_only/output" "$fake_only/stderr" >&2
+  fail "shellcheck-only runner must stay serial with huge --jobs"
+fi
+grep -q 'output-test_shellcheck.sh' "$fake_only/output" || fail "shellcheck-only runner skipped its test with huge --jobs"
+grep -q '^start - test_shellcheck.sh$' "$fake_only/output" || fail "shellcheck-only runner lost start with huge --jobs"
+grep -q '^duration - test_shellcheck.sh: [0-9]*s$' "$fake_only/output" || fail "shellcheck-only runner lost duration with huge --jobs"
+assert_no_parallel_dir "$fake_only_tmpdir" "shellcheck-only-huge"
+assert_no_stray_tests "$fake_only" "shellcheck-only-huge"
+assert_no_background_jobs "shellcheck-only-huge"
+ok "parallel runner stays serial with only test_shellcheck.sh and huge --jobs"

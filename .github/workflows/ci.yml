@@ -58,13 +58,13 @@ jobs:
       - name: Run tests (Ubuntu)
         id: run_tests_ubuntu
         if: runner.os == 'Linux'
-        run: bash tests/run.sh --skip-shellcheck
+        run: bash tests/run.sh --skip-shellcheck --jobs 2
       - name: Run tests (macOS)
         id: run_tests_macos
         if: runner.os == 'macOS'
         run: |
           export PATH="$(brew --prefix)/bin:$PATH"
-          LMLINE_REQUIRE_SHELLCHECK=1 bash tests/run.sh
+          LMLINE_REQUIRE_SHELLCHECK=1 bash tests/run.sh --jobs 2
       - name: Retain ShellCheck diagnostics
         if: ${{ always() && runner.os == 'macOS' && steps.run_tests_macos.outcome != 'success' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -158,6 +158,7 @@ jobs:
           "$bash42" tests/test_policy_boundary.sh
           "$bash42" tests/test_cli.sh
           "$bash42" tests/test_widgets_bash.sh
+          "$bash42" tests/test_runner_jobs.sh
 
   shellcheck_api_diagnostic:
     name: ShellCheck API diagnostic
