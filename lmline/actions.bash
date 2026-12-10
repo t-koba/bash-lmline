@@ -5073,16 +5073,26 @@ __lmline_print_explanation() {
 # Shared validated candidate-generation path for fix (rerun and clipboard).
 # Expects "$tmp/line" to already hold the fix input; builds "$tmp/context"
 # for the engine path or uses "$context_text" for the Copilot path, then
-# emits validated candidates. The caller owns "$tmp" cleanup so rerun and
-# clipboard failures leave no residue. Returns the engine status.
+# emits validated candidates. The optional eighth argument disables local
+# tools for that engine request (only the clipboard caller passes 1);
+# rerun omits it and keeps the configured opt-ins, and Copilot ignores it.
+# The caller owns "$tmp" cleanup so rerun and clipboard failures leave no
+# residue. Returns the engine status.
 __lmline_fix_generate_candidates() {
-  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 tmp=$6 context_text=$7
+  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 tmp=$6 context_text=$7 no_local_tools=${8:-0}
   local engine_status=0 exported_functions caller_functions caller_aliases
+  local -a engine_args=(
+    --mode fix --shell "$shell_name" --cwd "$PWD" --point "$point"
+    --line-file "$tmp/line" --context-file "$tmp/context" --n "$n"
+  )
+  if [[ "$no_local_tools" == 1 ]]; then
+    engine_args+=(--no-local-tools)
+  fi
   if [[ "${LMLINE_FIX_BACKEND:-engine}" == copilot ]]; then
     __lmline_copilot_candidates "$line" "$point" "$shell_name" fix "$context_text" >"$tmp/engine" 2>&1 || engine_status=$?
   else
-    # The rerun above stays in its execution backend. Forward editing-shell
-    # names only to the engine; the Copilot branch uses its validator boundary.
+    # Forward editing-shell names only to the engine; the clipboard caller
+    # disables local tools while ordinary rerun keeps its configured opt-ins.
     exported_functions=${__LMLINE_EXPORTED_FUNCTIONS-$(__lmline_collect_exported_functions)}
     caller_functions=${__LMLINE_CALLER_FUNCTIONS:-${LMLINE_SHELL_FUNCTIONS-}}
     if [[ -z "$caller_functions" && "$shell_name" == bash ]]; then
@@ -5096,8 +5106,7 @@ __lmline_fix_generate_candidates() {
     fi
     __lmline_context_file "$tmp/context" "$line" fix
     LMLINE_SHELL_ALIASES="$caller_aliases" LMLINE_SHELL_FUNCTIONS="$caller_functions" LMLINE_EXPORTED_FUNCTIONS="$exported_functions" \
-      "$engine" --mode fix --shell "$shell_name" --cwd "$PWD" --point "$point" \
-      --line-file "$tmp/line" --context-file "$tmp/context" --n "$n" >"$tmp/engine" 2>&1 || engine_status=$?
+      "$engine" "${engine_args[@]}" >"$tmp/engine" 2>&1 || engine_status=$?
   fi
   if (( engine_status != 0 )); then
     cat "$tmp/engine" >&2
@@ -5166,7 +5175,7 @@ __lmline_fix_run_clipboard() {
     fi
   } )
   engine_status=0
-  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" || engine_status=$?
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" 1 || engine_status=$?
   rm -rf "$tmp"
   return "$engine_status"
 }

@@ -258,5 +258,51 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
 ' _ "$repo_dir" "$clip_tmp" || fail "default fix context source preserves rerun behavior"
 ok "default fix context source preserves rerun behavior"
 
+# Clipboard fix disables local tools at the engine boundary while rerun
+# keeps opt-ins. Both previews are offline (--dry-run-payload contacts no
+# provider) with synthetic line/context/clipboard data and no dispatch.
+LMLINE_CONFIG_DIR="$clip_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_BASE_URL https://api.test.invalid/v1 >/dev/null
+LMLINE_CONFIG_DIR="$clip_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_MODEL test-model >/dev/null
+cat >"$clip_tmp/payload-capture-engine" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$@" >>"$LMLINE_TEST_ENGINE_ARGS"
+"$LMLINE_TEST_REAL_ENGINE" "$@" --dry-run-payload | tee "$LMLINE_TEST_PAYLOAD_LAST"
+EOF
+chmod +x "$clip_tmp/payload-capture-engine"
+LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_reload_settings_if_changed() { :; }
+  __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
+  __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
+  export LMLINE_TEST_MARKER="$2/marker" LMLINE_TEST_REAL_ENGINE="$1/lmline/engine"
+  export LMLINE_FIX_BACKEND=engine LMLINE_EXEC_BACKEND=off
+  export LMLINE_TOOL_MODE=auto LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_COMMAND_RUN=1
+  export LMLINE_API_FORMAT=chat LMLINE_AUTH_MODE=api-key LMLINE_CACHE_TTL=0 LMLINE_CONFIG_DIR="$2/config"
+  export LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_API_KEY_FILE=""
+  export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
+  export FAKE_CLIP_CONTENT="synthetic clipboard failure evidence"
+  rm -f "$2/marker"
+  export LMLINE_TEST_ENGINE_ARGS="$2/clip-args" LMLINE_TEST_PAYLOAD_LAST="$2/clip-payload.json"
+  : >"$2/clip-args"
+  __lmline_fix_run_clipboard "false" bash 5 "$2/payload-capture-engine" 1 >"$2/clip-out" 2>"$2/clip-err" || exit 10
+  [[ ! -e "$2/marker" ]] || exit 11
+  normal_tmp=$(mktemp -d "$2/normal.XXXXXX") || exit 20
+  printf "%s\n" "false" >"$normal_tmp/line"
+  export LMLINE_TEST_ENGINE_ARGS="$2/normal-args" LMLINE_TEST_PAYLOAD_LAST="$2/normal-payload.json"
+  : >"$2/normal-args"
+  __lmline_fix_generate_candidates "false" bash 5 "$2/payload-capture-engine" 1 "$normal_tmp" "synthetic normal context" >"$2/normal-out" 2>"$2/normal-err" || exit 21
+  rm -rf "$normal_tmp"
+  [[ ! -e "$2/marker" ]] || exit 22
+' _ "$repo_dir" "$clip_tmp" || fail "clipboard and rerun engine payloads diverge on local tools"
+grep -q -- --no-local-tools "$clip_tmp/clip-args" || fail "clipboard fix omits --no-local-tools"
+! grep -q -- --no-local-tools "$clip_tmp/normal-args" || fail "rerun fix must retain configured local tools"
+! jq -e 'has("tools")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises local tools"
+! jq -e '[.tools[]?.function.name] | index("command_info")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises command_info"
+! jq -e '[.tools[]?.function.name] | index("command_run")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises command_run"
+jq -e '.tools | map(.function.name) | index("command_info")' "$clip_tmp/normal-payload.json" >/dev/null || fail "rerun payload omits command_info"
+jq -e '.tools | map(.function.name) | index("command_run")' "$clip_tmp/normal-payload.json" >/dev/null || fail "rerun payload omits command_run"
+ok "clipboard fix disables local tools while rerun keeps opt-ins"
+
 rm -rf "$clip_tmp"
 ok "fix clipboard mode"
