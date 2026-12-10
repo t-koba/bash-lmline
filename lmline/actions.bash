@@ -5118,7 +5118,7 @@ __lmline_fix_run_clipboard() {
   local max_output tmp raw_bytes nul_free_bytes
   local provider engine_status context_text
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
-  if [[ ! $max_output =~ ^[0-9]+$ ]]; then
+  if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
     return 3
   fi
@@ -5194,7 +5194,7 @@ __lmline_fix_run() {
     printf '%sinvalid LMLINE_FIX_TIMEOUT; expected a positive integer no greater than 2147483647\n' "$prefix" >&2
     return 3
   fi
-  if [[ ! $max_output =~ ^[0-9]+$ ]]; then
+  if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
     return 3
   fi

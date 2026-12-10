@@ -107,6 +107,21 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$eng
 ' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix condenses to LMLINE_FIX_MAX_OUTPUT"
 ok "clipboard fix applies bounded condensation"
 
+# A leading-zero decimal cap is normalized before clipboard capture; 08 is
+# eight bytes in decimal, not an invalid Bash octal literal.
+LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_reload_settings_if_changed() { :; }
+  export LMLINE_TEST_LINE_COPY
+  export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off LMLINE_FIX_MAX_OUTPUT=08
+  export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
+  FAKE_CLIP_CONTENT=$(printf "LEADING_ZERO_CLIPBOARD_SENTINEL\ntrace line %s\n" $(seq 1 200))
+  export FAKE_CLIP_CONTENT
+  __lmline_fix_run "false" bash 5 "$3" 1 >"$2/out" 2>"$2/err" || exit 10
+  ! grep -q "LEADING_ZERO_CLIPBOARD_SENTINEL" "$LMLINE_TEST_LINE_COPY" || exit 11
+' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix normalizes leading-zero decimal output caps"
+ok "clipboard fix normalizes leading-zero decimal output caps"
+
 # An invalid output cap fails before the clipboard provider is read.
 cat >"$clip_tmp/bin/fakeclip-marker" <<'EOF'
 #!/usr/bin/env bash

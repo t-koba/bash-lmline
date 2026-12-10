@@ -1470,14 +1470,19 @@ __lmline_condense_text() {
   ' in_patterns=1 "$patterns_file" in_patterns=0 -
 }
 
+__lmline_normalize_nonnegative_decimal() {
+  local value=${1-}
+  [[ $value =~ ^[0-9]+$ ]] || return 1
+  value=${value#"${value%%[!0]*}"}
+  printf '%s\n' "${value:-0}"
+}
+
 # Condenses $file in place when it exceeds max bytes. Replaces the old
 # tail-only trim so the head of the output (usage lines, the command echo)
 # survives alongside the tail.
 __lmline_condense_file() {
   local file=$1 max=${2:-12000} size patterns_file
-  [[ $max =~ ^[0-9]+$ ]] || return 1
-  max=${max#"${max%%[!0]*}"}
-  [[ -n $max ]] || max=0
+  max=$(__lmline_normalize_nonnegative_decimal "$max") || return 1
   # The configuration is resolved first: a broken patterns file is a broken
   # configuration, and it must fail the caller even when there is nothing to
   # condense.
