@@ -407,6 +407,8 @@ STUB
   interrupt_worker_pid=''
   interrupt_child_pid=''
   interrupt_sentinel_pid=''
+  # This handler is invoked indirectly by the EXIT trap.
+  # shellcheck disable=SC2329
   cleanup_interrupt_test() {
     if [[ -n $interrupt_worker_pid ]]; then
       kill -KILL "$interrupt_worker_pid" 2>/dev/null || true
