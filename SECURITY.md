@@ -1,6 +1,24 @@
 # Security
 
-`lmline` inserts suggested commands into the shell editing buffer. It never executes a candidate on its own; the paths that run a command are `Ctrl-x Ctrl-f` (fix), the opt-in `command_run` tool, and `lmline sandbox run`, all of which the user invokes or enables and all of which are risk-gated. A fourth path can run a program without the user invoking it, but only when explicitly opted in with `LMLINE_TOOL_COMMAND_INFO=1` (only the exact value `1` enables it; unset and any other value fail closed): the `command_info` tool then probes an external program the model names by running it with the fixed flag `--version` under a short timeout (`LMLINE_TOOL_INFO_TIMEOUT`, two seconds by default). On macOS a fixed list of eleven programs that do not accept the flag is not probed at all (`sed`, `grep`, `find`, `xargs`, `date`, `head`, `tail`, `sort`, `uniq`, `nl`, `yes`); every other program is probed with the same flag, so a macOS program that does not accept `--version` answers with its usage message instead of a version. That probe is not restricted by the `local_commands.txt` list, so it can run any program on your `PATH`, and what the program prints is sent back to the model.
+`lmline` inserts suggested commands into the shell editing buffer. It never
+executes a candidate on its own; the paths that run a command are
+`Ctrl-x Ctrl-f` (fix), the opt-in `command_run` tool, and `lmline sandbox run`,
+all of which the user invokes or enables and all of which are risk-gated. A
+fourth path can run a program without user invocation, but only when explicitly
+opted in with `LMLINE_TOOL_COMMAND_INFO=1` (only the exact value `1` enables it;
+unset and any other value fail closed): the `command_info` tool probes an
+external program the model names only when that command is listed in the
+configured `local_commands.txt` file (the shipped list is the default;
+`LMLINE_LOCAL_COMMANDS_FILE` selects another file). This list also gates the
+local backend of `command_run`, which still has its own opt-in and risk checks.
+The probe runs the program with the fixed flag `--version` under a short timeout
+(`LMLINE_TOOL_INFO_TIMEOUT`, two seconds by default); an unlisted command or
+unavailable allowlist is not probed. On macOS a fixed list of eleven programs
+that do not accept the flag is not probed at all (`sed`, `grep`, `find`, `xargs`,
+`date`, `head`, `tail`, `sort`, `uniq`, `nl`, `yes`); every other allowlisted
+program is probed with the same flag, so a macOS program that does not accept
+`--version` answers with its usage message instead of a version. Probe output
+is sent back to the model.
 
 `Ctrl-x Ctrl-f` executes the current line once through `LMLINE_EXEC_BACKEND` in order to capture stdout, stderr, exit status, and backend name for repair suggestions. With the local backend, high-risk commands are refused and medium-risk commands require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, execution requires the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
 

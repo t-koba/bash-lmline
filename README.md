@@ -16,9 +16,11 @@ runs nothing), the opt-in
 enables and all of which are risk-gated (see Candidate Handling and
 SECURITY.md). One more path may run a program without user invocation, but only
 with explicit opt-in `LMLINE_TOOL_COMMAND_INFO=1`: the `command_info` tool may
-run a model-named external program from `PATH` with the fixed `--version` flag
-under a short timeout. A fixed list of macOS commands that do not accept the
-flag is not probed (see SECURITY.md).
+run an allowlisted model-named external program from `PATH` with the fixed
+`--version` flag under a short timeout. The command must be listed in the
+configured `local_commands.txt` file (or its `LMLINE_LOCAL_COMMANDS_FILE`
+override); a fixed list of macOS commands that do not accept the flag is not
+probed (see SECURITY.md).
 
 The bundled engine is `lmline/engine`. A replacement set with `LMLINE_ENGINE`
 must implement [docs/engine-protocol.md](docs/engine-protocol.md).
@@ -1385,8 +1387,13 @@ replacement file overrides shipped patterns: a matching rule wins and
 structural fallbacks apply only when no rule matched.
 
 `local_commands.txt` lists command names allowed by `command_run` when the
-selected execution backend is `local`. The local backend also requires a low
-risk result and rejects redirection, command substitution, background jobs,
+selected execution backend is `local`, and by `command_info` for external
+`--version` probes. `command_info` still requires its explicit opt-in; an
+unlisted command or unavailable allowlist is never probed. The list is shared:
+adding a command also makes it eligible for local `command_run` when that
+separate tool is enabled; its risk and syntax checks still apply. The local
+backend also requires a low risk result and rejects redirection, command
+substitution, background jobs,
 command-list separators, absolute paths, parent-directory paths, and selected
 write-capable options. Pipelines are allowed only when every segment's first
 word is a configured command name; leading environment assignments and wrappers
@@ -1460,9 +1467,9 @@ Default context collection does not read file contents, shell history, lmline
 debug history, the full command inventory, current-directory file names, or the
 clipboard. Tools can expose extra local facts only when enabled and only when
 the model calls them. `command_info` is disabled by default because it may run
-a bounded `--version` probe for a model-named external program on `PATH` and
-return its output to the model; a fixed list of macOS commands is not probed
-(see SECURITY.md). `file_excerpt` is disabled by default because it reads
+a bounded `--version` probe for an allowlisted model-named external program on
+`PATH` and return its output to the model; a fixed list of macOS commands is
+not probed (see SECURITY.md). `file_excerpt` is disabled by default because it reads
 bounded file content. `command_run` is disabled by default because it executes a command
 through the selected backend and sends bounded stdout/stderr back to the model.
 `git_status`, `command_info`, `file_excerpt`, and `command_run` require exact
@@ -1692,8 +1699,8 @@ Available tools:
 
 ```text
 command_exists  command -v for specific command names
-command_info    command path, kind, type -a, and bounded version/help output,
-                disabled by default
+command_info    command path, kind, type -a, and bounded version/help output;
+                external probes require local_commands.txt; disabled by default
 commands        local command-name search by fragment
 files           local file-name search from find . -maxdepth 2
 git_status      git --no-optional-locks status --short --branch,

@@ -39,6 +39,35 @@ if __lmline_local_command_allowed not-in-the-list; then
 fi
 ok "a command outside the list stays refused"
 
+# External command_info probes use the same explicit command-name allowlist.
+probe_name=lmline-command-info-probe
+probe_bin="$list_tmp/probe-bin"
+probe_log="$list_tmp/probe.log"
+probe_allowlist="$list_tmp/probe-local-commands.txt"
+mkdir -p "$probe_bin"
+cat >"$probe_bin/$probe_name" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${LMLINE_TEST_PROBE_LOG:?}"
+printf 'synthetic fake version\n'
+EOF
+chmod +x "$probe_bin/$probe_name"
+: >"$probe_allowlist"
+unlisted_info=$(PATH="$probe_bin:$PATH" LMLINE_TOOL_COMMAND_INFO=1 LMLINE_LOCAL_COMMANDS_FILE="$probe_allowlist" \
+  LMLINE_TEST_PROBE_LOG="$probe_log" __lmline_tool_command_info "$probe_name")
+[[ ! -s "$probe_log" ]] || fail "unlisted command_info executable was invoked"
+grep -qx 'reason=command_not_allowlisted_or_list_unavailable' <<<"$unlisted_info" || fail "unlisted command_info probe was not explained"
+printf '%s\n' "$probe_name" >"$probe_allowlist"
+listed_info=$(PATH="$probe_bin:$PATH" LMLINE_TOOL_COMMAND_INFO=1 LMLINE_LOCAL_COMMANDS_FILE="$probe_allowlist" \
+  LMLINE_TEST_PROBE_LOG="$probe_log" __lmline_tool_command_info "$probe_name")
+[[ $(<"$probe_log") == --version ]] || fail "allowlisted command_info probe did not receive only --version"
+grep -q 'synthetic fake version' <<<"$listed_info" || fail "allowlisted command_info probe output was omitted"
+: >"$probe_log"
+missing_list_info=$(PATH="$probe_bin:$PATH" LMLINE_TOOL_COMMAND_INFO=1 LMLINE_LOCAL_COMMANDS_FILE="$list_tmp/missing-allowlist.txt" \
+  LMLINE_TEST_PROBE_LOG="$probe_log" __lmline_tool_command_info "$probe_name" 2>/dev/null)
+[[ ! -s "$probe_log" ]] || fail "command_info probed when the allowlist was unavailable"
+grep -qx 'reason=command_not_allowlisted_or_list_unavailable' <<<"$missing_list_info" || fail "unavailable command_info allowlist was not explained"
+ok "command_info external probes honor the local command allowlist"
+
 # An invalid backend spelling must not silently become auto/local when the
 # microsandbox command is unavailable.
 if LMLINE_EXEC_BACKEND=microsandox \

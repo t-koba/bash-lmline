@@ -595,6 +595,8 @@ EOF
 usage: lmline command-info COMMAND...
 
 Print local command path, kind, type output, version, and help snippets.
+External version probes require the command in the configured
+local_commands.txt.
 EOF
       ;;
     commands:) cat <<'EOF'

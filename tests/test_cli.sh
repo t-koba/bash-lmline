@@ -2076,6 +2076,8 @@ grep -q '^### definitely-not-a-command-for-lmline$' <<<"$command_info_out" || fa
 grep -q '^exists=missing$' <<<"$command_info_out" || fail "command-info missing"
 fake_portable_bin="$cfg_tmp/fake-portable-bin"
 mkdir -p "$fake_portable_bin"
+command_info_allowlist="$cfg_tmp/command-info-local-commands.txt"
+printf '%s\n' date sed glob-victim slow-version long-version >"$command_info_allowlist"
 cat >"$fake_portable_bin/date" <<'EOF'
 #!/usr/bin/env bash
 printf 'fake-date invoked'
@@ -2083,10 +2085,10 @@ for arg in "$@"; do printf ' %s' "$arg"; done
 printf '\n'
 EOF
 chmod +x "$fake_portable_bin/date"
-linux_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=linux-gnu bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
+linux_command_info=$(PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" OSTYPE=linux-gnu bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
 grep -q 'fake-date invoked --version' <<<"$linux_command_info" || fail "command-info linux version probe"
 grep -Fq "path=$fake_portable_bin/date" <<<"$linux_command_info" || fail "command-info preserves ordinary paths"
-darwin_command_info=$(PATH="$fake_portable_bin:$PATH" OSTYPE=darwin23 bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
+darwin_command_info=$(PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" OSTYPE=darwin23 bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info date' _ "$repo_dir")
 ! grep -q 'fake-date invoked --version' <<<"$darwin_command_info" || fail "command-info darwin avoids GNU probe"
 # PATH entries are untrusted: path fields must not carry terminal controls or
 # split into unframed lines in direct CLI or model-tool output.
@@ -2095,7 +2097,7 @@ injected"
 mkdir -p "$control_path_dir"
 printf '#!/bin/sh\nexit 0\n' >"$control_path_dir/sed"
 chmod +x "$control_path_dir/sed"
-control_path_info=$(PATH="$control_path_dir:$PATH" OSTYPE=darwin23 LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; source "$1/lmline/chat.bash"; LMLINE_TOOL_COMMAND_INFO=1; __lmline_tool_output command_info "{\"commands\":\"sed\"}"' _ "$repo_dir")
+control_path_info=$(PATH="$control_path_dir:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" OSTYPE=darwin23 LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; source "$1/lmline/chat.bash"; LMLINE_TOOL_COMMAND_INFO=1; __lmline_tool_output command_info "{\"commands\":\"sed\"}"' _ "$repo_dir")
 control_byte=$(printf '\033')
 ! grep -Fq "$control_byte" <<<"$control_path_info" || fail "command-info path retained an escape byte"
 [[ $(grep -c '^path=' <<<"$control_path_info") == 1 ]] || fail "command-info path split into unframed output"
@@ -2117,7 +2119,7 @@ for query in '*' 'glob*'; do
   glob_probe_marker="$cfg_tmp/command-info-glob-$query_index.marker"
   (
     cd "$command_info_glob_cwd" || exit 1
-    PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_COMMAND_INFO=1 \
+    PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_COMMAND_INFO=1 \
       LMLINE_TEST_COMMAND_INFO_GLOB_MARKER="$glob_probe_marker" \
       bash -c 'source "$1/lmline/config.bash"; source "$1/lmline/context.bash"; __lmline_tool_command_info "$2"' _ "$repo_dir" "$query"
   ) >"$cfg_tmp/command-info-glob-$query_index.out"
@@ -2160,13 +2162,13 @@ printf 'slow-version\n'
 EOF
 chmod +x "$slow_probe"
 invalid_probe_marker="$cfg_tmp/invalid-probe-marker"
-if PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_TIMEOUT=1x LMLINE_TEST_PROBE_MARKER="$invalid_probe_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-timeout.out" 2>"$cfg_tmp/invalid-command-info-timeout.err"; then
+if PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_TIMEOUT=1x LMLINE_TEST_PROBE_MARKER="$invalid_probe_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-timeout.out" 2>"$cfg_tmp/invalid-command-info-timeout.err"; then
   fail "invalid command-info timeout unexpectedly accepted"
 fi
 grep -q 'invalid LMLINE_TOOL_INFO_TIMEOUT: 1x' "$cfg_tmp/invalid-command-info-timeout.err" || fail "invalid command-info timeout diagnostic"
 [[ ! -e "$invalid_probe_marker.started" ]] || fail "invalid command-info timeout dispatched the probe"
 valid_probe_marker="$cfg_tmp/valid-probe-marker"
-valid_probe_out=$(PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_TIMEOUT=1 LMLINE_TEST_PROBE_MARKER="$valid_probe_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir")
+valid_probe_out=$(PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_TIMEOUT=1 LMLINE_TEST_PROBE_MARKER="$valid_probe_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir")
 grep -q 'probe=--version timed_out_after=1s' <<<"$valid_probe_out" || fail "valid command-info timeout was not preserved"
 [[ -e "$valid_probe_marker.started" && ! -e "$valid_probe_marker.finished" ]] || fail "the valid command-info timeout did not bound the synthetic probe"
 # Command-info output caps fail closed before any probe or tool output: awk
@@ -2176,13 +2178,13 @@ grep -q 'probe=--version timed_out_after=1s' <<<"$valid_probe_out" || fail "vali
 # valid cap stays honored without clamping. Bounded synthetic data only, no
 # real commands or provider calls.
 invalid_lines_marker="$cfg_tmp/invalid-lines-marker"
-if PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINES=200000x LMLINE_TEST_PROBE_MARKER="$invalid_lines_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-lines.out" 2>"$cfg_tmp/invalid-command-info-lines.err"; then
+if PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINES=200000x LMLINE_TEST_PROBE_MARKER="$invalid_lines_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-lines.out" 2>"$cfg_tmp/invalid-command-info-lines.err"; then
   fail "invalid command-info lines unexpectedly accepted"
 fi
 grep -q 'invalid LMLINE_TOOL_INFO_LINES: 200000x' "$cfg_tmp/invalid-command-info-lines.err" || fail "invalid command-info lines diagnostic"
 [[ ! -e "$invalid_lines_marker.started" ]] || fail "invalid command-info lines dispatched the probe"
 invalid_bytes_marker="$cfg_tmp/invalid-bytes-marker"
-if PATH="$fake_portable_bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINE_BYTES=200000x LMLINE_TEST_PROBE_MARKER="$invalid_bytes_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-bytes.out" 2>"$cfg_tmp/invalid-command-info-bytes.err"; then
+if PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINE_BYTES=200000x LMLINE_TEST_PROBE_MARKER="$invalid_bytes_marker" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info slow-version' _ "$repo_dir" >"$cfg_tmp/invalid-command-info-bytes.out" 2>"$cfg_tmp/invalid-command-info-bytes.err"; then
   fail "invalid command-info line bytes unexpectedly accepted"
 fi
 grep -q 'invalid LMLINE_TOOL_INFO_LINE_BYTES: 200000x' "$cfg_tmp/invalid-command-info-bytes.err" || fail "invalid command-info line bytes diagnostic"
@@ -2208,11 +2210,11 @@ chmod +x "$fake_portable_bin/long-version"
 probe_block_of() {
   awk '/^BEGIN_UNTRUSTED_PROBE_OUTPUT$/ { f = 1; next } /^END_UNTRUSTED_PROBE_OUTPUT$/ { f = 0 } f'
 }
-default_caps_out=$(PATH="$fake_portable_bin:$PATH" OSTYPE=linux-gnu env -u LMLINE_TOOL_INFO_LINES -u LMLINE_TOOL_INFO_LINE_BYTES LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info long-version' _ "$repo_dir")
+default_caps_out=$(PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" OSTYPE=linux-gnu env -u LMLINE_TOOL_INFO_LINES -u LMLINE_TOOL_INFO_LINE_BYTES LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info long-version' _ "$repo_dir")
 default_probe_lines=$(probe_block_of <<<"$default_caps_out" | grep -c '^| ')
 [[ "$default_probe_lines" == 40 ]] || fail "default command-info caps did not bound synthetic lines to 40 (saw $default_probe_lines)"
 probe_block_of <<<"$default_caps_out" | awk '{ if (substr($0, 1, 2) != "| ") next; if (length(substr($0, 3)) > 254) exit 1 }' || fail "default command-info caps did not bound synthetic line bytes to 240"
-small_caps_out=$(PATH="$fake_portable_bin:$PATH" OSTYPE=linux-gnu LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINES=4 LMLINE_TOOL_INFO_LINE_BYTES=10 bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info long-version' _ "$repo_dir")
+small_caps_out=$(PATH="$fake_portable_bin:$PATH" LMLINE_LOCAL_COMMANDS_FILE="$command_info_allowlist" OSTYPE=linux-gnu LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_INFO_LINES=4 LMLINE_TOOL_INFO_LINE_BYTES=10 bash -c 'source "$1/lmline/context.bash"; __lmline_tool_command_info long-version' _ "$repo_dir")
 small_probe_lines=$(probe_block_of <<<"$small_caps_out" | grep -c '^| ')
 [[ "$small_probe_lines" == 4 ]] || fail "small command-info caps were not preserved (saw $small_probe_lines)"
 probe_block_of <<<"$small_caps_out" | awk '{ if (substr($0, 1, 2) != "| ") next; if (length(substr($0, 3)) > 24) exit 1 }' || fail "small command-info line bytes were not preserved"
