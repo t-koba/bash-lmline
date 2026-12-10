@@ -31,8 +31,12 @@ assert_no_background_jobs() {
 
 # Portable worker body: tracks concurrent entries with a mkdir lock so the
 # bound can be asserted from the filesystem without timing assumptions.
+# Workers rendezvous on a barrier file instead of sleeping a fixed amount:
+# each worker holds its active slot until two workers have been active
+# together, so overlap (max >= 2) is established by synchronization. A
+# generous 60s deadline only guards against deadlock; it never orders work.
 write_concurrency_worker() {
-  local file=$1 marker=$2 sleep_secs=$3 exit_status=$4
+  local file=$1 marker=$2 exit_status=$3
   cat > "$file" <<EOF
 shared_dir=\$(CDPATH='' cd -- "\$(dirname -- "\$0")/../shared" && pwd)
 name=\$(basename -- "\$0")
@@ -50,7 +54,22 @@ if ((active > max)); then
   printf '%s\n' "\$active" > "\$shared_dir/max"
 fi
 rmdir "\$lock"
-sleep $sleep_secs
+deadline=\$((SECONDS + 60))
+while true; do
+  cur=\$(cat "\$shared_dir/active" 2>/dev/null || printf '0')
+  case "\$cur" in ''|*[!0-9]*) cur=0 ;; esac
+  if ((cur >= 2)); then
+    touch "\$shared_dir/barrier-released"
+  fi
+  if [[ -f "\$shared_dir/barrier-released" ]]; then
+    break
+  fi
+  if ((SECONDS >= deadline)); then
+    printf 'barrier timed out waiting for overlap (active=%s)\n' "\$cur" >&2
+    exit 2
+  fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 while ! mkdir "\$lock" 2>/dev/null; do
   sleep 1
 done
@@ -73,10 +92,10 @@ mkdir -p "$fake_limit/tests" "$fake_limit/shared" "$fake_limit_tmpdir"
 cp "$repo_dir/tests/run.sh" "$fake_limit/tests/run.sh"
 printf '0\n' > "$fake_limit/shared/active"
 printf '0\n' > "$fake_limit/shared/max"
-write_concurrency_worker "$fake_limit/tests/test_aaa_fail.sh" "done.test_aaa_fail.sh" 2 1
-write_concurrency_worker "$fake_limit/tests/test_bbb.sh" "done.test_bbb.sh" 2 0
-write_concurrency_worker "$fake_limit/tests/test_ccc.sh" "done.test_ccc.sh" 2 0
-write_concurrency_worker "$fake_limit/tests/test_ddd.sh" "done.test_ddd.sh" 2 0
+write_concurrency_worker "$fake_limit/tests/test_aaa_fail.sh" "done.test_aaa_fail.sh" 1
+write_concurrency_worker "$fake_limit/tests/test_bbb.sh" "done.test_bbb.sh" 0
+write_concurrency_worker "$fake_limit/tests/test_ccc.sh" "done.test_ccc.sh" 0
+write_concurrency_worker "$fake_limit/tests/test_ddd.sh" "done.test_ddd.sh" 0
 if TMPDIR="$fake_limit_tmpdir" bash "$fake_limit/tests/run.sh" --jobs 2 >"$fake_limit/output" 2>"$fake_limit/stderr"; then
   cat "$fake_limit/output" "$fake_limit/stderr" >&2
   fail "parallel runner must report the failing test"
@@ -96,6 +115,16 @@ max=$(<"$fake_limit/shared/max")
 [[ "$max" =~ ^[0-9]+$ ]] || fail "parallel runner left unreadable worker maximum"
 ((max <= 2)) || fail "parallel runner exceeded --jobs 2 (max $max)"
 ((max >= 2)) || fail "parallel runner did not overlap workers (max $max)"
+if grep -q 'barrier timed out' "$fake_limit/output"; then
+  cat "$fake_limit/output" "$fake_limit/stderr" >&2
+  fail "parallel runner hit the overlap barrier timeout"
+fi
+for good in test_bbb.sh test_ccc.sh test_ddd.sh; do
+  if grep -q "^not ok - $good$" "$fake_limit/stderr"; then
+    cat "$fake_limit/output" "$fake_limit/stderr" >&2
+    fail "parallel runner failed $good unexpectedly"
+  fi
+done
 assert_no_parallel_dir "$fake_limit_tmpdir" "limit"
 assert_no_stray_tests "$fake_limit" "limit"
 assert_no_background_jobs "limit"
@@ -183,33 +212,59 @@ fi
 ok "parallel runner validates --jobs"
 
 # Case 5: completion-driven scheduling starts new work when any worker
-# finishes. The first worker is slow, the second fails quickly, and the third
-# must start before the first ends; the runner still runs every test, reports
-# the child failure, and cleans its parallel directory.
+# finishes. The slow worker publishes a started marker and waits for a release
+# marker; the fast worker waits for slow-started before failing; the third
+# worker waits for fast-complete, asserts slow is still blocked, then releases
+# slow. Ordering comes from those markers, so the generous 60s deadlines only
+# guard against deadlock and never order the jobs.
 fake_hol="$runner_jobs_tmp/hol"
 fake_hol_tmpdir="$runner_jobs_tmp/hol-tmpdir"
 mkdir -p "$fake_hol/tests" "$fake_hol/shared" "$fake_hol_tmpdir"
 cp "$repo_dir/tests/run.sh" "$fake_hol/tests/run.sh"
 cat > "$fake_hol/tests/test_aaa_slow.sh" <<'STUB'
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
-sleep 3
+touch "$shared_dir/started.test_aaa_slow.sh"
+deadline=$((SECONDS + 60))
+while [[ ! -f "$shared_dir/release.test_aaa_slow.sh" ]]; do
+  if ((SECONDS >= deadline)); then
+    printf 'slow timed out waiting for release\n' >&2
+    exit 2
+  fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 touch "$shared_dir/done.test_aaa_slow.sh"
 printf 'output-test_aaa_slow.sh\n'
 STUB
 cat > "$fake_hol/tests/test_bbb_fast.sh" <<'STUB'
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
-sleep 1
+deadline=$((SECONDS + 60))
+while [[ ! -f "$shared_dir/started.test_aaa_slow.sh" ]]; do
+  if ((SECONDS >= deadline)); then
+    printf 'fast timed out waiting for slow start\n' >&2
+    exit 2
+  fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 touch "$shared_dir/done.test_bbb_fast.sh"
 printf 'output-test_bbb_fast.sh\n'
 exit 1
 STUB
 cat > "$fake_hol/tests/test_ccc_third.sh" <<'STUB'
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+deadline=$((SECONDS + 60))
+while [[ ! -f "$shared_dir/done.test_bbb_fast.sh" ]]; do
+  if ((SECONDS >= deadline)); then
+    printf 'third timed out waiting for fast\n' >&2
+    exit 2
+  fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 if [[ -f "$shared_dir/done.test_aaa_slow.sh" ]]; then
   printf 'third started after slow finished (head-of-line blocking)\n' >&2
   exit 1
 fi
 [[ -f "$shared_dir/done.test_bbb_fast.sh" ]] || { printf 'third started before fast finished\n' >&2; exit 1; }
+touch "$shared_dir/release.test_aaa_slow.sh"
 touch "$shared_dir/done.test_ccc_third.sh"
 printf 'output-test_ccc_third.sh\n'
 STUB
@@ -231,6 +286,14 @@ grep -q '^not ok - test_bbb_fast.sh$' "$fake_hol/stderr" || fail "parallel runne
 if grep -q '^not ok - test_ccc_third.sh$' "$fake_hol/stderr"; then
   cat "$fake_hol/output" "$fake_hol/stderr" >&2
   fail "third test must start before the slow first ends"
+fi
+if grep -q '^not ok - test_aaa_slow.sh$' "$fake_hol/stderr"; then
+  cat "$fake_hol/output" "$fake_hol/stderr" >&2
+  fail "slow worker must not fail"
+fi
+if grep -q 'timed out' "$fake_hol/output"; then
+  cat "$fake_hol/output" "$fake_hol/stderr" >&2
+  fail "parallel runner hit a deadlock-guard timeout"
 fi
 grep -q 'FAILED files: .*test_bbb_fast.sh' "$fake_hol/stderr" || fail "parallel runner did not list the failing fast child"
 hol_leftover=$(compgen -G "$fake_hol_tmpdir/lmline-runner-parallel.*" || true)
