@@ -3853,6 +3853,24 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
           i = e
           continue
         }
+        # A keep flag owns the rest of an attached short word as its value,
+        # not as another cluster of flags.
+        if (length(flagname) > 1) {
+          f = substr(flagname, 1, 1)
+          if (has_keep_flag(cur_rule, f) && !has_cred_flag(cur_rule, f)) {
+            p = i + 2
+            out_seg = out_seg "-" f
+            ve = credential_glued_end(s, p, shell_in_s, shell_in_d)
+            if (ve && ve > p) {
+              out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, p, ve - p) : credential_unowned_mask(s, p, ve, shell_in_s, shell_in_d, 1))
+              i = ve
+            } else {
+              out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, p, e - p) : credential_unowned_mask(s, p, e, shell_in_s, shell_in_d, 1))
+              i = e
+            }
+            continue
+          }
+        }
         if (scan_slice(s, e, 1) == "=") {
           tail = scan_slice(s, e + 1, 1)
           if (has_cred_flag(cur_rule, flagname)) {

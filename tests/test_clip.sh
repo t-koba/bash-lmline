@@ -6067,6 +6067,45 @@ expect_exact 'docker attached keep username token' "docker login --username=${ke
 expect_exact 'redis attached keep host URL' "redis-cli --host=${keep_attach_url} ping; echo KEEPATTACH2" "redis-cli --host=${keep_attach_url_masked} ping; echo KEEPATTACH2"
 expect_exact 'docker attached keep username ordinary' 'docker login --username=alice registry; echo KEEPATTACH3' 'docker login --username=alice registry; echo KEEPATTACH3'
 expect_exact 'redis attached keep host ordinary' 'redis-cli --host=cache ping; echo KEEPATTACH4' 'redis-cli --host=cache ping; echo KEEPATTACH4'
+# Short attached keep values own the rest of the word: the tail is the option
+# value, not a flag cluster, but still sees the safe general classifiers.
+# Values are assembled from parts so no secret-shaped literal enters the tree.
+short_keep_aws_a='AK'
+short_keep_aws_b='IA'
+short_keep_aws_tail='IOSFODNN7EXAMPLE'
+short_keep_aws="${short_keep_aws_a}${short_keep_aws_b}${short_keep_aws_tail}"
+short_keep_aws_masked="${short_keep_aws_a}${short_keep_aws_b}***REDACTED***"
+short_keep_sk='sk'
+short_keep_dash='-'
+short_keep_sk_head='ABCDEFGHIJKL'
+short_keep_sk_tail='SECRETBODY987'
+short_keep_sk_token="${short_keep_sk}${short_keep_dash}${short_keep_sk_head}${short_keep_sk_tail}"
+short_keep_sk_masked="${short_keep_sk}${short_keep_dash}${short_keep_sk_head}***REDACTED***"
+expect_stable_redaction 'docker short attached ordinary username stays intact' \
+  'docker login -upat registry; echo KEEPSHORT1' \
+  'docker login -upat registry; echo KEEPSHORT1'
+expect_masked 'docker short attached access key masked' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "$short_keep_aws" 'KEEPSHORT2'
+expect_exact 'docker short attached access key output' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2"
+expect_exact 'docker short attached access key second pass' "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2" "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2"
+expect_masked 'docker short attached token masked' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "$short_keep_sk_token" 'KEEPSHORT3'
+expect_exact 'docker short attached token output' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
+expect_exact 'docker short attached token second pass' "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
+expect_stable_redaction 'docker separated ordinary username stays intact' \
+  'docker login -u pat registry; echo KEEPSHORT4' \
+  'docker login -u pat registry; echo KEEPSHORT4'
+expect_masked 'docker separated access key masked' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "$short_keep_aws" 'KEEPSHORT5'
+expect_exact 'docker separated access key output' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "docker login -u ${short_keep_aws_masked} registry; echo KEEPSHORT5"
+expect_stable_redaction 'docker long ordinary username stays intact' \
+  'docker login --username=pat registry; echo KEEPSHORT6' \
+  'docker login --username=pat registry; echo KEEPSHORT6'
+expect_masked 'docker long access key masked' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "$short_keep_aws" 'KEEPSHORT7'
+expect_exact 'docker long access key output' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "docker login --username=${short_keep_aws_masked} registry; echo KEEPSHORT7"
+expect_exact 'docker attached password stays masked' \
+  'docker login -pSYNTHSHORTPASS1 registry; echo KEEPSHORTCLUSTER1' \
+  'docker login -p***REDACTED*** registry; echo KEEPSHORTCLUSTER1'
+expect_exact 'docker password cluster stays masked' \
+  'docker login -puSYNTHSHORTPASS2 registry; echo KEEPSHORTCLUSTER2' \
+  'docker login -p***REDACTED*** registry; echo KEEPSHORTCLUSTER2'
 ok "command credential arguments"
 
 
