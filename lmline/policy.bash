@@ -1937,7 +1937,7 @@ __lmline_risk_dynamic_c_script() {
 # handed back their output. Judge that built script, not just the isolated
 # substitution payloads, so data in an argument is not mistaken for syntax.
 __lmline_risk_shell_c_substitution_payloads() {
-  local cmd=$1 carried literal generated
+  local cmd=$1 carried literal generated backslash=$'\\'
   # The shell-command parser only obtains script operands from options.
   [[ $cmd == *-* ]] || return 0
   while IFS= read -r carried || [[ -n $carried ]]; do
@@ -1949,7 +1949,7 @@ __lmline_risk_shell_c_substitution_payloads() {
     [[ $cmd == *"$literal"* ]] && continue
     # The literal -c script was scanned above; only substitutions or
     # preserved escapes can build a distinct script worth scanning again.
-    [[ $carried == *'$('* || $carried == *'`'* || $carried == *'\'* ]] || continue
+    [[ $carried == *'$('* || $carried == *'`'* || $carried == *"$backslash"* ]] || continue
     generated=$(__lmline_risk_dynamic_c_script "$carried")
     [[ -n $generated ]] || continue
     printf '%s\n' "$generated"
