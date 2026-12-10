@@ -83,6 +83,8 @@ else
   num_parallel_str=$num_parallel_tests
   if ((${#jobs} > ${#num_parallel_str})); then
     jobs=$num_parallel_tests
+  # Compare decimal strings to avoid Bash arithmetic overflow for large --jobs values.
+  # shellcheck disable=SC2071
   elif ((${#jobs} == ${#num_parallel_str})) && [[ $jobs > $num_parallel_str ]]; then
     jobs=$num_parallel_tests
   fi
