@@ -2028,7 +2028,10 @@ single-setting help. Detailed tables are grouped below.
 bash tests/test_features.sh
 ```
 
-`./tests/run.sh` runs every `tests/test_*.sh` file and reports all failures.
+`./tests/run.sh` runs every `tests/test_*.sh` file serially by default and
+reports all failures. Use `./tests/run.sh --jobs N` to opt into at most N tests
+at a time; failures are still collected, and `test_shellcheck.sh` always runs
+last and serially.
 
 Commit subjects follow the rule the check states: one plain imperative
 sentence describing the change, with no internal identifier. The rule and the
