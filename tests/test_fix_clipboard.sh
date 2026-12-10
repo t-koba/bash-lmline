@@ -92,6 +92,30 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$eng
 ' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix redacts credentials"
 ok "clipboard fix reuses credential redaction"
 
+# Framed clipboard URLs mask only the userinfo password: the engine never
+# sees the secret while scheme, host, port, path, command names and ordinary
+# operands stay intact and the scheme prefix is not corrupted.
+LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_reload_settings_if_changed() { :; }
+  export LMLINE_TEST_LINE_COPY
+  export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off
+  export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
+  url_pass="ZZSECRETZZ"
+  url="redis://alice:${url_pass}@host:6379/0"
+  export FAKE_CLIP_CONTENT="redis-cli -u ${url} ping"
+  __lmline_fix_run "false" bash 5 "$3" 1 >"$2/out" 2>"$2/err" || exit 10
+  grep -q "REDACTED" "$LMLINE_TEST_LINE_COPY" || exit 11
+  ! grep -q "$url_pass" "$LMLINE_TEST_LINE_COPY" || exit 12
+  grep -q "redis-cli" "$LMLINE_TEST_LINE_COPY" || exit 13
+  grep -q "redis://alice:" "$LMLINE_TEST_LINE_COPY" || exit 14
+  grep -q "@host:6379/0" "$LMLINE_TEST_LINE_COPY" || exit 15
+  grep -q "ping" "$LMLINE_TEST_LINE_COPY" || exit 16
+  ! grep -Fq "redis:***REDACTED***" "$LMLINE_TEST_LINE_COPY" || exit 17
+' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix redacts framed URL passwords without corrupting structure"
+ok "clipboard fix redacts framed URL passwords without corrupting structure"
+
+
 # Oversized clipboard input is condensed to LMLINE_FIX_MAX_OUTPUT.
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"

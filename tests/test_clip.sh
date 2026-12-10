@@ -6001,6 +6001,62 @@ for invalid_row in $'mytool\tx|y' $'mytool\tx\t\t\tunknown' \
   LMLINE_CREDENTIAL_ARGUMENTS_FILE="$invalid_policy" \
     expect_redaction_failure 'invalid credential arguments row fails closed' "$docker_attached"
 done
+# Unowned spans inside credential frames still see URL and token classifiers.
+# Credential and keep flags stay authoritative and URL structure stays intact.
+# Values are assembled from parts so no secret-shaped literal enters the tree.
+frame_url_pass='ZZSECRETZZ'
+frame_redis_url="redis://alice:${frame_url_pass}@host:6379/0"
+frame_redis_masked='redis://alice:***REDACTED***@host:6379/0'
+expect_masked 'redis URL password inside frame' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "$frame_url_pass" 'echo KEEPFRAMEURL'
+expect_exact 'redis URL structure inside frame' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "redis-cli -u ${frame_redis_masked} ping; echo KEEPFRAMEURL"
+expect_exact 'redis URL quoted structure inside frame' "redis-cli -u \"${frame_redis_url}\" ping; echo KEEPFRAMEURLQ" "redis-cli -u \"${frame_redis_masked}\" ping; echo KEEPFRAMEURLQ"
+expect_idempotent_shell 'redis URL inside frame idempotent' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "$frame_url_pass" 'echo KEEPFRAMEURL'
+frame_https_url="https://alice:${frame_url_pass}@host:443/path"
+frame_https_masked='https://alice:***REDACTED***@host:443/path'
+expect_exact 'docker URL password inside frame' "docker login ${frame_https_url}" "docker login ${frame_https_masked}"
+expect_exact 'helm URL password inside frame' "helm registry login -u alice ${frame_https_url}" "helm registry login -u alice ${frame_https_masked}"
+expect_exact 'aws endpoint URL password inside frame' "aws configure set endpoint_url ${frame_https_url}" "aws configure set endpoint_url ${frame_https_masked}"
+expect_exact 'sshpass URL password inside frame' "sshpass -p ${frame_url_pass} ssh ${frame_https_url}" "sshpass -p ***REDACTED*** ssh ${frame_https_masked}"
+expect_exact 'redis keep flags stay intact' 'redis-cli -h host -p 6379 ping; echo KEEPFRAMEKEEP' 'redis-cli -h host -p 6379 ping; echo KEEPFRAMEKEEP'
+frame_gh_a='gh'
+frame_gh_b='p_'
+frame_gh_body='abcdefghijklmnopqrstuvwxyz0123456789ABCD'
+frame_gh_token="${frame_gh_a}${frame_gh_b}${frame_gh_body}"
+frame_gh_masked="${frame_gh_a}${frame_gh_b}***REDACTED***"
+expect_masked 'redis token operand inside frame' "redis-cli ${frame_gh_token} ping; echo KEEPFRAMETOK1" "$frame_gh_token" 'echo KEEPFRAMETOK1'
+expect_exact 'redis token operand output' "redis-cli ${frame_gh_token} ping; echo KEEPFRAMETOK1" "redis-cli ${frame_gh_masked} ping; echo KEEPFRAMETOK1"
+expect_masked 'docker token operand inside frame' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "$frame_gh_token" 'echo KEEPFRAMETOK2'
+expect_exact 'docker token operand output' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "docker login -u alice ${frame_gh_masked}; echo KEEPFRAMETOK2"
+expect_masked 'helm token operand inside frame' "helm registry login registry.example.invalid -u alice ${frame_gh_token}; echo KEEPFRAMETOK3" "$frame_gh_token" 'echo KEEPFRAMETOK3'
+expect_exact 'helm token operand output' "helm registry login registry.example.invalid -u alice ${frame_gh_token}; echo KEEPFRAMETOK3" "helm registry login registry.example.invalid -u alice ${frame_gh_masked}; echo KEEPFRAMETOK3"
+expect_masked 'aws token operand inside frame' "aws configure set region ${frame_gh_token}; echo KEEPFRAMETOK4" "$frame_gh_token" 'echo KEEPFRAMETOK4'
+expect_exact 'aws token operand output' "aws configure set region ${frame_gh_token}; echo KEEPFRAMETOK4" "aws configure set region ${frame_gh_masked}; echo KEEPFRAMETOK4"
+expect_masked 'sshpass token operand inside frame' "sshpass -p SECRETFRAMETOK5 ssh host ${frame_gh_token}; echo KEEPFRAMETOK5" "$frame_gh_token" 'echo KEEPFRAMETOK5'
+expect_exact 'sshpass token operand output' "sshpass -p SECRETFRAMETOK5 ssh host ${frame_gh_token}; echo KEEPFRAMETOK5" "sshpass -p ***REDACTED*** ssh host ${frame_gh_masked}; echo KEEPFRAMETOK5"
+expect_idempotent_shell 'docker token inside frame idempotent' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "$frame_gh_token" 'echo KEEPFRAMETOK2'
+frame_kv_key='MY_SECRET'
+frame_kv_val='SYNTHFRAMEKV1234567890'
+expect_masked 'docker key-value inside frame' "docker login ${frame_kv_key}=${frame_kv_val}; echo KEEPFRAMEKV" "$frame_kv_val" 'echo KEEPFRAMEKV'
+expect_exact 'docker key-value output' "docker login ${frame_kv_key}=${frame_kv_val}; echo KEEPFRAMEKV" "docker login ${frame_kv_key}=***REDACTED***; echo KEEPFRAMEKV"
+expect_exact 'docker keep username stays intact' 'docker login -u alice -p SECRETKEEP6 registry.example.invalid; echo KEEPFRAMEKEEP2' 'docker login -u alice -p ***REDACTED*** registry.example.invalid; echo KEEPFRAMEKEEP2'
+expect_exact 'aws non-credential region stays intact' 'aws configure set region us-east-1; echo KEEPFRAMEREGION' 'aws configure set region us-east-1; echo KEEPFRAMEREGION'
+# Attached keep values still see the safe general classifiers: provider
+# tokens and URL userinfo passwords are masked in the value only while the
+# flag, ordinary values and credential ownership stay intact. Values are
+# assembled from parts so no secret-shaped literal enters the tree.
+keep_attach_gh_a='gh'
+keep_attach_gh_b='p_'
+keep_attach_gh_body='abcdefghijklmnopqrstuvwxyz0123456789ABCD'
+keep_attach_gh_token="${keep_attach_gh_a}${keep_attach_gh_b}${keep_attach_gh_body}"
+keep_attach_gh_masked="${keep_attach_gh_a}${keep_attach_gh_b}***REDACTED***"
+keep_attach_url_pass='ZZSECRETZZ'
+keep_attach_url="https://alice:${keep_attach_url_pass}@host/path"
+keep_attach_url_masked='https://alice:***REDACTED***@host/path'
+expect_exact 'docker attached keep username token' "docker login --username=${keep_attach_gh_token} registry; echo KEEPATTACH1" "docker login --username=${keep_attach_gh_masked} registry; echo KEEPATTACH1"
+expect_exact 'redis attached keep host URL' "redis-cli --host=${keep_attach_url} ping; echo KEEPATTACH2" "redis-cli --host=${keep_attach_url_masked} ping; echo KEEPATTACH2"
+expect_exact 'docker attached keep username ordinary' 'docker login --username=alice registry; echo KEEPATTACH3' 'docker login --username=alice registry; echo KEEPATTACH3'
+expect_exact 'redis attached keep host ordinary' 'redis-cli --host=cache ping; echo KEEPATTACH4' 'redis-cli --host=cache ping; echo KEEPATTACH4'
 ok "command credential arguments"
+
 
 ok "clip cli"

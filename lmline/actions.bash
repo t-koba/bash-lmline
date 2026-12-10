@@ -3432,6 +3432,86 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
   positional_text = credential_mask_word(word, in_d || nested_double)
   return 1
 }
+# Inspect an unowned span inside a credential frame with the safe general
+# classifiers only: URL userinfo passwords, provider token shapes and
+# key=value patterns. Credential and keep flag handling and explicit masks
+# stay authoritative; user, password-flag, auth-scheme and db classifiers are
+# deliberately excluded so scheme prefixes such as redis: are preserved.
+function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, pos, c, esc) {
+  out = ""
+  pos = first
+  esc = 0
+  while (pos < last) {
+    c = scan_slice(s, pos, 1)
+    if (c == "*" && try_already(s, pos)) {
+      out = out hit_text
+      pos = hit_end
+      esc = 0
+      continue
+    }
+    if (!esc && c ~ /[srgAx]/ && try_provider(s, pos)) {
+      out = out hit_text
+      pos = hit_end
+      esc = 0
+      continue
+    }
+    if (!esc && (c == ":" || c == "/")) {
+      if (try_url(s, pos, in_s, in_d)) {
+        out = out hit_text
+        pos = hit_end
+        esc = 0
+        continue
+      }
+      if (c == ":" && pos + 2 <= view_size[s] && scan_slice(s, pos + 1, 2) == "//") {
+        if (try_url(s, pos + 1, in_s, in_d)) {
+          out = out c hit_text
+          pos = hit_end
+          esc = 0
+          continue
+        }
+      }
+    }
+    if (!esc && c == "/" && pos + 1 <= view_size[s] && scan_slice(s, pos + 1, 1) == "/") {
+      if (try_url(s, pos, in_s, in_d)) {
+        out = out hit_text
+        pos = hit_end
+        esc = 0
+        continue
+      }
+    }
+    if ((allow_key || scan_slice(s, pos - 1, 1) != "-") && ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "\"" || c == sq || (c == "\\" && (scan_slice(s, pos + 1, 1) == "\"" || scan_slice(s, pos + 1, 1) == sq)))) {
+      if (try_key(s, pos, in_s, in_d)) {
+        out = out hit_text
+        pos = hit_end
+        esc = 0
+        continue
+      }
+    }
+    out = out c
+    if ((c == "\n" || c == "\r") && !esc) { in_s = 0; in_d = 0; auth_sensitive_chain = 0 }
+    if (esc) {
+      esc = 0
+    } else if (c == "\\" && !in_s) {
+      if (scan_slice(s, pos + 1, 1) == "\r" && scan_slice(s, pos + 2, 1) == "\n") {
+        out = out scan_slice(s, pos + 1, 2)
+        pos += 2
+      } else {
+        esc = 1
+      }
+    } else if (c == sq) {
+      if (in_s) in_s = 0
+      else if (!in_d) in_s = 1
+    } else if (c == "\"") {
+      if (in_d) {
+        if (!esc) in_d = 0
+      } else if (!in_s) {
+        in_d = 1
+      }
+    }
+    pos++
+  }
+  return out
+}
 # Resume after a child at the same boundary used to slice its input.
 function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, nested_end, nested_rule, orig_end, adjacent_q, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global, p, after, step) {
   s = d
@@ -3635,7 +3715,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         frame[d, "quote"] = i <= n
         return 0
       }
-      out_seg = out_seg scan_slice(s, qs, i - qs + 1)
+      out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, qs, i - qs + 1) : credential_unowned_mask(s, qs, i + 1, shell_in_s, shell_in_d, 0))
       i++
       continue
     }
@@ -3697,7 +3777,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               i++
               ve = credential_glued_end(s, i, shell_in_s, shell_in_d)
               if (ve && ve > i) {
-                out_seg = out_seg scan_slice(s, i, ve - i)
+                out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, i, ve - i) : credential_unowned_mask(s, i, ve, shell_in_s, shell_in_d, 1))
                 i = ve
               }
             }
@@ -3970,7 +4050,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       out_seg = out_seg c
       i++
     } else {
-      out_seg = out_seg scan_slice(s, i, ve - i)
+      out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, i, ve - i) : credential_unowned_mask(s, i, ve, shell_in_s, shell_in_d, 1))
       i = ve
     }
   }
