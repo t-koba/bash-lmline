@@ -470,9 +470,7 @@ profile_model_list() {
     awk -F '\t' 'NF && $1 !~ /^#/ { printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6 }' <"$models_file"
     return 0
   fi
-  # The endpoint name travels through the environment, which keeps the bytes
-  # the user gave, where an awk assignment decodes the escape sequences they
-  # carry, and a name stored byte for byte must be compared byte for byte.
+  # Pass endpoint bytes through ENVIRON: awk -v decodes escapes in values.
   LM_PROFILE_KEY_1="$endpoint" \
     awk -F '\t' '
       BEGIN { k1=ENVIRON["LM_PROFILE_KEY_1"] }
@@ -1350,7 +1348,9 @@ profile_model_refresh() {
   }
   mv "$dedup_tmp" "$records_file"
   __lmline_mktemp merge_tmp "$(__lmline_tmp_root)/lmline-models-merge.XXXXXX"
-  awk -F '\t' -v OFS='\t' -v endpoint="$endpoint" '
+  # Pass endpoint bytes through ENVIRON: awk -v decodes escapes in values.
+  LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v OFS='\t' '
+    BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
     FILENAME == ARGV[1] {
       if ($1 == "") next
       order[++n] = $1
@@ -1383,7 +1383,8 @@ profile_model_refresh() {
   # pruning the skipped prefix; other endpoints are always untouched.
   # Keep the replacement beside models.tsv so mv is a same-filesystem atomic rename.
   __lmline_mktemp tmp "${awk_models_file}.XXXXXX"
-  awk -F '\t' -v endpoint="$endpoint" -v complete="$catalog_complete" '
+  LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
+    BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
     FILENAME == ARGV[1] { catalog[$1] = 1; next }
     $1 == endpoint && complete == 1 && !($2 in catalog) { next }
     { print }
@@ -1393,7 +1394,8 @@ profile_model_refresh() {
   }
   # Validate exactly the imported IDs plus existing IDs retained by the
   # unfiltered catalog, or all existing IDs for a partial traversal.
-  if ! awk -F '\t' -v endpoint="$endpoint" -v complete="$catalog_complete" '
+  if ! LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
+    BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
     FILENAME == ARGV[1] { catalog[$1] = 1; next }
     FILENAME == ARGV[2] { expected[$1] = 1; next }
     FILENAME == ARGV[3] {
@@ -1415,7 +1417,7 @@ profile_model_refresh() {
   # Counts: added = filtered IDs not previously stored; updated = filtered IDs
   # already stored (format updated when known); removed = stored IDs absent
   # from the unfiltered catalog.
-  if ! old_ids=$(awk -F '\t' -v endpoint="$endpoint" '$1 == endpoint { print $2 }' <"$models_file" | sort -u); then
+  if ! old_ids=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } $1 == endpoint { print $2 }' <"$models_file" | sort -u); then
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   fi
@@ -1437,7 +1439,7 @@ profile_model_refresh() {
     mapfile -t removed_labels <<<"$removed_labels_text"
     ((${#removed_labels[@]} == removed_count)) || return 1
   fi
-  final_count=$(awk -F '\t' -v endpoint="$endpoint" '$1 == endpoint { c++ } END { print c + 0 }' "$tmp")
+  final_count=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } $1 == endpoint { c++ } END { print c + 0 }' "$tmp")
   mv "$tmp" "$models_file"
   chmod 600 "$models_file" 2>/dev/null || true
   removed_display=

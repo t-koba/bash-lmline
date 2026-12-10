@@ -1661,6 +1661,33 @@ backslash_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" m
 backslash_expected=$(printf 'backslash-id\t%s\t0.6\t88\t\tchat\nbackslash-id\tordinary\t0.4\t44\t\tchat' "$backslash_model")
 [[ "$backslash_models" == "$backslash_expected" ]] || fail "refresh did not preserve literal backslash ID and settings: $backslash_models"
 grep -q 'refreshed 2 models for backslash-id (0 added, 2 updated, 0 removed)' "$cfg_tmp/backslash-id.err" || fail "backslash-ID refresh compared literal IDs"
+# An endpoint name holding a backslash must not alias a dotted endpoint during refresh.
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add 'team\056prod' https://backslash-endpoint.example/v1 >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add team.prod https://dotted-endpoint.example/v1 >/dev/null
+backslash_endpoint='team\056prod'
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add "$backslash_endpoint" kept --temperature 0.6 --max-tokens 88 --api-format chat >/dev/null
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add team.prod dotted-model --temperature 0.4 --max-tokens 44 --api-format chat >/dev/null
+dotted_before=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list team.prod)
+[[ "$dotted_before" == "$(printf 'team.prod\tdotted-model\t0.4\t44\t\tchat')" ]] || fail "dotted endpoint setup: $dotted_before"
+dotted_tsv_before=$(grep -F "$(printf 'team.prod\t')" "$profiles_dir/models.tsv")
+cat >"$fake_refresh_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url=${@: -1}
+[[ "$url" == "https://backslash-endpoint.example/v1/models" ]] || { echo "unexpected url: $url" >&2; exit 8; }
+printf '%s\n' '{"data":[{"id":"kept"},{"id":"backslash-new"}]}'
+EOF
+chmod +x "$fake_refresh_bin/curl"
+PATH="$fake_refresh_bin:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model refresh "$backslash_endpoint" >"$cfg_tmp/backslash-endpoint.out" 2>"$cfg_tmp/backslash-endpoint.err" || fail "backslash-endpoint refresh"
+backslash_endpoint_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list "$backslash_endpoint")
+backslash_endpoint_expected=$(printf '%s\t%s\t0.6\t88\t\tchat\n%s\t%s\t\t\t\tchat' "$backslash_endpoint" kept "$backslash_endpoint" backslash-new)
+[[ "$backslash_endpoint_models" == "$backslash_endpoint_expected" ]] || fail "backslash-endpoint refresh kept literal endpoint rows: $backslash_endpoint_models"
+dotted_after=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list team.prod)
+[[ "$dotted_after" == "$dotted_before" ]] || fail "backslash-endpoint refresh touched dotted endpoint: $dotted_after"
+dotted_tsv_after=$(grep -F "$(printf 'team.prod\t')" "$profiles_dir/models.tsv")
+[[ "$dotted_tsv_after" == "$dotted_tsv_before" ]] || fail "dotted endpoint rows not preserved byte-for-byte"
+grep -Fq 'refreshed 2 models for team\056prod (1 added, 1 updated, 0 removed)' "$cfg_tmp/backslash-endpoint.err" || fail "backslash-endpoint refresh counts literal endpoint only"
+! grep -Fq $'team.prod\tbackslash-new' "$profiles_dir/models.tsv" || fail "backslash catalog leaked into dotted endpoint"
+! grep -Fq $'team\\056prod\tdotted-model' "$profiles_dir/models.tsv" || fail "dotted model leaked into backslash endpoint"
 # A model ID containing NUL cannot be represented in the line-oriented catalog;
 # reject the whole page before it can authorize removal of existing settings.
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add nul-id https://nul-id.example/v1 >/dev/null
