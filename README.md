@@ -6,9 +6,12 @@ into the current shell line buffer. Single-line candidates arrive as plain
 lines; multi-line scripts arrive as fenced ```sh blocks with each block one
 candidate. It does not press Enter: generated candidates are inserted without
 executing them, multi-line scripts included. It never executes a candidate
-on its own; the paths that run a command are `Ctrl-x Ctrl-f` (fix), which
+on its own; the paths that run a command are `Ctrl-x Ctrl-f` (fix) in its
+default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode, which
 explicitly re-runs the current line once through `LMLINE_EXEC_BACKEND` to
-capture failure evidence (`LMLINE_EXEC_BACKEND=off` disables it), the opt-in
+capture failure evidence (`LMLINE_EXEC_BACKEND=off` disables it; with
+`LMLINE_FIX_CONTEXT_SOURCE=clipboard` fix reads the clipboard instead and
+runs nothing), the opt-in
 `command_run` tool, and `lmline sandbox run`, all of which the user invokes or
 enables and all of which are risk-gated (see Candidate Handling and
 SECURITY.md). One more path may run a program without user invocation, but only
@@ -1019,10 +1022,20 @@ Cycling with `Ctrl-x Ctrl-n` / `Ctrl-x Ctrl-p` shows the current position
 truncated candidates and the preserved original (rewrite mode) are flagged in
 the same indicator.
 
-`Ctrl-x Ctrl-f` is the only key binding that executes the current line; the other execution paths are the opt-in `command_run` tool, `lmline sandbox run`, and the opt-in `command_info` version probe (see intro and SECURITY.md).
+`Ctrl-x Ctrl-f` is the only key binding that can execute the current line; the other execution paths are the opt-in `command_run` tool, `lmline sandbox run`, and the opt-in `command_info` version probe (see intro and SECURITY.md).
+In its default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode it re-runs the line once
+through the selected execution backend.
 With the local backend, it refuses high-risk commands and medium-risk commands
 require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, the command runs
 through the configured `msb` CLI backend.
+With `LMLINE_FIX_CONTEXT_SOURCE=clipboard`, `Ctrl-x Ctrl-f` reads the
+configured clipboard provider instead and never selects or invokes an
+execution backend, so it also works with `LMLINE_EXEC_BACKEND=off`. The
+clipboard text is best-effort redacted with the existing clip redaction rules,
+condensed to `LMLINE_FIX_MAX_OUTPUT`, marked as untrusted pasted text, and
+sent with `exit_status=unknown`; unrecognized confidential content may still be
+sent, so remove anything you do not want sent before invoking fix. No history
+or scrollback is collected, and the shell is not wrapped.
 
 ## CLI
 
@@ -1456,7 +1469,10 @@ through the selected backend and sends bounded stdout/stderr back to the model.
 `1` to enable; unset, empty, and any other value leave them disabled.
 `Ctrl-x Ctrl-v` sends redacted clipboard text because that action is
 explicitly about the clipboard. `Ctrl-x Ctrl-f` sends the captured stdout,
-stderr, exit status, and execution backend from the command it runs.
+stderr, exit status, and execution backend from the command it runs, or, with
+`LMLINE_FIX_CONTEXT_SOURCE=clipboard`, the redacted clipboard text with
+`execution_backend=clipboard` and `exit_status=unknown` without running
+anything.
 
 Native web search is provider-side: the provider retrieves the pages, and
 the retrieved content is untrusted data that the request marks as such. The
@@ -1868,6 +1884,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_GENERATE_BACKEND` | `engine` | generate provider: `engine` or `copilot` |
 | `LMLINE_STDIN_CONTEXT_MAX_BYTES` | `65536` | maximum `lmline generate --stdin-context` input bytes (nonnegative decimal integer up to 9223372036854775806) |
 | `LMLINE_FIX_BACKEND` | `engine` | fix provider: `engine` or `copilot` |
+| `LMLINE_FIX_CONTEXT_SOURCE` | `rerun` | fix context source: `rerun` or `clipboard` |
 | `LMLINE_COPILOT_TIMEOUT` | `15000` | Copilot LSP request timeout in milliseconds |
 | `LMLINE_COPILOT_RUNTIME_DIR` | `$LMLINE_CONFIG_DIR/copilot/runtime` | Copilot daemon runtime directory |
 | `LMLINE_COPILOT_COMMAND` | empty | optional Language Server executable override |
@@ -1908,7 +1925,7 @@ single-setting help. Detailed tables are grouped below.
 | `LMLINE_PROGRESS` | `1` | engine progress lines |
 | `LMLINE_PS0` | `🍋‍🟩 ` | lmline status prefix |
 | `LMLINE_FIX_TIMEOUT` | `12` | positive seconds for fix execution (maximum `2147483647`) |
-| `LMLINE_FIX_MAX_OUTPUT` | `12000` | stdout/stderr byte limit for fix |
+| `LMLINE_FIX_MAX_OUTPUT` | `12000` | maximum bytes per fix output stream or clipboard body |
 | `LMLINE_NO_LOCK` | `0` | disable config-dir locking |
 | `LMLINE_LOCK_TIMEOUT` | `5` | seconds to wait for the config lock |
 | `LMLINE_FIX_ALLOW_MEDIUM` | `0` | allow medium-risk fix execution |

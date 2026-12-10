@@ -5070,11 +5070,124 @@ __lmline_print_explanation() {
   printf '%s\n' "$engine_output" | __lmline_display_answer
 }
 
+# Shared validated candidate-generation path for fix (rerun and clipboard).
+# Expects "$tmp/line" to already hold the fix input; builds "$tmp/context"
+# for the engine path or uses "$context_text" for the Copilot path, then
+# emits validated candidates. The caller owns "$tmp" cleanup so rerun and
+# clipboard failures leave no residue. Returns the engine status.
+__lmline_fix_generate_candidates() {
+  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 tmp=$6 context_text=$7
+  local engine_status=0 exported_functions caller_functions caller_aliases
+  if [[ "${LMLINE_FIX_BACKEND:-engine}" == copilot ]]; then
+    __lmline_copilot_candidates "$line" "$point" "$shell_name" fix "$context_text" >"$tmp/engine" 2>&1 || engine_status=$?
+  else
+    # The rerun above stays in its execution backend. Forward editing-shell
+    # names only to the engine; the Copilot branch uses its validator boundary.
+    exported_functions=${__LMLINE_EXPORTED_FUNCTIONS-$(__lmline_collect_exported_functions)}
+    caller_functions=${__LMLINE_CALLER_FUNCTIONS:-${LMLINE_SHELL_FUNCTIONS-}}
+    if [[ -z "$caller_functions" && "$shell_name" == bash ]]; then
+      caller_functions=$(__lmline_collect_shell_functions)
+    fi
+    if ! caller_aliases=$(__lmline_caller_alias_names); then
+      return 1
+    fi
+    if ! export -n caller_aliases; then
+      return 1
+    fi
+    __lmline_context_file "$tmp/context" "$line" fix
+    LMLINE_SHELL_ALIASES="$caller_aliases" LMLINE_SHELL_FUNCTIONS="$caller_functions" LMLINE_EXPORTED_FUNCTIONS="$exported_functions" \
+      "$engine" --mode fix --shell "$shell_name" --cwd "$PWD" --point "$point" \
+      --line-file "$tmp/line" --context-file "$tmp/context" --n "$n" >"$tmp/engine" 2>&1 || engine_status=$?
+  fi
+  if (( engine_status != 0 )); then
+    cat "$tmp/engine" >&2
+    return "$engine_status"
+  fi
+  # Engine output is already validated, deduplicated, and risk-annotated.
+  grep '^lmline-candidate: \|^lmline-status: ' "$tmp/engine" || true
+}
+
+# Clipboard context for Ctrl-x Ctrl-f. Reads the configured clipboard provider
+# only after the user invokes fix, then reuses the clip redaction and bounded
+# condensation pipeline. The clipboard is untrusted model input and there is
+# no command execution, so no execution backend is selected and the exit
+# status is unknown. Candidates flow through the existing validated inert
+# pipeline (engine or Copilot), like the rerun path.
+__lmline_fix_run_clipboard() {
+  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
+  local max_output tmp raw_bytes nul_free_bytes
+  local provider engine_status context_text
+  max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
+  if [[ ! $max_output =~ ^[0-9]+$ ]]; then
+    printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
+    return 3
+  fi
+  __lmline_next_realm_shield_prefix
+  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix-clip.XXXXXX") || return 1
+  if ! __lmline_clipboard_read "$tmp/clipboard"; then
+    rm -rf "$tmp"
+    return 3
+  fi
+  # Bash command substitution discards NULs. Validate the raw bytes first.
+  if ! raw_bytes=$(LC_ALL=C wc -c <"$tmp/clipboard" 2>/dev/null) ||
+     ! nul_free_bytes=$(set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | LC_ALL=C wc -c) 2>/dev/null ||
+     [ "${raw_bytes//[[:space:]]/}" != "${nul_free_bytes//[[:space:]]/}" ]; then
+    rm -rf "$tmp"
+    printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
+    return 3
+  fi
+  provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
+  [[ -s "$tmp/clipboard" ]] || {
+    rm -rf "$tmp"
+    printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$provider" >&2
+    return 3
+  }
+  if ! __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX" \
+    <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  if ! __lmline_condense_file "$tmp/clipboard.redacted" "$max_output"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  printf 'lmline-progress: using clipboard via %s (no command execution)\n' "$provider"
+  if ! __lmline_write_fix_clipboard_input "$tmp/line" "$line" "$tmp/clipboard.redacted" "$provider"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  context_text=$( {
+    printf '## captured_execution\n'
+    printf 'execution_backend=clipboard\n'
+    printf 'clipboard_provider=%s\n' "$provider"
+    printf 'exit_status=unknown\n'
+    if [[ -s "$tmp/clipboard.redacted" ]]; then
+      __lmline_tool_data_block "CLIPBOARD" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/clipboard.redacted"
+    fi
+  } )
+  engine_status=0
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" || engine_status=$?
+  rm -rf "$tmp"
+  return "$engine_status"
+}
+
 __lmline_fix_run() {
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
-  local risk timeout max_output
-  local tmp status engine_status backend context_text caller_functions exported_functions caller_aliases
+  local risk timeout max_output context_source
+  local tmp status engine_status backend context_text
   __lmline_reload_settings_if_changed "${__LMLINE_CONFIG_DIR:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}}"
+  context_source=${LMLINE_FIX_CONTEXT_SOURCE:-rerun}
+  case "$context_source" in
+    rerun) ;;
+    clipboard)
+      __lmline_fix_run_clipboard "$line" "$shell_name" "$point" "$engine" "$n" "$prefix"
+      return
+      ;;
+    *)
+      printf '%sinvalid LMLINE_FIX_CONTEXT_SOURCE; expected rerun or clipboard\n' "$prefix" >&2
+      return 3
+      ;;
+  esac
   timeout=${LMLINE_FIX_TIMEOUT:-12}
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! __lmline_timeout_seconds_valid "$timeout"; then
@@ -5140,48 +5253,20 @@ __lmline_fix_run() {
   fi
 
   printf 'lmline-progress: asking model for a fix (exit status %s)\n' "$status"
+  __lmline_write_fix_input "$tmp/line" "$line" "$status" "$tmp/stdout" "$tmp/stderr" "$backend"
+  context_text=$( {
+    printf '## captured_execution\n'
+    printf 'execution_backend=%s\n' "$backend"
+    printf 'exit_status=%s\n' "$status"
+    if [[ -s "$tmp/stderr" ]]; then
+      __lmline_tool_data_block "STDERR" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stderr"
+    fi
+    if [[ -s "$tmp/stdout" ]]; then
+      __lmline_tool_data_block "STDOUT" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stdout"
+    fi
+  } )
   engine_status=0
-  if [[ "${LMLINE_FIX_BACKEND:-engine}" == copilot ]]; then
-    context_text=$( {
-      printf '## captured_execution\n'
-      printf 'execution_backend=%s\n' "$backend"
-      printf 'exit_status=%s\n' "$status"
-      if [[ -s "$tmp/stderr" ]]; then
-        __lmline_tool_data_block "STDERR" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stderr"
-      fi
-      if [[ -s "$tmp/stdout" ]]; then
-        __lmline_tool_data_block "STDOUT" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stdout"
-      fi
-    } )
-    __lmline_copilot_candidates "$line" "$point" "$shell_name" fix "$context_text" >"$tmp/engine" 2>&1 || engine_status=$?
-  else
-    # The rerun above stays in its execution backend. Forward editing-shell
-    # names only to the engine; the Copilot branch uses its validator boundary.
-    exported_functions=${__LMLINE_EXPORTED_FUNCTIONS-$(__lmline_collect_exported_functions)}
-    caller_functions=${__LMLINE_CALLER_FUNCTIONS:-${LMLINE_SHELL_FUNCTIONS-}}
-    if [[ -z "$caller_functions" && "$shell_name" == bash ]]; then
-      caller_functions=$(__lmline_collect_shell_functions)
-    fi
-    if ! caller_aliases=$(__lmline_caller_alias_names); then
-      rm -rf "$tmp"
-      return 1
-    fi
-    if ! export -n caller_aliases; then
-      rm -rf "$tmp"
-      return 1
-    fi
-    __lmline_write_fix_input "$tmp/line" "$line" "$status" "$tmp/stdout" "$tmp/stderr" "$backend"
-    __lmline_context_file "$tmp/context" "$line" fix
-    LMLINE_SHELL_ALIASES="$caller_aliases" LMLINE_SHELL_FUNCTIONS="$caller_functions" LMLINE_EXPORTED_FUNCTIONS="$exported_functions" \
-      "$engine" --mode fix --shell "$shell_name" --cwd "$PWD" --point "$point" \
-      --line-file "$tmp/line" --context-file "$tmp/context" --n "$n" >"$tmp/engine" 2>&1 || engine_status=$?
-  fi
-  if (( engine_status != 0 )); then
-    cat "$tmp/engine" >&2
-    rm -rf "$tmp"
-    return "$engine_status"
-  fi
-  # Engine output is already validated, deduplicated, and risk-annotated.
-  grep '^lmline-candidate: \|^lmline-status: ' "$tmp/engine" || true
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" || engine_status=$?
   rm -rf "$tmp"
+  return "$engine_status"
 }

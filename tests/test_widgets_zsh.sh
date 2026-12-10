@@ -1996,6 +1996,58 @@ EOF
     print -r -- survived >"$3"
   ' _ "$repo_dir" "$zsh_fix_session_marker" "$zsh_fix_session_survived" || fail "zsh session setting keeps precedence over loaded settings"
   [[ ! -e "$zsh_fix_session_marker" && -f "$zsh_fix_session_survived" ]] || fail "zsh session override survives child config reload"
+  # Clipboard fix reaches the Bash bridge without executing the line: with
+  # EXEC_BACKEND=off the rerun path would refuse, but the clipboard path
+  # reads the fake provider and still produces a candidate.
+  mkdir -p "$zsh_tmp/fix-clipboard/bin"
+  cat >"$zsh_tmp/fix-clipboard/bin/fakeclip" <<'EOF'
+#!/usr/bin/env bash
+printf '%s' "$FAKE_CLIP_CONTENT"
+EOF
+  chmod +x "$zsh_tmp/fix-clipboard/bin/fakeclip"
+  printf 'fake\tfakeclip\n' >"$zsh_tmp/fix-clipboard/providers.tsv"
+  cat >"$zsh_tmp/fix-clipboard/engine" <<'EOF'
+#!/usr/bin/env bash
+line_file= context_file=
+while (($#)); do
+  case "$1" in
+    --line-file) line_file=$2; shift 2;;
+    --context-file) context_file=$2; shift 2;;
+    *) shift;;
+  esac
+done
+cp "$line_file" "$LMLINE_TEST_LINE_COPY"
+printf 'lmline-candidate: low\tno matching risk rule\t-\techo fixed-from-clipboard\n'
+EOF
+  chmod +x "$zsh_tmp/fix-clipboard/engine"
+  zsh_fix_clip_should_not_exist="$zsh_tmp/fix-clipboard-should-not-exist"
+  rm -f "$zsh_fix_clip_should_not_exist" "$zsh_tmp/fix-clipboard/line-copy"
+  PATH="$zsh_tmp/fix-clipboard/bin:$PATH" \
+    LMLINE_CONFIG_DIR="$zsh_tmp/config-fix-clipboard" LMLINE_ENGINE="$zsh_tmp/fix-clipboard/engine" \
+    LMLINE_TEST_LINE_COPY="$zsh_tmp/fix-clipboard/line-copy" \
+    FAKE_CLIP_CONTENT="clipboard zsh bridge evidence" \
+    zsh -efic '
+    source "$1/lmline/init.zsh"
+    LMLINE_FIX_CONTEXT_SOURCE=clipboard
+    LMLINE_EXEC_BACKEND=off
+    LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv"
+    LMLINE_CLIPBOARD_PROVIDER=fake
+    LMLINE_TEST_LINE_COPY="$2/line-copy"
+    bridge_status=0
+    __lmline_zsh_run_bridge "fix" fix fix "touch $2-should-not-exist" 0 || bridge_status=$?
+    [[ "$bridge_status" == 0 ]] || exit 10
+    [[ "$__LMLINE_ZSH_BRIDGE_OUTPUT" == *"lmline-candidate: "* ]] || exit 11
+    [[ "$__LMLINE_ZSH_BRIDGE_OUTPUT" == *"echo fixed-from-clipboard"* ]] || exit 12
+    [[ ! -e "$2-should-not-exist" ]] || exit 13
+    grep -q "execution_backend=clipboard" "$2/line-copy" || exit 14
+    grep -q "exit_status=unknown" "$2/line-copy" || exit 15
+    grep -q "^BEGIN_UNTRUSTED_CLIPBOARD$" "$2/line-copy" || exit 16
+    grep -q "clipboard zsh bridge evidence" "$2/line-copy" || exit 17
+    print -r -- survived >"$2/survived"
+  ' _ "$repo_dir" "$zsh_tmp/fix-clipboard" || fail "zsh clipboard fix reaches the Bash bridge without execution"
+  [[ ! -e "$zsh_fix_clip_should_not_exist" && -f "$zsh_tmp/fix-clipboard/survived" ]] || fail "zsh clipboard fix left no execution residue"
+  grep -q "execution_backend=clipboard" "$zsh_tmp/fix-clipboard/line-copy" || fail "zsh clipboard fix used clipboard context"
+  ok "zsh clipboard fix reaches the Bash bridge without execution"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-notify" LMLINE_ASYNC_NOTIFY=1 zsh -efic '
     source "$1/lmline/init.zsh" || exit 84
     [[ " ${precmd_functions[@]} " == *"__lmline_zsh_async_prompt_check"* ]]

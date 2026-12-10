@@ -327,6 +327,7 @@ LMLINE_REWRITE_BACKEND	engine	rewrite backend: engine or copilot
 LMLINE_GENERATE_BACKEND	engine	generate backend: engine or copilot
 LMLINE_STDIN_CONTEXT_MAX_BYTES	65536	maximum stdin context bytes for generate (nonnegative decimal integer up to 9223372036854775806)
 LMLINE_FIX_BACKEND	engine	fix backend: engine or copilot
+LMLINE_FIX_CONTEXT_SOURCE	rerun	fix context source: rerun or clipboard
 LMLINE_COPILOT_TIMEOUT	15000	Copilot Language Server request timeout in milliseconds
 LMLINE_COPILOT_RUNTIME_DIR	$LMLINE_CONFIG_DIR/copilot/runtime	Copilot daemon socket, pid, and log directory
 LMLINE_COPILOT_COMMAND	empty	optional Copilot Language Server executable override
@@ -360,7 +361,7 @@ LMLINE_SPINNER_INTERVAL	0.2	spinner refresh interval
 LMLINE_PROGRESS	1	engine progress lines
 LMLINE_PS0	🍋‍🟩 	lmline status prefix
 LMLINE_FIX_TIMEOUT	12	positive seconds for fix execution (maximum 2147483647)
-LMLINE_FIX_MAX_OUTPUT	12000	stdout/stderr byte limit for fix
+LMLINE_FIX_MAX_OUTPUT	12000	maximum bytes per fix output stream or clipboard body
 LMLINE_CONDENSE_LINE_BYTES	2000	per-line byte cap during output condensation
 LMLINE_CONDENSE_RESCUE_LINES	20	priority lines rescued from the omitted middle
 LMLINE_CONDENSE_PATTERNS_FILE	installed defaults	priority pattern file for condensation
@@ -457,6 +458,7 @@ __lmline_setting_value_candidates() {
   case "$1" in
     LMLINE_EXEC_BACKEND) printf '%s\n' auto local microsandbox off ;;
     LMLINE_REWRITE_BACKEND|LMLINE_GENERATE_BACKEND|LMLINE_FIX_BACKEND) printf '%s\n' engine copilot ;;
+    LMLINE_FIX_CONTEXT_SOURCE) printf '%s\n' rerun clipboard ;;
     LMLINE_MICROSANDBOX_WORKSPACE_MODE) printf '%s\n' readonly writable none ;;
     LMLINE_API_FORMAT) printf '%s\n' chat responses messages ;;
     LMLINE_AUTH_MODE) printf '%s\n' api-key chatgpt ;;

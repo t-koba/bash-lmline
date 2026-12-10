@@ -1495,6 +1495,35 @@ __lmline_condense_file() {
   fi
 }
 
+__lmline_write_fix_clipboard_input() {
+  local out=$1 original=$2 clipboard_file=$3 provider=${4:-unknown}
+  local command_before_comment inline_intent
+  {
+    printf '%s\n' "$original"
+    if __lmline_split_inline_comment "$original" >/dev/null 2>&1; then
+      {
+        IFS= read -r command_before_comment
+        IFS= read -r inline_intent
+      } < <(__lmline_split_inline_comment "$original")
+      printf '\n## parsed_input\n'
+      printf 'command_before_inline_comment=%s\n' "$command_before_comment"
+      printf 'inline_comment_intent=%s\n' "$inline_intent"
+    fi
+    printf '\n## captured_execution\n'
+    printf 'execution_backend=clipboard\n'
+    printf 'clipboard_provider=%s\n' "$provider"
+    printf 'exit_status=unknown\n'
+    # Clipboard text is untrusted model input: delimit it like other tool
+    # data so embedded instructions cannot pose as prompt text. The file is
+    # already redacted and condensed to LMLINE_FIX_MAX_OUTPUT upstream, so
+    # these limits are generous to add markers and sanitization without
+    # re-truncating.
+    if [[ -s "$clipboard_file" ]]; then
+      __lmline_tool_data_block "CLIPBOARD" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$clipboard_file"
+    fi
+  } >"$out"
+}
+
 __lmline_split_inline_comment() {
   local line=$1 i ch quote="" before="" prev=""
   for ((i = 0; i < ${#line}; i++)); do
