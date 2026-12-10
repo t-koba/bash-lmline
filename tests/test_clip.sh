@@ -5622,6 +5622,11 @@ docker_long="docker login --password ${d4} --username alice; echo KEEP144"
 redis_port="redis-cli -a ${r1} -p 6379; echo KEEP145"
 openssl_key="openssl enc -aes-256-cbc -k ${o1} -in input.txt; echo KEEP146"
 openssl_long="openssl enc -passin ${o2} -aes-256-cbc; echo KEEP147"
+openssl_url_pass='ZZSECRETZZ'
+openssl_url="https://alice:${openssl_url_pass}@host:443/input.txt"
+openssl_url_masked='https://alice:***REDACTED***@host:443/input.txt'
+openssl_input_url="openssl enc -in ${openssl_url} -out output.txt; echo KEEPURL1"
+openssl_input_url_attached="openssl enc -in=${openssl_url} -out=output.txt; echo KEEPURL2"
 aws_key="aws configure set aws_secret_access_key ${a1}; echo KEEP148"
 
 expect_masked 'docker attached password' "$docker_attached" "$d1" 'echo KEEP141'
@@ -5645,6 +5650,12 @@ expect_exact 'openssl enc key output' "$openssl_key" \
 expect_masked 'openssl longest-match flag' "$openssl_long" "$o2" 'echo KEEP147'
 expect_exact 'openssl longest-match flag output' "$openssl_long" \
   "openssl enc -passin ***REDACTED*** -aes-256-cbc; echo KEEP147"
+expect_masked 'openssl input URL password' "$openssl_input_url" "$openssl_url_pass" '-out output.txt'
+expect_exact 'openssl input URL structure' "$openssl_input_url" \
+  "openssl enc -in ${openssl_url_masked} -out output.txt; echo KEEPURL1"
+expect_masked 'openssl attached input URL password' "$openssl_input_url_attached" "$openssl_url_pass" '-out=output.txt'
+expect_exact 'openssl attached input URL structure' "$openssl_input_url_attached" \
+  "openssl enc -in=${openssl_url_masked} -out=output.txt; echo KEEPURL2"
 expect_masked 'aws positional key' "$aws_key" "$a1" 'echo KEEP148'
 expect_exact 'aws positional key output' "$aws_key" \
   "aws configure set aws_secret_access_key ***REDACTED***; echo KEEP148"
