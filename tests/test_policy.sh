@@ -47,6 +47,8 @@ bash -c '
   [[ $(__lmline_risk_level "rm -ifr build") == high ]]
   # A remove carried in a shell command string reads the same way.
   [[ $(__lmline_risk_level "bash -c \"rm -fr build\"") == high ]]
+  static_c_script="bash -c \"rm -fr build\""
+  [[ -z $(__lmline_risk_shell_c_substitution_payloads "$static_c_script") ]]
   [[ $(__lmline_risk_level "sh -c '"'"'rm -vr build'"'"'") == high ]]
   [[ $(__lmline_risk_level "zsh -c \"rm --force --recursive build\"") == high ]]
   [[ $(__lmline_risk_level "\\sh -c '"'"'rm -rf /'"'"'") == high ]]

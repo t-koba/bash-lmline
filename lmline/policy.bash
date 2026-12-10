@@ -1947,6 +1947,9 @@ __lmline_risk_shell_c_substitution_payloads() {
     # script itself is judged by the ordinary -c and substitution rules.
     literal="'${carried}'"
     [[ $cmd == *"$literal"* ]] && continue
+    # The literal -c script was scanned above; only substitutions or
+    # preserved escapes can build a distinct script worth scanning again.
+    [[ $carried == *'$('* || $carried == *'`'* || $carried == *'\'* ]] || continue
     generated=$(__lmline_risk_dynamic_c_script "$carried")
     [[ -n $generated ]] || continue
     printf '%s\n' "$generated"
