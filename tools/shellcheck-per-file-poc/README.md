@@ -36,7 +36,7 @@ rm -rf "$bin"
 exit "$status"
 ```
 
-The tests do **not** run the full 86-input lint. They compare complete JSON
+The tests do **not** run the full-manifest lint. They compare complete JSON
 objects as multisets (including `fix` and duplicate occurrences). Fixture runs
 select the exact project `.shellcheckrc` through the Python `rcfile` hook; the
 production route copies the current project rc into the mirror and passes that
@@ -48,9 +48,9 @@ JSONL tests check lossless reconstruction of the in-memory report, header/target
 visibility from running child processes, retention after later tool failure or
 cancellation, and fail-closed flush errors. The real three-file endpoint subset
 is a bounded regression test. A drift test checks the production manifest
-path list/order without invoking ShellCheck on that list: currently 86 unique
-inputs and 160 source declarations (154 unique direct edges). Every target is
-its own group, so `source_counts.max_group_size` is always 1.
+path list/order without invoking ShellCheck on the full list. The runner's
+summary reports source counts from the current manifest; each target is a
+singleton group, so `source_counts.max_group_size` is 1.
 
 ## Runner entry points
 
