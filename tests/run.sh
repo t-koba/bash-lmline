@@ -98,17 +98,44 @@ if ((jobs == 1)); then
   # output and files still run serially in order.
   set -m
   serial_pid=""
+  serial_cleaning=0
   serial_cleanup() {
-    local status=$1
-    if [[ -n "$serial_pid" ]]; then
+    local status=$1 gap_pid=""
+    # A second INT/TERM while cleanup runs is ignored so the first status
+    # wins; the ignore below takes effect for signals arriving after it.
+    if ((serial_cleaning)); then
+      return 0
+    fi
+    serial_cleaning=1
+    trap '' INT TERM
+    if [[ -n $serial_pid ]]; then
       kill -TERM -- "-$serial_pid" 2>/dev/null || true
       wait "$serial_pid" 2>/dev/null || true
+    else
+      # No registered test PID: either idle before launch/after wait (no
+      # owned jobs, so nothing is signaled) or inside the fork-to-register
+      # gap (exactly one owned job). Recover only owned background jobs so
+      # an unrelated process is never signaled.
+      while IFS= read -r gap_pid; do
+        [[ -n $gap_pid ]] || continue
+        kill -TERM -- "-$gap_pid" 2>/dev/null || true
+        wait "$gap_pid" 2>/dev/null || true
+      done < <(jobs -pr 2>/dev/null || true)
     fi
     trap - INT TERM
     exit "$status"
   }
   trap 'serial_cleanup 143' TERM
   trap 'serial_cleanup 130' INT
+  # Shared serial launch/registration: every serial test (normal and
+  # --skip-shellcheck monitor) starts in its own process group via job
+  # control and registers its PID. A signal landing between the background
+  # fork and the registration is recovered by serial_cleanup via the owned
+  # job table.
+  serial_spawn() {
+    "$@" &
+    serial_pid=$!
+  }
   for test_file in "${test_files[@]}"; do
     name=$(basename "$test_file")
     test_started=$SECONDS
@@ -116,7 +143,7 @@ if ((jobs == 1)); then
     printf 'start - %s\n' "$name"
     if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
       printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-      bash "$test_file" --monitor-self-test & serial_pid=$!
+      serial_spawn bash "$test_file" --monitor-self-test
       if ! wait "$serial_pid"; then
         printf 'not ok - %s (monitor regression)\n' "$name" >&2
         failed+=("$name")
@@ -125,7 +152,7 @@ if ((jobs == 1)); then
       printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
       continue
     fi
-    bash "$test_file" & serial_pid=$!
+    serial_spawn bash "$test_file"
     if ! wait "$serial_pid"; then
       printf 'not ok - %s\n' "$name" >&2
       failed+=("$name")

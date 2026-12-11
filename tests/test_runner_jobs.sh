@@ -584,3 +584,171 @@ assert_no_parallel_dir "$fake_serial_tmpdir" "serial"
 assert_no_stray_tests "$fake_serial" "serial"
 assert_no_background_jobs "serial"
 ok "serial runner continues after a failure and reports only it"
+# Case 11: deterministic TERM in the serial fork-to-register gap stops only
+# the owned worker for both the normal and --skip-shellcheck monitor paths.
+# The fixture copy of run.sh widens the exact gap between the background
+# fork inside serial_spawn and the serial_pid registration with an
+# interruptible hold, so the harness can deliver TERM deterministically while
+# the runner still has no registered PID. Polling with generous deadlines
+# only guards against deadlock and never orders work; no SIGKILL or
+# fixed force-kill timeout is used anywhere.
+for gap_mode in normal monitor; do
+fake_gap="$runner_jobs_tmp/gap-$gap_mode"
+fake_gap_tmpdir="$runner_jobs_tmp/gap-tmpdir-$gap_mode"
+mkdir -p "$fake_gap/tests" "$fake_gap/shared" "$fake_gap_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_gap/tests/run.sh"
+if [[ $gap_mode == normal ]]; then
+cat > "$fake_gap/tests/test_aaa_waiting.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+printf 'waiting worker started\n'
+sleep 60 &
+child=$!
+printf '%s\n' "$$" > "$shared_dir/worker.pid"
+printf '%s\n' "$child" > "$shared_dir/child.pid"
+wait "$child"
+STUB
+else
+cat > "$fake_gap/tests/test_shellcheck.sh" <<'STUB'
+if [[ "${1:-}" != "--monitor-self-test" ]]; then
+  printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+  exit 1
+fi
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+printf 'waiting worker started\n'
+sleep 60 &
+child=$!
+printf '%s\n' "$$" > "$shared_dir/worker.pid"
+printf '%s\n' "$child" > "$shared_dir/child.pid"
+wait "$child"
+STUB
+fi
+gap_marker="$fake_gap/shared/gap-entered"
+awk '
+  /serial_spawn\(\) \{/ { in_spawn=1; print; next }
+  in_spawn && /serial_pid=\$!/ {
+    print "    printf '' > \"$SERIAL_GAP_MARKER\""
+    print "    __serial_gap_deadline=$((SECONDS + 30))"
+    print "    while ((SECONDS < __serial_gap_deadline)); do"
+    print "      sleep 0.2 2>/dev/null || sleep 1"
+    print "    done"
+    print $0
+    in_spawn=0
+    next
+  }
+  { print }
+' "$fake_gap/tests/run.sh" > "$fake_gap/tests/run.sh.patched" && mv "$fake_gap/tests/run.sh.patched" "$fake_gap/tests/run.sh"
+grep -q 'SERIAL_GAP_MARKER' "$fake_gap/tests/run.sh" || fail "gap fixture did not widen serial_spawn ($gap_mode)"
+rm -f "$gap_marker" "$fake_gap/shared/worker.pid" "$fake_gap/shared/child.pid"
+(
+  gap_runner_pid=''
+  gap_worker_pid=''
+  gap_child_pid=''
+  gap_sentinel_pid=''
+  # shellcheck disable=SC2329
+  cleanup_gap_test() {
+    if [[ -n $gap_worker_pid ]]; then
+      kill -TERM "$gap_worker_pid" 2>/dev/null || true
+    fi
+    if [[ -n $gap_child_pid ]]; then
+      kill -TERM "$gap_child_pid" 2>/dev/null || true
+    fi
+    if [[ -n $gap_runner_pid ]]; then
+      kill -TERM "$gap_runner_pid" 2>/dev/null || true
+      wait "$gap_runner_pid" 2>/dev/null || true
+    fi
+    if [[ -n $gap_sentinel_pid ]]; then
+      kill "$gap_sentinel_pid" 2>/dev/null || true
+      wait "$gap_sentinel_pid" 2>/dev/null || true
+    fi
+  }
+  trap cleanup_gap_test EXIT
+  sleep 60 &
+  gap_sentinel_pid=$!
+  if [[ $gap_mode == normal ]]; then
+    SERIAL_GAP_MARKER="$gap_marker" TMPDIR="$fake_gap_tmpdir" bash "$fake_gap/tests/run.sh" >"$fake_gap/output" 2>"$fake_gap/stderr" &
+  else
+    SERIAL_GAP_MARKER="$gap_marker" TMPDIR="$fake_gap_tmpdir" bash "$fake_gap/tests/run.sh" --skip-shellcheck >"$fake_gap/output" 2>"$fake_gap/stderr" &
+  fi
+  gap_runner_pid=$!
+  deadline=$((SECONDS + 10))
+  while [[ ! -f "$gap_marker" || ! -s "$fake_gap/shared/worker.pid" || ! -s "$fake_gap/shared/child.pid" ]]; do
+    if ((SECONDS >= deadline)); then
+      cat "$fake_gap/output" "$fake_gap/stderr" >&2
+      fail "serial gap fixture did not reach the launch gap ($gap_mode)"
+    fi
+    sleep 0.05
+  done
+  gap_worker_pid=$(<"$fake_gap/shared/worker.pid")
+  gap_child_pid=$(<"$fake_gap/shared/child.pid")
+  [[ -n $gap_worker_pid ]] || fail "serial gap worker pid missing ($gap_mode)"
+  [[ -n $gap_child_pid ]] || fail "serial gap child pid missing ($gap_mode)"
+  kill -0 "$gap_worker_pid" 2>/dev/null || fail "serial gap worker exited before cancellation ($gap_mode)"
+  kill -0 "$gap_child_pid" 2>/dev/null || fail "serial gap child exited before cancellation ($gap_mode)"
+  kill -0 "$gap_sentinel_pid" 2>/dev/null || fail "sentinel exited before cancellation ($gap_mode)"
+  deadline=$((SECONDS + 10))
+  while true; do
+    if grep -q 'waiting worker started' "$fake_gap/output" 2>/dev/null; then
+      break
+    fi
+    if ((SECONDS >= deadline)); then
+      cat "$fake_gap/output" "$fake_gap/stderr" >&2
+      fail "waiting worker marker not visible before gap cancellation ($gap_mode)"
+    fi
+    sleep 0.05
+  done
+  if [[ $gap_mode == monitor ]]; then
+    grep -q '^skip - test_shellcheck.sh' "$fake_gap/output" || fail "monitor gap lost the skip notice"
+  fi
+  kill -TERM "$gap_runner_pid"
+  deadline=$((SECONDS + 10))
+  while true; do
+    runner_state=$(ps -o stat= -p "$gap_runner_pid" 2>/dev/null || true)
+    runner_state=${runner_state//[[:space:]]/}
+    [[ -z $runner_state || $runner_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      cat "$fake_gap/output" "$fake_gap/stderr" >&2
+      fail "serial gap runner did not exit ($gap_mode)"
+    fi
+    sleep 0.05
+  done
+  if wait "$gap_runner_pid"; then
+    gap_status=0
+  else
+    gap_status=$?
+  fi
+  gap_runner_pid=''
+  ((gap_status == 143)) || fail "serial gap runner exited $gap_status, expected 143 ($gap_mode)"
+  deadline=$((SECONDS + 10))
+  while true; do
+    child_state=$(ps -o stat= -p "$gap_child_pid" 2>/dev/null || true)
+    child_state=${child_state//[[:space:]]/}
+    [[ -z $child_state || $child_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      ps -o pid=,ppid=,pgid=,stat=,args= -p "$gap_child_pid" >&2 || true
+      fail "serial gap runner left its sleeper alive ($gap_mode)"
+    fi
+    sleep 0.05
+  done
+  deadline=$((SECONDS + 10))
+  while true; do
+    worker_state=$(ps -o stat= -p "$gap_worker_pid" 2>/dev/null || true)
+    worker_state=${worker_state//[[:space:]]/}
+    [[ -z $worker_state || $worker_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      ps -o pid=,ppid=,pgid=,stat=,args= -p "$gap_worker_pid" >&2 || true
+      fail "serial gap runner left its worker alive ($gap_mode)"
+    fi
+    sleep 0.05
+  done
+  kill -0 "$gap_sentinel_pid" 2>/dev/null || fail "serial gap signaled an unrelated process ($gap_mode)"
+  gap_worker_pid=''
+  gap_child_pid=''
+  assert_no_parallel_dir "$fake_gap_tmpdir" "serial-gap-$gap_mode"
+  assert_no_stray_tests "$fake_gap" "serial-gap-$gap_mode"
+  kill "$gap_sentinel_pid" 2>/dev/null || true
+  wait "$gap_sentinel_pid" 2>/dev/null || true
+  gap_sentinel_pid=''
+  assert_no_background_jobs "serial-gap-$gap_mode"
+)
+done
+ok "serial runner recovers the launch gap without signaling unrelated processes"
