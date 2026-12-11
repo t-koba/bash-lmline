@@ -1168,7 +1168,7 @@ __lmline_command_summary() {
   local cmd=$1
   [[ -n "$cmd" ]] || return 0
   # LC_ALL=C keeps the summary stable for the model regardless of user locale.
-  LC_ALL=C type -a "$cmd" 2>/dev/null | sed -n '1p'
+  LC_ALL=C type -a "$cmd" 2>/dev/null | sed -n '1p' | __lmline_display_answer
 }
 
 __lmline_extract_xargs_command_words() {
