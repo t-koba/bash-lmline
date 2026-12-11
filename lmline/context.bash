@@ -62,6 +62,7 @@ __lmline_context_enabled() {
 }
 
 __lmline_collect_all_commands() {
+  local command
   {
     compgen -A command
     compgen -A builtin
@@ -70,7 +71,10 @@ __lmline_collect_all_commands() {
     true
   } 2>/dev/null |
     grep -v -e '^__lmline_' -e '^$' |
-    sort -u || true
+    sort -u |
+    while IFS= read -r command; do
+      __lmline_tool_command_name_valid "$command" && printf '%s\n' "$command"
+    done || true
 }
 
 __lmline_suggested_commands_file() {
