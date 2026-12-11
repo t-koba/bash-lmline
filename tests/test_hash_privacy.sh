@@ -320,7 +320,9 @@ for selected in cksum shasum sha256sum; do
   done
 done
 # Exercise the system-tool batch path through an inode-identical PATH symlink.
-# Its parser must not inherit the private file or membership descriptors.
+# Both its parser and any membership filter must not inherit private descriptors.
+# Suggested-command membership has one safe-line awk filter; the hash parser
+# adds one awk call, while project-marker membership is parsed in Bash.
 rm -f "$hash_tmp/bin/awk"
 cat >"$hash_tmp/bin/awk" <<'AWK'
 #!/usr/bin/env bash
@@ -406,7 +408,12 @@ for helper in __lmline_suggested_commands_key __lmline_project_markers_key; do
     path_before=$PATH pwd_before=$PWD exports_before=$(declare -Fx) cache_before=$(builtin hash -l)
     key=$("$helper")
     [[ $PATH == "$path_before" && $PWD == "$pwd_before" && $(declare -Fx) == "$exports_before" && $(builtin hash -l) == "$cache_before" ]]
-    [[ $key == "${expected_file%% *}:${membership%% *}" && $(<"$HASH_TEST_DIR/awk-counts") == x ]]
+    case $helper in
+      __lmline_suggested_commands_key) expected_awk_calls=xx ;;
+      __lmline_project_markers_key) expected_awk_calls=x ;;
+      *) exit 1 ;;
+    esac
+    [[ $key == "${expected_file%% *}:${membership%% *}" && $(<"$HASH_TEST_DIR/awk-counts") == "$expected_awk_calls" ]]
     if [[ $helper == __lmline_project_markers_key ]]; then
       [[ $key != "$previous" ]]
       previous=$key
