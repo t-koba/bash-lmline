@@ -32,8 +32,8 @@ assert_no_background_jobs() {
 # Portable worker body: tracks concurrent entries with a mkdir lock so the
 # bound can be asserted from the filesystem without timing assumptions.
 # Workers rendezvous on a barrier file instead of sleeping a fixed amount:
-# each worker holds its active slot until two workers have been active
-# together, so overlap (max >= 2) is established by synchronization. A
+# each worker holds its active slot until three workers have been active
+# together, so overlap (max == 3) is established by synchronization. A
 # generous 60s deadline only guards against deadlock; it never orders work.
 write_concurrency_worker() {
   local file=$1 marker=$2 exit_status=$3
@@ -58,7 +58,7 @@ deadline=\$((SECONDS + 60))
 while true; do
   cur=\$(cat "\$shared_dir/active" 2>/dev/null || printf '0')
   case "\$cur" in ''|*[!0-9]*) cur=0 ;; esac
-  if ((cur >= 2)); then
+  if ((cur >= 3)); then
     touch "\$shared_dir/barrier-released"
   fi
   if [[ -f "\$shared_dir/barrier-released" ]]; then
@@ -96,7 +96,7 @@ write_concurrency_worker "$fake_limit/tests/test_aaa_fail.sh" "done.test_aaa_fai
 write_concurrency_worker "$fake_limit/tests/test_bbb.sh" "done.test_bbb.sh" 0
 write_concurrency_worker "$fake_limit/tests/test_ccc.sh" "done.test_ccc.sh" 0
 write_concurrency_worker "$fake_limit/tests/test_ddd.sh" "done.test_ddd.sh" 0
-if TMPDIR="$fake_limit_tmpdir" bash "$fake_limit/tests/run.sh" --jobs 2 >"$fake_limit/output" 2>"$fake_limit/stderr"; then
+if TMPDIR="$fake_limit_tmpdir" bash "$fake_limit/tests/run.sh" --jobs 3 >"$fake_limit/output" 2>"$fake_limit/stderr"; then
   cat "$fake_limit/output" "$fake_limit/stderr" >&2
   fail "parallel runner must report the failing test"
 fi
@@ -113,8 +113,8 @@ grep -q '^not ok - test_aaa_fail.sh$' "$fake_limit/stderr" || fail "parallel run
 grep -q 'FAILED files: .*test_aaa_fail.sh' "$fake_limit/stderr" || fail "parallel runner did not list the failing file"
 max=$(<"$fake_limit/shared/max")
 [[ "$max" =~ ^[0-9]+$ ]] || fail "parallel runner left unreadable worker maximum"
-((max <= 2)) || fail "parallel runner exceeded --jobs 2 (max $max)"
-((max >= 2)) || fail "parallel runner did not overlap workers (max $max)"
+((max <= 3)) || fail "parallel runner exceeded --jobs 3 (max $max)"
+((max == 3)) || fail "parallel runner did not reach exactly three concurrent workers (max $max)"
 if grep -q 'barrier timed out' "$fake_limit/output"; then
   cat "$fake_limit/output" "$fake_limit/stderr" >&2
   fail "parallel runner hit the overlap barrier timeout"
@@ -153,7 +153,7 @@ shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
 [[ -f "$shared_dir/done.test_bbb.sh" ]] || { printf 'shellcheck ran before test_bbb\n' >&2; exit 1; }
 printf 'output-test_shellcheck.sh\n'
 STUB
-if ! TMPDIR="$fake_last_tmpdir" bash "$fake_last/tests/run.sh" --jobs 2 >"$fake_last/output" 2>"$fake_last/stderr"; then
+if ! TMPDIR="$fake_last_tmpdir" bash "$fake_last/tests/run.sh" --jobs 3 >"$fake_last/output" 2>"$fake_last/stderr"; then
   cat "$fake_last/output" "$fake_last/stderr" >&2
   fail "parallel runner failed the shellcheck-last fixture"
 fi
