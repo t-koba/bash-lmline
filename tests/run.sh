@@ -136,6 +136,26 @@ if ((jobs == 1)); then
     "$@" &
     serial_pid=$!
   }
+  # Serial wait preserves PTY stdin: a background job in its own process
+  # group cannot read the terminal (read fails with EIO), so foreground
+  # the test only when stdin is a TTY. Redirecting only fg's stdout
+  # suppresses the job banner without hiding child output; redirecting
+  # stderr too breaks reading. Otherwise wait for the registered PID so
+  # piped stdin still works. A foregrounded 130 means Ctrl-C reached the
+  # test group instead of the runner, so cancel the suite like INT.
+  serial_wait() {
+    local __serial_status=0
+    if [[ -t 0 ]]; then
+      fg %+ >/dev/null
+      __serial_status=$?
+      if ((__serial_status == 130)); then
+        serial_cleanup 130
+      fi
+      return "$__serial_status"
+    fi
+    wait "$serial_pid"
+    return "$?"
+  }
   for test_file in "${test_files[@]}"; do
     name=$(basename "$test_file")
     test_started=$SECONDS
@@ -144,7 +164,7 @@ if ((jobs == 1)); then
     if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
       printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
       serial_spawn bash "$test_file" --monitor-self-test
-      if ! wait "$serial_pid"; then
+      if ! serial_wait; then
         printf 'not ok - %s (monitor regression)\n' "$name" >&2
         failed+=("$name")
       fi
@@ -153,7 +173,7 @@ if ((jobs == 1)); then
       continue
     fi
     serial_spawn bash "$test_file"
-    if ! wait "$serial_pid"; then
+    if ! serial_wait; then
       printf 'not ok - %s\n' "$name" >&2
       failed+=("$name")
     fi
