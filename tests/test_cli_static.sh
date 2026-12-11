@@ -69,6 +69,37 @@ config defaults -h
 config defaults --help
 ROUTES
 
+# Keep shell top-level completion aligned with the CLI command catalog.
+command_catalog=$("$repo_dir/lmline/lmline" complete commands)
+grep -qx cache <<<"$command_catalog" || fail "cache missing from CLI command catalog"
+cache_subcommands=$("$repo_dir/lmline/lmline" complete subcommands cache)
+grep -qx clear <<<"$cache_subcommands" || fail "clear missing from cache subcommand catalog"
+(
+  # shellcheck source=lmline/completions/lmline.bash
+  source "$repo_dir/lmline/completions/lmline.bash"
+  COMP_WORDS=(lmline ca)
+  COMP_CWORD=1
+  COMP_LINE='lmline ca'
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete || true
+  [[ ${COMPREPLY[*]} == cache ]]
+) || fail "Bash top-level completion omits cache"
+(
+  # shellcheck source=lmline/completions/lmline.bash
+  source "$repo_dir/lmline/completions/lmline.bash"
+  COMP_WORDS=(lmline cache c)
+  COMP_CWORD=2
+  COMP_LINE='lmline cache c'
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete || true
+  [[ ${COMPREPLY[*]} == clear ]]
+) || fail "Bash cache completion omits clear"
+grep -Eq '^[[:space:]]+compadd -- doctor .* history cache risk' \
+  "$repo_dir/lmline/completions/_lmline" || fail "Zsh top-level completion omits cache"
+grep -Eq '^[[:space:]]*cache\) compadd -- clear ;;' \
+  "$repo_dir/lmline/completions/_lmline" || fail "Zsh cache completion omits clear"
+ok "cache and clear are available in Bash and Zsh completion"
+
 # ChatGPT command help is informational: it must not start the credential
 # client, which can authenticate, refresh, or revoke a real session.
 mkdir -p "$tmp/chatgpt-bin" "$tmp/chatgpt-home"

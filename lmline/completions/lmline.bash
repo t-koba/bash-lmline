@@ -94,7 +94,7 @@ __lmline_cli_complete() {
       cur=$raw_word
     fi
   fi
-  local subcommands="doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history risk help debug keys explain enable disable"
+  local subcommands="doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history cache risk help debug keys explain enable disable"
   local command=${COMP_WORDS[1]-}
   local sub=${COMP_WORDS[2]-}
   if (( COMP_CWORD == 1 )); then
@@ -171,6 +171,8 @@ __lmline_cli_complete() {
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
   elif [[ $command == history && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "show tendencies forget clear" "$cur"
+  elif [[ $command == cache && $COMP_CWORD == 2 ]]; then
+    __lmline_compgen_bash "clear" "$cur"
   elif [[ $command == debug && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "bindings on off trace" "$cur"
   elif [[ $command == debug && $COMP_CWORD == 3 && $sub == trace ]]; then
