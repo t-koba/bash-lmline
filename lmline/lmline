@@ -1650,13 +1650,13 @@ case "$cmd" in
     required_file=$(__lmline_resolve_data_file doctor_required_commands \
       "${LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE:-}" \
       "$LMLINE_USER_RULES_DIR/doctor_required_commands.txt" \
-      "$LMLINE_DEFAULTS_DIR/doctor_required_commands.txt") || exit 1
+      "$LMLINE_DEFAULTS_DIR/doctor_required_commands.txt" "$doctor_raw") || exit 1
     print_command_status "$required_file"
     printf '\noptional_commands\n'
     optional_file=$(__lmline_resolve_data_file doctor_optional_commands \
       "${LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE:-}" \
       "$LMLINE_USER_RULES_DIR/doctor_optional_commands.txt" \
-      "$LMLINE_DEFAULTS_DIR/doctor_optional_commands.txt") || exit 1
+      "$LMLINE_DEFAULTS_DIR/doctor_optional_commands.txt" "$doctor_raw") || exit 1
     print_command_status "$optional_file"
     printf '\nversions\n'
     printf '  curl: %s\n' "$(curl --version 2>/dev/null | sed -n '1p')"

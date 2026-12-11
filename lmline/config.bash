@@ -599,16 +599,20 @@ __lmline_clamp_int() {
 }
 
 __lmline_report_data_file_error() {
-  local label=$1 reason=$2 path=$3 display_path
-  display_path=$(__lmline_safe_path_display "$path") || display_path='[unavailable]'
+  local label=$1 reason=$2 path=$3 raw=${4:-0} display_path
+  if (( raw )); then
+    display_path=$path
+  else
+    display_path=$(__lmline_safe_path_display "$path") || display_path='[unavailable]'
+  fi
   printf 'lmline: %s %s: %s\n' "$label" "$reason" "$display_path" >&2
 }
 
 __lmline_resolve_data_file() {
-  local label=$1 explicit=$2 user_file=$3 default_file=$4 path
+  local label=$1 explicit=$2 user_file=$3 default_file=$4 raw=${5:-0} path
   if [[ -n "$explicit" ]]; then
     [[ -r "$explicit" ]] || {
-      __lmline_report_data_file_error "$label" 'file is not readable' "$explicit"
+      __lmline_report_data_file_error "$label" 'file is not readable' "$explicit" "$raw"
       return 1
     }
     printf '%s\n' "$explicit"
@@ -617,13 +621,13 @@ __lmline_resolve_data_file() {
   for path in "$user_file" "$default_file"; do
     [[ -e "$path" ]] || continue
     [[ -r "$path" ]] || {
-      __lmline_report_data_file_error "$label" 'file is not readable' "$path"
+      __lmline_report_data_file_error "$label" 'file is not readable' "$path" "$raw"
       return 1
     }
     printf '%s\n' "$path"
     return 0
   done
-  __lmline_report_data_file_error "$label" 'default file is missing or unreadable' "$default_file"
+  __lmline_report_data_file_error "$label" 'default file is missing or unreadable' "$default_file" "$raw"
   return 1
 }
 
