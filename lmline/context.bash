@@ -1669,6 +1669,13 @@ __lmline_rank_by_query() {
 # Sections are ordered stable-first (shell, tools, project) and volatile-last
 # (cwd, git, suggested commands) so consecutive requests share the longest
 # possible prompt prefix for provider-side prompt caching.
+# Share this exact rendered value with the async identity key.
+__lmline_uname_context() {
+  if command -v uname >/dev/null 2>&1; then
+    uname -a 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
+  fi
+}
+
 __lmline_context_file() {
   local out=$1
   local line=${2-}
@@ -1680,7 +1687,7 @@ __lmline_context_file() {
       printf 'bash=%s\n' "${BASH_VERSION-}"
       ostype=$(__lmline_display_field "${OSTYPE-}") || ostype='[unavailable]'
       printf 'ostype=%s\n' "$ostype"
-      command -v uname >/dev/null 2>&1 && uname -a 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
+      __lmline_uname_context
     fi
 
     available_tools=$(__lmline_available_tools)
@@ -1889,18 +1896,11 @@ __lmline_request_key() (
     physical_cwd_key=$(pwd -P 2>/dev/null | __lmline_request_hash_stdin) || return 1
     [[ -n "$physical_cwd_key" ]] || return 1
   fi
-  # Hash exactly the renderer's `uname=` contribution with the same
-  # availability gate and `uname -a | sed 's/^/uname=/'` pipeline. Preserve
-  # the bytes that pipeline actually emits. An unavailable command or
-  # available-empty output contributes no bytes, so both hash the same empty
-  # input. A present command/pipeline/hash failure cannot establish a reusable
-  # identity.
+  # Hash the same sanitized and line-normalized `uname=` bytes that the
+  # context renderer emits. Missing or available-empty output hashes as empty;
+  # a present command, rendering, or hash failure cannot establish identity.
   if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
-    if command -v uname >/dev/null 2>&1; then
-      uname_key=$(uname -a 2>/dev/null | sed 's/^/uname=/' 2>/dev/null | __lmline_request_hash_stdin 2>/dev/null) || return 1
-    else
-      uname_key=$(printf '' 2>/dev/null | __lmline_request_hash_stdin 2>/dev/null) || return 1
-    fi
+    uname_key=$(__lmline_uname_context 2>/dev/null | __lmline_request_hash_stdin 2>/dev/null) || return 1
     [[ -n "$uname_key" ]] || return 1
   fi
   {
