@@ -390,7 +390,7 @@ profile_endpoint_remove() {
   while (($#)); do
     case "$1" in
       --keep-secret) keep_secret=1; shift ;;
-      *) printf 'lmline: unknown endpoint option: %s\n' "$1" >&2; exit 2 ;;
+      *) profile_unknown_option endpoint "$1" ;;
     esac
   done
   profile_require_name endpoint "$name"

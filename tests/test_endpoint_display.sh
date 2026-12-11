@@ -43,6 +43,7 @@ rejected_option() {
 }
 rejected_option 'unknown endpoint option: --bad' endpoint add uncommitted https://example.invalid/v1 $'--bad\033[31m'
 rejected_option 'unknown model option: --bad' model add ordinary first $'--bad\302\23331m\342\200\256'
+rejected_option 'unknown endpoint option: --bad' endpoint remove ordinary $'--bad\033[31m'
 cmp -s "$work/endpoints.before" "$config_dir/endpoints.tsv" || fail 'invalid endpoint option changes profile storage'
 cmp -s "$work/models.before" "$config_dir/models.tsv" || fail 'invalid model option changes profile storage'
 cli model add "$raw_endpoint" second >/dev/null
