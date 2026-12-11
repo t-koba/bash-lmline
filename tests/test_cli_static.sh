@@ -146,6 +146,19 @@ for state in valid invalid; do
   LMLINE_CONFIG_DIR="$tmp/$state" "$repo_dir/lmline/lmline" config describe LMLINE_PS0 >"$tmp/actual"
   grep -q '^value=configured sentinel$' "$tmp/actual" || fail "dynamic config parsing ($state)"
 done
+# Keep the CLI reference discoverable for top-level commands with separate
+# feature sections; their full usage remains described below.
+cli_help=$("$repo_dir/lmline/lmline" help)
+grep -Fq 'copilot login|status|logout|restart|remove' <<<"$cli_help" || fail "top-level CLI help omits Copilot remove"
+cli_reference=$(sed -n '/^<summary>CLI command reference<\/summary>$/,/^<\/details>$/p' "$repo_dir/README.md")
+for command in \
+  'lmline copilot setup' \
+  'lmline copilot update [VERSION]' \
+  'lmline copilot login|status|logout|restart|remove' \
+  'lmline cache clear'; do
+  grep -Fqx -- "$command" <<<"$cli_reference" || fail "CLI reference omits $command"
+done
+
 [[ ! -e "$tmp/executed" ]] || fail "malformed config was executed"
 # Both provider-dependent catalogs must use configured data without running it,
 # and retain the configured-file validation when that file disappears.

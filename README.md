@@ -1083,6 +1083,9 @@ lmline endpoint add|list|set-secret|remove
 lmline model add|list|refresh|remove
 lmline use ENDPOINT [MODEL]
 lmline current
+lmline copilot setup
+lmline copilot update [VERSION]
+lmline copilot login|status|logout|restart|remove
 lmline chatgpt login|status|refresh|reauth|logout
 lmline complete commands|subcommands COMMAND|settings|setting-values KEY
 lmline complete endpoints [--raw]|models [--raw] [ENDPOINT]|clipboard-providers
@@ -1090,6 +1093,7 @@ lmline history show [--all]
 lmline history tendencies
 lmline history forget ID
 lmline history clear
+lmline cache clear
 lmline risk COMMAND...
 lmline help [TOPIC...]
 lmline debug bindings

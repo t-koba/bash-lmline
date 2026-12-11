@@ -196,8 +196,8 @@ commands:
   copilot setup           install the pinned GitHub Copilot Language Server
   copilot update [VERSION]
                           explicitly update the Language Server
-  copilot login|status|logout|restart
-                          manage Copilot authentication and daemon state
+  copilot login|status|logout|restart|remove
+                          manage Copilot authentication, daemon, and installation
   chatgpt login|status|refresh|reauth|logout
                           manage ChatGPT subscription authentication
   config get              print persisted config with secrets redacted
