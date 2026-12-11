@@ -1521,7 +1521,15 @@ EOF
 __lmline_setup_sandbox_display() (
   source_support_files
   set -o pipefail
-  __lmline_setup_sandbox_impl "$@" 2> >( __lmline_display_answer >&2 ) | __lmline_display_answer
+  local output status=0 display_status=0
+  # Keep a setup failure's status distinct from the sanitizer pipeline: pipefail
+  # can otherwise report the renderer's status instead of the command's.
+  output=$(__lmline_setup_sandbox_impl "$@" 2> >( __lmline_display_answer >&2 )) || status=$?
+  if [[ -n "$output" ]]; then
+    printf '%s' "$output" | __lmline_display_answer || display_status=$?
+  fi
+  (( status == 0 )) || return "$status"
+  return "$display_status"
 )
 
 setup_sandbox() {
