@@ -568,7 +568,8 @@ EOF
     words=(lmline clip --provider "")
     CURRENT=4
     _lmline
-    grep -Fqx "custom provider" "$OUT" || exit 1
+    # The completion helper pre-escapes spaces before compadd -Q.
+    grep -Fqx "custom\\ provider" "$OUT" || exit 1
     OUT="$cfg_tmp/zsh-complete-config-settings.out"
     : >"$OUT"
     words=(lmline config set LMLINE_MIC "")
