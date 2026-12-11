@@ -543,3 +543,44 @@ STUB
 )
 done
 ok "runner stops worker subprocesses on interruption without signaling unrelated processes"
+
+# Case 10: serial --jobs 1 continues after a failure and reports only it.
+fake_serial="$runner_jobs_tmp/serial"
+fake_serial_tmpdir="$runner_jobs_tmp/serial-tmpdir"
+mkdir -p "$fake_serial/tests" "$fake_serial/shared" "$fake_serial_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_serial/tests/run.sh"
+cat > "$fake_serial/tests/test_aaa_fail.sh" <<'STUB'
+printf 'serial-fail-output\n'
+exit 1
+STUB
+cat > "$fake_serial/tests/test_bbb.sh" <<'STUB'
+shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+touch "$shared_dir/done.test_bbb.sh"
+printf 'serial-second-output\n'
+STUB
+if TMPDIR="$fake_serial_tmpdir" bash "$fake_serial/tests/run.sh" --jobs 1 >"$fake_serial/output" 2>"$fake_serial/stderr"; then
+  cat "$fake_serial/output" "$fake_serial/stderr" >&2
+  fail "serial runner must report the failing test"
+fi
+[[ -f "$fake_serial/shared/done.test_bbb.sh" ]] || fail "serial runner skipped the second test after a failure"
+for name in test_aaa_fail.sh test_bbb.sh; do
+  count=$(grep -c "^start - $name\$" "$fake_serial/output" || true)
+  [[ "$count" == 1 ]] || fail "serial runner ran $name $count times"
+  grep -q "^duration - $name: [0-9]*s\$" "$fake_serial/output" || fail "serial runner lost duration for $name"
+done
+serial_starts=$(grep '^start - ' "$fake_serial/output")
+serial_expected='start - test_aaa_fail.sh
+start - test_bbb.sh'
+[[ "$serial_starts" == "$serial_expected" ]] || fail "serial runner did not run both tests once in order ($serial_starts)"
+grep -q 'serial-fail-output' "$fake_serial/output" || fail "serial runner lost failing test output"
+grep -q 'serial-second-output' "$fake_serial/output" || fail "serial runner lost second test output"
+grep -q '^not ok - test_aaa_fail.sh$' "$fake_serial/stderr" || fail "serial runner did not report the failing file"
+if grep -q '^not ok - test_bbb.sh' "$fake_serial/stderr"; then
+  cat "$fake_serial/output" "$fake_serial/stderr" >&2
+  fail "serial runner failed test_bbb.sh unexpectedly"
+fi
+grep -q '^FAILED files: test_aaa_fail.sh$' "$fake_serial/stderr" || fail "serial runner did not list only the failing file"
+assert_no_parallel_dir "$fake_serial_tmpdir" "serial"
+assert_no_stray_tests "$fake_serial" "serial"
+assert_no_background_jobs "serial"
+ok "serial runner continues after a failure and reports only it"
