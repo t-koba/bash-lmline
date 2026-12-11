@@ -8,19 +8,28 @@ bin=$work/bin
 mkdir -p "$bin" "$work/config"
 suffix=${work##*/}
 safe_name=lmline-cmdsafe-$suffix
+at_name=lmline-cmd@$suffix
+unicode_name=lmline-cmdλ-$suffix
 unsafe_name=$'lmline-cmdbad-'"$suffix"$'\033[31m'
+c1_name=$'lmline-cmdc1-'"$suffix"$'\302\233'
+bidi_name=$'lmline-cmdbidi-'"$suffix"$'\342\200\256'
+[[ "$c1_name" == *$'\302\233'* && "$bidi_name" == *$'\342\200\256'* ]] || fail 'synthetic command names are missing control characters'
 [[ "$unsafe_name" == *$'\033'* ]] || fail 'synthetic command name is missing an ANSI escape'
-for name in "$safe_name" "$unsafe_name"; do
+for name in "$safe_name" "$at_name" "$unicode_name" "$unsafe_name" "$c1_name" "$bidi_name"; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$name"
   chmod +x "$bin/$name"
 done
 PATH="$bin:$PATH" LMLINE_CONFIG_DIR="$work/config" \
   "$repo_dir/lmline/lmline" commands lmline-cmd >"$work/out" 2>"$work/err"
-python3 - "$work/out" "$safe_name" <<'PY_DATA'
+python3 - "$work/out" "$safe_name" "$at_name" "$unicode_name" <<'PY_DATA'
 import pathlib, sys
 output = pathlib.Path(sys.argv[1]).read_bytes()
-safe_name = sys.argv[2].encode()
-assert output == safe_name + b"\n", "command list lost or added names"
-assert b"\x1b" not in output, "command list emitted an ANSI escape"
+expected = {name.encode() for name in sys.argv[2:]}
+rows = output.splitlines()
+assert len(rows) == len(expected) and set(rows) == expected, "command list lost or added names"
+assert bytes([27]) not in output, "command list emitted an ANSI escape"
+assert bytes([0xc2, 0x9b]) not in output, "command list emitted a C1 control"
+assert bytes([0xe2, 0x80, 0xae]) not in output, "command list emitted a bidi control"
+assert not any(any(byte < 0x20 for byte in row) for row in rows), "command list contains control bytes"
 PY_DATA
-ok "command list omits terminal-control command names and preserves ordinary names"
+ok "command list omits terminal-control names and preserves printable names"

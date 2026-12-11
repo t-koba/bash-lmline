@@ -62,7 +62,6 @@ __lmline_context_enabled() {
 }
 
 __lmline_collect_all_commands() {
-  local command
   {
     compgen -A command
     compgen -A builtin
@@ -72,9 +71,11 @@ __lmline_collect_all_commands() {
   } 2>/dev/null |
     grep -v -e '^__lmline_' -e '^$' |
     sort -u |
-    while IFS= read -r command; do
-      __lmline_tool_command_name_valid "$command" && printf '%s\n' "$command"
-    done || true
+    LC_ALL=C awk '
+      /[[:cntrl:]]/ ||
+        /\302[\200-\237]|\330\234|\342(\200[\216\217\252-\256]|\201[\246-\251])/ { next }
+      { print }
+    ' || true
 }
 
 __lmline_suggested_commands_file() {
