@@ -794,7 +794,7 @@ __lmline_apply_candidate() {
   local cmd=${__LMLINE_CANDIDATES[$idx]}
   local risk=${__LMLINE_CANDIDATE_RISKS[$idx]:-high}
   local reason=${__LMLINE_CANDIDATE_REASONS[$idx]:--}
-  local flags=${__LMLINE_CANDIDATE_FLAGS[$idx]:--}
+  local flags=${__LMLINE_CANDIDATE_FLAGS[$idx]:--} display_reason
   local n=${#__LMLINE_CANDIDATES[@]} pos=$((idx + 1)) truncated=0
   # The flags field holds comma-separated markers, so a marker is present
   # only as a whole one: a token that merely carries the word does not
@@ -817,6 +817,9 @@ __lmline_apply_candidate() {
     fi
     return 0
   fi
+  if [[ "$risk" == high || "$risk" == medium ]]; then
+    display_reason=$(__lmline_display_field "$reason") || display_reason='[unavailable]'
+  fi
   case "$risk" in
     high)
       if [[ "$cmd" == *$'\n'* ]]; then
@@ -824,11 +827,11 @@ __lmline_apply_candidate() {
       else
         __lmline_set_line "# REVIEW REQUIRED: $cmd"
       fi
-      __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($reason)"
+      __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($display_reason)"
       ;;
     medium)
       __lmline_set_line "$cmd"
-      __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} medium-risk; review before Enter ($reason)"
+      __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} medium-risk; review before Enter ($display_reason)"
       ;;
     low)
       __lmline_set_line "$cmd"

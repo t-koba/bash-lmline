@@ -1271,7 +1271,7 @@ __lmline_zsh_apply_index() {
   __LMLINE_ZSH_INDEX=$index
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}
   local risk=${__LMLINE_ZSH_RISKS[$index]:-high}
-  local reason=${__LMLINE_ZSH_REASONS[$index]:--}
+  local reason=${__LMLINE_ZSH_REASONS[$index]:--} display_reason
   local flags=${__LMLINE_ZSH_FLAGS[$index]:--}
   local REPLY
   local n=${#__LMLINE_ZSH_CANDIDATES[@]} pos=$index truncated=0
@@ -1300,15 +1300,19 @@ __lmline_zsh_apply_index() {
     fi
     return 0
   fi
+  if [[ "$risk" == high || "$risk" == medium ]]; then
+    # Zsh's V expansion renders nonprinting characters visibly for zle hints.
+    display_reason=${(V)reason}
+  fi
   case "$risk" in
     high)
       __lmline_zsh_render_candidate "$candidate" high
       BUFFER=$REPLY
-      __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($reason)"
+      __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($display_reason)"
       ;;
     medium)
       BUFFER=$candidate
-      __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} medium-risk; review before Enter ($reason)"
+      __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} medium-risk; review before Enter ($display_reason)"
       ;;
     *)
       BUFFER=$candidate
