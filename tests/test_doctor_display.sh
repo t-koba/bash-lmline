@@ -100,6 +100,55 @@ assert_safe "$work/filter-failure-err" 'safe-output filter failure'
 grep -Fq 'terminal filtering failed; use --raw' "$work/filter-failure-err" || fail 'doctor hides the safe-output filter failure'
 [[ ! -s "$work/curl-denied" ]] || fail 'filter-failure doctor unexpectedly attempted an API request'
 
+status=0
+if TMPDIR="$work/missing${sgr}tmp" doctor_cli >"$work/filter-setup-failure" 2>"$work/filter-setup-failure-err"; then
+  fail 'doctor accepted a missing temporary root'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'doctor did not report temporary-root setup failure'
+assert_safe "$work/filter-setup-failure" 'filter setup failure stdout'
+assert_safe "$work/filter-setup-failure-err" 'filter setup failure stderr'
+grep -Fq 'terminal filter setup failed; use --raw' "$work/filter-setup-failure-err" || fail 'doctor hides the safe-output setup failure'
+[[ ! -s "$work/curl-denied" ]] || fail 'filter-setup doctor unexpectedly attempted an API request'
+
+# A filter that passes the empty-input preflight but fails after rendering real
+# doctor output must still make the command fail after both streams are drained.
+mkdir "$work/late-failing-awk"
+cat >"$work/late-failing-awk/awk" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1-} == -W && ${2-} == version ]]; then
+  exec "$LMLINE_TEST_REAL_AWK" "$@"
+fi
+case "$*" in
+  *'BEGIN {'*)
+    tmp=$(mktemp "${TMPDIR:-/tmp}/lmline-doctor-late-awk.XXXXXX") || exit 1
+    cat >"$tmp" || { rm -f "$tmp"; exit 1; }
+    fail_after_render=0
+    if grep -Fq 'config_dir=' "$tmp"; then fail_after_render=1; fi
+    "$LMLINE_TEST_REAL_AWK" "$@" <"$tmp"
+    status=$?
+    rm -f "$tmp"
+    (( status == 0 )) || exit "$status"
+    (( fail_after_render )) && exit 1
+    exit 0
+    ;;
+  *) exec "$LMLINE_TEST_REAL_AWK" "$@" ;;
+esac
+STUB
+chmod 700 "$work/late-failing-awk/awk"
+status=0
+if LMLINE_TEST_PATH="$work/late-failing-awk:$bin:/usr/bin:/bin" doctor_cli >"$work/filter-late-failure" 2>"$work/filter-late-failure-err"; then
+  fail 'doctor accepted a renderer failure after successful preflight'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'doctor did not report a late renderer failure'
+assert_safe "$work/filter-late-failure" 'late renderer failure stdout'
+assert_safe "$work/filter-late-failure-err" 'late renderer failure stderr'
+grep -Fq "config_dir=$work/config" "$work/filter-late-failure" || fail 'late renderer failure lost sanitized stdout'
+[[ ! -s "$work/curl-denied" ]] || fail 'late-filter doctor unexpectedly attempted an API request'
+
 missing_file="$work/missing${sgr}commands"
 safe_missing_file=${missing_file//"$sgr"/}
 status=0

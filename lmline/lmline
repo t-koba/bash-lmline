@@ -65,16 +65,25 @@ endpoints_file=$config_dir/endpoints.tsv
 models_file=$config_dir/models.tsv
 __lmline_tmp_paths=()
 __lmline_lock_path=
-__lmline_doctor_display_stdout_pid=
-__lmline_doctor_display_stderr_pid=
+__lmline_doctor_display_pids=()
+__lmline_doctor_display_dir=
 __lmline_cleanup_owner=$BASHPID
 __lmline_cleanup() {
-  local __lmline_cleanup_status=$? __lmline_display_active=0
+  local __lmline_cleanup_status=$? __lmline_display_status=0 __lmline_display_pid=
   # EXIT traps can run in child shells; only the process that registered these
   # lock and temporary paths may clean them up.
   [[ $BASHPID == "$__lmline_cleanup_owner" ]] || return 0
-  if [[ -n "$__lmline_doctor_display_stdout_pid" || -n "$__lmline_doctor_display_stderr_pid" ]]; then
-    __lmline_display_active=1
+  if (( ${#__lmline_doctor_display_pids[@]} )); then
+    # FIFO writers are the doctor body; close them so the background sanitizers
+    # see EOF, then join both renderers before returning. Background-job PIDs
+    # stay waitable on Bash 4.2, unlike process-substitution PIDs.
+    exec 1>&- 2>&-
+    for __lmline_display_pid in "${__lmline_doctor_display_pids[@]}"; do
+      wait "$__lmline_display_pid" || __lmline_display_status=$?
+    done
+    if (( __lmline_cleanup_status == 0 && __lmline_display_status != 0 )); then
+      __lmline_cleanup_status=1
+    fi
   fi
   if [[ -n "$__lmline_lock_path" ]]; then
     # Owner-checked: never delete a successor's lock after a steal. The
@@ -87,20 +96,7 @@ __lmline_cleanup() {
     fi
   fi
   ((${#__lmline_tmp_paths[@]} == 0)) || rm -rf "${__lmline_tmp_paths[@]}"
-  if (( __lmline_display_active )); then
-    local __lmline_stdout_status=0 __lmline_stderr_status=0
-    # Process substitutions are asynchronous; close their input streams and
-    # join both renderers before the doctor command returns to its caller.
-    exec 1>&- 2>&-
-    if [[ -n "$__lmline_doctor_display_stdout_pid" ]]; then
-      wait "$__lmline_doctor_display_stdout_pid" || __lmline_stdout_status=$?
-    fi
-    if [[ -n "$__lmline_doctor_display_stderr_pid" ]]; then
-      wait "$__lmline_doctor_display_stderr_pid" || __lmline_stderr_status=$?
-    fi
-    if (( __lmline_cleanup_status == 0 && (__lmline_stdout_status != 0 || __lmline_stderr_status != 0) )); then
-      __lmline_cleanup_status=1
-    fi
+  if (( ${#__lmline_doctor_display_pids[@]} )); then
     trap - EXIT
     exit "$__lmline_cleanup_status"
   fi
@@ -1655,10 +1651,20 @@ case "$cmd" in
         printf 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics\n' >&2
         exit 1
       fi
-      exec > >( __lmline_display_answer )
-      __lmline_doctor_display_stdout_pid=$!
-      exec 2> >( __lmline_display_answer >&2 )
-      __lmline_doctor_display_stderr_pid=$!
+      if ! {
+        __lmline_doctor_display_dir=$(mktemp -d "$(__lmline_tmp_root)/lmline-doctor-display.XXXXXX" 2>/dev/null) &&
+          __lmline_tmp_paths+=("$__lmline_doctor_display_dir") &&
+          chmod 700 "$__lmline_doctor_display_dir" 2>/dev/null &&
+          mkfifo "$__lmline_doctor_display_dir/out" "$__lmline_doctor_display_dir/err" 2>/dev/null
+      }; then
+        printf 'lmline: doctor safe output unavailable because terminal filter setup failed; use --raw to inspect unfiltered diagnostics\n' >&2
+        exit 1
+      fi
+      __lmline_display_answer <"$__lmline_doctor_display_dir/out" &
+      __lmline_doctor_display_pids+=("$!")
+      __lmline_display_answer <"$__lmline_doctor_display_dir/err" >&2 &
+      __lmline_doctor_display_pids+=("$!")
+      exec >"$__lmline_doctor_display_dir/out" 2>"$__lmline_doctor_display_dir/err"
     fi
     resolved_engine=$(engine_path)
     printf 'config_dir=%s\n' "$config_dir"
