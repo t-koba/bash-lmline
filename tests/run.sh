@@ -135,7 +135,7 @@ if ((jobs == 1)); then
   trap 'serial_cleanup 130' INT
   serial_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-serial.XXXXXX") \
     || { printf 'could not create serial state directory\n' >&2; exit 1; }
-  chmod u+rwx -- "$serial_tmpdir" || {
+  chmod u+rwx "$serial_tmpdir" || {
     printf 'could not access serial state directory\n' >&2
     serial_cleanup 1
   }
@@ -257,7 +257,7 @@ else
   # mktemp honors the caller umask, so a restrictive mask (e.g. 0222) would
   # leave the directory without owner write/search; restore owner access
   # without changing the umask test scripts inherit.
-  chmod u+rwx -- "$parallel_dir"
+  chmod u+rwx "$parallel_dir"
 
   # Isolate each background test in its own process group so interruption
   # cleanup can stop the test and its subprocesses without signaling others.
@@ -296,7 +296,7 @@ else
     # inherit: the subshell mask applies only to the truncation, and chmod
     # restores owner access when the file already exists.
     (umask 077; : >"$log_file")
-    chmod u+rw -- "$log_file"
+    chmod u+rw "$log_file"
     test_started=$SECONDS
     bash "$test_file" >"$log_file" 2>&1 &
     pids+=("$!")
