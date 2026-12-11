@@ -10,7 +10,11 @@ config_dir=$(CDPATH='' cd -- "$config_dir" && pwd)
 bin_dir=$(CDPATH='' cd -- "$bin_dir" && pwd)
 config_file=$config_dir/settings.bash
 
-for path in init.bash init.zsh config.bash context.bash policy.bash policy-parse.bash validation-boundary.bash validate sandbox.bash actions.bash http.bash profiles.bash chat.bash responses.bash websearch.bash chatgpt.bash engine lmline copilot-client.js chatgpt-client.js; do
+for path in \
+  init.bash init.zsh config.bash context.bash policy.bash policy-parse.bash \
+  validation-boundary.bash validate sandbox.bash actions.bash http.bash profiles.bash \
+  chat.bash responses.bash websearch.bash chatgpt.bash engine lmline \
+  copilot-client.js chatgpt-client.js terminal-text.js; do
   install -m 0755 "$src_dir/lmline/$path" "$config_dir/$path"
 done
 for path in cache.pl history.pl; do

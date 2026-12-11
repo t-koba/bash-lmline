@@ -21,7 +21,7 @@ actual_config_dir=$(CDPATH='' cd -- "${actual_target%/*}" && pwd -P)
 [[ "${actual_target##*/}" == lmline && "$actual_config_dir" == "$expected_config_dir" ]] ||
   fail "relative install link does not resolve to the configured CLI"
 [[ -x "$install_tmp/work/bin/lmline" ]] || fail "relative install link is executable"
-for helper in cache.pl history.pl; do
+for helper in cache.pl history.pl terminal-text.js; do
   [[ -f "$expected_config_dir/$helper" ]] || fail "$helper was not installed"
 done
 chmod 700 "$expected_config_dir/history"

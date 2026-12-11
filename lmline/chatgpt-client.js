@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { URL, URLSearchParams } = require('url');
+const terminalText = require('./terminal-text');
 
 const configDir = process.env.LMLINE_CONFIG_DIR || path.join(os.homedir(), '.config', 'lmline');
 const credentialsFile = process.env.LMLINE_CHATGPT_CREDENTIALS_FILE || path.join(configDir, 'chatgpt', 'credentials.json');
@@ -49,12 +50,12 @@ function positiveInt(value, fallback) {
 }
 
 function fail(message, code = 1) {
-  process.stderr.write(`lmline-chatgpt: ${message}\n`);
+  process.stderr.write(`lmline-chatgpt: ${terminalText(message)}\n`);
   process.exit(code);
 }
 
 function note(message) {
-  process.stderr.write(`lmline-chatgpt: ${message}\n`);
+  process.stderr.write(`lmline-chatgpt: ${terminalText(message)}\n`);
 }
 
 // Synchronous stdout writes keep the key=value lines ordered and complete
@@ -661,11 +662,11 @@ function requirePlanScope(credential) {
 
 function printCredentialState(credential, status) {
   out(`status=${status}`);
-  out(`account=${accountOf(credential)}`);
+  out(`account=${terminalText(accountOf(credential))}`);
   out(`plan_usage=${planUsageOf(credential)}`);
-  out(`scopes=${scopesOf(credential).join(' ')}`);
+  out(`scopes=${terminalText(scopesOf(credential).join(' '))}`);
   out(`expires_at=${Number(credential?.expires_at) || 0}`);
-  out(`client_id=${issuedClientIdOf(credential)}`);
+  out(`client_id=${terminalText(issuedClientIdOf(credential))}`);
   out(`registered=${issuedClientIdOf(credential) ? 1 : 0}`);
 }
 

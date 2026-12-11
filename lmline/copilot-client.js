@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const terminalText = require('./terminal-text');
 
 const configDir = process.env.LMLINE_CONFIG_DIR || path.join(os.homedir(), '.config', 'lmline');
 const runtimeDir = process.env.LMLINE_COPILOT_RUNTIME_DIR || path.join(configDir, 'copilot', 'runtime');
@@ -18,12 +19,6 @@ const timeoutMs = positiveInt(process.env.LMLINE_COPILOT_TIMEOUT, 15000);
 
 function positiveInt(value, fallback) {
   return /^\d+$/.test(value || '') && Number(value) > 0 ? Number(value) : fallback;
-}
-
-function terminalText(value) {
-  return String(value)
-    .replace(/[\r\n\u2028\u2029\t]/g, ' ')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
 }
 
 function fail(message, code = 1) {
