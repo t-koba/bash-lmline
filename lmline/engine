@@ -77,6 +77,7 @@ __lmline_init_dirs "$script_dir"
 __lmline_api_format_explicit=0
 [[ -n "${LMLINE_API_FORMAT+x}" ]] && __lmline_api_format_explicit=1
 __lmline_tool_mode_explicit=0
+# shellcheck disable=SC2031 # This engine process consumes its own tool-mode default below.
 [[ -n "${LMLINE_TOOL_MODE+x}" ]] && __lmline_tool_mode_explicit=1
 __lmline_http_retries_explicit=0
 [[ -n "${LMLINE_HTTP_RETRIES+x}" ]] && __lmline_http_retries_explicit=1
@@ -105,6 +106,7 @@ __lmline_validate_opencode_go "$LMLINE_OPENCODE_GO" || exit $?
 : "${LMLINE_CLIP_MAX_TOKENS:=$__LMLINE_DEFAULT_CLIP_MAX_TOKENS}"
 : "${LMLINE_EXPLAIN_DETAIL:=normal}"
 : "${LMLINE_MAX_CANDIDATE_BYTES:=4096}"
+# shellcheck disable=SC2031 # The default is used by this engine process, not its parent.
 : "${LMLINE_TOOL_MODE:=auto}"
 : "${LMLINE_TOOL_CHOICE:=auto}"
 : "${LMLINE_MAX_TOOL_ROUNDS:=4}"
