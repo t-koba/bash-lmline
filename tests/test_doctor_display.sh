@@ -154,7 +154,7 @@ fi
 [[ $status == 1 ]] || fail 'raw doctor changed missing-file status'
 grep -Fq -- "$missing_file" "$work/error-raw-err" || fail 'raw doctor error text changed'
 
-help=$(LMLINE_CONFIG_DIR="$work/config" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 "$repo_dir/lmline/lmline" doctor --raw --help)
+help=$(LMLINE_CONFIG_DIR="$work/config" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 "$test_bash" -p "$repo_dir/lmline/lmline" doctor --raw --help)
 grep -Fq 'doctor [--raw] [--check-api]' <<<"$help" || fail 'doctor help omits raw mode'
 
 # The raw flag is discoverable in both shell completion implementations.
