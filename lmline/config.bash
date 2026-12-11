@@ -357,6 +357,17 @@ __lmline_reconcile_config_load() {
   done
 }
 
+# Load the shared renderer lazily when the CLI provides it; config can also
+# run before context.bash, so callers without that loader fail safely.
+__lmline_safe_path_display() {
+  local path=${1-}
+  if ! declare -F __lmline_display_field >/dev/null 2>&1; then
+    declare -F __lmline_load_display_support >/dev/null 2>&1 || return 1
+    __lmline_load_display_support >/dev/null 2>&1 || return 1
+  fi
+  __lmline_display_field "$path" 2>/dev/null
+}
+
 # Portable mutual exclusion for config-dir writes. mkdir is atomic on POSIX
 # filesystems and macOS has no flock(1), so a lock directory is used instead.
 # Stale locks require manual removal with all writers stopped: checking a PID
@@ -364,11 +375,12 @@ __lmline_reconcile_config_load() {
 # $$ remains the parent shell PID there. LMLINE_NO_LOCK=1 disables locking entirely
 # (for filesystems where mkdir atomicity is unreliable, e.g. some NFS mounts).
 __lmline_lock_acquire() {
-  local lockdir=$1 timeout=${2:-5} tries i=0
+  local lockdir=$1 timeout=${2:-5} tries i=0 display_path
   [[ "${LMLINE_NO_LOCK:-0}" == 1 ]] && return 0
   tries=$(( timeout * 10 ))
   if ! mkdir -p "${lockdir%/*}" 2>/dev/null; then
-    printf 'lmline: could not create config directory: %s\n' "${lockdir%/*}" >&2
+    display_path=$(__lmline_safe_path_display "${lockdir%/*}") || display_path='[unavailable]'
+    printf 'lmline: could not create config directory: %s\n' "$display_path" >&2
     return 1
   fi
   while :; do
@@ -385,7 +397,8 @@ __lmline_lock_acquire() {
       rmdir "$lockdir" 2>/dev/null || true
     fi
     if (( ++i >= tries )); then
-      printf 'lmline: config is locked by another lmline process (remove %s only after stopping all writers if stale)\n' "$lockdir" >&2
+      display_path=$(__lmline_safe_path_display "$lockdir") || display_path='[unavailable]'
+      printf 'lmline: config is locked by another lmline process (remove %s only after stopping all writers if stale)\n' "$display_path" >&2
       return 1
     fi
     sleep 0.1
@@ -395,15 +408,16 @@ __lmline_lock_acquire() {
 # Releases only a lock owned by this process. A stale holder whose lock was
 # stolen must not delete the thief's replacement directory.
 __lmline_lock_release() {
-  local lockdir=${1-} phase=${2:-direct} cur
+  local lockdir=${1-} phase=${2:-direct} cur display_path
   [[ "${LMLINE_NO_LOCK:-0}" == 1 ]] && return 0
   [[ -n "$lockdir" ]] || return 0
   [[ -d "$lockdir" ]] || return 0
   cur=$(cat "$lockdir/pid" 2>/dev/null) || cur=
   if [[ "$cur" != "$BASHPID" ]]; then
     case $phase in explicit|exit-cleanup) ;; *) phase=direct ;; esac
+    display_path=$(__lmline_safe_path_display "$lockdir") || display_path='[unavailable]'
     printf 'lmline: lock %s is not owned by this process (owner %s holder %s acquired %s); release phase %s; leaving it intact\n' \
-      "$lockdir" "$BASHPID" "${cur:-unknown}" "${__lmline_lock_owner:-unknown}" "$phase" >&2
+      "$display_path" "$BASHPID" "${cur:-unknown}" "${__lmline_lock_owner:-unknown}" "$phase" >&2
     return 0
   fi
   rm -rf "$lockdir"
@@ -584,10 +598,8 @@ __lmline_clamp_int() {
 }
 
 __lmline_report_data_file_error() {
-  local label=$1 reason=$2 path=$3 display_path='[unavailable]'
-  if declare -F __lmline_display_field >/dev/null 2>&1; then
-    display_path=$(__lmline_display_field "$path" 2>/dev/null) || display_path='[unavailable]'
-  fi
+  local label=$1 reason=$2 path=$3 display_path
+  display_path=$(__lmline_safe_path_display "$path") || display_path='[unavailable]'
   printf 'lmline: %s %s: %s\n' "$label" "$reason" "$display_path" >&2
 }
 
