@@ -905,8 +905,9 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
   }
   grep -q 'got:hello-pty' "$fake_pty_stdin/pty-output" || fail "serial runner did not read PTY input"
   [[ -s $pty_group_file && -s $pty_worker_file && -s $pty_child_file ]] || fail "PTY worker process identities missing"
-  grep -q 'SIGINT' "$pty_traps_file" && grep -q 'SIGQUIT' "$pty_traps_file" \
-    || fail "serial test could not install INT and QUIT handlers"
+  if ! grep -q 'SIGINT' "$pty_traps_file" || ! grep -q 'SIGQUIT' "$pty_traps_file"; then
+    fail "serial test could not install INT and QUIT handlers"
+  fi
   ! grep -q "trap -- ''" "$pty_traps_file" \
     || fail "serial test inherited ignored INT or QUIT"
   wait_pid_gone "$(<"$pty_group_file")" "PTY wrapper"
@@ -960,8 +961,9 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
   [[ ! -e $pty_late_marker ]] || fail "serial runner started a later test after handled PTY interrupt"
   [[ ! -e $pty_cancel_timeout_marker ]] || fail "serial runner delayed handled PTY cancellation"
   kill -0 "$pty_sentinel_pid" 2>/dev/null || fail "handled PTY interrupt signaled an unrelated process"
-  grep -q 'SIGINT' "$pty_traps_file" && grep -q 'SIGQUIT' "$pty_traps_file" \
-    || fail "serial test could not install INT and QUIT handlers in handled mode"
+  if ! grep -q 'SIGINT' "$pty_traps_file" || ! grep -q 'SIGQUIT' "$pty_traps_file"; then
+    fail "serial test could not install INT and QUIT handlers in handled mode"
+  fi
   wait_pid_gone "$(<"$pty_group_file")" "handled PTY wrapper"
   wait_pid_gone "$(<"$pty_worker_file")" "handled PTY test"
   kill "$pty_sentinel_pid" 2>/dev/null || true
