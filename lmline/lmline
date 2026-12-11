@@ -1616,7 +1616,7 @@ case "$cmd" in
       esac
       shift
     done
-    set -- "${doctor_args[@]}"
+    set -- ${doctor_args[@]+"${doctor_args[@]}"}
     [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help doctor; exit 0; }
     if (( ! doctor_raw )); then
       # Validate the filter before asynchronous redirection can hide its failure.
