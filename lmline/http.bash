@@ -46,10 +46,13 @@ __lmline_http_get() {
 
 # Maps raw engine/curl error text to a short actionable user message.
 __lmline_engine_error_message() {
-  local prefix=$1 error=$2 display_error
+  local prefix=$1 error=$2 display_error timeout_display
   case "$error" in
     *timed\ out*|*timeout*|*"status 124"*)
-      printf '%srequest timed out (%ss; set LMLINE_ENGINE_TIMEOUT to increase)\n' "$prefix" "${LMLINE_ENGINE_TIMEOUT:-60}"
+      timeout_display=$(
+        __lmline_display_field "${LMLINE_ENGINE_TIMEOUT:-60}" 2>/dev/null
+      ) || timeout_display='[unavailable]'
+      printf '%srequest timed out (%ss; set LMLINE_ENGINE_TIMEOUT to increase)\n' "$prefix" "$timeout_display"
       ;;
     lmline-engine:\ no\ valid\ candidate:*)
       # Keep producer-side EPIPE diagnostics quiet when rendering is unavailable.

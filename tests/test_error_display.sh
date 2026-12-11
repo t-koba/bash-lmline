@@ -81,6 +81,35 @@ hint='; full error: lmline debug trace on'
 prefix=$'\e[32m[lm]\e[0m '
 plain=$'שלום مرحبا ASCII [brackets] \\ slash UTF-8: \303\251 \346\227\245 \360\237\230\200'
 
+check_timeout_value() {
+  local value=$1 detail control
+  detail=$(
+    LMLINE_ENGINE_TIMEOUT="$value" __lmline_engine_error_message "$prefix" 'request timed out'
+  ) || fail 'timeout message helper failed'
+  detail=${detail#"$prefix"}
+  [[ "$detail" == 'request timed out ('*'s; set LMLINE_ENGINE_TIMEOUT to increase)' ]] || fail 'timeout message lost its setting context'
+  for control in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
+    $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
+    [[ "$detail" != *"$control"* ]] || fail 'timeout message leaked terminal controls or newlines'
+  done
+  [[ "$value" != 17 || "$detail" == 'request timed out (17s; set LMLINE_ENGINE_TIMEOUT to increase)' ]] || fail 'timeout message lost its ordinary setting value'
+}
+check_timeout_value 17
+check_timeout_value $'\033[2J'
+check_timeout_value $'\033]52;c;payload\007'
+check_timeout_value $'\302\23331m'
+check_timeout_value $'left\342\200\256right'
+check_timeout_value $'first\nforged line'
+
+mkdir "$work/no-awk"
+printf '#!/bin/sh\nexit 127\n' >"$work/no-awk/awk"
+chmod +x "$work/no-awk/awk"
+timeout_fallback=$(PATH="$work/no-awk:$PATH" LMLINE_ENGINE_TIMEOUT=$'\033[2J' \
+  __lmline_engine_error_message "$prefix" 'request timed out' 2>"$work/timeout-filter.err")
+timeout_fallback=${timeout_fallback#"$prefix"}
+[[ "$timeout_fallback" == 'request timed out ([unavailable]s; set LMLINE_ENGINE_TIMEOUT to increase)' ]] || fail 'timeout message did not fail closed when display filtering failed'
+[[ ! -s "$work/timeout-filter.err" ]] || fail 'timeout display failure leaked filter diagnostics'
+
 # Actual JSON decoding includes message, code and param, not escaped JSON text.
 for sequence in $'\e]52;c;payload\a' $'\e[2J' $'\ePpayload\e\\' \
   $'\302\235payload\302\234' $'\302\2332J' $'\001\177\302\205' \
