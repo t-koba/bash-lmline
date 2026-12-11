@@ -1840,7 +1840,8 @@ case "$cmd" in
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help payload "$mode"; exit 0; }
         ;;
       *)
-        printf 'lmline: invalid payload mode: %s (expected generate, rewrite, explain, fix, or clip)\n' "${1-}" >&2
+        mode_display=$(__lmline_display_name unknown-mode "$mode")
+        printf 'lmline: invalid payload mode: %s (expected generate, rewrite, explain, fix, or clip)\n' "$mode_display" >&2
         exit 2
         ;;
     esac
