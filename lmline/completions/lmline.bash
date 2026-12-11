@@ -184,7 +184,7 @@ __lmline_cli_complete() {
   elif [[ $command == debug && $COMP_CWORD == 3 && $sub == trace ]]; then
     __lmline_compgen_bash "on off" "$cur"
   elif [[ $command == doctor && $COMP_CWORD == 2 ]]; then
-    __lmline_compgen_bash "--check-api --help" "$cur"
+    __lmline_compgen_bash "--raw --check-api --help" "$cur"
   fi
 }
 

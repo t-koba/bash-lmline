@@ -1044,7 +1044,7 @@ or scrollback is collected, and the shell is not wrapped.
 Use `lmline help [TOPIC...]` for command-specific help. Common commands:
 
 ```bash
-lmline doctor [--check-api]
+lmline doctor [--raw] [--check-api]
 lmline endpoint add|list|set-secret|remove
 lmline model add|list|refresh|remove
 lmline use ENDPOINT [MODEL]
@@ -1057,7 +1057,7 @@ lmline sandbox run -- COMMAND
 <summary>CLI command reference</summary>
 
 ```bash
-lmline doctor [--check-api]
+lmline doctor [--raw] [--check-api]
 lmline context [LINE...]
 lmline command-exists COMMAND...
 lmline command-info COMMAND...
@@ -1106,7 +1106,8 @@ lmline disable
 ```
 
 `payload` prints the chat request JSON and does not contact the provider.
-`doctor --check-api` calls the configured endpoint's model catalog.
+`doctor --check-api` calls the configured endpoint's model catalog. Doctor
+output is terminal-safe by default; use `--raw` for exact machine output.
 `sandbox run` requires the microsandbox CLI and never falls back to host
 execution.
 `config get` prints only persisted user settings. Use `config defaults` for the

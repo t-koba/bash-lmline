@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-doctor-display.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+umask 077
+mkdir "$work/config" "$work/home"
+: >"$work/optional"
+printf 'curl\njq\nnode\n' >"$work/required"
+: >"$work/curl-denied"
+esc=$'\033'
+c1=$'\302\233'
+bidi=$'\342\200\256'
+sgr="${esc}[31m"
+c1_csi="${c1}31m"
+bin="$work/bin${esc}[36m"
+mkdir "$bin"
+cat >"$bin/curl" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1-} == --version ]]; then printf 'curl 8.10.0 \033[31mred\302\23331m\342\200\256done\n'; exit 0; fi
+printf 'unexpected curl request\n' >>"$LMLINE_TEST_CURL_DENIED"
+exit 2
+STUB
+cat >"$bin/jq" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1-} == --version ]]; then printf 'jq-1.7 \033[32mgreen\302\23332m\342\200\256done\n'; exit 0; fi
+exec /usr/bin/jq "$@"
+STUB
+cat >"$bin/node" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1-} == --version ]]; then printf 'v22.10.0 \033[34mblue\302\23334m\342\200\256done\n'; exit 0; fi
+exit 2
+STUB
+chmod 700 "$bin/curl" "$bin/jq" "$bin/node"
+export PATH="$bin:/usr/bin:/bin"
+base_url="https://example.invalid/${esc}[35m${c1}35m${bidi}done"
+safe_base_url="https://example.invalid/done"
+curl_version="curl 8.10.0 ${sgr}red${c1_csi}${bidi}done"
+jq_version="jq-1.7 ${esc}[32mgreen${c1}32m${bidi}done"
+node_version="v22.10.0 ${esc}[34mblue${c1}34m${bidi}done"
+
+doctor_cli() {
+  PATH="$bin:/usr/bin:/bin" HOME="$work/home" LMLINE_CONFIG_DIR="$work/config" \
+    LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" \
+    LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
+    LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
+    LMLINE_TEST_CURL_DENIED="$work/curl-denied" \
+    "$repo_dir/lmline/lmline" doctor "$@"
+}
+assert_safe() {
+  local file=$1 label=$2 control
+  for control in "$esc" "$c1" "$bidi"; do
+    if LC_ALL=C grep -Fq -- "$control" "$file"; then
+      fail "$label contains terminal controls"
+    fi
+  done
+}
+
+doctor_cli >"$work/safe" 2>"$work/safe-err"
+assert_safe "$work/safe" 'doctor stdout'
+assert_safe "$work/safe-err" 'doctor stderr'
+grep -Fq "base_url=$safe_base_url" "$work/safe" || fail 'safe endpoint display'
+grep -Fq "ok command=curl path=$work/bin/curl" "$work/safe" || fail 'safe command path display'
+grep -Fq 'curl: curl 8.10.0 reddone' "$work/safe" || fail 'safe curl version display'
+grep -Fq 'jq: jq-1.7 greendone' "$work/safe" || fail 'safe jq version display'
+grep -Fq 'node: v22.10.0 bluedone' "$work/safe" || fail 'safe node version display'
+grep -Fq 'clipboard' "$work/safe" || fail 'doctor output was truncated before clipboard diagnostics'
+[[ ! -s "$work/curl-denied" ]] || fail 'doctor unexpectedly attempted an API request'
+
+doctor_cli --raw >"$work/raw" 2>"$work/raw-err"
+grep -Fq -- "base_url=$base_url" "$work/raw" || fail 'raw endpoint changed'
+grep -Fq -- "ok command=curl path=$bin/curl" "$work/raw" || fail 'raw command path changed'
+grep -Fq -- "$curl_version" "$work/raw" || fail 'raw curl version changed'
+grep -Fq -- "$jq_version" "$work/raw" || fail 'raw jq version changed'
+grep -Fq -- "$node_version" "$work/raw" || fail 'raw node version changed'
+grep -Fq 'clipboard' "$work/raw" || fail 'raw doctor output was truncated before clipboard diagnostics'
+[[ ! -s "$work/curl-denied" ]] || fail 'raw doctor unexpectedly attempted an API request'
+
+missing_file="$work/missing${sgr}commands"
+safe_missing_file=${missing_file//"$sgr"/}
+status=0
+if LMLINE_TEST_REQUIRED_FILE="$missing_file" doctor_cli >"$work/error-safe" 2>"$work/error-safe-err"; then
+  fail 'doctor unexpectedly accepted a missing command list'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'safe doctor changed missing-file status'
+assert_safe "$work/error-safe-err" 'safe doctor error'
+grep -Fq "file is not readable: $safe_missing_file" "$work/error-safe-err" || fail 'safe doctor error text changed'
+status=0
+if LMLINE_TEST_REQUIRED_FILE="$missing_file" doctor_cli --raw >"$work/error-raw" 2>"$work/error-raw-err"; then
+  fail 'raw doctor unexpectedly accepted a missing command list'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'raw doctor changed missing-file status'
+grep -Fq -- "$missing_file" "$work/error-raw-err" || fail 'raw doctor error text changed'
+
+help=$(LMLINE_CONFIG_DIR="$work/config" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 "$repo_dir/lmline/lmline" doctor --raw --help)
+grep -Fq 'doctor [--raw] [--check-api]' <<<"$help" || fail 'doctor help omits raw mode'
+
+# The raw flag is discoverable in both shell completion implementations.
+# shellcheck source=lmline/completions/lmline.bash
+source "$repo_dir/lmline/completions/lmline.bash"
+COMP_WORDS=(lmline doctor --r)
+COMP_CWORD=2
+COMP_LINE='lmline doctor --r'
+COMP_POINT=${#COMP_LINE}
+__lmline_cli_complete
+[[ ${COMPREPLY[0]-} == --raw ]] || fail 'Bash doctor completion omits --raw'
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_TEST_ZSH_CANDIDATES="$work/zsh-candidates" zsh -f -c '
+    typeset -A compstate
+    compadd() { printf "%s\n" "$@" > "$LMLINE_TEST_ZSH_CANDIDATES"; }
+    source "$1/completions/_lmline"
+    CURRENT=3
+    words=(lmline doctor --r)
+    PREFIX="--r"
+    LBUFFER="lmline doctor --r"
+    _lmline
+    grep -Fxq -- --raw "$LMLINE_TEST_ZSH_CANDIDATES"
+  ' zsh-doctor-completion "$repo_dir/lmline" || fail 'Zsh doctor completion omits --raw'
+fi
+
+ok 'doctor renders synthetic paths, endpoint metadata, and versions terminal-safe by default with exact raw output'

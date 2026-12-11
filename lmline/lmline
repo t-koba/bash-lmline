@@ -177,7 +177,8 @@ usage() {
 usage: lmline <command> [args]
 
 commands:
-  doctor [--check-api]    check local configuration; optionally call model catalog
+  doctor [--raw] [--check-api]
+                          check local configuration; optionally call model catalog
   context [LINE...]       print shell context sent to the engine
   command-exists COMMAND...
                           check whether named commands are available locally
@@ -587,10 +588,11 @@ print_cli_help() {
   case "$topic:$sub" in
     lmline:|-h:|--help:) usage ;;
     doctor:) cat <<'EOF'
-usage: lmline doctor [--check-api]
+usage: lmline doctor [--raw] [--check-api]
 
 Check local lmline configuration, installed defaults, command dependencies,
-profiles, and clipboard provider state. `--check-api` also calls the configured
+profiles, and clipboard provider state. Output is terminal-safe by default;
+--raw preserves exact output for machine use. `--check-api` calls the configured
 model catalog.
 EOF
       ;;
@@ -1547,6 +1549,20 @@ case "$cmd" in
     shift || true
     [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help doctor; exit 0; }
     source_support_files
+    doctor_raw=0
+    doctor_args=()
+    while (($#)); do
+      case "$1" in
+        --raw) doctor_raw=1 ;;
+        *) doctor_args+=("$1") ;;
+      esac
+      shift
+    done
+    set -- "${doctor_args[@]}"
+    [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help doctor; exit 0; }
+    if (( ! doctor_raw )); then
+      exec > >( __lmline_display_answer ) 2> >( __lmline_display_answer >&2 )
+    fi
     resolved_engine=$(engine_path)
     printf 'config_dir=%s\n' "$config_dir"
     if [[ -x "$resolved_engine" ]]; then

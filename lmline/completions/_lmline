@@ -71,7 +71,7 @@ _lmline() {
         history) compadd -- show tendencies forget clear ;;
         cache) compadd -- clear ;;
         debug) compadd -- bindings on off trace ;;
-        doctor) compadd -- --check-api --help ;;
+        doctor) compadd -- --raw --check-api --help ;;
       esac
       ;;
     4)
