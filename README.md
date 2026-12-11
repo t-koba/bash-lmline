@@ -1048,7 +1048,9 @@ lmline doctor [--raw] [--check-api]
 lmline endpoint add|list|set-secret|remove
 lmline model add|list|refresh|remove
 lmline use ENDPOINT [MODEL]
-lmline config get|defaults|effective
+lmline config get [--raw]
+lmline config defaults
+lmline config effective [--raw]
 lmline generate "List the ten largest files"
 lmline sandbox run -- COMMAND
 ```
@@ -1072,11 +1074,13 @@ lmline clip --status
 lmline clip --providers
 lmline clip --use PROVIDER
 lmline clip --provider PROVIDER [QUESTION...]
-lmline config get|defaults|effective
-lmline config describe KEY
+lmline config get [--raw]
+lmline config defaults
+lmline config effective [--raw]
+lmline config describe [--raw] KEY
 lmline config set KEY VALUE
 lmline config unset KEY
-lmline config project-get
+lmline config project-get [--raw]
 lmline config project-set KEY VALUE
 lmline config project-unset KEY
 lmline endpoint add|list|set-secret|remove
@@ -1110,10 +1114,13 @@ lmline disable
 output is terminal-safe by default; use `--raw` for exact machine output.
 `sandbox run` requires the microsandbox CLI and never falls back to host
 execution.
-`config get` prints only persisted user settings. Use `config defaults` for the
-full setting catalog, `config effective` for redacted effective values, and
-`config describe KEY` for one setting's current value, default, allowed values,
-and description.
+`config get`, `config effective`, `config describe`, and `config project-get`
+render terminal-safe output by default. Pass `--raw` before any setting key to
+preserve exact value bytes for machine transport; existing secret redaction
+still applies. `config get` prints only persisted user settings; use
+`config defaults` for the full setting catalog, `config effective` for current
+values, and `config describe [--raw] KEY` for one setting's value, default,
+allowed values, and description.
 Every top-level command and documented subcommand or payload mode accepts
 `--help`.
 
@@ -1828,9 +1835,11 @@ or model changes measurable from logs (`LMLINE_STATUS_MODE=log`).
 
 ## Settings Reference
 
-Use `lmline config defaults`, `lmline config effective`, and
-`lmline config describe KEY` for the full setting catalog, current values, and
-single-setting help. Detailed tables are grouped below.
+Use `lmline config defaults`, `lmline config effective [--raw]`, and
+`lmline config describe [--raw] KEY` for the full setting catalog, current
+values, and single-setting help. Read-only config output is terminal-safe by
+default; `--raw` bypasses display sanitization while preserving secret
+redaction. Detailed tables are grouped below.
 
 - Path settings
 - Provider and engine settings

@@ -168,12 +168,19 @@ printf "export LMLINE_CLIPBOARD_PROVIDER='%s'\\n" "$raw_provider" >"$work/config
 config_get=$("$lmline" config get)
 safe_output "$config_get" 'config get'
 grep -Fq "export LMLINE_CLIPBOARD_PROVIDER='clipprovider'" <<<"$config_get" || fail 'config get sanitizes provider setting'
+config_get_raw=$("$lmline" config get --raw)
+grep -Fq -- "$raw_provider" <<<"$config_get_raw" || fail 'raw config get preserves provider setting'
 config_effective=$("$lmline" config effective)
 safe_output "$config_effective" 'config effective'
 grep -Fq $'LMLINE_CLIPBOARD_PROVIDER\tclipprovider\t' <<<"$config_effective" || fail 'config effective sanitizes provider setting'
+config_effective_raw=$("$lmline" config effective --raw)
+grep -Fq -- $'LMLINE_CLIPBOARD_PROVIDER\t'"$raw_provider"$'\t' <<<"$config_effective_raw" || fail 'raw config effective preserves provider setting'
 config_description=$("$lmline" config describe LMLINE_CLIPBOARD_PROVIDER)
 safe_output "$config_description" 'config description'
 grep -Fxq 'value=clipprovider' <<<"$config_description" || fail 'config description sanitizes provider value'
 grep -Fxq 'values=auto clipprovider plain missingprovider' <<<"$config_description" || fail 'config description sanitizes provider candidates'
+config_description_raw=$("$lmline" config describe --raw LMLINE_CLIPBOARD_PROVIDER)
+grep -Fq -- "value=$raw_provider" <<<"$config_description_raw" || fail 'raw config description preserves provider setting'
+grep -Fq -- "values=auto $raw_provider plain $raw_missing_provider" <<<"$config_description_raw" || fail 'raw config description preserves provider candidates'
 
 printf 'ok - clipboard provider terminal displays are safe and raw selection stays exact\n'

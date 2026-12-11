@@ -161,7 +161,11 @@ __lmline_cli_complete() {
     fi
   elif [[ $command == config && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "get defaults effective describe set unset project-get project-set project-unset" "$cur"
-  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(describe|set|unset|project-set|project-unset)$ ]]; then
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(get|effective|project-get)$ ]]; then
+    __lmline_compgen_bash "--raw --help" "$cur"
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} == describe ]]; then
+    __lmline_compgen_bash "--raw --help $(lmline complete settings 2>/dev/null)" "$cur"
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(set|unset|project-set|project-unset)$ ]]; then
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
   elif [[ $command == config && $COMP_CWORD == 4 && ${sub} =~ ^(set|project-set)$ ]]; then
     if [[ ${COMP_WORDS[3]} == LMLINE_CLIPBOARD_PROVIDER ]]; then

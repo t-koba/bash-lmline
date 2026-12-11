@@ -89,12 +89,18 @@ safe_output "$current" 'current'
 config_get=$(cli config get)
 safe_output "$config_get" 'config get'
 [[ "$config_get" == *"LMLINE_ACTIVE_ENDPOINT='endpoint_suffix'"* ]] || fail 'config get renders the selected endpoint safely'
+config_get_raw=$(cli config get --raw)
+grep -Fq -- "$raw_endpoint" <<<"$config_get_raw" || fail 'raw config get preserves the selected endpoint'
 config_effective=$(cli config effective)
 safe_output "$config_effective" 'config effective'
 [[ "$config_effective" == *$'LMLINE_ACTIVE_ENDPOINT\tendpoint_suffix\t'* ]] || fail 'config effective renders the selected endpoint safely'
+config_effective_raw=$(cli config effective --raw)
+grep -Fq -- $'LMLINE_ACTIVE_ENDPOINT\t'"$raw_endpoint"$'\t' <<<"$config_effective_raw" || fail 'raw config effective preserves the selected endpoint'
 config_description=$(cli config describe LMLINE_ACTIVE_ENDPOINT)
 safe_output "$config_description" 'config description'
 [[ "$config_description" == *$'value=endpoint_suffix\n'* ]] || fail 'config describe renders the selected endpoint safely'
+config_description_raw=$(cli config describe --raw LMLINE_ACTIVE_ENDPOINT)
+grep -Fq -- "value=$raw_endpoint" <<<"$config_description_raw" || fail 'raw config describe preserves the selected endpoint'
 mkdir -p "$work/project"
 (
   cd "$work/project" || exit
@@ -102,6 +108,8 @@ mkdir -p "$work/project"
   project_config=$(cli config project-get)
   safe_output "$project_config" 'project config get'
   [[ "$project_config" == *"LMLINE_ACTIVE_ENDPOINT='endpoint_suffix'"* ]] || fail 'project config renders endpoint safely'
+  project_config_raw=$(cli config project-get --raw)
+  grep -Fq -- "$raw_endpoint" <<<"$project_config_raw" || fail 'raw project config preserves endpoint bytes'
 )
 sed '/LMLINE_ACTIVE_ENDPOINT=/d' "$config_dir/settings.bash" >"$work/fallback-settings"
 cp "$work/fallback-settings" "$config_dir/settings.bash"

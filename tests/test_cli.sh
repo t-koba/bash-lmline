@@ -326,7 +326,9 @@ config_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" conf
 grep -q '^usage: lmline config get' <<<"$config_help" || fail "config help"
 help_sandbox=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" help sandbox run)
 grep -q '^usage: lmline sandbox run' <<<"$help_sandbox" || fail "help sandbox run"
-LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config describe --help | grep -q '^usage: lmline config describe KEY' || fail "config describe help"
+config_describe_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config describe --help)
+grep -Fq 'usage: lmline config describe [--raw] KEY' <<<"$config_describe_help" || fail "config describe help"
+grep -q 'Output is terminal-safe by default' <<<"$config_describe_help" || fail "config describe raw help"
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" endpoint add --help | grep -q '^usage: lmline endpoint add' || fail "endpoint add help"
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" model refresh --help | grep -q '^usage: lmline model refresh' || fail "model refresh help"
 history_show_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" history show --help) || fail "history show help command"

@@ -84,7 +84,9 @@ _lmline() {
         clip:--use|clip:--provider) _lmline_complete_profile_names_zsh "$cmd" clipboard-providers "" ;;
         endpoint:set-secret|endpoint:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
         model:add|model:list|model:refresh|model:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
-        config:describe|config:set|config:unset|config:project-set|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
+        config:get|config:effective|config:project-get) compadd -- --raw --help ;;
+        config:describe) compadd -- --raw --help "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
+        config:set|config:unset|config:project-set|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         complete:subcommands) compadd -- "${(@f)$($cmd complete commands 2>/dev/null)}" ;;
         complete:setting-values) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         debug:trace) compadd -- on off ;;

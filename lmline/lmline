@@ -206,13 +206,16 @@ commands:
                           manage Copilot authentication, daemon, and installation
   chatgpt login|status|refresh|reauth|logout
                           manage ChatGPT subscription authentication
-  config get              print persisted config with secrets redacted
+  config get [--raw]      print persisted config with secrets redacted
   config defaults         print built-in setting catalog
-  config effective        print effective setting values with secrets redacted
-  config describe KEY     describe one setting with current/default values
+  config effective [--raw]
+                          print effective setting values with secrets redacted
+  config describe [--raw] KEY
+                          describe one setting with current/default values
   config set KEY VALUE    persist a LMLINE_* setting
   config unset KEY        remove a persisted setting
-  config project-get      print ./.lmline.bash with secrets redacted
+  config project-get [--raw]
+                          print ./.lmline.bash with secrets redacted
   config project-set KEY VALUE
                           persist a project-local LMLINE_* setting
   config project-unset KEY
@@ -482,22 +485,31 @@ __lmline_setting_value_candidates() {
 }
 
 __lmline_redact_setting_value() {
-  local key=$1 value=$2
+  local key=$1 value=$2 raw=${3:-0}
   case "$key" in
     LMLINE_ACTIVE_ENDPOINT)
-      if [[ -n "$value" ]]; then __lmline_display_endpoint "$value"; fi
+      if [[ -n "$value" ]]; then
+        if (( raw )); then printf '%s' "$value"; else __lmline_display_endpoint "$value"; fi
+      fi
       ;;
     LMLINE_MODEL)
-      if [[ -n "$value" ]]; then __lmline_display_catalog_model "$value"; fi
+      if [[ -n "$value" ]]; then
+        if (( raw )); then printf '%s' "$value"; else __lmline_display_catalog_model "$value"; fi
+      fi
       ;;
     LMLINE_CLIPBOARD_PROVIDER)
       if [[ -n "$value" ]]; then
-        __lmline_load_display_support || return 1
-        __lmline_display_field "$value"
+        if (( raw )); then
+          printf '%s' "$value"
+        else
+          __lmline_load_display_support || return 1
+          __lmline_display_field "$value"
+        fi
       fi
       ;;
     LMLINE_API_KEY_FILE|*_TOKEN|*_SECRET|*_PASSWORD|*_PASS|*_KEY)
       [[ -n "$value" ]] && printf '***REDACTED***'
+      return 0
       ;;
     *) printf '%s' "$value" ;;
   esac
@@ -554,16 +566,22 @@ print_config_defaults() {
 }
 
 print_config_effective() {
-  local key default description value
+  local raw=${1:-0} key default description value display_value
   printf 'setting\tvalue\tdefault\tdescription\n'
   while IFS=$'\t' read -r key default description; do
     value=$(__lmline_effective_setting_value "$key" "$default")
-    printf '%s\t%s\t%s\t%s\n' "$key" "$(__lmline_redact_setting_value "$key" "$value")" "$default" "$description"
+    display_value=$(__lmline_redact_setting_value "$key" "$value" "$raw") || return 1
+    # Catalog defaults are static; sanitize only computed or overridden values.
+    if (( ! raw )) && [[ -n $display_value && $value != "$default" ]]; then
+      __lmline_load_display_support || return 1
+      display_value=$(__lmline_display_field "$display_value") || return 1
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$key" "$display_value" "$default" "$description"
   done < <(__lmline_setting_catalog)
 }
 
 print_config_describe() {
-  local key=${1-} line default description value values
+  local key=${1-} raw=${2:-0} line default description value values display_value
   [[ -n "$key" ]] || { printf 'lmline: config describe requires KEY\n' >&2; return 2; }
   line=$(__lmline_setting_catalog_line "$key") || {
     printf 'lmline: unknown setting: %s\n' "$key" >&2
@@ -572,12 +590,17 @@ print_config_describe() {
   IFS=$'\t' read -r key default description <<<"$line"
   value=$(__lmline_effective_setting_value "$key" "$default")
   values=$(__lmline_setting_value_candidates "$key" | paste -sd ' ' - 2>/dev/null || true)
-  if [[ $key == LMLINE_CLIPBOARD_PROVIDER && -n $values ]]; then
+  if (( ! raw )) && [[ $key == LMLINE_CLIPBOARD_PROVIDER && -n $values ]]; then
     __lmline_load_display_support || return 1
     values=$(__lmline_display_field "$values") || values='[unavailable]'
   fi
+  display_value=$(__lmline_redact_setting_value "$key" "$value" "$raw") || return 1
+  if (( ! raw )) && [[ -n $display_value ]]; then
+    __lmline_load_display_support || return 1
+    display_value=$(__lmline_display_field "$display_value") || return 1
+  fi
   printf 'setting=%s\n' "$key"
-  printf 'value=%s\n' "$(__lmline_redact_setting_value "$key" "$value")"
+  printf 'value=%s\n' "$display_value"
   printf 'default=%s\n' "$default"
   [[ -n "$values" ]] && printf 'values=%s\n' "$values"
   printf 'description=%s\n' "$description"
@@ -724,13 +747,13 @@ EOF
       ;;
     chatgpt:login|chatgpt:status|chatgpt:refresh|chatgpt:reauth|chatgpt:logout) print_cli_help chatgpt ;;
     config:) cat <<'EOF'
-usage: lmline config get
+usage: lmline config get [--raw]
        lmline config defaults
-       lmline config effective
-       lmline config describe KEY
+       lmline config effective [--raw]
+       lmline config describe [--raw] KEY
        lmline config set KEY VALUE
        lmline config unset KEY
-       lmline config project-get
+       lmline config project-get [--raw]
        lmline config project-set KEY VALUE
        lmline config project-unset KEY
 
@@ -738,9 +761,10 @@ Read or update user and project settings.
 EOF
       ;;
     config:get) cat <<'EOF'
-usage: lmline config get
+usage: lmline config get [--raw]
 
-Print persisted user settings with secrets redacted.
+Print persisted user settings with secrets redacted. Output is terminal-safe by
+default; --raw preserves exact output while keeping secret redaction.
 EOF
       ;;
     config:defaults) cat <<'EOF'
@@ -750,16 +774,19 @@ Print the built-in setting catalog as: setting<TAB>default<TAB>description.
 EOF
       ;;
     config:effective) cat <<'EOF'
-usage: lmline config effective
+usage: lmline config effective [--raw]
 
 Print effective setting values as: setting<TAB>value<TAB>default<TAB>description.
+Output is terminal-safe by default; --raw preserves exact output while keeping
+secret redaction.
 EOF
       ;;
     config:describe) cat <<'EOF'
-usage: lmline config describe KEY
+usage: lmline config describe [--raw] KEY
 
 Print one setting as key=value lines: setting, value, default, allowed values
-when known, and description. Secret-like values are redacted.
+when known, and description. Output is terminal-safe by default; --raw preserves
+exact output while keeping secret redaction.
 EOF
       ;;
     config:set) cat <<'EOF'
@@ -775,9 +802,11 @@ Remove a persisted user setting.
 EOF
       ;;
     config:project-get) cat <<'EOF'
-usage: lmline config project-get
+usage: lmline config project-get [--raw]
 
-Print project-local settings from ./.lmline.bash with secrets redacted.
+Print project-local settings from ./.lmline.bash with secrets redacted. Output
+is terminal-safe by default; --raw preserves exact output while keeping secret
+redaction.
 EOF
       ;;
     config:project-set) cat <<'EOF'
@@ -1139,19 +1168,22 @@ unset_config_value() {
 }
 
 print_config_redacted() {
-  local file=${1:-$config_file} line display
+  local file=${1:-$config_file} raw=${2:-0} line display
+  local redaction='s/^(export LMLINE_[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASS|KEY)=).*/\1***REDACTED***/'
   [[ -f "$file" ]] || return 0
-  sed -E \
-    's/^(export LMLINE_[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASS|KEY)=).*/\1***REDACTED***/' \
-    "$file" | while IFS= read -r line; do
-      if [[ "$line" == export\ LMLINE_ACTIVE_ENDPOINT=* || "$line" == export\ LMLINE_MODEL=* || "$line" == export\ LMLINE_CLIPBOARD_PROVIDER=* ]]; then
-        __lmline_load_display_support || exit 1
-        display=$(printf '%s\n' "$line" | __lmline_display_answer) || exit 1
-        printf '%s\n' "$display"
-      else
-        printf '%s\n' "$line"
-      fi
-    done
+  if (( raw )); then
+    sed -E "$redaction" "$file"
+    return
+  fi
+  sed -E "$redaction" "$file" | while IFS= read -r line; do
+    if [[ "$line" == export\ LMLINE_ACTIVE_ENDPOINT=* || "$line" == export\ LMLINE_MODEL=* || "$line" == export\ LMLINE_CLIPBOARD_PROVIDER=* ]]; then
+      __lmline_load_display_support || exit 1
+      display=$(printf '%s\n' "$line" | __lmline_display_answer) || exit 1
+      printf '%s\n' "$display"
+    else
+      printf '%s\n' "$line"
+    fi
+  done
 }
 
 # Load the shared terminal sanitizer only on CLI display paths.
@@ -1161,6 +1193,12 @@ __lmline_load_display_support() {
   # shellcheck source=lmline/context.bash
   source "$script_dir/context.bash" 2>/dev/null
 }
+
+__lmline_config_output_display() (
+  __lmline_load_display_support || exit 1
+  set -o pipefail
+  "$@" 2> >( __lmline_display_answer >&2 ) | __lmline_display_answer
+)
 
 __lmline_history_report_display() (
   set -o pipefail
@@ -1855,10 +1893,29 @@ case "$cmd" in
       -h|--help|'') print_cli_help config; [[ -n "$sub" ]] && exit 0 || exit 2 ;;
     esac
     case "$sub" in
-      get) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config get; exit 0; }; print_config_redacted ;;
+      get)
+        config_raw=0
+        if [[ "${1-}" == --raw ]]; then config_raw=1; shift; fi
+        [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config get; exit 0; }
+        if (( config_raw )); then print_config_redacted "$config_file" 1
+        else __lmline_config_output_display print_config_redacted "$config_file" 0
+        fi
+        ;;
       defaults) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config defaults; exit 0; }; print_config_defaults ;;
-      effective) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config effective; exit 0; }; print_config_effective ;;
-      describe) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config describe; exit 0; }; print_config_describe "${1-}" ;;
+      effective)
+        config_raw=0
+        if [[ "${1-}" == --raw ]]; then config_raw=1; shift; fi
+        [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config effective; exit 0; }
+        print_config_effective "$config_raw"
+        ;;
+      describe)
+        config_raw=0
+        if [[ "${1-}" == --raw ]]; then config_raw=1; shift; fi
+        [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config describe; exit 0; }
+        if (( config_raw )); then print_config_describe "${1-}" 1
+        else __lmline_config_output_display print_config_describe "${1-}" 0
+        fi
+        ;;
       set)
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config set; exit 0; }
         key=${1-}; value=${2-}
@@ -1894,8 +1951,12 @@ case "$cmd" in
         with_config_lock unset_config_value "$key"
         ;;
       project-get)
+        config_raw=0
+        if [[ "${1-}" == --raw ]]; then config_raw=1; shift; fi
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config project-get; exit 0; }
-        print_config_redacted "$PWD/.lmline.bash"
+        if (( config_raw )); then print_config_redacted "$PWD/.lmline.bash" 1
+        else __lmline_config_output_display print_config_redacted "$PWD/.lmline.bash" 0
+        fi
         ;;
       project-set)
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config project-set; exit 0; }
