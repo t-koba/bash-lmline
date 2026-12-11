@@ -753,21 +753,30 @@ rm -f "$gap_marker" "$fake_gap/shared/worker.pid" "$fake_gap/shared/child.pid"
 done
 ok "serial runner recovers the launch gap without signaling unrelated processes"
 
-# Case 12: serial runner preserves PTY stdin via foregrounding and keeps
-# piped stdin working. The PTY harness feeds input only after the test marks
-# itself ready, so the result does not depend on startup timing.
+# Case 12: serial runner preserves PTY and piped stdin, and forwards
+# foreground-job INT to the runner so owned descendants stop without
+# signaling an unrelated process. PTY input is sent only after readiness.
 fake_pty_stdin="$runner_jobs_tmp/pty-stdin"
 fake_pty_stdin_tmpdir="$runner_jobs_tmp/pty-stdin-tmpdir"
 mkdir -p "$fake_pty_stdin/tests" "$fake_pty_stdin/shared" "$fake_pty_stdin_tmpdir"
 cp "$repo_dir/tests/run.sh" "$fake_pty_stdin/tests/run.sh"
 pty_ready_marker="$fake_pty_stdin/shared/ready"
+pty_got_marker="$fake_pty_stdin/shared/got"
+pty_group_file="$fake_pty_stdin/shared/group.pid"
 pty_worker_file="$fake_pty_stdin/shared/worker.pid"
+pty_child_file="$fake_pty_stdin/shared/child.pid"
+pty_status_file="$fake_pty_stdin/shared/status"
+pty_late_marker="$fake_pty_stdin/shared/late"
 cat > "$fake_pty_stdin/tests/test_aaa_stdin.sh" <<'STUB'
+if [[ -n ${STDIN_INTERRUPT_MODE:-} ]]; then
+  printf '%s\n' "$PPID" > "$STDIN_GROUP_FILE"
+  printf '%s\n' "$$" > "$STDIN_WORKER_PID_FILE"
+  sleep 15 &
+  child=$!
+  printf '%s\n' "$child" > "$STDIN_CHILD_PID_FILE"
+fi
 if [[ -n ${STDIN_READY_MARKER:-} ]]; then
   printf 'ready\n' > "$STDIN_READY_MARKER"
-fi
-if [[ -n ${STDIN_WORKER_PID_FILE:-} ]]; then
-  printf '%s\n' "$$" > "$STDIN_WORKER_PID_FILE"
 fi
 printf 'stdin-ready\n'
 if IFS= read -r -t 15 line; then
@@ -777,32 +786,65 @@ else
   printf 'stdin read failed (status %s)\n' "$read_status" >&2
   exit 1
 fi
+if [[ -n ${STDIN_INTERRUPT_MODE:-} ]]; then
+  printf 'got\n' > "$STDIN_GOT_MARKER"
+  wait "$child"
+fi
+STUB
+cat > "$fake_pty_stdin/tests/test_bbb_late.sh" <<'STUB'
+if [[ -n ${STDIN_LATE_MARKER:-} ]]; then
+  printf 'ran\n' > "$STDIN_LATE_MARKER"
+fi
 STUB
 command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard script utility"
 (
-  # If a regression leaves a stopped PTY worker behind, terminate only its
-  # process group before the temporary fixture is removed.
+  pty_sentinel_pid=''
   # shellcheck disable=SC2329
-  cleanup_pty_worker() {
-    local pid state deadline
-    if [[ -s "$pty_worker_file" ]]; then
-      pid=$(<"$pty_worker_file")
-      state=$(ps -o stat= -p "$pid" 2>/dev/null || true)
-      state=${state//[[:space:]]/}
-      if [[ -n $state && $state != Z* ]]; then
-        kill -TERM -- "-$pid" 2>/dev/null || true
-        deadline=$((SECONDS + 2))
-        while ((SECONDS < deadline)); do
-          state=$(ps -o stat= -p "$pid" 2>/dev/null || true)
-          state=${state//[[:space:]]/}
-          [[ -z $state || $state == Z* ]] && break
-          sleep 0.05
-        done
+  cleanup_pty_test() {
+    local group
+    if [[ -s "$pty_group_file" ]]; then
+      group=$(<"$pty_group_file")
+      if [[ $group =~ ^[0-9]+$ ]]; then
+        kill -TERM -- "-$group" 2>/dev/null || true
       fi
     fi
+    if [[ -n $pty_sentinel_pid ]]; then
+      kill "$pty_sentinel_pid" 2>/dev/null || true
+      wait "$pty_sentinel_pid" 2>/dev/null || true
+    fi
   }
-  trap cleanup_pty_worker EXIT
-  if ! (
+  wait_pid_gone() {
+    local pid=$1 label=$2 deadline state
+    deadline=$((SECONDS + 5))
+    while true; do
+      state=$(ps -o stat= -p "$pid" 2>/dev/null || true)
+      state=${state//[[:space:]]/}
+      [[ -z $state || $state == Z* ]] && return 0
+      if ((SECONDS >= deadline)); then
+        ps -o pid=,ppid=,pgid=,stat=,args= -p "$pid" >&2 || true
+        fail "$label remained after serial PTY cancellation"
+      fi
+      sleep 0.05
+    done
+  }
+  trap cleanup_pty_test EXIT
+  pty_command='bash "$RUNNER" --jobs 1; status=$?; printf "%s\n" "$status" > "$STATUS_FILE"; exit "$status"'
+  if script -q -c 'exit 0' /dev/null </dev/null >/dev/null 2>&1; then
+    pty_script_style=gnu
+  else
+    # BSD/macOS script takes the command after its output-file argument.
+    pty_script_style=positional
+  fi
+  run_pty_command() {
+    if [[ $pty_script_style == gnu ]]; then
+      script -q -c "$pty_command" /dev/null
+    else
+      script -q /dev/null sh -c "$pty_command"
+    fi
+  }
+  sleep 60 &
+  pty_sentinel_pid=$!
+  (
     deadline=$((SECONDS + 8))
     while [[ ! -s "$pty_ready_marker" ]]; do
       if ((SECONDS >= deadline)); then
@@ -812,17 +854,40 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
       sleep 0.05
     done
     printf 'hello-pty\n'
-  ) | STDIN_READY_MARKER="$pty_ready_marker" STDIN_WORKER_PID_FILE="$pty_worker_file" RUNNER="$fake_pty_stdin/tests/run.sh" TMPDIR="$fake_pty_stdin_tmpdir" \
-    script -q -c 'bash "$RUNNER" --jobs 1' /dev/null >"$fake_pty_stdin/pty-output" 2>"$fake_pty_stdin/pty-stderr"; then
+    while [[ ! -s "$pty_got_marker" ]]; do
+      if ((SECONDS >= deadline)); then
+        printf 'timed out waiting for PTY input to be read\n' >&2
+        exit 1
+      fi
+      sleep 0.05
+    done
+    group=$(<"$pty_group_file")
+    kill -INT -- "-$group"
+  ) | STDIN_READY_MARKER="$pty_ready_marker" STDIN_GOT_MARKER="$pty_got_marker" \
+    STDIN_INTERRUPT_MODE=1 STDIN_GROUP_FILE="$pty_group_file" \
+    STDIN_WORKER_PID_FILE="$pty_worker_file" STDIN_CHILD_PID_FILE="$pty_child_file" \
+    STDIN_LATE_MARKER="$pty_late_marker" STATUS_FILE="$pty_status_file" \
+    RUNNER="$fake_pty_stdin/tests/run.sh" TMPDIR="$fake_pty_stdin_tmpdir" \
+    run_pty_command >"$fake_pty_stdin/pty-output" 2>"$fake_pty_stdin/pty-stderr" || true
+  [[ -s $pty_status_file ]] || fail "PTY runner did not record its status"
+  [[ $(<"$pty_status_file") == 130 ]] || {
     cat "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr" >&2
-    fail "serial runner lost PTY stdin (expected foreground read)"
-  fi
-  grep -q 'got:hello-pty' "$fake_pty_stdin/pty-output" || fail "serial runner did not echo PTY input"
-  grep -q 'all test files passed' "$fake_pty_stdin/pty-output" || fail "PTY runner did not report suite success"
+    fail "PTY interrupt did not cancel the serial runner"
+  }
+  grep -q 'got:hello-pty' "$fake_pty_stdin/pty-output" || fail "serial runner did not read PTY input"
+  [[ -s $pty_group_file && -s $pty_worker_file && -s $pty_child_file ]] || fail "PTY worker process identities missing"
+  wait_pid_gone "$(<"$pty_group_file")" "PTY wrapper"
+  wait_pid_gone "$(<"$pty_worker_file")" "PTY test"
+  wait_pid_gone "$(<"$pty_child_file")" "PTY sleeper"
+  [[ ! -e $pty_late_marker ]] || fail "serial runner started a later test after PTY interrupt"
+  kill -0 "$pty_sentinel_pid" 2>/dev/null || fail "PTY interrupt signaled an unrelated process"
   if grep -q '^not ok' "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr"; then
     cat "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr" >&2
-    fail "PTY runner reported a test failure"
+    fail "PTY runner reported a test failure instead of interruption"
   fi
+  kill "$pty_sentinel_pid" 2>/dev/null || true
+  wait "$pty_sentinel_pid" 2>/dev/null || true
+  pty_sentinel_pid=''
 )
 if ! printf 'hello-pipe\n' | TMPDIR="$fake_pty_stdin_tmpdir" bash "$fake_pty_stdin/tests/run.sh" >"$fake_pty_stdin/pipe-output" 2>"$fake_pty_stdin/pipe-stderr"; then
   cat "$fake_pty_stdin/pipe-output" "$fake_pty_stdin/pipe-stderr" >&2
@@ -833,4 +898,4 @@ grep -q 'all test files passed' "$fake_pty_stdin/pipe-output" || fail "piped run
 assert_no_parallel_dir "$fake_pty_stdin_tmpdir" "pty-stdin"
 assert_no_stray_tests "$fake_pty_stdin" "pty-stdin"
 assert_no_background_jobs "pty-stdin"
-ok "serial runner preserves PTY stdin and piped stdin"
+ok "serial runner preserves PTY and piped stdin with targeted interrupt cleanup"

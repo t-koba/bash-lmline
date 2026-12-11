@@ -127,22 +127,25 @@ if ((jobs == 1)); then
   }
   trap 'serial_cleanup 143' TERM
   trap 'serial_cleanup 130' INT
-  # Shared serial launch/registration: every serial test (normal and
-  # --skip-shellcheck monitor) starts in its own process group via job
-  # control and registers its PID. A signal landing between the background
-  # fork and the registration is recovered by serial_cleanup via the owned
-  # job table.
+  # Shared serial launch/registration: the wrapper owns the test process
+  # group, forwards foreground-job INT to this runner, and keeps the test
+  # and its descendants in one cleanup group.
   serial_spawn() {
-    "$@" &
+    bash -c '
+      serial_runner=$1
+      shift
+      set +m
+      trap "kill -INT \"$serial_runner\" 2>/dev/null || true" INT
+      "$@"
+    ' lmline-serial "$$" "$@" &
     serial_pid=$!
   }
   # Serial wait preserves PTY stdin: a background job in its own process
   # group cannot read the terminal (read fails with EIO), so foreground
-  # the test only when stdin is a TTY. Redirecting only fg's stdout
-  # suppresses the job banner without hiding child output; redirecting
-  # stderr too breaks reading. Otherwise wait for the registered PID so
-  # piped stdin still works. A foregrounded 130 means Ctrl-C reached the
-  # test group instead of the runner, so cancel the suite like INT.
+  # the serial job only when stdin is a TTY. Redirecting only fg's stdout
+  # suppresses the job banner without hiding child output; keep stderr and
+  # stdin attached for prompts and reads. Otherwise wait for the registered
+  # PID so piped stdin still works. A foregrounded 130 cancels the suite.
   serial_wait() {
     local __serial_status=0
     if [[ -t 0 ]]; then
