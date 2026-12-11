@@ -138,16 +138,32 @@ __lmline_chatgpt_base_allowed() {
   esac
 }
 
+# Display the rejected URL through the same terminal sanitizer used by shell
+# output. The engine loads this route before context collection, so initialize
+# the display helper only on rejection and never fall back to raw input.
+__lmline_chatgpt_display_url() {
+  local url=$1 source_file=${BASH_SOURCE[0]} module_dir display='[unavailable]'
+  if ! declare -F __lmline_display_field >/dev/null 2>&1; then
+    module_dir=${source_file%/*}
+    [[ $module_dir != "$source_file" ]] || module_dir=.
+    # shellcheck source=lmline/context.bash
+    source "$module_dir/context.bash" 2>/dev/null || { printf '%s' "$display"; return 0; }
+  fi
+  display=$(__lmline_display_field "$url" 2>/dev/null) || display='[unavailable]'
+  printf '%s' "$display"
+}
+
 # Fails closed when the URL may not receive the ChatGPT subscription token.
 # The policy belongs to the route, so every caller of the route gets the same
 # answer and the same message.
 __lmline_chatgpt_require_allowed_url() {
-  local url=$1
+  local url=$1 display_url
   if __lmline_chatgpt_base_allowed "$url"; then
     return 0
   fi
+  display_url=$(__lmline_chatgpt_display_url "$url") || display_url='[unavailable]'
   printf '%s: the ChatGPT subscription token is not sent to %s: %s\n' \
-    "${__lmline_program_name:-lmline}" "$url" \
+    "${__lmline_program_name:-lmline}" "$display_url" \
     "${__lmline_chatgpt_base_reason:-the host is not allowed}" >&2
   return 2
 }
