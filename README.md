@@ -1064,7 +1064,7 @@ lmline command-info COMMAND...
 lmline commands [QUERY]
 lmline generate [--stdin-context] [REQUEST...]
 lmline payload MODE [LINE...]
-lmline sandbox setup [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
+lmline sandbox setup [--raw] [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
 lmline sandbox run [--name NAME] [--image IMAGE] [--timeout SECONDS] [--max-output BYTES] -- COMMAND
 lmline sandbox check [--raw]
 lmline clip [QUESTION...]
@@ -1164,8 +1164,10 @@ Pinning `LMLINE_MICROSANDBOX_IMAGE` to a digest changes the guest image, not the
 print `warning=msb_version_below_0_7_12` and `minimum_recommended=0.7.12` on
 stderr only when the first plain numeric `MAJOR.MINOR.PATCH` token in a
 successful version probe is older. This warning is non-fatal; unknown output
-or a failed probe is ignored, not certified safe. Existing output fields and
-ephemeral `msb run` behavior are unchanged. See [SECURITY.md](SECURITY.md).
+or a failed probe is ignored, not certified safe. Sandbox setup and check
+reports are terminal-safe by default; pass `--raw` to preserve their exact
+output for machine use. This does not change sandbox creation, stored metadata,
+or ephemeral `msb run` behavior. See [SECURITY.md](SECURITY.md).
 
 <details>
 <summary>Setup behavior and workspace mounts</summary>

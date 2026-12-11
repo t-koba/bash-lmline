@@ -78,7 +78,7 @@ _lmline() {
       case "$words[2]:$words[3]" in
         use:*) _lmline_complete_profile_names_zsh "$cmd" models "$words[3]" ;;
         help:*) compadd -- "${(@f)$($cmd complete subcommands "$words[3]" 2>/dev/null)}" ;;
-        sandbox:setup) compadd -- --name --image --workspace --root --workdir --timeout --help ;;
+        sandbox:setup) compadd -- --raw --name --image --workspace --root --workdir --timeout --help ;;
         sandbox:run) compadd -- --name --image --timeout --max-output --help -- ;;
         sandbox:check) compadd -- --raw ;;
         clip:--use|clip:--provider) _lmline_complete_profile_names_zsh "$cmd" clipboard-providers "" ;;

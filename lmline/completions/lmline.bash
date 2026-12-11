@@ -118,7 +118,7 @@ __lmline_cli_complete() {
   elif [[ $command == sandbox && $sub == setup && $prev == --workspace ]]; then
     __lmline_compgen_bash "readonly writable none" "$cur"
   elif [[ $command == sandbox && $sub == setup && $COMP_CWORD -ge 3 ]]; then
-    __lmline_compgen_bash "--name --image --workspace --root --workdir --timeout --help" "$cur"
+    __lmline_compgen_bash "--raw --name --image --workspace --root --workdir --timeout --help" "$cur"
   elif [[ $command == sandbox && $sub == run && $COMP_CWORD -ge 3 ]]; then
     __lmline_compgen_bash "--name --image --timeout --max-output --help --" "$cur"
   elif [[ $command == copilot && $COMP_CWORD == 2 ]]; then

@@ -188,7 +188,7 @@ commands:
                           print validated command candidates without executing them
   payload MODE [LINE...]
                           print the OpenAI-compatible JSON payload without sending it
-  sandbox setup [options] create/check a project sandbox profile
+  sandbox setup [--raw] [options] create/check a project sandbox profile
   sandbox run [options] -- COMMAND
                           run COMMAND through the microsandbox CLI backend
   sandbox check [--raw]   check microsandbox CLI availability
@@ -644,7 +644,7 @@ MODE is generate, rewrite, explain, fix, or clip.
 EOF
       ;;
     sandbox:) cat <<'EOF'
-usage: lmline sandbox setup [options]
+usage: lmline sandbox setup [--raw] [options]
        lmline sandbox run [options] -- COMMAND
        lmline sandbox check [--raw]
 
@@ -652,10 +652,11 @@ Manage and use the microsandbox CLI execution backend.
 EOF
       ;;
     sandbox:setup) cat <<'EOF'
-usage: lmline sandbox setup [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
+usage: lmline sandbox setup [--raw] [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
 
 Create or reuse a named project sandbox, mount the project at the guest workdir,
 write non-secret environment metadata, and check expected command availability.
+Output is terminal-safe by default; --raw preserves exact output for machine use.
 
 Unset defaults: name from LMLINE_MICROSANDBOX_NAME or project path, image
 debian, workspace readonly, root current Git root or current directory, workdir
@@ -1402,7 +1403,7 @@ run_sandbox_command() {
   return "$status"
 }
 
-setup_sandbox() {
+__lmline_setup_sandbox_impl() {
   local name=${LMLINE_MICROSANDBOX_NAME:-} image=${LMLINE_MICROSANDBOX_IMAGE:-debian}
   local workspace_mode=${LMLINE_MICROSANDBOX_WORKSPACE_MODE:-readonly}
   local root='' root_arg='' workdir=${LMLINE_MICROSANDBOX_WORKDIR:-/workspace} timeout=${LMLINE_MICROSANDBOX_SETUP_TIMEOUT:-30}
@@ -1459,6 +1460,33 @@ next_config:
   lmline config project-set LMLINE_MICROSANDBOX_NAME $(quote_bash "$name")
   lmline config project-set LMLINE_MICROSANDBOX_WORKDIR $(quote_bash "$workdir")
 EOF
+}
+
+__lmline_setup_sandbox_display() (
+  source_support_files
+  set -o pipefail
+  __lmline_setup_sandbox_impl "$@" 2> >( __lmline_display_answer >&2 ) | __lmline_display_answer
+)
+
+setup_sandbox() {
+  local raw=0
+  local -a args=()
+  while (($#)); do
+    case "$1" in
+      --raw) raw=1; shift ;;
+      --name|--image|--workspace|--root|--workdir|--timeout)
+        args+=("$1")
+        shift
+        if (($#)); then args+=("$1"); shift; fi
+        ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  if (( raw )); then
+    __lmline_setup_sandbox_impl "${args[@]}"
+  else
+    __lmline_setup_sandbox_display "${args[@]}"
+  fi
 }
 
 print_command_status() {
