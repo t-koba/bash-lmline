@@ -207,15 +207,13 @@ if ((jobs == 1)); then
   # the serial job only when stdin is a TTY. Redirecting only fg's stdout
   # suppresses the job banner without hiding child output; keep stderr and
   # stdin attached for prompts and reads. Otherwise wait for the registered
-  # PID so piped stdin still works. A foregrounded 130 cancels the suite.
+  # PID so piped stdin still works. The peer forwards a real terminal INT to the
+  # runner trap; a test's exit status 130 alone is an ordinary failure.
   serial_wait() {
     local __serial_status=0
     if [[ -t 0 ]]; then
       fg %+ >/dev/null
       __serial_status=$?
-      if ((__serial_status == 130)); then
-        serial_cleanup 130
-      fi
       return "$__serial_status"
     fi
     wait "$serial_pid"
