@@ -100,6 +100,7 @@ if ((jobs == 1)); then
   serial_pid=""
   serial_tmpdir=""
   serial_ready_file=""
+  serial_status_file=""
   serial_cleaning=0
   serial_cleanup() {
     local status=$1 gap_pid=""
@@ -140,6 +141,7 @@ if ((jobs == 1)); then
     serial_cleanup 1
   }
   serial_ready_file="$serial_tmpdir/ready"
+  serial_status_file="$serial_tmpdir/status"
   # The runner's job control isolates the wrapper group. Inside it, a
   # foreground pipeline carries only the test status to a signal peer; the
   # test's stdout/stderr go directly to their original descriptors, while
@@ -149,14 +151,15 @@ if ((jobs == 1)); then
   # on a test that ignores INT. The test itself remains a foreground command
   # with normal signal dispositions, preserving its ability to install traps.
   serial_spawn() {
-    rm -f -- "$serial_ready_file" || {
-      printf 'could not reset serial readiness marker\n' >&2
+    rm -f -- "$serial_ready_file" "$serial_status_file" || {
+      printf 'could not reset serial state files\n' >&2
       serial_cleanup 1
     }
     bash -c '
       serial_runner=$1
       serial_ready_file=$2
-      shift 2
+      serial_status_file=$3
+      shift 3
       set +m
       serial_group=$$
       exec {serial_stdout}>&1
@@ -168,16 +171,18 @@ if ((jobs == 1)); then
         "$@" >&"$serial_stdout" 2>&"$serial_stderr" \
           {serial_stdout}>&- {serial_stderr}>&-
         serial_status=$?
-        # Test-only fragmentation hook: splits the status write so the
-        # peer timed read observes a partial chunk before the newline.
-        # Production always writes the status atomically.
+        # The private file carries the numeric status; the pipe carries only
+        # a completion marker so timed reads never consume a partial status.
+        # This test-only hook exposes incomplete status-file contents until the
+        # marker is written, exercising the same completion protocol.
         if [[ -n ${LMLINE_TEST_FRAGMENT_STATUS_DELAY:-} ]]; then
-          printf "%s" "$serial_status"
+          printf "%s" "$serial_status" > "$serial_status_file" || exit 1
           sleep "${LMLINE_TEST_FRAGMENT_STATUS_DELAY}" 2>/dev/null || sleep 1
-          printf "\n"
+          printf "\n" >> "$serial_status_file" || exit 1
         else
-          printf "%s\n" "$serial_status"
+          printf "%s\n" "$serial_status" > "$serial_status_file" || exit 1
         fi
+        printf "x\n"
       } | {
         serial_interrupt_seen=0
         serial_interrupt_waits=0
@@ -187,21 +192,23 @@ if ((jobs == 1)); then
         }
         trap serial_forward_int INT
         : > "$serial_ready_file"
-        # Read status one byte at a time so a timeout between the digits
-        # and newline cannot consume a partial line differently across Bash
-        # versions. Timed reads still let the peer forward INT and bound waits.
-        serial_status_buffer=""
+        # A timed line read now sees only the completion marker, never the
+        # numeric status payload. If a timeout returns an empty successful
+        # read on an older Bash, keep polling; EOF without the marker fails.
         while true; do
-          serial_status_char=""
-          IFS= read -r -n 1 -t 0.1 serial_status_char
+          serial_marker=""
+          IFS= read -r -t 0.1 serial_marker
           read_status=$?
+          if [[ $serial_marker == x ]]; then
+            IFS= read -r serial_status_buffer < "$serial_status_file" || exit 1
+            [[ $serial_status_buffer =~ ^[0-9]+$ ]] || exit 1
+            exit "$serial_status_buffer"
+          fi
           if ((read_status == 0)); then
-            [[ -n $serial_status_char ]] || break
-            serial_status_buffer+="$serial_status_char"
+            # Empty successful reads are not the nonempty completion marker.
             continue
           fi
           if ((read_status > 128)); then
-            serial_status_buffer+="$serial_status_char"
             if ((serial_interrupt_seen)); then
               serial_interrupt_waits=$((serial_interrupt_waits + 1))
               if ((serial_interrupt_waits >= 10)); then
@@ -213,11 +220,9 @@ if ((jobs == 1)); then
           fi
           exit 1
         done
-        [[ $serial_status_buffer =~ ^[0-9]+$ ]] || exit 1
-        exit "$serial_status_buffer"
       }
     # Explicitly carry stdin into the isolated async wrapper; Bash builds can otherwise lose a pipe.
-    ' lmline-serial "$$" "$serial_ready_file" "$@" <&0 &
+    ' lmline-serial "$$" "$serial_ready_file" "$serial_status_file" "$@" <&0 &
     serial_pid=$!
   }
   # Serial wait preserves PTY stdin: a background job in its own process
