@@ -1589,7 +1589,8 @@ Accepted suggestions are stored locally in `$LMLINE_HISTORY_DIR` (by default
 mode, original text, and candidate text. `lmline history show` prints the
 seven most recent complete entries; `lmline history show --all` prints every
 retained complete entry and its ID. `lmline history tendencies` summarizes
-the modes of complete records.
+the modes of complete records. Terminal controls are removed from displayed
+fields; stored history bytes remain unchanged.
 
 Use `lmline history forget ID` with an ID shown by `history show` or
 `history show --all`. It removes a record only when the ID matches exactly one

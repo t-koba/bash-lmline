@@ -969,7 +969,8 @@ EOF
 usage: lmline history show [--all]
 
 Show the seven most recent complete entries, or every retained entry with
---all.
+--all. Terminal controls are removed from displayed fields; stored records stay
+unchanged.
 EOF
       ;;
     history:tendencies) cat <<'EOF'
@@ -1156,6 +1157,12 @@ __lmline_load_display_support() {
   # shellcheck source=lmline/context.bash
   source "$script_dir/context.bash" 2>/dev/null
 }
+
+__lmline_history_report_display() (
+  set -o pipefail
+  __lmline_load_display_support || exit 1
+  command perl -- "$script_dir/history.pl" "$@" 2>/dev/null | __lmline_display_answer
+)
 
 # Render profile names through the shared terminal sanitizer in one batch.
 # Names are line-framed in the profile transport; newline is not part of a key.
@@ -2004,14 +2011,14 @@ case "$cmd" in
           *) usage; exit 2 ;;
         esac
         if ! __lmline_path_has_traversal_after_component "$log_dir"; then
-          command perl -- "$script_dir/history.pl" "$mode" "$log_dir" 2>/dev/null
+          __lmline_history_report_display "$mode" "$log_dir"
         fi
         ;;
       tendencies)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help history tendencies; exit 0; }
         [[ $# == 2 ]] || { usage; exit 2; }
         if ! __lmline_path_has_traversal_after_component "$log_dir"; then
-          command perl -- "$script_dir/history.pl" tendencies "$log_dir" 2>/dev/null
+          __lmline_history_report_display tendencies "$log_dir"
         fi
         ;;
       forget|clear)
