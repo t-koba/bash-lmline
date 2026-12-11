@@ -1610,6 +1610,11 @@ case "$cmd" in
     set -- "${doctor_args[@]}"
     [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help doctor; exit 0; }
     if (( ! doctor_raw )); then
+      # Validate the filter before asynchronous redirection can hide its failure.
+      if ! printf '' | __lmline_display_answer >/dev/null 2>&1; then
+        printf 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics\n' >&2
+        exit 1
+      fi
       exec > >( __lmline_display_answer ) 2> >( __lmline_display_answer >&2 )
     fi
     resolved_engine=$(engine_path)

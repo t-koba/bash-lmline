@@ -41,7 +41,7 @@ jq_version="jq-1.7 ${esc}[32mgreen${c1}32m${bidi}done"
 node_version="v22.10.0 ${esc}[34mblue${c1}34m${bidi}done"
 
 doctor_cli() {
-  PATH="$bin:/usr/bin:/bin" HOME="$work/home" LMLINE_CONFIG_DIR="$work/config" \
+  PATH="${LMLINE_TEST_PATH:-$bin:/usr/bin:/bin}" HOME="$work/home" LMLINE_CONFIG_DIR="$work/config" \
     LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" \
     LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
@@ -76,6 +76,25 @@ grep -Fq -- "$jq_version" "$work/raw" || fail 'raw jq version changed'
 grep -Fq -- "$node_version" "$work/raw" || fail 'raw node version changed'
 grep -Fq 'clipboard' "$work/raw" || fail 'raw doctor output was truncated before clipboard diagnostics'
 [[ ! -s "$work/curl-denied" ]] || fail 'raw doctor unexpectedly attempted an API request'
+
+# Detect a broken safe-output filter before diagnostics disappear into process substitutions.
+mkdir "$work/failing-awk"
+cat >"$work/failing-awk/awk" <<'STUB'
+#!/bin/sh
+exit 127
+STUB
+chmod 700 "$work/failing-awk/awk"
+status=0
+if LMLINE_TEST_PATH="$work/failing-awk:$bin:/usr/bin:/bin" doctor_cli >"$work/filter-failure" 2>"$work/filter-failure-err"; then
+  fail 'doctor accepted a failed terminal filter'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'doctor did not report safe-output filter failure'
+[[ ! -s "$work/filter-failure" ]] || fail 'doctor emitted diagnostics through a failed filter'
+assert_safe "$work/filter-failure-err" 'safe-output filter failure'
+grep -Fq 'terminal filtering failed; use --raw' "$work/filter-failure-err" || fail 'doctor hides the safe-output filter failure'
+[[ ! -s "$work/curl-denied" ]] || fail 'filter-failure doctor unexpectedly attempted an API request'
 
 missing_file="$work/missing${sgr}commands"
 safe_missing_file=${missing_file//"$sgr"/}
