@@ -301,7 +301,7 @@ __lmline_next_realm_shield_prefix() {
 # @-specific rules restore coverage for real credentials beginning with @.
 __lmline_redact_clip_text() {
   local realm_shield_prefix=${1-}
-  local credential_arguments_file credential_arguments_spec
+  local credential_arguments_file credential_arguments_spec display_path
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
   [[ -n $realm_shield_prefix ]] || return 1
   if [[ -n ${LMLINE_CREDENTIAL_ARGUMENTS_FILE:-} ]]; then
@@ -313,7 +313,10 @@ __lmline_redact_clip_text() {
     fi
   fi
   [[ -r $credential_arguments_file ]] || {
-    printf 'lmline: credential arguments file is not readable: %s\n' "$credential_arguments_file" >&2
+    display_path=$(
+      __lmline_display_field "$credential_arguments_file" 2>/dev/null
+    ) || display_path='[unavailable]'
+    printf 'lmline: credential arguments file is not readable: %s\n' "$display_path" >&2
     return 1
   }
   credential_arguments_spec=$(awk -F '\t' '
@@ -348,8 +351,10 @@ __lmline_redact_clip_text() {
       option_flags = ""
     }
   ' "$credential_arguments_file") || {
-    printf 'lmline: credential arguments file has an invalid row: %s\n' \
-      "$credential_arguments_file" >&2
+    display_path=$(
+      __lmline_display_field "$credential_arguments_file" 2>/dev/null
+    ) || display_path='[unavailable]'
+    printf 'lmline: credential arguments file has an invalid row: %s\n' "$display_path" >&2
     return 1
   }
   if [[ ! $userinfo_min =~ ^[1-9][0-9]{0,2}$ ]] || (( 10#$userinfo_min > 255 )); then
