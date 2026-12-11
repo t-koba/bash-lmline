@@ -11,6 +11,9 @@ printf 'stub CDPATH=<%s>\n' "${CDPATH-unset}"
 STUB
 cat > "$runner_tmp/bin/bash" <<'BASH_SHIM'
 #!/bin/sh
+if [ "${1-}" = -c ]; then
+  exec /bin/bash "$@"
+fi
 if [ ! -f "$1" ]; then
   printf 'missing test file: %s\n' "$1" >&2
   exit 99
