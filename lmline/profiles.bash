@@ -23,6 +23,10 @@ profile_unknown_option() {
   exit 2
 }
 
+profile_display_path() {
+  __lmline_display_name unknown-path "$1"
+}
+
 profile_require_name() {
   local display_name
   profile_name_ok "$2" || {
@@ -357,7 +361,7 @@ profile_endpoint_set_secret() {
   fi
   [[ -n "$value" ]] || { printf 'lmline: empty secret not stored\n' >&2; exit 2; }
   __lmline_secrets_dir_ready || {
-    printf 'lmline: secrets directory is unsafe; refusing to store the credential: %s\n' "$config_dir/secrets" >&2
+    printf 'lmline: secrets directory is unsafe; refusing to store the credential: %s\n' "$(profile_display_path "$config_dir/secrets")" >&2
     exit 2
   }
   # Injective encoding of the full endpoint name: escape % first, then /,
@@ -366,7 +370,7 @@ profile_endpoint_set_secret() {
   safe_name=${safe_name//\//%2F}
   secret_file=$config_dir/secrets/endpoint-${safe_name}-api-key.secret
   if [[ -d "$secret_file" || ( -e "$secret_file" && ! -f "$secret_file" ) ]]; then
-    printf 'lmline: credential path is occupied by a non-file: %s\n' "$secret_file" >&2
+    printf 'lmline: credential path is occupied by a non-file: %s\n' "$(profile_display_path "$secret_file")" >&2
     exit 2
   fi
   umask 077
@@ -377,7 +381,7 @@ profile_endpoint_set_secret() {
   __lmline_forget_tmp "$tmp"
   if [[ ! -f "$secret_file" || -L "$secret_file" ]]; then
     rm -f "$secret_file/${tmp##*/}" 2>/dev/null || true
-    printf 'lmline: credential path is occupied by a non-file: %s\n' "$secret_file" >&2
+    printf 'lmline: credential path is occupied by a non-file: %s\n' "$(profile_display_path "$secret_file")" >&2
     exit 2
   fi
   profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination"
@@ -403,14 +407,14 @@ profile_endpoint_remove() {
         if [[ ${api_key_file%/*} == "$secret_dir" && ! -L "$secret_dir" ]] &&
           ! __lmline_path_has_traversal_after_component "$api_key_file"; then
           if ! rm -f "$api_key_file"; then
-            printf 'lmline: could not remove credential; endpoint was kept for retry: %s\n' "$api_key_file" >&2
+            printf 'lmline: could not remove credential; endpoint was kept for retry: %s\n' "$(profile_display_path "$api_key_file")" >&2
             exit 1
           fi
         else
-          printf 'lmline: unsafe secret path was kept: %s\n' "$api_key_file" >&2
+          printf 'lmline: unsafe secret path was kept: %s\n' "$(profile_display_path "$api_key_file")" >&2
         fi
         ;;
-      *) printf 'lmline: secret file outside %s/secrets was kept: %s\n' "$config_dir" "$api_key_file" >&2 ;;
+      *) printf 'lmline: secret file outside %s/secrets was kept: %s\n' "$(profile_display_path "$config_dir")" "$(profile_display_path "$api_key_file")" >&2 ;;
     esac
   fi
   profile_filter_out_key "$endpoints_file" 1 "$name"
@@ -1236,7 +1240,7 @@ profile_model_refresh() {
   auth_mode=$(profile_stored_auth_mode "$auth_mode")
   profile_require_jq_expr models_jq "$models_jq"
   max_pages=$(profile_model_catalog_max_pages) || exit $?
-  [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
+  [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$(profile_display_path "$api_key_file")" >&2; exit 1; }
   catalog_url=$(profile_model_catalog_url "$base" "$models_url")
   profile_model_catalog_prepare "$models_pagination" "$catalog_url" || exit $?
   catalog_complete=1
@@ -1520,7 +1524,7 @@ profile_use() {
   e_models_exclude=$(profile_first_column "$e_models_exclude")
   e_auth_mode=$(profile_stored_auth_mode "$e_auth_mode")
   profile_split_tsv "$model_line" _ _ m_temp m_tokens m_tool m_api_format
-  [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$api_key_file" >&2; exit 1; }
+  [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$(profile_display_path "$api_key_file")" >&2; exit 1; }
   write_config_value LMLINE_BASE_URL "$base"
   write_config_value LMLINE_MODEL "$model"
   write_config_value LMLINE_AUTH_HEADER "$auth_header"

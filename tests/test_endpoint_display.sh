@@ -231,4 +231,45 @@ safe_output "$model_config_description" 'model config description'
   safe_output "$project_model_config" 'model project config get'
   [[ "$project_model_config" == *"LMLINE_MODEL='$model_label'"* ]] || fail 'project config renders the selected model safely'
 )
+# Credential-path diagnostics must sanitize both configured directory paths
+# and paths loaded from profile storage, without using those display values for I/O.
+unsafe_config_dir=$work/$'\033[31mconfig'
+mkdir -p "$unsafe_config_dir" "$work/unsafe-secrets-target"
+ln -s "$work/unsafe-secrets-target" "$unsafe_config_dir/secrets"
+LMLINE_CONFIG_DIR="$unsafe_config_dir" "$lmline" endpoint add credential-path https://credential.example/v1 >/dev/null
+secret_status=0
+printf 'synthetic-test-value\n' | LMLINE_CONFIG_DIR="$unsafe_config_dir" "$lmline" endpoint set-secret credential-path \
+  >"$work/unsafe-secret.out" 2>"$work/unsafe-secret.err" || secret_status=$?
+[[ $secret_status == 2 ]] || fail 'unsafe secrets directory still refuses credential storage'
+unsafe_secret_error=$(cat "$work/unsafe-secret.err")
+safe_output "$unsafe_secret_error" 'unsafe secrets-directory diagnostic'
+[[ "$unsafe_secret_error" == *'secrets directory is unsafe; refusing to store the credential:'* ]] || fail 'unsafe secrets directory remains diagnosable'
+[[ ! -e "$work/unsafe-secrets-target/endpoint-credential-path-api-key.secret" ]] || fail 'unsafe secrets path stores no synthetic credential'
+
+cli endpoint add stored-path https://stored.example/v1 >/dev/null
+stored_secret_path=$work/outside/$'credential\033[31m'
+python3 - "$config_dir/endpoints.tsv" stored-path "$stored_secret_path" <<'PY_DATA'
+import os, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+endpoint = os.fsencode(sys.argv[2])
+secret = os.fsencode(sys.argv[3])
+rows = path.read_bytes().splitlines()
+for index, row in enumerate(rows):
+    fields = row.split(b"\t")
+    if fields and fields[0] == endpoint:
+        fields[4] = secret
+        rows[index] = b"\t".join(fields)
+        break
+else:
+    raise SystemExit("synthetic endpoint row not found")
+path.write_bytes(b"\n".join(rows) + b"\n")
+PY_DATA
+remove_status=0
+cli endpoint remove stored-path >"$work/stored-path.out" 2>"$work/stored-path.err" || remove_status=$?
+[[ $remove_status == 0 ]] || fail 'endpoint removal with external stored path preserves its status'
+stored_path_error=$(cat "$work/stored-path.err")
+safe_output "$stored_path_error" 'stored secret-path diagnostic'
+[[ "$stored_path_error" == *"secret file outside $config_dir/secrets was kept:"* ]] || fail 'outside secret path remains diagnosable'
+[[ "$stored_path_error" == *'/outside/credential'* ]] || fail 'stored secret path retains its readable label'
+
 ok 'endpoint and model displays are terminal-safe while raw lookup and selection remain exact'
