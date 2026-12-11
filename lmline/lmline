@@ -1558,12 +1558,16 @@ print_command_status() {
 }
 
 copilot_require_node() {
-  local version major minor
+  local version major minor display_version
   command -v node >/dev/null 2>&1 || { printf 'lmline: Copilot requires Node.js 20.8 or newer\n' >&2; return 1; }
   version=$(node --version 2>/dev/null); version=${version#v}
   major=${version%%.*}; minor=${version#*.}; minor=${minor%%.*}
   if [[ ! "$major" =~ ^[0-9]+$ || ! "$minor" =~ ^[0-9]+$ ]] || (( major < 20 || (major == 20 && minor < 8) )); then
-    printf 'lmline: Copilot requires Node.js 20.8 or newer (found %s)\n' "$version" >&2
+    display_version='[unavailable]'
+    if __lmline_load_display_support; then
+      display_version=$(__lmline_display_field "$version" 2>/dev/null) || display_version='[unavailable]'
+    fi
+    printf 'lmline: Copilot requires Node.js 20.8 or newer (found %s)\n' "$display_version" >&2
     return 1
   fi
 }
