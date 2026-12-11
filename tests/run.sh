@@ -92,6 +92,23 @@ fi
 
 # Serial path preserves the historical start/result/duration output exactly.
 if ((jobs == 1)); then
+  # Each serial test runs in its own process group (job control) so an
+  # INT/TERM addressed only to the runner still stops the test and its
+  # children without touching unrelated processes. The test inherits live
+  # output and files still run serially in order.
+  set -m
+  serial_pid=""
+  serial_cleanup() {
+    local status=$1
+    if [[ -n "$serial_pid" ]]; then
+      kill -TERM -- "-$serial_pid" 2>/dev/null || true
+      wait "$serial_pid" 2>/dev/null || true
+    fi
+    trap - INT TERM
+    exit "$status"
+  }
+  trap 'serial_cleanup 143' TERM
+  trap 'serial_cleanup 130' INT
   for test_file in "${test_files[@]}"; do
     name=$(basename "$test_file")
     test_started=$SECONDS
@@ -99,19 +116,25 @@ if ((jobs == 1)); then
     printf 'start - %s\n' "$name"
     if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
       printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-      if ! bash "$test_file" --monitor-self-test; then
+      bash "$test_file" --monitor-self-test & serial_pid=$!
+      if ! wait "$serial_pid"; then
         printf 'not ok - %s (monitor regression)\n' "$name" >&2
         failed+=("$name")
       fi
+      serial_pid=""
       printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
       continue
     fi
-    if ! bash "$test_file"; then
+    bash "$test_file" & serial_pid=$!
+    if ! wait "$serial_pid"; then
       printf 'not ok - %s\n' "$name" >&2
       failed+=("$name")
     fi
+    serial_pid=""
     printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
   done
+  trap - INT TERM
+  set +m
 else
   parallel_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-parallel.XXXXXX") \
     || { printf 'could not create parallel result directory\n' >&2; exit 1; }
@@ -254,13 +277,15 @@ else
     printf 'start - %s\n' "$name"
     if ((skip_shellcheck)); then
       printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-      if ! bash "$shellcheck_test" --monitor-self-test; then
+      bash "$shellcheck_test" --monitor-self-test & shellcheck_pid=$!
+      if ! wait "$shellcheck_pid"; then
         printf 'not ok - %s (monitor regression)\n' "$name" >&2
         failed+=("$name")
       fi
       printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
     else
-      if ! bash "$shellcheck_test"; then
+      bash "$shellcheck_test" & shellcheck_pid=$!
+      if ! wait "$shellcheck_pid"; then
         printf 'not ok - %s\n' "$name" >&2
         failed+=("$name")
       fi

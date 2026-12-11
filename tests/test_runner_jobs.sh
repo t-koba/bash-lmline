@@ -386,13 +386,21 @@ ok "parallel runner stays serial with only test_shellcheck.sh and huge --jobs"
 
 
 # Case 9: interrupting the runner stops an isolated worker and its child,
-# without signaling an unrelated process owned by the test harness.
-fake_interrupt="$runner_jobs_tmp/interrupt"
-fake_interrupt_tmpdir="$runner_jobs_tmp/interrupt-tmpdir"
+# without signaling an unrelated process owned by the test harness. The same
+# waiting fixture runs serially (--jobs 1) and in parallel (--jobs 2): TERM
+# addressed only to the runner must exit 143 and leave neither the test nor
+# its sleeper behind. The waiting worker prints a marker before blocking so
+# the harness can confirm live child output is already visible before
+# cancellation, and serial mode must not have started the second test while
+# blocked.
+for interrupt_jobs in 1 2; do
+fake_interrupt="$runner_jobs_tmp/interrupt-jobs$interrupt_jobs"
+fake_interrupt_tmpdir="$runner_jobs_tmp/interrupt-tmpdir-jobs$interrupt_jobs"
 mkdir -p "$fake_interrupt/tests" "$fake_interrupt/shared" "$fake_interrupt_tmpdir"
 cp "$repo_dir/tests/run.sh" "$fake_interrupt/tests/run.sh"
 cat > "$fake_interrupt/tests/test_aaa_waiting.sh" <<'STUB'
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
+printf 'waiting worker started\n'
 sleep 60 &
 child=$!
 printf '%s\n' "$$" > "$shared_dir/worker.pid"
@@ -428,21 +436,57 @@ STUB
   trap cleanup_interrupt_test EXIT
   sleep 60 &
   interrupt_sentinel_pid=$!
-  TMPDIR="$fake_interrupt_tmpdir" bash "$fake_interrupt/tests/run.sh" --jobs 2 >"$fake_interrupt/output" 2>"$fake_interrupt/stderr" &
+  TMPDIR="$fake_interrupt_tmpdir" bash "$fake_interrupt/tests/run.sh" --jobs "$interrupt_jobs" >"$fake_interrupt/output" 2>"$fake_interrupt/stderr" &
   interrupt_runner_pid=$!
   deadline=$((SECONDS + 10))
   while [[ ! -s "$fake_interrupt/shared/child.pid" || ! -s "$fake_interrupt/shared/worker.pid" ]]; do
     if ((SECONDS >= deadline)); then
       cat "$fake_interrupt/output" "$fake_interrupt/stderr" >&2
-      fail "interrupt fixture did not start its child"
+      fail "interrupt fixture did not start its child (--jobs $interrupt_jobs)"
     fi
     sleep 0.05
   done
   child_pid=$(<"$fake_interrupt/shared/child.pid")
   interrupt_child_pid=$child_pid
-  interrupt_worker_pid=$(<"$fake_interrupt/shared/worker.pid")
+  worker_pid=$(<"$fake_interrupt/shared/worker.pid")
+  interrupt_worker_pid=$worker_pid
   if ! kill -0 "$child_pid" 2>/dev/null; then
-    fail "interrupt fixture child exited before cancellation"
+    fail "interrupt fixture child exited before cancellation (--jobs $interrupt_jobs)"
+  fi
+  if ! kill -0 "$worker_pid" 2>/dev/null; then
+    fail "interrupt fixture worker exited before cancellation (--jobs $interrupt_jobs)"
+  fi
+  # The waiting worker prints a marker before blocking; confirm it is already
+  # visible before cancellation so serial live output is preserved. Serial
+  # mode streams test output to runner output, while parallel mode buffers it
+  # in the per-test capture log under the runner TMPDIR.
+  deadline=$((SECONDS + 10))
+  while true; do
+    if ((interrupt_jobs == 1)); then
+      if grep -q 'waiting worker started' "$fake_interrupt/output" 2>/dev/null; then
+        break
+      fi
+    else
+      if grep -rq 'waiting worker started' "$fake_interrupt_tmpdir" 2>/dev/null; then
+        break
+      fi
+      if grep -q 'waiting worker started' "$fake_interrupt/output" 2>/dev/null; then
+        break
+      fi
+    fi
+    if ((SECONDS >= deadline)); then
+      cat "$fake_interrupt/output" "$fake_interrupt/stderr" >&2
+      fail "waiting worker marker not visible before cancellation (--jobs $interrupt_jobs)"
+    fi
+    sleep 0.05
+  done
+  if ((interrupt_jobs == 1)); then
+    if grep -q '^start - test_bbb_quick.sh' "$fake_interrupt/output" 2>/dev/null; then
+      fail "second test started while jobs=1 was blocked (--jobs $interrupt_jobs)"
+    fi
+    if grep -q 'quick worker completed' "$fake_interrupt/output" 2>/dev/null; then
+      fail "second test ran while jobs=1 was blocked (--jobs $interrupt_jobs)"
+    fi
   fi
   kill -TERM "$interrupt_runner_pid"
   deadline=$((SECONDS + 10))
@@ -452,7 +496,7 @@ STUB
     [[ -z $runner_state || $runner_state == Z* ]] && break
     if ((SECONDS >= deadline)); then
       cat "$fake_interrupt/output" "$fake_interrupt/stderr" >&2
-      fail "interrupted runner did not exit"
+      fail "interrupted runner did not exit (--jobs $interrupt_jobs)"
     fi
     sleep 0.05
   done
@@ -462,7 +506,7 @@ STUB
     interrupt_status=$?
   fi
   interrupt_runner_pid=''
-  ((interrupt_status == 143)) || fail "interrupted runner exited $interrupt_status, expected 143"
+  ((interrupt_status == 143)) || fail "interrupted runner exited $interrupt_status, expected 143 (--jobs $interrupt_jobs)"
   deadline=$((SECONDS + 10))
   while true; do
     child_state=$(ps -o stat= -p "$child_pid" 2>/dev/null || true)
@@ -470,20 +514,32 @@ STUB
     [[ -z $child_state || $child_state == Z* ]] && break
     if ((SECONDS >= deadline)); then
       ps -o pid=,ppid=,pgid=,stat=,args= -p "$child_pid" >&2 || true
-      fail "interrupted runner left its test child alive"
+      fail "interrupted runner left its test child alive (--jobs $interrupt_jobs)"
+    fi
+    sleep 0.05
+  done
+  deadline=$((SECONDS + 10))
+  while true; do
+    worker_state=$(ps -o stat= -p "$worker_pid" 2>/dev/null || true)
+    worker_state=${worker_state//[[:space:]]/}
+    [[ -z $worker_state || $worker_state == Z* ]] && break
+    if ((SECONDS >= deadline)); then
+      ps -o pid=,ppid=,pgid=,stat=,args= -p "$worker_pid" >&2 || true
+      fail "interrupted runner left its test worker alive (--jobs $interrupt_jobs)"
     fi
     sleep 0.05
   done
   if ! kill -0 "$interrupt_sentinel_pid" 2>/dev/null; then
-    fail "interrupting the runner signaled an unrelated process"
+    fail "interrupting the runner signaled an unrelated process (--jobs $interrupt_jobs)"
   fi
   interrupt_worker_pid=''
   interrupt_child_pid=''
-  assert_no_parallel_dir "$fake_interrupt_tmpdir" "interrupted-runner"
-  assert_no_stray_tests "$fake_interrupt" "interrupted-runner"
+  assert_no_parallel_dir "$fake_interrupt_tmpdir" "interrupted-runner-jobs$interrupt_jobs"
+  assert_no_stray_tests "$fake_interrupt" "interrupted-runner-jobs$interrupt_jobs"
   kill "$interrupt_sentinel_pid" 2>/dev/null || true
   wait "$interrupt_sentinel_pid" 2>/dev/null || true
   interrupt_sentinel_pid=''
-  assert_no_background_jobs "interrupted-runner"
+  assert_no_background_jobs "interrupted-runner-jobs$interrupt_jobs"
 )
-ok "parallel runner stops worker subprocesses on interruption without signaling unrelated processes"
+done
+ok "runner stops worker subprocesses on interruption without signaling unrelated processes"
