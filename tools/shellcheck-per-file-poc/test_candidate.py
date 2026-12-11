@@ -290,8 +290,8 @@ print("[]")
         self.assertEqual(report["target_diagnostics"], [])
 
     def test_real_source_group_parity_policy_case_eval(self):
-        # Bounded real-source parity/performance probe only; the runner stays
-        # per-file and this grouped command never leaves this test.
+        # Diagnostic-only probe: it adds three real ShellCheck processes, so
+        # keep it out of the routine CI selftest list. The runner stays per-file.
         files = ["tests/test_policy_case.sh", "tests/test_policy_eval.sh"]
         manifest = set(map(c.canonical, c.production_manifest()))
         for name in files:
