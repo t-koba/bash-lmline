@@ -61,6 +61,16 @@ __lmline_context_enabled() {
   return 0
 }
 
+# PATH discovery and user-supplied suggestions share this filter so control
+# and bidi bytes cannot alter the context list's terminal or model rendering.
+__lmline_filter_safe_command_names() {
+  LC_ALL=C awk '
+    /[[:cntrl:]]/ ||
+      /\302[\200-\237]|\330\234|\342(\200[\216\217\252-\256]|\201[\246-\251])/ { next }
+    { print }
+  '
+}
+
 __lmline_collect_all_commands() {
   {
     compgen -A command
@@ -71,11 +81,7 @@ __lmline_collect_all_commands() {
   } 2>/dev/null |
     grep -v -e '^__lmline_' -e '^$' |
     sort -u |
-    LC_ALL=C awk '
-      /[[:cntrl:]]/ ||
-        /\302[\200-\237]|\330\234|\342(\200[\216\217\252-\256]|\201[\246-\251])/ { next }
-      { print }
-    ' || true
+    __lmline_filter_safe_command_names || true
 }
 
 __lmline_suggested_commands_file() {
@@ -306,7 +312,7 @@ __lmline_collect_suggested_commands() {
     __lmline_read_list_file "$file" |
       while IFS= read -r c; do
         if __lmline_alias_name_in "$c" "$aliases" || command -v "$c" >/dev/null 2>&1; then printf '%s\n' "$c"; fi
-      done | sort -u
+      done | sort -u | __lmline_filter_safe_command_names
   ) || collect_status=$?
   (( collect_status == 0 )) || return 1
   __LMLINE_SUGGESTED_COMMANDS_FILE_CACHE=$file
