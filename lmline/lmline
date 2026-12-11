@@ -515,6 +515,14 @@ __lmline_redact_setting_value() {
   esac
 }
 
+# Bash command substitution trims trailing LFs; append a sentinel before capturing.
+__lmline_capture_config_output() {
+  local destination=$1 captured
+  shift
+  captured=$("$@" && printf '\001') || return $?
+  printf -v "$destination" '%s' "${captured%$'\001'}"
+}
+
 __lmline_effective_setting_value() {
   local key=$1 default=$2 value
   if [[ "${LMLINE_AUTH_MODE:-api-key}" == chatgpt ]]; then
@@ -545,7 +553,10 @@ __lmline_effective_setting_value() {
     LMLINE_CHATGPT_HOST_ID_FILE) value=${LMLINE_CHATGPT_HOST_ID_FILE:-$config_dir/chatgpt/host-id} ;;
     LMLINE_DEFAULTS_DIR) value=${LMLINE_DEFAULTS_DIR:-$script_dir/defaults} ;;
     LMLINE_USER_RULES_DIR) value=${LMLINE_USER_RULES_DIR:-$config_dir} ;;
-    LMLINE_ENGINE) value=$(engine_path) ;;
+    LMLINE_ENGINE)
+      __lmline_capture_config_output value engine_path || return $?
+      value=${value%$'\n'}
+      ;;
     LMLINE_PROMPT_DIR) value=${LMLINE_PROMPT_DIR:-$script_dir/prompts} ;;
     LMLINE_BIN_DIR) value=${LMLINE_BIN_DIR:-$HOME/.local/bin} ;;
     *)
@@ -569,8 +580,8 @@ print_config_effective() {
   local raw=${1:-0} key default description value display_value
   printf 'setting\tvalue\tdefault\tdescription\n'
   while IFS=$'\t' read -r key default description; do
-    value=$(__lmline_effective_setting_value "$key" "$default")
-    display_value=$(__lmline_redact_setting_value "$key" "$value" "$raw") || return 1
+    __lmline_capture_config_output value __lmline_effective_setting_value "$key" "$default" || return 1
+    __lmline_capture_config_output display_value __lmline_redact_setting_value "$key" "$value" "$raw" || return 1
     # Catalog defaults are static; sanitize only computed or overridden values.
     if (( ! raw )) && [[ -n $display_value && $value != "$default" ]]; then
       __lmline_load_display_support || return 1
@@ -588,13 +599,13 @@ print_config_describe() {
     return 2
   }
   IFS=$'\t' read -r key default description <<<"$line"
-  value=$(__lmline_effective_setting_value "$key" "$default")
+  __lmline_capture_config_output value __lmline_effective_setting_value "$key" "$default" || return 1
   values=$(__lmline_setting_value_candidates "$key" | paste -sd ' ' - 2>/dev/null || true)
   if (( ! raw )) && [[ $key == LMLINE_CLIPBOARD_PROVIDER && -n $values ]]; then
     __lmline_load_display_support || return 1
     values=$(__lmline_display_field "$values") || values='[unavailable]'
   fi
-  display_value=$(__lmline_redact_setting_value "$key" "$value" "$raw") || return 1
+  __lmline_capture_config_output display_value __lmline_redact_setting_value "$key" "$value" "$raw" || return 1
   if (( ! raw )) && [[ -n $display_value ]]; then
     __lmline_load_display_support || return 1
     display_value=$(__lmline_display_field "$display_value") || return 1

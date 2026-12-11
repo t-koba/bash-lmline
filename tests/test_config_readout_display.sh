@@ -68,6 +68,68 @@ cli config describe --raw LMLINE_API_KEY_FILE >"$work/secret.raw"
 assert_has "$work/secret.raw" 'value=***REDACTED***'
 cmp -s "$work/settings.before" "$config_dir/settings.bash" || fail 'readout changes stored user settings'
 
+# Raw effective values must retain trailing newlines through both output formats.
+raw_config_dir=$work/raw-config
+mkdir -p "$raw_config_dir"
+raw_base=$'base-url\n\n'
+raw_engine=$'engine-path\n\n'
+LMLINE_CONFIG_DIR="$raw_config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
+  LMLINE_BASE_URL="$raw_base" LMLINE_ENGINE="$raw_engine" \
+  "$lmline" config effective --raw >"$work/effective.newlines"
+LMLINE_CONFIG_DIR="$raw_config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
+  LMLINE_BASE_URL="$raw_base" LMLINE_ENGINE="$raw_engine" \
+  "$lmline" config effective >"$work/effective.newlines.safe"
+LMLINE_CONFIG_DIR="$raw_config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
+  LMLINE_BASE_URL="$raw_base" "$lmline" config describe LMLINE_BASE_URL >"$work/describe.base.newlines.safe"
+LMLINE_CONFIG_DIR="$raw_config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
+  LMLINE_BASE_URL="$raw_base" "$lmline" config describe --raw LMLINE_BASE_URL >"$work/describe.base.newlines"
+LMLINE_CONFIG_DIR="$raw_config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
+  LMLINE_ENGINE="$raw_engine" "$lmline" config describe --raw LMLINE_ENGINE >"$work/describe.engine.newlines"
+EXPECTED_BASE="$raw_base" EXPECTED_ENGINE="$raw_engine" python3 - \
+  "$work/effective.newlines" "$work/describe.base.newlines" "$work/describe.engine.newlines" \
+  "$work/effective.newlines.safe" "$work/describe.base.newlines.safe" <<'PY_RAW'
+import os
+import pathlib
+import sys
+
+effective = pathlib.Path(sys.argv[1]).read_bytes()
+base_description = pathlib.Path(sys.argv[2]).read_bytes()
+engine_description = pathlib.Path(sys.argv[3]).read_bytes()
+effective_safe = pathlib.Path(sys.argv[4]).read_bytes()
+base_description_safe = pathlib.Path(sys.argv[5]).read_bytes()
+expected_base = os.environ['EXPECTED_BASE'].encode()
+expected_engine = os.environ['EXPECTED_ENGINE'].encode()
+
+def field(data, key):
+    start = data.index(key + b'\t') + len(key) + 1
+    return data[start:data.index(b'\t', start)]
+
+def description_value(data):
+    start = data.index(b'value=') + len(b'value=')
+    end = data.index(b'default=', start)
+    value_with_separator = data[start:end]
+    if not value_with_separator.endswith(b'\n'):
+        raise SystemExit('describe output lacks its value separator')
+    return value_with_separator[:-1]
+
+checks = (
+    ('effective base URL', field(effective, b'LMLINE_BASE_URL'), expected_base),
+    ('effective engine path', field(effective, b'LMLINE_ENGINE'), expected_engine),
+    ('described base URL', description_value(base_description), expected_base),
+    ('described engine path', description_value(engine_description), expected_engine),
+)
+for label, actual, expected in checks:
+    if actual != expected:
+        raise SystemExit(f'{label} lost raw bytes: {actual!r} != {expected!r}')
+for key in (b'LMLINE_BASE_URL', b'LMLINE_ENGINE'):
+    start = effective_safe.index(key + b'\t')
+    row = effective_safe[start:].splitlines()[0]
+    if len(row.split(b'\t')) != 4:
+        raise SystemExit(f'safe effective output lost its four-column row for {key!r}')
+if base_description_safe.count(b'value=') != 1 or b'default=' not in base_description_safe:
+    raise SystemExit('safe describe output lost its value boundary')
+PY_RAW
+
 cat >"$work/project/.lmline.bash" <<EOF_PROJECT
 export LMLINE_BASE_URL='$base'
 export LMLINE_MODEL='$model'
