@@ -281,9 +281,10 @@ __lmline_zsh_reload_settings_if_changed() {
   if [[ -f "$file" ]]; then
     sum=$(cksum <"$file" 2>/dev/null) || sum=
     if [[ -z "$sum" ]]; then
-      # Without a content identity, use the bridge's allowlisted loader rather
-      # than assuming the file is unchanged and retaining stale values.
+      # Without a content identity, reload safely and invalidate the old sum
+      # so checksum recovery cannot trust it for the content loaded meanwhile.
       __lmline_zsh_load_all_config
+      __LMLINE_ZSH_SETTINGS_CKSUM=
       __lmline_zsh_sync_async_notify_hook
       return 0
     fi

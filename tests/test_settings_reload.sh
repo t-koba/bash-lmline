@@ -731,6 +731,57 @@ else
   ok "bash failed settings or project checksum cannot suppress settings reload"
 fi
 
+# Recovering from a failed settings checksum must not trust the checksum
+# cached before the fallback load: A -> failed hash/load B -> recover to A.
+recovered_settings=$reload_tmp/recovered-settings
+for shell_name in bash zsh; do
+  mkdir -p "$recovered_settings/$shell_name"
+  printf '%s\n' 'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_PROGRESS=A' \
+    >"$recovered_settings/$shell_name/settings.bash"
+done
+LMLINE_CONFIG_DIR="$recovered_settings/bash" bash --norc -c '
+  set -euo pipefail
+  unset LMLINE_TOOL_COMMAND_RUN
+  source "$1/lmline/config.bash"
+  __lmline_load_all_config
+  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$2/settings.bash")
+  fail_checksum=0
+  cksum() { [[ $fail_checksum == 0 ]] || return 1; command cksum "$@"; }
+  printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" \
+    "export LMLINE_TOOL_COMMAND_RUN=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
+  fail_checksum=1
+  __lmline_reload_settings_if_changed "$2"
+  [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 81
+  fail_checksum=0
+  printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_PROGRESS=A" \
+    >"$2/settings.bash"
+  __lmline_reload_settings_if_changed "$2"
+  [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 82
+' _ "$repo_dir" "$recovered_settings/bash" \
+  || fail "bash checksum recovery reloads the current settings"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$recovered_settings/zsh" zsh -fic '
+    unset LMLINE_TOOL_COMMAND_RUN
+    source "$1/lmline/init.zsh" || exit 1
+    fail_checksum=0
+    cksum() { [[ $fail_checksum == 0 ]] || return 1; command cksum "$@"; }
+    printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" \
+      "export LMLINE_TOOL_COMMAND_RUN=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
+    fail_checksum=1
+    __lmline_zsh_reload_settings_if_changed || exit 2
+    [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 83
+    fail_checksum=0
+    printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_PROGRESS=A" \
+      >"$2/settings.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 3
+    [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 84
+  ' _ "$repo_dir" "$recovered_settings/zsh" >/dev/null 2>&1 \
+    || fail "zsh checksum recovery reloads the current settings"
+  ok "checksum recovery reloads current settings and revokes stale opt-ins"
+else
+  ok "bash checksum recovery reloads current settings and revokes stale opt-ins"
+fi
+
 # A project file may set the consent key itself after the loader applied it.
 # Its later edits must still be seen, while the self-opt-out stays in force.
 self_opt_out=$reload_tmp/self-opt-out

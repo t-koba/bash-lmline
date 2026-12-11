@@ -521,8 +521,9 @@ __lmline_reload_settings_if_changed() {
   if [[ -f "$file" ]]; then
     if [[ -z "$sum" ]]; then
       # Without a content identity, do not assume the file is unchanged:
-      # the allowlisted loader can still apply edits and revoke stale values.
+      # reload safely, then invalidate the old sum so recovery cannot trust it.
       __lmline_load_all_config
+      __LMLINE_SETTINGS_CKSUM=
       return 0
     fi
   else
