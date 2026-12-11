@@ -1670,7 +1670,7 @@ __lmline_context_file() {
   local out=$1
   local line=${2-}
   local render_mode=${3:-generate}
-  local suggested_commands available_tools
+  local suggested_commands available_tools cwd
   {
     if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
       printf '## shell\n'
@@ -1692,7 +1692,10 @@ __lmline_context_file() {
 
     if __lmline_context_enabled LMLINE_INCLUDE_CWD_CONTEXT; then
       printf '\n## cwd\n'
-      pwd -P
+      if cwd=$(pwd -P); then
+        cwd=$(__lmline_display_field "$cwd") || return 1
+        printf '%s\n' "$cwd"
+      fi
     fi
 
     if __lmline_context_enabled LMLINE_INCLUDE_GIT_CONTEXT &&
