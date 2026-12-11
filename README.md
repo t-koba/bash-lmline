@@ -1198,6 +1198,13 @@ Clipboard providers are configured in `clipboard_providers.tsv`:
 name<TAB>command<TAB>arg1<TAB>arg2...
 ```
 
+`lmline clip --providers` and `lmline clip --status` render provider names,
+commands, and arguments as terminal-safe fields; the default
+`lmline complete clipboard-providers` renders safe names. Control sequences are
+removed for display, so labels may collide; lookup and execution still use the
+exact stored values. Shell integrations use the raw form to preserve exact
+provider names: `lmline complete clipboard-providers --raw`.
+
 `lmline clip` and `Ctrl-x Ctrl-v` read the selected provider as an argv array,
 not through shell evaluation. The default `auto` provider uses the first
 available configured provider; when every provider fails, each failure is

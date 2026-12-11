@@ -1353,6 +1353,15 @@ __lmline_display_answer() {
   }'
 }
 
+# Render one untrusted value as a single terminal-safe display field.
+__lmline_display_field() {
+  local value=${1-} display
+  value=${value//$'\n'/ }
+  display=$(printf '%s\n' "$value" | __lmline_display_answer) || return 1
+  [[ -n $display ]] || display='[non-printable]'
+  printf '%s' "$display"
+}
+
 # Caps error text to one display line, cutting at a UTF-8 boundary and
 # appending "..." when shortened. Replaces raw byte cuts of error output;
 # the full text stays available via LMLINE_TRACE_DIR.

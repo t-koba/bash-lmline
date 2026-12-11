@@ -168,7 +168,7 @@ __lmline_action_stream_engine() {
 }
 
 __lmline_clipboard_provider_line() {
-  local wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line
+  local wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line display_command display_wanted
   local -a fields
   file=$(__lmline_clipboard_provider_file) || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -182,7 +182,8 @@ __lmline_clipboard_provider_line() {
       fi
     elif [[ "${fields[0]}" == "$wanted" ]]; then
       command -v "${fields[1]}" >/dev/null 2>&1 || {
-        printf 'lmline: clipboard provider command not found: %s\n' "${fields[1]}" >&2
+        display_command=$(__lmline_display_field "${fields[1]}") || display_command='[unavailable]'
+        printf 'lmline: clipboard provider command not found: %s\n' "$display_command" >&2
         return 1
       }
       printf '%s\n' "$line"
@@ -192,14 +193,15 @@ __lmline_clipboard_provider_line() {
   if [[ "$wanted" == auto ]]; then
     printf 'lmline: no clipboard provider found; install pbpaste, wl-paste, xclip, xsel, powershell.exe, or tmux, or set LMLINE_CLIPBOARD_PROVIDER\n' >&2
   else
-    printf 'lmline: clipboard provider not configured: %s\n' "$wanted" >&2
+    display_wanted=$(__lmline_display_field "$wanted") || display_wanted='[unavailable]'
+    printf 'lmline: clipboard provider not configured: %s\n' "$display_wanted" >&2
   fi
   return 1
 }
 
 __lmline_clipboard_provider_list() {
-  local file line status
-  local -a fields
+  local file line status field display_field
+  local -a fields display_fields
   file=$(__lmline_clipboard_provider_file) || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "$line" || "$line" == \#* ]] && continue
@@ -210,23 +212,33 @@ __lmline_clipboard_provider_list() {
     else
       status=missing
     fi
-    printf '%s\t%s\t%s' "${fields[0]}" "$status" "${fields[1]}"
-    if ((${#fields[@]} > 2)); then
-      printf '\t%s' "${fields[@]:2}"
+    display_fields=()
+    for field in "${fields[@]}"; do
+      display_field=$(__lmline_display_field "$field") || return 1
+      display_fields+=("$display_field")
+    done
+    printf '%s\t%s\t%s' "${display_fields[0]}" "$status" "${display_fields[1]}"
+    if ((${#display_fields[@]} > 2)); then
+      printf '\t%s' "${display_fields[@]:2}"
     fi
     printf '\n'
   done <"$file"
 }
 
 __lmline_clipboard_status() {
-  local line
+  local line field display_field
+  local -a fields display_fields
   if line=$(__lmline_clipboard_provider_line 2>/dev/null); then
-    local -a fields
     IFS=$'\t' read -r -a fields <<<"$line"
-    printf 'clipboard_provider=%s\nclipboard_command=%s' "${fields[0]}" "${fields[1]}"
-    if ((${#fields[@]} > 2)); then
+    display_fields=()
+    for field in "${fields[@]}"; do
+      display_field=$(__lmline_display_field "$field") || return 1
+      display_fields+=("$display_field")
+    done
+    printf 'clipboard_provider=%s\nclipboard_command=%s' "${display_fields[0]}" "${display_fields[1]}"
+    if ((${#display_fields[@]} > 2)); then
       printf '\nclipboard_args='
-      printf '%s ' "${fields[@]:2}"
+      printf '%s ' "${display_fields[@]:2}"
       printf '\n'
     else
       printf '\n'
@@ -238,7 +250,7 @@ __lmline_clipboard_status() {
 }
 
 __lmline_clipboard_read() {
-  local destination=$1 wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line failure
+  local destination=$1 wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line failure display_provider display_failure
   local -a fields failures=()
   if [[ "$wanted" == auto ]]; then
     file=$(__lmline_clipboard_provider_file) || return 1
@@ -251,14 +263,16 @@ __lmline_clipboard_read() {
         __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}
         __LMLINE_CLIPBOARD_COMMAND_USED=${fields[1]}
         if [[ "${LMLINE_DEBUG:-0}" == 1 ]]; then
-          printf 'lmline: clipboard provider auto-selected: %s\n' "${fields[0]}" >&2
+          display_provider=$(__lmline_display_field "${fields[0]}") || display_provider='[unavailable]'
+          printf 'lmline: clipboard provider auto-selected: %s\n' "$display_provider" >&2
         fi
         return 0
       fi
       failures+=("${fields[0]}")
     done <"$file"
     for failure in "${failures[@]}"; do
-      printf 'lmline: clipboard provider failed: %s\n' "$failure" >&2
+      display_failure=$(__lmline_display_field "$failure") || display_failure='[unavailable]'
+      printf 'lmline: clipboard provider failed: %s\n' "$display_failure" >&2
     done
     printf 'lmline: no usable clipboard provider; run: lmline clip --providers\n' >&2
     return 1
@@ -266,7 +280,8 @@ __lmline_clipboard_read() {
   line=$(__lmline_clipboard_provider_line) || return 1
   IFS=$'\t' read -r -a fields <<<"$line"
   if ! ("${fields[1]}" "${fields[@]:2}") >|"$destination" 2>/dev/null; then
-    printf 'lmline: clipboard provider failed: %s\n' "${fields[0]}" >&2
+    display_provider=$(__lmline_display_field "${fields[0]}") || display_provider='[unavailable]'
+    printf 'lmline: clipboard provider failed: %s\n' "$display_provider" >&2
     return 1
   fi
   __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}
@@ -5020,7 +5035,7 @@ EOF
 
 __lmline_print_clip() {
   local engine=$1 shell_name=$2 question=$3 prefix=$4
-  local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_status raw_bytes nul_free_bytes
+  local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_provider display_status raw_bytes nul_free_bytes
   __lmline_next_realm_shield_prefix
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
   __lmline_clipboard_read "$tmp/clipboard" || {
@@ -5041,9 +5056,10 @@ __lmline_print_clip() {
     return 1
   }
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
+  display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
   [[ -n "$clipboard" ]] || {
     rm -rf "$tmp"
-    printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$provider"
+    printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider"
     return 1
   }
   clip_input=$(__lmline_prepare_clip_input "$question" "$clipboard" "$provider" "$__LMLINE_REALM_SHIELD_PREFIX") || {
@@ -5056,7 +5072,7 @@ __lmline_print_clip() {
     printf '%scontext error\n' "$prefix"
     return 1
   }
-  printf '%sclipboard provider=%s\n' "$prefix" "$provider"
+  printf '%sclipboard provider=%s\n' "$prefix" "$display_provider"
   printf '%smodel response:\n' "$prefix"
   if __lmline_stream_display_enabled; then
     [[ $- == *e* ]] && had_errexit=1
@@ -5223,7 +5239,7 @@ __lmline_fix_generate_candidates() {
 __lmline_fix_run_clipboard() {
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
   local max_output tmp raw_bytes nul_free_bytes
-  local provider engine_status context_text
+  local provider display_provider engine_status context_text
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
@@ -5244,9 +5260,10 @@ __lmline_fix_run_clipboard() {
     return 3
   fi
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
+  display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
   [[ -s "$tmp/clipboard" ]] || {
     rm -rf "$tmp"
-    printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$provider" >&2
+    printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider" >&2
     return 3
   }
   if ! __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX" \
@@ -5258,7 +5275,7 @@ __lmline_fix_run_clipboard() {
     rm -rf "$tmp"
     return 1
   fi
-  printf 'lmline-progress: using clipboard via %s (no command execution)\n' "$provider"
+  printf 'lmline-progress: using clipboard via %s (no command execution)\n' "$display_provider"
   if ! __lmline_write_fix_clipboard_input "$tmp/line" "$line" "$tmp/clipboard.redacted" "$provider"; then
     rm -rf "$tmp"
     return 1

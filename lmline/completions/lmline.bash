@@ -39,7 +39,7 @@ __lmline_complete_names_bash() {
   case "$kind" in
     endpoints) completion_args=(complete endpoints --raw) ;;
     models) completion_args=(complete models --raw "$endpoint") ;;
-    clipboard-providers) completion_args=(complete clipboard-providers) ;;
+    clipboard-providers) completion_args=(complete clipboard-providers --raw) ;;
     *) COMPREPLY=(); return 0 ;;
   esac
   __lmline_comp_point_char_offset point_out
@@ -162,7 +162,11 @@ __lmline_cli_complete() {
   elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(describe|set|unset|project-set|project-unset)$ ]]; then
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
   elif [[ $command == config && $COMP_CWORD == 4 && ${sub} =~ ^(set|project-set)$ ]]; then
-    __lmline_compgen_bash "$(lmline complete setting-values "${COMP_WORDS[3]}" 2>/dev/null)" "$cur"
+    if [[ ${COMP_WORDS[3]} == LMLINE_CLIPBOARD_PROVIDER ]]; then
+      __lmline_complete_names_bash clipboard-providers "" "$cur"
+    else
+      __lmline_compgen_bash "$(lmline complete setting-values "${COMP_WORDS[3]}" 2>/dev/null)" "$cur"
+    fi
   elif [[ $command == complete && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "commands subcommands settings setting-values endpoints models clipboard-providers" "$cur"
   elif [[ $command == complete && $COMP_CWORD == 3 && ${sub} == subcommands ]]; then

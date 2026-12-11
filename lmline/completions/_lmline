@@ -3,9 +3,9 @@
 # compinit or when sourced directly (init.zsh sources it and runs compdef).
 # Dynamic values come from "lmline complete ..." at completion time.
 
-# Insert reversible shell words for endpoint and model names in supported
-# unquoted contexts. In quoted or escaped words, omit candidates that need
-# encoding rather than leaking controls or corrupting existing quoting.
+# Insert reversible shell words for endpoint, model, and provider names in
+# supported unquoted contexts. In quoted or escaped words, omit candidates
+# that need encoding rather than leaking controls or corrupting existing quoting.
 _lmline_complete_profile_names_zsh() {
   local cmd=$1 kind=$2 endpoint=$3 id suffix encoded_prefix encoded_suffix raw_word
   local quoted_context=${compstate[quoting]-}
@@ -13,6 +13,7 @@ _lmline_complete_profile_names_zsh() {
   case "$kind" in
     endpoints) completion_args=(complete endpoints --raw) ;;
     models) completion_args=(complete models --raw "$endpoint") ;;
+    clipboard-providers) completion_args=(complete clipboard-providers --raw) ;;
     *) return 0 ;;
   esac
   raw_word=${${LBUFFER-}##*[[:space:]]}
@@ -79,7 +80,7 @@ _lmline() {
         help:*) compadd -- "${(@f)$($cmd complete subcommands "$words[3]" 2>/dev/null)}" ;;
         sandbox:setup) compadd -- --name --image --workspace --root --workdir --timeout --help ;;
         sandbox:run) compadd -- --name --image --timeout --max-output --help -- ;;
-        clip:--use|clip:--provider) compadd -- "${(@f)$($cmd complete clipboard-providers 2>/dev/null)}" ;;
+        clip:--use|clip:--provider) _lmline_complete_profile_names_zsh "$cmd" clipboard-providers "" ;;
         endpoint:set-secret|endpoint:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
         model:add|model:list|model:refresh|model:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
         config:describe|config:set|config:unset|config:project-set|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
@@ -94,7 +95,13 @@ _lmline() {
         sandbox:setup)
           [[ "$words[4]" == --workspace ]] && compadd -- readonly writable none
           ;;
-        config:set|config:project-set) compadd -- "${(@f)$($cmd complete setting-values "$words[4]" 2>/dev/null)}" ;;
+        config:set|config:project-set)
+          if [[ "$words[4]" == LMLINE_CLIPBOARD_PROVIDER ]]; then
+            _lmline_complete_profile_names_zsh "$cmd" clipboard-providers ""
+          else
+            compadd -- "${(@f)$($cmd complete setting-values "$words[4]" 2>/dev/null)}"
+          fi
+          ;;
         endpoint:add)
           if [[ "$words[4]" == --tool-mode ]]; then
             compadd -- auto openai text none

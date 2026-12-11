@@ -489,6 +489,12 @@ __lmline_redact_setting_value() {
     LMLINE_MODEL)
       if [[ -n "$value" ]]; then __lmline_display_catalog_model "$value"; fi
       ;;
+    LMLINE_CLIPBOARD_PROVIDER)
+      if [[ -n "$value" ]]; then
+        __lmline_load_display_support || return 1
+        __lmline_display_field "$value"
+      fi
+      ;;
     LMLINE_API_KEY_FILE|*_TOKEN|*_SECRET|*_PASSWORD|*_PASS|*_KEY)
       [[ -n "$value" ]] && printf '***REDACTED***'
       ;;
@@ -565,6 +571,10 @@ print_config_describe() {
   IFS=$'\t' read -r key default description <<<"$line"
   value=$(__lmline_effective_setting_value "$key" "$default")
   values=$(__lmline_setting_value_candidates "$key" | paste -sd ' ' - 2>/dev/null || true)
+  if [[ $key == LMLINE_CLIPBOARD_PROVIDER && -n $values ]]; then
+    __lmline_load_display_support || return 1
+    values=$(__lmline_display_field "$values") || values='[unavailable]'
+  fi
   printf 'setting=%s\n' "$key"
   printf 'value=%s\n' "$(__lmline_redact_setting_value "$key" "$value")"
   printf 'default=%s\n' "$default"
@@ -887,13 +897,13 @@ usage: lmline complete commands
        lmline complete setting-values KEY
        lmline complete endpoints [--raw]
        lmline complete models [--raw] [ENDPOINT]
-       lmline complete clipboard-providers
+       lmline complete clipboard-providers [--raw]
 
 Print terminal-safe completion labels by default; --raw is reserved for shell
-integration transports that must preserve endpoint or model names.
+integration transports that must preserve exact endpoint, model, or provider names.
 EOF
       ;;
-    complete:commands|complete:settings|complete:clipboard-providers) print_cli_help complete ;;
+    complete:commands|complete:settings) print_cli_help complete ;;
     complete:endpoints) cat <<'EOF'
 usage: lmline complete endpoints [--raw]
 
@@ -918,6 +928,14 @@ usage: lmline complete models [--raw] [ENDPOINT]
 
 Print terminal-safe model labels, optionally limited to one endpoint. The --raw
 form is reserved for shell-integration transports that must preserve the ID.
+EOF
+      ;;
+    complete:clipboard-providers) cat <<'EOF'
+usage: lmline complete clipboard-providers [--raw]
+
+Print terminal-safe clipboard provider labels. The --raw form is reserved for
+shell-integration transports; displayed labels may omit controls and are not
+lookup keys.
 EOF
       ;;
     cache:) cat <<'EOF'
@@ -1118,7 +1136,7 @@ print_config_redacted() {
   sed -E \
     's/^(export LMLINE_[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASS|KEY)=).*/\1***REDACTED***/' \
     "$file" | while IFS= read -r line; do
-      if [[ "$line" == export\ LMLINE_ACTIVE_ENDPOINT=* || "$line" == export\ LMLINE_MODEL=* ]]; then
+      if [[ "$line" == export\ LMLINE_ACTIVE_ENDPOINT=* || "$line" == export\ LMLINE_MODEL=* || "$line" == export\ LMLINE_CLIPBOARD_PROVIDER=* ]]; then
         __lmline_load_display_support || exit 1
         display=$(printf '%s\n' "$line" | __lmline_display_answer) || exit 1
         printf '%s\n' "$display"
@@ -1914,8 +1932,22 @@ case "$cmd" in
         ;;
       clipboard-providers)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help complete clipboard-providers; exit 0; }
-        printf 'auto\n'
-        __lmline_clipboard_provider_names
+        if [[ "${3-}" == --raw ]]; then
+          printf 'auto\n'
+          __lmline_clipboard_provider_names
+        elif [[ -z "${3-}" ]]; then
+          provider_names=
+          provider_name_list=()
+          provider_names=$(__lmline_clipboard_provider_names) || exit 1
+          printf 'auto\n'
+          if [[ -n $provider_names ]]; then
+            mapfile -t provider_name_list <<<"$provider_names"
+            __lmline_display_names unknown-provider "${provider_name_list[@]}" || exit 1
+          fi
+        else
+          usage
+          exit 2
+        fi
         ;;
       *) usage; exit 2 ;;
     esac
