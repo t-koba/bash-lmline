@@ -74,6 +74,10 @@ __lmline_display_answer <<<"ordinary input" >"$tmp/awk-failure" || status=$?
 [[ "$status" == 43 ]] || fail "awk renderer failure preserved"
 unset -f awk
 
+if ! (set -o pipefail; printf '' | __lmline_display_answer >/dev/null); then
+  fail "empty answer renderer succeeds with pipefail"
+fi
+
 # Near-cap lines retain UTF-8, even when controls sit at both ends and there
 # is no final LF. Assert exact content without logging answer bodies.
 printf -v large '%*s' 32750 ''

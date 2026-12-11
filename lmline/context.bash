@@ -1249,9 +1249,12 @@ __lmline_display_answer() {
   # Bash read removes NULs before mawk interactive input (whose C-string
   # reader would otherwise lose line boundaries at NUL). Feed complete lines
   # without starting a process per line, including lines without a final LF.
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    printf '%s\n' "$line" || return
-  done | LC_ALL=C awk "${awk_options[@]+"${awk_options[@]}"}" '
+  {
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      printf '%s\n' "$line" || return
+    done
+    : # EOF is success even when the caller enables pipefail on older Bash.
+  } | LC_ALL=C awk "${awk_options[@]+"${awk_options[@]}"}" '
   BEGIN {
     for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
   }
