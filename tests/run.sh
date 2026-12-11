@@ -308,9 +308,9 @@ else
   }
 
   # Completion-driven scheduling stays Bash 4.2 compatible by polling the
-  # builtin job table: each pass frees the first PID no longer listed as
-  # running, then refills the slot, so a fast later test never waits behind
-  # a slow first test.
+  # builtin job table every 50 ms: each pass frees the first PID no longer
+  # listed as running, then refills the slot, so a fast later test never
+  # waits behind a slow first test.
   wait_for_any_completion() {
     local __wait_idx pid __running __normalized
     while true; do
@@ -323,7 +323,7 @@ else
           return 0
         fi
       done
-      sleep 0.1 2>/dev/null || sleep 1
+      sleep 0.05 2>/dev/null || sleep 1
     done
   }
 
