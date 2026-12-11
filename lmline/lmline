@@ -129,7 +129,12 @@ case "${1-}:${2-}:${3-}" in
   history:forget:-h|history:forget:--help|\
   history:clear:-h|history:clear:--help|\
   debug:trace:-h|debug:trace:--help|\
-  payload:generate:-h|payload:generate:--help) : ;;
+  payload:generate:-h|payload:generate:--help|\
+  chatgpt:login:-h|chatgpt:login:--help|\
+  chatgpt:status:-h|chatgpt:status:--help|\
+  chatgpt:refresh:-h|chatgpt:refresh:--help|\
+  chatgpt:reauth:-h|chatgpt:reauth:--help|\
+  chatgpt:logout:-h|chatgpt:logout:--help) : ;;
   config:defaults:*|complete:commands:*|complete:subcommands:*|complete:settings:*|cache:*:*) : ;;
   complete:setting-values:*)
     if [[ ${3-} == LMLINE_CLIPBOARD_PROVIDER ]]; then __lmline_load_all_config; fi
@@ -1863,7 +1868,15 @@ case "$cmd" in
     sub=${2-}; shift 2 || true
     case "$sub" in -h|--help|'') print_cli_help chatgpt; [[ -n "$sub" ]] && exit 0 || exit 2 ;; esac
     case "$sub" in
-      login|status|refresh|reauth|logout) chatgpt_client "$sub" "$@" ;;
+      login|status|refresh|reauth|logout)
+        for chatgpt_help_arg in "$@"; do
+          if [[ "$chatgpt_help_arg" == -h || "$chatgpt_help_arg" == --help ]]; then
+            print_cli_help chatgpt "$sub"
+            exit 0
+          fi
+        done
+        chatgpt_client "$sub" "$@"
+        ;;
       *) usage; exit 2 ;;
     esac
     ;;

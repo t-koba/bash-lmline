@@ -69,6 +69,38 @@ config defaults -h
 config defaults --help
 ROUTES
 
+# ChatGPT command help is informational: it must not start the credential
+# client, which can authenticate, refresh, or revoke a real session.
+mkdir -p "$tmp/chatgpt-bin" "$tmp/chatgpt-home"
+cat >"$tmp/chatgpt-bin/node" <<'SH'
+#!/bin/sh
+printf 'called\n' >>"$LMLINE_NODE_MARKER"
+exit 99
+SH
+chmod +x "$tmp/chatgpt-bin/node"
+node_marker=$tmp/chatgpt-node-called
+check_chatgpt_help() {
+  local sub=$1 help_args
+  shift
+  help_args=$*
+  rm -f "$node_marker" "$git_marker"
+  HOME="$tmp/chatgpt-home" LMLINE_CONFIG_DIR="$tmp/empty" \
+    LMLINE_PROJECT_CONFIG=0 LMLINE_NODE_MARKER="$node_marker" \
+    PATH="$tmp/chatgpt-bin:$PATH" \
+    "$repo_dir/lmline/lmline" chatgpt "$sub" "$@" \
+    >"$tmp/chatgpt-help" 2>"$tmp/chatgpt-help.err" \
+    || fail "ChatGPT $sub $help_args"
+  grep -q '^usage: lmline chatgpt login$' "$tmp/chatgpt-help" \
+    || fail "ChatGPT $sub $help_args has no usage"
+  [[ ! -e "$node_marker" ]] || fail "ChatGPT $sub $help_args invoked Node"
+}
+for sub in login status refresh reauth logout; do
+  for help_flag in -h --help; do check_chatgpt_help "$sub" "$help_flag"; done
+done
+check_chatgpt_help logout --purge --help
+check_chatgpt_help logout --purge -h
+ok "ChatGPT subcommand help does not invoke the credential client"
+
 # Shell integration is guidance only, for either reported login shell.
 mkdir -p "$tmp/home-dir/"{.config/lmline,zdot}
 cp -R "$tmp/home-dir" "$tmp/home-dir-before"
