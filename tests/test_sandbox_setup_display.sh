@@ -6,6 +6,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-sandbox-setup-display.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/bin" "$work/config" "$work/home" "$work/project"
+real_jq=$(command -v jq) || fail 'sandbox setup display test requires jq'
+jq_dir=${real_jq%/*}
 : >"$work/empty"
 cat >"$work/bin/msb" <<'STUB'
 #!/usr/bin/env bash
@@ -24,7 +26,7 @@ fi
 exit 2
 STUB
 chmod 700 "$work/bin/msb"
-export PATH="$repo_dir/lmline:$work/bin:/usr/bin:/bin"
+export PATH="$repo_dir/lmline:$work/bin:$jq_dir:/usr/bin:/bin"
 esc=$'\033'
 c1=$'\302\233'
 bidi=$'\342\200\256'

@@ -9,6 +9,7 @@ control=$'\033[2J'
 unsafe_dir="$work/project-${control}name"
 normal_dir="$work/normal-project"
 mkdir "$unsafe_dir" "$normal_dir"
+normal_physical_dir=$(cd -- "$normal_dir" && pwd -P)
 
 run_context() {
   local cwd=$1
@@ -29,7 +30,7 @@ output=$(cat "$work/out")
 
 run_context "$normal_dir" || fail 'context failed for an ordinary working directory'
 output=$(cat "$work/out")
-[[ "$output" == $'\n## cwd\n'"$normal_dir" ]] || fail 'ordinary cwd output changed'
+[[ "$output" == $'\n## cwd\n'"$normal_physical_dir" ]] || fail 'ordinary cwd output changed'
 [[ ! -s "$work/err" ]] || fail 'ordinary cwd context wrote an error'
 
 ok 'context cwd paths are terminal-safe and ordinary paths remain unchanged'

@@ -6,6 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-doctor-display.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/config" "$work/home"
+real_jq=$(command -v jq) || fail 'doctor display test requires jq'
 : >"$work/optional"
 printf 'curl\njq\nnode\n' >"$work/required"
 : >"$work/curl-denied"
@@ -25,7 +26,7 @@ STUB
 cat >"$bin/jq" <<'STUB'
 #!/usr/bin/env bash
 if [[ ${1-} == --version ]]; then printf 'jq-1.7 \033[32mgreen\302\23332m\342\200\256done\n'; exit 0; fi
-exec /usr/bin/jq "$@"
+exec "$LMLINE_TEST_REAL_JQ" "$@"
 STUB
 cat >"$bin/node" <<'STUB'
 #!/usr/bin/env bash
@@ -45,7 +46,7 @@ doctor_cli() {
     LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" \
     LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
-    LMLINE_TEST_CURL_DENIED="$work/curl-denied" \
+    LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" \
     "$repo_dir/lmline/lmline" doctor "$@"
 }
 assert_safe() {

@@ -7,6 +7,8 @@ trap 'rm -rf -- "$work"' EXIT
 control=$'\033[2J'
 install_root="$work/install-${control}"
 mkdir "$install_root"
+physical_install_root=$(cd -P -- "$install_root" && pwd -P)
+safe_physical_install_root=${physical_install_root//"$control"/}
 
 check_missing_support() {
   local module=$1 status=0 output forbidden install="$install_root/$1"
@@ -20,7 +22,7 @@ check_missing_support() {
   [[ $status == 1 ]] || fail 'missing support file changed the CLI failure status'
   output=$(cat "$work/err")
   [[ "$output" == *'lmline: required support file missing:'* && "$output" == *"$module"* ]] || fail 'missing support diagnostic lost its filename'
-  [[ "$module" != actions.bash || "$output" == *"$work/install-"* ]] || fail 'missing support diagnostic lost its safe installation path'
+  [[ "$module" != actions.bash || "$output" == *"$safe_physical_install_root"* ]] || fail 'missing support diagnostic lost its safe installation path'
   for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
     $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
     [[ "$output" != *"$forbidden"* ]] || fail 'missing support diagnostic leaked terminal controls or newlines'
