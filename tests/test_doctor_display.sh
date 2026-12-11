@@ -7,6 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/config" "$work/home"
 real_jq=$(command -v jq) || fail 'doctor display test requires jq'
+real_awk=$(command -v awk) || fail 'doctor display test requires awk'
 # Preserve this supported interpreter when the fixture narrows PATH below.
 test_bash=$BASH
 : >"$work/optional"
@@ -48,7 +49,7 @@ doctor_cli() {
     LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" \
     LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
-    LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" \
+    LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" LMLINE_TEST_REAL_AWK="$real_awk" \
     "$test_bash" -p "$repo_dir/lmline/lmline" doctor "$@"
 }
 assert_safe() {
@@ -110,6 +111,40 @@ fi
 [[ $status == 1 ]] || fail 'safe doctor changed missing-file status'
 assert_safe "$work/error-safe-err" 'safe doctor error'
 grep -Fq "file is not readable: $safe_missing_file" "$work/error-safe-err" || fail 'safe doctor error text changed'
+
+# A delayed sanitizer must finish both process-substitution streams before the
+# CLI returns, so callers can read the complete diagnostic immediately.
+mkdir "$work/delayed-awk"
+cat >"$work/delayed-awk/awk" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1-} == -W && ${2-} == version ]]; then
+  exec "$LMLINE_TEST_REAL_AWK" "$@"
+fi
+case "$*" in
+  *'BEGIN {'*)
+    tmp=$(mktemp "${TMPDIR:-/tmp}/lmline-doctor-awk.XXXXXX") || exit 1
+    cat >"$tmp" || { rm -f "$tmp"; exit 1; }
+    if [[ -s "$tmp" ]]; then sleep 0.35; fi
+    "$LMLINE_TEST_REAL_AWK" "$@" <"$tmp"
+    status=$?
+    rm -f "$tmp"
+    exit "$status"
+    ;;
+  *) exec "$LMLINE_TEST_REAL_AWK" "$@" ;;
+esac
+STUB
+chmod 700 "$work/delayed-awk/awk"
+status=0
+if LMLINE_TEST_PATH="$work/delayed-awk:$bin:/usr/bin:/bin" LMLINE_TEST_REQUIRED_FILE="$missing_file" doctor_cli >"$work/error-delayed" 2>"$work/error-delayed-err"; then
+  fail 'doctor unexpectedly accepted a missing command list with delayed renderers'
+else
+  status=$?
+fi
+[[ $status == 1 ]] || fail 'delayed-renderer doctor changed missing-file status'
+assert_safe "$work/error-delayed" 'delayed doctor stdout'
+assert_safe "$work/error-delayed-err" 'delayed doctor stderr'
+grep -Fq "config_dir=$work/config" "$work/error-delayed" || fail 'doctor returned before delayed stdout rendering completed'
+grep -Fq "file is not readable: $safe_missing_file" "$work/error-delayed-err" || fail 'doctor returned before delayed stderr rendering completed'
 status=0
 if LMLINE_TEST_REQUIRED_FILE="$missing_file" doctor_cli --raw >"$work/error-raw" 2>"$work/error-raw-err"; then
   fail 'raw doctor unexpectedly accepted a missing command list'

@@ -65,11 +65,17 @@ endpoints_file=$config_dir/endpoints.tsv
 models_file=$config_dir/models.tsv
 __lmline_tmp_paths=()
 __lmline_lock_path=
+__lmline_doctor_display_stdout_pid=
+__lmline_doctor_display_stderr_pid=
 __lmline_cleanup_owner=$BASHPID
 __lmline_cleanup() {
+  local __lmline_cleanup_status=$? __lmline_display_active=0
   # EXIT traps can run in child shells; only the process that registered these
   # lock and temporary paths may clean them up.
   [[ $BASHPID == "$__lmline_cleanup_owner" ]] || return 0
+  if [[ -n "$__lmline_doctor_display_stdout_pid" || -n "$__lmline_doctor_display_stderr_pid" ]]; then
+    __lmline_display_active=1
+  fi
   if [[ -n "$__lmline_lock_path" ]]; then
     # Owner-checked: never delete a successor's lock after a steal. The
     # function is defined by config.bash, sourced below before any lock is
@@ -81,6 +87,23 @@ __lmline_cleanup() {
     fi
   fi
   ((${#__lmline_tmp_paths[@]} == 0)) || rm -rf "${__lmline_tmp_paths[@]}"
+  if (( __lmline_display_active )); then
+    local __lmline_stdout_status=0 __lmline_stderr_status=0
+    # Process substitutions are asynchronous; close their input streams and
+    # join both renderers before the doctor command returns to its caller.
+    exec 1>&- 2>&-
+    if [[ -n "$__lmline_doctor_display_stdout_pid" ]]; then
+      wait "$__lmline_doctor_display_stdout_pid" || __lmline_stdout_status=$?
+    fi
+    if [[ -n "$__lmline_doctor_display_stderr_pid" ]]; then
+      wait "$__lmline_doctor_display_stderr_pid" || __lmline_stderr_status=$?
+    fi
+    if (( __lmline_cleanup_status == 0 && (__lmline_stdout_status != 0 || __lmline_stderr_status != 0) )); then
+      __lmline_cleanup_status=1
+    fi
+    trap - EXIT
+    exit "$__lmline_cleanup_status"
+  fi
 }
 trap __lmline_cleanup EXIT
 
@@ -1632,7 +1655,10 @@ case "$cmd" in
         printf 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics\n' >&2
         exit 1
       fi
-      exec > >( __lmline_display_answer ) 2> >( __lmline_display_answer >&2 )
+      exec > >( __lmline_display_answer )
+      __lmline_doctor_display_stdout_pid=$!
+      exec 2> >( __lmline_display_answer >&2 )
+      __lmline_doctor_display_stderr_pid=$!
     fi
     resolved_engine=$(engine_path)
     printf 'config_dir=%s\n' "$config_dir"
