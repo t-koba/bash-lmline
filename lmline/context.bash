@@ -61,9 +61,9 @@ __lmline_context_enabled() {
   return 0
 }
 
-# PATH discovery and user-supplied suggestions share this filter so control
-# and bidi bytes cannot alter the context list's terminal or model rendering.
-__lmline_filter_safe_command_names() {
+# Context lists may come from PATH or project metadata; discard terminal
+# controls and bidi bytes before writing their values.
+__lmline_filter_safe_context_lines() {
   LC_ALL=C awk '
     /[[:cntrl:]]/ ||
       /\302[\200-\237]|\330\234|\342(\200[\216\217\252-\256]|\201[\246-\251])/ { next }
@@ -81,7 +81,7 @@ __lmline_collect_all_commands() {
   } 2>/dev/null |
     grep -v -e '^__lmline_' -e '^$' |
     sort -u |
-    __lmline_filter_safe_command_names || true
+    __lmline_filter_safe_context_lines || true
 }
 
 __lmline_suggested_commands_file() {
@@ -312,7 +312,7 @@ __lmline_collect_suggested_commands() {
     __lmline_read_list_file "$file" |
       while IFS= read -r c; do
         if __lmline_alias_name_in "$c" "$aliases" || command -v "$c" >/dev/null 2>&1; then printf '%s\n' "$c"; fi
-      done | sort -u | __lmline_filter_safe_command_names
+      done | sort -u | __lmline_filter_safe_context_lines
   ) || collect_status=$?
   (( collect_status == 0 )) || return 1
   __LMLINE_SUGGESTED_COMMANDS_FILE_CACHE=$file
@@ -1161,7 +1161,7 @@ __lmline_project_type() {
   local file result
   file=$(__lmline_project_markers_file) || return 1
   result=$(__lmline_project_markers_scan "$file" types || true)
-  printf '%s\n' "$result"
+  printf '%s\n' "$result" | __lmline_filter_safe_context_lines
 }
 
 __lmline_command_summary() {
