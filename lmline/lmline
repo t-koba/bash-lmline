@@ -1265,10 +1265,15 @@ __lmline_setting_value_candidates_display() {
 }
 
 source_support_files() {
-  local file
+  local file support_path display_path
   for file in policy.bash sandbox.bash context.bash actions.bash; do
-    [[ -r "$script_dir/$file" ]] || {
-      printf 'lmline: required support file missing: %s\n' "$script_dir/$file" >&2
+    support_path=$script_dir/$file
+    [[ -r "$support_path" ]] || {
+      display_path=$file
+      if __lmline_load_display_support; then
+        display_path=$(__lmline_display_field "$support_path" 2>/dev/null) || display_path=$file
+      fi
+      printf 'lmline: required support file missing: %s\n' "$display_path" >&2
       exit 1
     }
   done
