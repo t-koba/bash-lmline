@@ -2225,7 +2225,7 @@ case "$cmd" in
     if print_cli_help "$@"; then
       exit 0
     fi
-    printf 'lmline: unknown help topic: %s\n' "$*" >&2
+    printf 'lmline: unknown help topic: %s\n' "$( __lmline_display_name unknown-help-topic "$*" )" >&2
     exit 2
     ;;
   debug)
