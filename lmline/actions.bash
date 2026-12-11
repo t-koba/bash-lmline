@@ -31,14 +31,18 @@ __lmline_copilot_candidates() {
     return
   fi
   local line=$1 point=$2 shell_name=${3:-bash} mode=${4:-rewrite} context_text=${5:-} format=${6:-annotated}
-  local client output context_file=${7:-}
+  local client output display_client context_file=${7:-}
   local -a context_args=(--arg contextText "$context_text")
   if [[ -n "$context_file" ]]; then
     context_args=(--rawfile contextText "$context_file")
   fi
   client=$(__lmline_copilot_client)
   command -v node >/dev/null 2>&1 || { printf 'lmline-copilot: Node.js 20.8+ is required; run: lmline copilot setup\n' >&2; return 1; }
-  [[ -r "$client" ]] || { printf 'lmline-copilot: client is missing: %s\n' "$client" >&2; return 1; }
+  [[ -r "$client" ]] || {
+    display_client=$(__lmline_display_field "$client" 2>/dev/null) || display_client='[unavailable]'
+    printf 'lmline-copilot: client is missing: %s\n' "$display_client" >&2
+    return 1
+  }
   output=$(set -o pipefail
     jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" "${context_args[@]}" \
       '{line:$line,cwd:$cwd,point:$point,mode:$mode,contextText:$contextText}' |
