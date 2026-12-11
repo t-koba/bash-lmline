@@ -1242,9 +1242,9 @@ __lmline_collect_command_summaries() {
 # data stays intact. Unicode Bidi_Control codepoints are removed as well.
 __lmline_display_answer() {
   local LC_ALL=C line
-  local -a awk_options=()
+  local -a awk_command=(awk)
   if [[ $(LC_ALL=C awk -W version </dev/null 2>&1) == mawk* ]]; then
-    awk_options=(-W interactive)
+    awk_command+=(-W interactive)
   fi
   # Bash read removes NULs before mawk interactive input (whose C-string
   # reader would otherwise lose line boundaries at NUL). Feed complete lines
@@ -1254,7 +1254,7 @@ __lmline_display_answer() {
       builtin printf '%s\n' "$line" || return
     done
     : # EOF is success even when the caller enables pipefail on older Bash.
-  } | LC_ALL=C awk "${awk_options[@]+"${awk_options[@]}"}" '
+  } | LC_ALL=C "${awk_command[@]}" '
   BEGIN {
     for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
   }
