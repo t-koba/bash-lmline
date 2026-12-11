@@ -289,6 +289,59 @@ print("[]")
         self.assert_rows(report["target_diagnostics"], self.combined(files, rc=False))
         self.assertEqual(report["target_diagnostics"], [])
 
+    def test_real_source_group_parity_policy_case_eval(self):
+        # Bounded real-source parity/performance probe only; the runner stays
+        # per-file and this grouped command never leaves this test.
+        files = ["tests/test_policy_case.sh", "tests/test_policy_eval.sh"]
+        manifest = set(map(c.canonical, c.production_manifest()))
+        for name in files:
+            self.assertIn(c.canonical(name), manifest)
+        signatures = []
+        for name in files:
+            declarations = c.sources(c.canonical(name), manifest)
+            signature = sorted((entry["source"], entry["resolved"], entry["in_manifest"])
+                               for entry in declarations)
+            self.assertTrue(signature, name)
+            signatures.append(signature)
+        self.assertEqual(signatures[0], signatures[1])
+        self.assertEqual([source for source, _, _ in signatures[0]],
+                         ["lmline/policy.bash", "tests/lib.sh"])
+        self.assertTrue(all(in_manifest for _, _, in_manifest in signatures[0]))
+
+        def lint(targets):
+            command = [self.shellcheck, "-s", "bash", "--format=json", "-x",
+                       "--rcfile=" + str(c.ROOT / ".shellcheckrc")]
+            command += [c.canonical(target) for target in targets]
+            measured = c.measure(command, timeout=120)
+            self.assertFalse(measured["errors"], measured)
+            self.assertFalse(measured["stderr"], measured)
+            self.assertIn(measured["status"], (0, 1))
+            self.assertGreaterEqual(measured["elapsed_s"], 0)
+            self.assertGreater(measured["peak_rss_kib"], 0)
+            rows = json.loads(measured["stdout"])
+            self.assertIsInstance(rows, list)
+            self.assertEqual(measured["status"], int(bool(rows)))
+            return measured, rows
+
+        first_measured, first_rows = lint(files[:1])
+        second_measured, second_rows = lint(files[1:])
+        grouped_measured, grouped_rows = lint(files)
+        self.assert_rows(grouped_rows, first_rows + second_rows)
+        self.assertEqual(grouped_measured["status"],
+                         max(first_measured["status"], second_measured["status"]))
+        # Telemetry only: repo-relative names plus timings/RSS, no threshold.
+        print(json.dumps({
+            "targets": files,
+            "separate": [
+                {"target": files[0], "elapsed_s": first_measured["elapsed_s"],
+                 "peak_rss_kib": first_measured["peak_rss_kib"]},
+                {"target": files[1], "elapsed_s": second_measured["elapsed_s"],
+                 "peak_rss_kib": second_measured["peak_rss_kib"]},
+            ],
+            "grouped": {"elapsed_s": grouped_measured["elapsed_s"],
+                        "peak_rss_kib": grouped_measured["peak_rss_kib"]},
+        }))
+
     def fake(self, body):
         path = Path(self.file("fake-shellcheck", f'#!{sys.executable}\nimport sys, json, os, signal\n'
                              'if sys.argv[1:] == ["--version"]:\n'
