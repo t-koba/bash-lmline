@@ -199,7 +199,8 @@ if ((jobs == 1)); then
         [[ $serial_status =~ ^[0-9]+$ ]] || exit 1
         exit "$serial_status"
       }
-    ' lmline-serial "$$" "$serial_ready_file" "$@" &
+    # Explicitly carry stdin into the isolated async wrapper; Bash builds can otherwise lose a pipe.
+    ' lmline-serial "$$" "$serial_ready_file" "$@" <&0 &
     serial_pid=$!
   }
   # Serial wait preserves PTY stdin: a background job in its own process
