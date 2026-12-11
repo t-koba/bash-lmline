@@ -74,25 +74,25 @@ command_catalog=$("$repo_dir/lmline/lmline" complete commands)
 grep -qx cache <<<"$command_catalog" || fail "cache missing from CLI command catalog"
 cache_subcommands=$("$repo_dir/lmline/lmline" complete subcommands cache)
 grep -qx clear <<<"$cache_subcommands" || fail "clear missing from cache subcommand catalog"
+__lmline_cli_completion_matches() {
+  local expected=$1
+  shift
+  local -a COMP_WORDS=("$@") COMPREPLY=()
+  local COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+  local COMP_LINE="${COMP_WORDS[*]}"
+  local COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete || true
+  [[ ${COMPREPLY[*]} == "$expected" ]]
+}
 (
   # shellcheck source=lmline/completions/lmline.bash
   source "$repo_dir/lmline/completions/lmline.bash"
-  COMP_WORDS=(lmline ca)
-  COMP_CWORD=1
-  COMP_LINE='lmline ca'
-  COMP_POINT=${#COMP_LINE}
-  __lmline_cli_complete || true
-  [[ ${COMPREPLY[*]} == cache ]]
+  __lmline_cli_completion_matches cache lmline ca
 ) || fail "Bash top-level completion omits cache"
 (
   # shellcheck source=lmline/completions/lmline.bash
   source "$repo_dir/lmline/completions/lmline.bash"
-  COMP_WORDS=(lmline cache c)
-  COMP_CWORD=2
-  COMP_LINE='lmline cache c'
-  COMP_POINT=${#COMP_LINE}
-  __lmline_cli_complete || true
-  [[ ${COMPREPLY[*]} == clear ]]
+  __lmline_cli_completion_matches clear lmline cache c
 ) || fail "Bash cache completion omits clear"
 grep -Eq '^[[:space:]]+compadd -- doctor .* history cache risk' \
   "$repo_dir/lmline/completions/_lmline" || fail "Zsh top-level completion omits cache"
