@@ -1241,7 +1241,7 @@ __lmline_collect_command_summaries() {
 # consuming answer input; other awks use their normal line reader. Raw engine
 # data stays intact. Unicode Bidi_Control codepoints are removed as well.
 __lmline_display_answer() {
-  local LC_ALL=C line
+  local LC_ALL=C line=''
   local -a awk_command=(awk)
   if [[ $(LC_ALL=C awk -W version </dev/null 2>&1) == mawk* ]]; then
     awk_command+=(-W interactive)
