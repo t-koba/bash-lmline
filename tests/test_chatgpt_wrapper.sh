@@ -48,3 +48,22 @@ grep -q 'the session is not signed in' <<<"$inherited_err" \
 ! grep -q 'No such file or directory' <<<"$inherited_err" \
   || fail "the sign-in reads a name that only one caller defines: $inherited_err"
 ok "the ChatGPT token wrapper keeps the client's reason whatever the environment carries"
+
+# A custom client can fail with terminal controls; forwarding the first line
+# must preserve the useful message without allowing terminal or line injection.
+cat >"$wrapper_tmp/unsafe-client.js" <<'CLIENT'
+#!/usr/bin/env node
+process.stderr.write('synthetic client error\x1b[2J\nforged=1\n');
+process.exit(1);
+CLIENT
+chmod +x "$wrapper_tmp/unsafe-client.js"
+unsafe_status=0
+LMLINE_CHATGPT_CLIENT="$wrapper_tmp/unsafe-client.js" \
+  __lmline_chatgpt_access_token "$wrapper_tmp/unsafe-token" \
+  >"$wrapper_tmp/unsafe.out" 2>"$wrapper_tmp/unsafe.err" || unsafe_status=$?
+[[ "$unsafe_status" == 1 ]] || fail "the wrapper changes a failing client status"
+grep -Fq 'synthetic client error' "$wrapper_tmp/unsafe.err" || fail "the wrapper loses the useful client error"
+! grep -Fq $'\033' "$wrapper_tmp/unsafe.err" || fail "the wrapper forwards a terminal escape"
+! grep -q '^forged=1$' "$wrapper_tmp/unsafe.err" || fail "the wrapper forwards a forged line"
+[[ ! -s "$wrapper_tmp/unsafe-token" ]] || fail "the wrapper keeps a failed client's token"
+ok "the ChatGPT token wrapper sanitizes untrusted client errors"

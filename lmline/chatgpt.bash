@@ -138,18 +138,18 @@ __lmline_chatgpt_base_allowed() {
   esac
 }
 
-# Display the rejected URL through the same terminal sanitizer used by shell
-# output. The engine loads this route before context collection, so initialize
-# the display helper only on rejection and never fall back to raw input.
-__lmline_chatgpt_display_url() {
-  local url=$1 source_file=${BASH_SOURCE[0]} module_dir display='[unavailable]'
+# Display untrusted route text through the shared terminal sanitizer. The
+# engine loads this route before context collection, so initialize the helper
+# only when needed and never fall back to raw input.
+__lmline_chatgpt_display_field() {
+  local value=$1 source_file=${BASH_SOURCE[0]} module_dir display='[unavailable]'
   if ! declare -F __lmline_display_field >/dev/null 2>&1; then
     module_dir=${source_file%/*}
     [[ $module_dir != "$source_file" ]] || module_dir=.
     # shellcheck source=lmline/context.bash
     source "$module_dir/context.bash" 2>/dev/null || { printf '%s' "$display"; return 0; }
   fi
-  display=$(__lmline_display_field "$url" 2>/dev/null) || display='[unavailable]'
+  display=$(__lmline_display_field "$value" 2>/dev/null) || display='[unavailable]'
   printf '%s' "$display"
 }
 
@@ -161,7 +161,7 @@ __lmline_chatgpt_require_allowed_url() {
   if __lmline_chatgpt_base_allowed "$url"; then
     return 0
   fi
-  display_url=$(__lmline_chatgpt_display_url "$url") || display_url='[unavailable]'
+  display_url=$(__lmline_chatgpt_display_field "$url") || display_url='[unavailable]'
   printf '%s: the ChatGPT subscription token is not sent to %s: %s\n' \
     "${__lmline_program_name:-lmline}" "$display_url" \
     "${__lmline_chatgpt_base_reason:-the host is not allowed}" >&2
@@ -174,7 +174,7 @@ __lmline_chatgpt_require_allowed_url() {
 # sign-in failed is the same everywhere.
 __lmline_chatgpt_access_token() {
   local out=$1 program=${__lmline_program_name:-lmline}
-  local client err_file status=0 result=0
+  local client err_file client_error display_error status=0 result=0
   client=$(__lmline_chatgpt_client_path)
   if ! command -v node >/dev/null 2>&1; then
     printf '%s: ChatGPT subscription auth requires Node.js; install Node.js or use API-key auth (LMLINE_AUTH_MODE=api-key)\n' "$program" >&2
@@ -197,7 +197,12 @@ __lmline_chatgpt_access_token() {
         result=$status
         ;;
       *)
-        printf '%s: ChatGPT subscription auth failed: %s\n' "$program" "$(sed -n '1p' "$err_file")" >&2
+        client_error=$(sed -n '1p' "$err_file") || client_error=
+        display_error=
+        if [[ -n $client_error ]]; then
+          display_error=$(__lmline_chatgpt_display_field "$client_error") || display_error='[unavailable]'
+        fi
+        printf '%s: ChatGPT subscription auth failed: %s\n' "$program" "$display_error" >&2
         result=1
         ;;
     esac
