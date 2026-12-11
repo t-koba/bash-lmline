@@ -5123,7 +5123,7 @@ __lmline_print_clip() {
 
 __lmline_print_explanation() {
   local engine=$1 shell_name=$2 line=$3 point=$4 prefix=$5
-  local tmp risk reason risk_match engine_output engine_status error had_errexit=0 max_output output_bytes meta_status display_status
+  local tmp risk reason risk_match engine_output engine_status error had_errexit=0 max_output output_bytes meta_status display_status display_line
   [[ -n "${line//[[:space:]]/}" ]] || {
     printf '%sno command to explain\n' "$prefix"
     return 0
@@ -5143,7 +5143,8 @@ __lmline_print_explanation() {
   risk=${risk_match%%$'\t'*}
   reason=${risk_match#*$'\t'}
   [[ -n "$risk_match" ]] || { risk=low; reason="no matching risk rule"; }
-  printf '%scommand: %s\n' "$prefix" "$line"
+  display_line=$(__lmline_display_field "$line") || display_line='[unavailable]'
+  printf '%scommand: %s\n' "$prefix" "$display_line"
   printf '%srisk=%s reason=%s\n' "$prefix" "$risk" "$reason"
   printf '%scommand summary:\n' "$prefix"
   __lmline_collect_command_summaries "$line" || true
