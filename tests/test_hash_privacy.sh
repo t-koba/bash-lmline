@@ -67,7 +67,8 @@ if [[ $2 == blocked ]]; then
   [[ -z $__LMLINE_SETTINGS_CKSUM && ! -e $HASH_TEST_DIR/calls ]]
   __LMLINE_SETTINGS_CKSUM=unchanged
   __lmline_reload_settings_if_changed "$LMLINE_CONFIG_DIR"
-  [[ $__LMLINE_SETTINGS_CKSUM == unchanged && ! -e $HASH_TEST_DIR/calls ]]
+  # A failed identity forces a safe reload and invalidates the stale checksum.
+  [[ -z $__LMLINE_SETTINGS_CKSUM && ! -e $HASH_TEST_DIR/calls ]]
   for helper in __lmline_settings_cksum __lmline_sandbox_hash \
       __lmline_async_settings_key __lmline_async_frontend_key __lmline_hash_stdin \
       __lmline_suggested_commands_key __lmline_project_markers_key; do
