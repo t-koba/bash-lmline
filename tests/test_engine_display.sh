@@ -46,7 +46,7 @@ ok "engine validation diagnostics sanitize untrusted path values"
 
 unsafe_base=$'https://api.openai.com/v1\033[2J\nforged=1'
 LMLINE_CONFIG_DIR="$display_tmp/config" LMLINE_BASE_URL="$unsafe_base" \
-LMLINE_MODEL=synthetic LMLINE_API_KEY_FILE= \
+LMLINE_MODEL=synthetic LMLINE_API_KEY_FILE='' \
   "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
   --line-file "$display_tmp/line" --context-file "$display_tmp/context" --n 1 --dry-run-payload \
   >"$display_tmp/base.out" 2>"$display_tmp/base.err"
