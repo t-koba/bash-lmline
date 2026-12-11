@@ -993,10 +993,8 @@ ok "serial runner preserves PTY and piped stdin with targeted interrupt cleanup"
 
 # Case 13: fragmented serial status bytes still report the true exit status.
 # The test-only LMLINE_TEST_FRAGMENT_STATUS_DELAY hook splits "STATUS\n" into
-# "STATUS" plus a delay plus "\n", forcing the peer timed read to observe a
-# partial chunk on timeout before the newline completes the line. The peer
-# must accumulate those chunks so a passing test is not mistaken for a
-# monitor regression or a serial failure.
+# "STATUS" plus a delay plus "\n". The peer must preserve the digits while
+# timed reads wait for the line terminator, across Bash versions.
 fake_fragment="$runner_jobs_tmp/fragment"
 fake_fragment_tmpdir="$runner_jobs_tmp/fragment-tmpdir"
 mkdir -p "$fake_fragment/tests" "$fake_fragment/shared" "$fake_fragment_tmpdir"

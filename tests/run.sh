@@ -187,21 +187,21 @@ if ((jobs == 1)); then
         }
         trap serial_forward_int INT
         : > "$serial_ready_file"
-        # Preserve partial bytes across timed-read timeouts: a fragmented
-        # "0\n" can surface as status 142 with chunk "0" and then
-        # success with an empty chunk, so accumulate every chunk and
-        # validate the assembled line.
+        # Read status one byte at a time so a timeout between the digits
+        # and newline cannot consume a partial line differently across Bash
+        # versions. Timed reads still let the peer forward INT and bound waits.
         serial_status_buffer=""
         while true; do
-          serial_chunk=""
-          IFS= read -r -t 0.1 serial_chunk
+          serial_status_char=""
+          IFS= read -r -n 1 -t 0.1 serial_status_char
           read_status=$?
           if ((read_status == 0)); then
-            serial_status_buffer+="$serial_chunk"
-            break
+            [[ -n $serial_status_char ]] || break
+            serial_status_buffer+="$serial_status_char"
+            continue
           fi
           if ((read_status > 128)); then
-            serial_status_buffer+="$serial_chunk"
+            serial_status_buffer+="$serial_status_char"
             if ((serial_interrupt_seen)); then
               serial_interrupt_waits=$((serial_interrupt_waits + 1))
               if ((serial_interrupt_waits >= 10)); then
