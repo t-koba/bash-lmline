@@ -555,15 +555,25 @@ printf 'serial-fail-output\n'
 exit 1
 STUB
 cat > "$fake_serial/tests/test_bbb.sh" <<'STUB'
+record_status() {
+  local status=$?
+  trap - EXIT
+  printf '%s\n' "$status" >"$LMLINE_TEST_STATUS_FILE" 2>/dev/null || true
+  exit "$status"
+}
+trap record_status EXIT
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
 touch "$shared_dir/done.test_bbb.sh"
 printf 'serial-second-output\n'
 STUB
-if TMPDIR="$fake_serial_tmpdir" bash "$fake_serial/tests/run.sh" --jobs 1 >"$fake_serial/output" 2>"$fake_serial/stderr"; then
+if LMLINE_TEST_STATUS_FILE="$fake_serial/shared/test_bbb.status" TMPDIR="$fake_serial_tmpdir" bash "$fake_serial/tests/run.sh" --jobs 1 >"$fake_serial/output" 2>"$fake_serial/stderr"; then
   cat "$fake_serial/output" "$fake_serial/stderr" >&2
   fail "serial runner must report the failing test"
 fi
 [[ -f "$fake_serial/shared/done.test_bbb.sh" ]] || fail "serial runner skipped the second test after a failure"
+[[ -s "$fake_serial/shared/test_bbb.status" ]] || fail "serial second test did not record its exit status"
+serial_child_status=$(<"$fake_serial/shared/test_bbb.status")
+[[ $serial_child_status == 0 ]] || fail "serial second test fixture exited $serial_child_status"
 for name in test_aaa_fail.sh test_bbb.sh; do
   count=$(grep -c "^start - $name\$" "$fake_serial/output" || true)
   [[ "$count" == 1 ]] || fail "serial runner ran $name $count times"
@@ -980,3 +990,66 @@ assert_no_runner_tempdirs "$fake_pty_stdin_tmpdir" "pty-stdin"
 assert_no_stray_tests "$fake_pty_stdin" "pty-stdin"
 assert_no_background_jobs "pty-stdin"
 ok "serial runner preserves PTY and piped stdin with targeted interrupt cleanup"
+
+# Case 13: fragmented serial status bytes still report the true exit status.
+# The test-only LMLINE_TEST_FRAGMENT_STATUS_DELAY hook splits "STATUS\n" into
+# "STATUS" plus a delay plus "\n", forcing the peer timed read to observe a
+# partial chunk on timeout before the newline completes the line. The peer
+# must accumulate those chunks so a passing test is not mistaken for a
+# monitor regression or a serial failure.
+fake_fragment="$runner_jobs_tmp/fragment"
+fake_fragment_tmpdir="$runner_jobs_tmp/fragment-tmpdir"
+mkdir -p "$fake_fragment/tests" "$fake_fragment/shared" "$fake_fragment_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_fragment/tests/run.sh"
+cat > "$fake_fragment/tests/test_aaa_fail.sh" <<'STUB'
+printf 'fragment-fail-output\n'
+exit 1
+STUB
+cat > "$fake_fragment/tests/test_bbb.sh" <<'STUB'
+printf 'fragment-second-output\n'
+STUB
+if LMLINE_TEST_FRAGMENT_STATUS_DELAY=0.5 TMPDIR="$fake_fragment_tmpdir" bash "$fake_fragment/tests/run.sh" --jobs 1 >"$fake_fragment/output" 2>"$fake_fragment/stderr"; then
+  cat "$fake_fragment/output" "$fake_fragment/stderr" >&2
+  fail "fragmented serial runner must report the failing test"
+fi
+grep -q 'fragment-fail-output' "$fake_fragment/output" || fail "fragmented serial runner lost failing test output"
+grep -q 'fragment-second-output' "$fake_fragment/output" || fail "fragmented serial runner lost second test output with split status"
+grep -q '^not ok - test_aaa_fail.sh$' "$fake_fragment/stderr" || fail "fragmented serial runner did not report the failing file"
+if grep -q '^not ok - test_bbb.sh' "$fake_fragment/stderr"; then
+  cat "$fake_fragment/output" "$fake_fragment/stderr" >&2
+  fail "fragmented serial runner failed test_bbb.sh unexpectedly"
+fi
+grep -q '^FAILED files: test_aaa_fail.sh$' "$fake_fragment/stderr" || fail "fragmented serial runner misreported the failing set"
+assert_no_runner_tempdirs "$fake_fragment_tmpdir" "fragment"
+assert_no_stray_tests "$fake_fragment" "fragment"
+assert_no_background_jobs "fragment"
+ok "serial runner preserves fragmented status bytes"
+# Case 13b: fragmented monitor status still passes --skip-shellcheck.
+fake_fragmon="$runner_jobs_tmp/fragment-monitor"
+fake_fragmon_tmpdir="$runner_jobs_tmp/fragment-monitor-tmpdir"
+mkdir -p "$fake_fragmon/tests" "$fake_fragmon/shared" "$fake_fragmon_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_fragmon/tests/run.sh"
+cat > "$fake_fragmon/tests/test_aaa.sh" <<'STUB'
+printf 'fragment-monitor-aaa\n'
+STUB
+cat > "$fake_fragmon/tests/test_shellcheck.sh" <<'STUB'
+if [[ "${1:-}" == "--monitor-self-test" ]]; then
+  printf 'monitor ok\n'
+  exit 0
+fi
+printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+exit 1
+STUB
+if ! LMLINE_TEST_FRAGMENT_STATUS_DELAY=0.5 TMPDIR="$fake_fragmon_tmpdir" bash "$fake_fragmon/tests/run.sh" --skip-shellcheck >"$fake_fragmon/output" 2>"$fake_fragmon/stderr"; then
+  cat "$fake_fragmon/output" "$fake_fragmon/stderr" >&2
+  fail "fragmented monitor runner must pass"
+fi
+grep -q 'monitor ok' "$fake_fragmon/output" || fail "fragmented monitor runner lost monitor output"
+if grep -q '^not ok' "$fake_fragmon/stderr"; then
+  cat "$fake_fragmon/output" "$fake_fragmon/stderr" >&2
+  fail "fragmented monitor runner reported a regression unexpectedly"
+fi
+assert_no_runner_tempdirs "$fake_fragmon_tmpdir" "fragment-monitor"
+assert_no_stray_tests "$fake_fragmon" "fragment-monitor"
+assert_no_background_jobs "fragment-monitor"
+ok "serial runner preserves fragmented monitor status"

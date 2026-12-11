@@ -168,7 +168,16 @@ if ((jobs == 1)); then
         "$@" >&"$serial_stdout" 2>&"$serial_stderr" \
           {serial_stdout}>&- {serial_stderr}>&-
         serial_status=$?
-        printf "%s\n" "$serial_status"
+        # Test-only fragmentation hook: splits the status write so the
+        # peer timed read observes a partial chunk before the newline.
+        # Production always writes the status atomically.
+        if [[ -n ${LMLINE_TEST_FRAGMENT_STATUS_DELAY:-} ]]; then
+          printf "%s" "$serial_status"
+          sleep "${LMLINE_TEST_FRAGMENT_STATUS_DELAY}" 2>/dev/null || sleep 1
+          printf "\n"
+        else
+          printf "%s\n" "$serial_status"
+        fi
       } | {
         serial_interrupt_seen=0
         serial_interrupt_waits=0
@@ -178,13 +187,21 @@ if ((jobs == 1)); then
         }
         trap serial_forward_int INT
         : > "$serial_ready_file"
+        # Preserve partial bytes across timed-read timeouts: a fragmented
+        # "0\n" can surface as status 142 with chunk "0" and then
+        # success with an empty chunk, so accumulate every chunk and
+        # validate the assembled line.
+        serial_status_buffer=""
         while true; do
-          IFS= read -r -t 0.1 serial_status
+          serial_chunk=""
+          IFS= read -r -t 0.1 serial_chunk
           read_status=$?
           if ((read_status == 0)); then
+            serial_status_buffer+="$serial_chunk"
             break
           fi
           if ((read_status > 128)); then
+            serial_status_buffer+="$serial_chunk"
             if ((serial_interrupt_seen)); then
               serial_interrupt_waits=$((serial_interrupt_waits + 1))
               if ((serial_interrupt_waits >= 10)); then
@@ -196,8 +213,8 @@ if ((jobs == 1)); then
           fi
           exit 1
         done
-        [[ $serial_status =~ ^[0-9]+$ ]] || exit 1
-        exit "$serial_status"
+        [[ $serial_status_buffer =~ ^[0-9]+$ ]] || exit 1
+        exit "$serial_status_buffer"
       }
     # Explicitly carry stdin into the isolated async wrapper; Bash builds can otherwise lose a pipe.
     ' lmline-serial "$$" "$serial_ready_file" "$@" <&0 &
