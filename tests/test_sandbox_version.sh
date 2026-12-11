@@ -28,7 +28,7 @@ export LMLINE_LOCAL_COMMANDS_FILE="$tmp/commands" LMLINE_SUGGESTED_COMMANDS_FILE
 printf 'warning=msb_version_below_0_7_12\nminimum_recommended=0.7.12\n' >"$tmp/warning"
 
 check_version() {
-  local label=$1 version=$2 status=$3 warn=$4 mode
+  local label=$1 version=$2 status=$3 warn=$4 mode display_version
   export FAKE_MSB_VERSION="$version" FAKE_MSB_VERSION_STATUS="$status"
   for mode in check setup; do
     local -a args=(sandbox "$mode")
@@ -44,7 +44,9 @@ check_version() {
     if [[ $mode == check ]]; then
       printf 'available=1\ncommand=%s\npath=%s\n' "$tmp/msb" "$tmp/msb" >"$tmp/expected"
       if (( status == 0 )) && [[ -n $version ]]; then
-        printf 'version=%s\n' "$version" >>"$tmp/expected"
+        # Safe CLI output removes tabs; the original probe text remains the parser input.
+        display_version=${version//$'\t'/}
+        printf 'version=%s\n' "$display_version" >>"$tmp/expected"
       else
         printf 'version=unknown\n' >>"$tmp/expected"
       fi
