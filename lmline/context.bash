@@ -1670,12 +1670,13 @@ __lmline_context_file() {
   local out=$1
   local line=${2-}
   local render_mode=${3:-generate}
-  local suggested_commands available_tools cwd
+  local suggested_commands available_tools cwd ostype
   {
     if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
       printf '## shell\n'
       printf 'bash=%s\n' "${BASH_VERSION-}"
-      printf 'ostype=%s\n' "${OSTYPE-}"
+      ostype=$(__lmline_display_field "${OSTYPE-}") || ostype='[unavailable]'
+      printf 'ostype=%s\n' "$ostype"
       command -v uname >/dev/null 2>&1 && uname -a 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
     fi
 
