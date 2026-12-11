@@ -1676,7 +1676,7 @@ __lmline_context_file() {
       printf '## shell\n'
       printf 'bash=%s\n' "${BASH_VERSION-}"
       printf 'ostype=%s\n' "${OSTYPE-}"
-      command -v uname >/dev/null 2>&1 && uname -a 2>/dev/null | sed 's/^/uname=/'
+      command -v uname >/dev/null 2>&1 && uname -a 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
     fi
 
     available_tools=$(__lmline_available_tools)
