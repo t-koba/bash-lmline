@@ -441,9 +441,17 @@ __lmline_tool_commands() {
     '
 }
 
+__lmline_tool_display_path() {
+  local path=$1 display
+  display=$(printf '%s\n' "$path" | __lmline_display_answer) || return 1
+  display=${display//$'\n'/ }
+  display=${display//$'\t'/ }
+  printf '%s' "$display"
+}
+
 __lmline_tool_command_exists() {
   local line=${1-}
-  local word clean path words aliases
+  local word clean path safe_path words aliases
   local -a command_words=()
   aliases=$(__lmline_caller_alias_names) || return 1
   if [[ "$line" == *['|&;()<>']* ]]; then
@@ -462,7 +470,8 @@ __lmline_tool_command_exists() {
     if __lmline_alias_name_in "$clean" "$aliases"; then
       printf '%s\tfound\talias\n' "$clean"
     elif path=$(command -v "$clean" 2>/dev/null); then
-      printf '%s\tfound\t%s\n' "$clean" "$path"
+      safe_path=$(__lmline_tool_display_path "$path") || safe_path=unknown-path
+      printf '%s\tfound\t%s\n' "$clean" "$safe_path"
     else
       printf '%s\tmissing\n' "$clean"
     fi
