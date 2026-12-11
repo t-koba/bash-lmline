@@ -253,7 +253,12 @@ __lmline_parse_candidates() {
   while IFS= read -r payload; do
     [[ "$payload" == 'lmline-candidate: '* ]] || continue
     payload=${payload#lmline-candidate: }
-    IFS=$'\t' read -r risk reason flags candidate <<<"$payload"
+    # Bash treats tab as IFS whitespace and strips it from the last field;
+    # split the protocol separators explicitly to preserve candidate bytes.
+    [[ "$payload" == *$'\t'*$'\t'*$'\t'* ]] || continue
+    risk=${payload%%$'\t'*}; payload=${payload#*$'\t'}
+    reason=${payload%%$'\t'*}; payload=${payload#*$'\t'}
+    flags=${payload%%$'\t'*}; candidate=${payload#*$'\t'}
     [[ -n "$candidate" ]] || continue
     [[ -n "$flags" ]] || flags='-'
     if [[ ",$flags," == *,multiline,* ]]; then

@@ -278,6 +278,17 @@ __lmline_parse_candidates <<<"$line"
 __LMLINE_LAST_MODE=generate; __LMLINE_LAST_ORIGINAL=""; __LMLINE_SHOW_CANDIDATE_COUNT=0
 __lmline_apply_candidate 0
 [[ "$READLINE_LINE" == "$raw" ]] || exit 73
+# A leading tab is candidate payload, not a protocol delimiter to trim.
+tab_raw=$'\techo tabbed\necho after'
+tab_enc=$(__lmline_encode_candidate_for_protocol "$tab_raw")
+tab_line=$'lmline-candidate: low\tno matching risk rule\tmultiline\t'"$tab_enc"
+__lmline_parse_candidates <<<"$tab_line"
+[[ ${#__LMLINE_CANDIDATES[@]} == 1 ]] || exit 97
+[[ "${__LMLINE_CANDIDATES[0]}" == "$tab_raw" ]] || exit 98
+__LMLINE_LAST_MODE=generate; __LMLINE_LAST_ORIGINAL=""; __LMLINE_SHOW_CANDIDATE_COUNT=0
+READLINE_LINE=""
+__lmline_apply_candidate 0
+[[ "$READLINE_LINE" == "$tab_raw" ]] || exit 99
 __LMLINE_CANDIDATES=($'echo hi\nrm -rf /tmp/x')
 __LMLINE_CANDIDATE_RISKS=(high)
 __LMLINE_CANDIDATE_REASONS=("recursive remove")
