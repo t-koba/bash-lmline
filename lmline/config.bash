@@ -413,6 +413,7 @@ __lmline_lock_release() {
   [[ -n "$lockdir" ]] || return 0
   [[ -d "$lockdir" ]] || return 0
   cur=$(cat "$lockdir/pid" 2>/dev/null) || cur=
+  case $cur in *[!0123456789]*) cur= ;; esac
   if [[ "$cur" != "$BASHPID" ]]; then
     case $phase in explicit|exit-cleanup) ;; *) phase=direct ;; esac
     display_path=$(__lmline_safe_path_display "$lockdir") || display_path='[unavailable]'

@@ -36,6 +36,17 @@ output=$(cat "$work/err")
 check_safe_path "$output" 'is not owned by this process' "$work/lock-"
 [[ -d "$lockdir" ]] || fail 'non-owner lock release removed the lock'
 
+# Malformed pid records are not valid holder identifiers and must not be
+# reflected as arbitrary terminal text.
+malformed_lockdir="$work/malformed-owner.lock"
+mkdir "$malformed_lockdir"
+printf '%s\n' $'\033[31m999\033[0m' >"$malformed_lockdir/pid"
+__lmline_lock_release "$malformed_lockdir" >"$work/out" 2>"$work/err" || fail 'malformed owner release changed status'
+output=$(cat "$work/err")
+check_safe_path "$output" 'is not owned by this process' "$malformed_lockdir"
+[[ "$output" == *'holder unknown'* ]] || fail 'malformed owner was not reported as unknown'
+[[ -d "$malformed_lockdir" ]] || fail 'malformed owner release removed the lock'
+
 blocked_root="$work/blocker-${control}"
 printf 'file\n' >"$blocked_root"
 status=0
