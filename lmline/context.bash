@@ -533,9 +533,10 @@ __lmline_tool_data_block() {
 }
 
 __lmline_validate_tool_info_timeout() {
-  local timeout_s=${LMLINE_TOOL_INFO_TIMEOUT:-2}
+  local timeout_s=${LMLINE_TOOL_INFO_TIMEOUT:-2} display_value
   [[ "$timeout_s" =~ ^[1-9][0-9]*$ ]] || {
-    printf 'lmline: invalid LMLINE_TOOL_INFO_TIMEOUT: %s (expected a positive integer)\n' "${LMLINE_TOOL_INFO_TIMEOUT-}" >&2
+    display_value=$(__lmline_display_field "${LMLINE_TOOL_INFO_TIMEOUT-}") || display_value='[unavailable]'
+    printf 'lmline: invalid LMLINE_TOOL_INFO_TIMEOUT: %s (expected a positive integer)\n' "$display_value" >&2
     return 2
   }
 }
@@ -546,13 +547,15 @@ __lmline_validate_tool_info_timeout() {
 # generated. Unset/empty keep the documented defaults (40 lines, 240 bytes);
 # leading zeros stay accepted and keep their numeric value.
 __lmline_validate_tool_info_limits() {
-  local lines=${LMLINE_TOOL_INFO_LINES:-40} bytes=${LMLINE_TOOL_INFO_LINE_BYTES:-240}
+  local lines=${LMLINE_TOOL_INFO_LINES:-40} bytes=${LMLINE_TOOL_INFO_LINE_BYTES:-240} display_value
   [[ "$lines" =~ ^0*[1-9][0-9]*$ ]] || {
-    printf 'lmline: invalid LMLINE_TOOL_INFO_LINES: %s (expected a positive integer)\n' "${LMLINE_TOOL_INFO_LINES-}" >&2
+    display_value=$(__lmline_display_field "${LMLINE_TOOL_INFO_LINES-}") || display_value='[unavailable]'
+    printf 'lmline: invalid LMLINE_TOOL_INFO_LINES: %s (expected a positive integer)\n' "$display_value" >&2
     return 2
   }
   [[ "$bytes" =~ ^0*[1-9][0-9]*$ ]] || {
-    printf 'lmline: invalid LMLINE_TOOL_INFO_LINE_BYTES: %s (expected a positive integer)\n' "${LMLINE_TOOL_INFO_LINE_BYTES-}" >&2
+    display_value=$(__lmline_display_field "${LMLINE_TOOL_INFO_LINE_BYTES-}") || display_value='[unavailable]'
+    printf 'lmline: invalid LMLINE_TOOL_INFO_LINE_BYTES: %s (expected a positive integer)\n' "$display_value" >&2
     return 2
   }
 }
