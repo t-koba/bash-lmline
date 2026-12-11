@@ -17,6 +17,12 @@ profile_name_ok() {
   [[ -n "$1" && "$1" != *[[:space:]]* && "$1" != *[$'\001'-$'\037'$'\177']* ]]
 }
 
+profile_unknown_option() {
+  local kind=$1 option=$2
+  printf 'lmline: unknown %s option: %s\n' "$kind" "$( __lmline_display_name unknown-option "$option" )" >&2
+  exit 2
+}
+
 profile_require_name() {
   local display_name
   profile_name_ok "$2" || {
@@ -252,7 +258,7 @@ profile_endpoint_add() {
       --models-prefix) models_prefix=${2-}; models_prefix_set=1; shift 2 ;;
       --models-include) models_include=${2-}; models_include_set=1; shift 2 ;;
       --models-exclude) models_exclude=${2-}; models_exclude_set=1; shift 2 ;;
-      *) printf 'lmline: unknown endpoint option: %s\n' "$1" >&2; exit 2 ;;
+      *) profile_unknown_option endpoint "$1" ;;
     esac
   done
   if line=$(profile_find_line "$endpoints_file" "$name"); then
@@ -446,7 +452,7 @@ profile_model_add() {
       --max-tokens) max_tokens=${2-}; shift 2 ;;
       --tool-mode) tool_mode=${2-}; shift 2 ;;
       --api-format) api_format=${2-}; shift 2 ;;
-      *) printf 'lmline: unknown model option: %s\n' "$1" >&2; exit 2 ;;
+      *) profile_unknown_option model "$1" ;;
     esac
   done
   profile_require_decimal temperature "$temperature"

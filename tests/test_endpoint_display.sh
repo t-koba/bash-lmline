@@ -12,7 +12,8 @@ lmline=$repo_dir/lmline/lmline
 cli() { LMLINE_CONFIG_DIR="$config_dir" "$lmline" "$@"; }
 # Never include terminal-control fixtures or command output in test diagnostics.
 safe_output() {
-  [[ "$1" != *$'\302\235'* && "$1" != *$'\302\234'* && "$1" != *$'\033'* ]] || fail "$2 contains terminal controls"
+  [[ "$1" != *$'\302\233'* && "$1" != *$'\302\235'* && "$1" != *$'\302\234'* &&
+    "$1" != *$'\342\200\256'* && "$1" != *$'\033'* ]] || fail "$2 contains terminal controls"
 }
 rejected() {
   if cli "$@" >"$work/rejected.out" 2>"$work/rejected.err"; then
@@ -25,6 +26,25 @@ for endpoint in "$raw_endpoint" "$safe_endpoint_label" ordinary "$unicode_endpoi
   cli endpoint add "$endpoint" https://endpoint.example/v1 >/dev/null
   cli model add "$endpoint" first >/dev/null
 done
+cp "$config_dir/endpoints.tsv" "$work/endpoints.before"
+cp "$config_dir/models.tsv" "$work/models.before"
+rejected_option() {
+  local expected=$1 status=0 output
+  shift
+  if cli "$@" >"$work/option.out" 2>"$work/option.err"; then
+    fail 'unknown profile option unexpectedly succeeded'
+  else
+    status=$?
+  fi
+  [[ $status == 2 ]] || fail 'unknown profile option changed its exit status'
+  output=$(cat "$work/option.err")
+  safe_output "$output" 'unknown-option diagnostic'
+  [[ "$output" == *"$expected"* ]] || fail 'unknown-option diagnostic lost its readable label'
+}
+rejected_option 'unknown endpoint option: --bad' endpoint add uncommitted https://example.invalid/v1 $'--bad\033[31m'
+rejected_option 'unknown model option: --bad' model add ordinary first $'--bad\302\23331m\342\200\256'
+cmp -s "$work/endpoints.before" "$config_dir/endpoints.tsv" || fail 'invalid endpoint option changes profile storage'
+cmp -s "$work/models.before" "$config_dir/models.tsv" || fail 'invalid model option changes profile storage'
 cli model add "$raw_endpoint" second >/dev/null
 stored_names=$(cut -f1 "$config_dir/endpoints.tsv")
 grep -Fxq "$raw_endpoint" <<<"$stored_names" || fail 'storage preserves raw endpoint names'
