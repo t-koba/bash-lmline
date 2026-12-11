@@ -7,12 +7,13 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 runner_jobs_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-jobs.XXXXXX")
 trap 'rm -rf "$runner_jobs_tmp"' EXIT
 
-# Leak checks: every parallel run must remove its log directory and leave
+# Leak checks: every runner mode must remove its temporary state and leave
 # no test process or background job behind.
-assert_no_parallel_dir() {
+assert_no_runner_tempdirs() {
   local tmpdir=$1 label=$2 leftover
   leftover=$(compgen -G "$tmpdir/lmline-runner-parallel.*" || true)
-  [[ -z $leftover ]] || fail "parallel runner left temp directory $leftover ($label)"
+  leftover+=$(compgen -G "$tmpdir/lmline-runner-serial.*" || true)
+  [[ -z $leftover ]] || fail "runner left temp directory $leftover ($label)"
 }
 
 assert_no_stray_tests() {
@@ -125,7 +126,7 @@ for good in test_bbb.sh test_ccc.sh test_ddd.sh; do
     fail "parallel runner failed $good unexpectedly"
   fi
 done
-assert_no_parallel_dir "$fake_limit_tmpdir" "limit"
+assert_no_runner_tempdirs "$fake_limit_tmpdir" "limit"
 assert_no_stray_tests "$fake_limit" "limit"
 assert_no_background_jobs "limit"
 ok "parallel runner bounds workers and completes coverage after a failure"
@@ -160,7 +161,7 @@ fi
 last_start=$(grep '^start - ' "$fake_last/output" | tail -n 1)
 [[ "$last_start" == "start - test_shellcheck.sh" ]] || fail "parallel runner did not run test_shellcheck.sh last ($last_start)"
 grep -q '^duration - test_shellcheck.sh: [0-9]*s$' "$fake_last/output" || fail "parallel runner lost shellcheck duration"
-assert_no_parallel_dir "$fake_last_tmpdir" "shellcheck-last"
+assert_no_runner_tempdirs "$fake_last_tmpdir" "shellcheck-last"
 assert_no_stray_tests "$fake_last" "shellcheck-last"
 assert_no_background_jobs "shellcheck-last"
 ok "parallel runner keeps test_shellcheck.sh last and serial"
@@ -192,7 +193,7 @@ if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --skip-shellcheck
   fail "parallel runner failed --skip-shellcheck --jobs 2"
 fi
 grep -q '^skip - test_shellcheck.sh' "$fake_skip/output2" || fail "parallel runner lost the skip notice in reversed order"
-assert_no_parallel_dir "$fake_skip_tmpdir" "skip"
+assert_no_runner_tempdirs "$fake_skip_tmpdir" "skip"
 assert_no_stray_tests "$fake_skip" "skip"
 assert_no_background_jobs "skip"
 ok "parallel runner preserves --skip-shellcheck with --jobs"
@@ -358,7 +359,7 @@ grep -q 'output-test_aaa.sh' "$fake_umask/output" || fail "parallel runner lost 
 grep -q 'output-test_bbb.sh' "$fake_umask/output" || fail "parallel runner lost output under umask 0222"
 grep -q 'umask-0222' "$fake_umask/output" || fail "parallel runner changed the umask test scripts inherit"
 grep -q '^duration - test_aaa.sh: [0-9]*s$' "$fake_umask/output" || fail "parallel runner lost duration under umask 0222"
-assert_no_parallel_dir "$fake_umask_tmpdir" "restrictive-umask"
+assert_no_runner_tempdirs "$fake_umask_tmpdir" "restrictive-umask"
 assert_no_stray_tests "$fake_umask" "restrictive-umask"
 assert_no_background_jobs "restrictive-umask"
 ok "parallel runner captures logs under a restrictive umask"
@@ -379,7 +380,7 @@ fi
 grep -q 'output-test_shellcheck.sh' "$fake_only/output" || fail "shellcheck-only runner skipped its test with huge --jobs"
 grep -q '^start - test_shellcheck.sh$' "$fake_only/output" || fail "shellcheck-only runner lost start with huge --jobs"
 grep -q '^duration - test_shellcheck.sh: [0-9]*s$' "$fake_only/output" || fail "shellcheck-only runner lost duration with huge --jobs"
-assert_no_parallel_dir "$fake_only_tmpdir" "shellcheck-only-huge"
+assert_no_runner_tempdirs "$fake_only_tmpdir" "shellcheck-only-huge"
 assert_no_stray_tests "$fake_only" "shellcheck-only-huge"
 assert_no_background_jobs "shellcheck-only-huge"
 ok "parallel runner stays serial with only test_shellcheck.sh and huge --jobs"
@@ -534,7 +535,7 @@ STUB
   fi
   interrupt_worker_pid=''
   interrupt_child_pid=''
-  assert_no_parallel_dir "$fake_interrupt_tmpdir" "interrupted-runner-jobs$interrupt_jobs"
+  assert_no_runner_tempdirs "$fake_interrupt_tmpdir" "interrupted-runner-jobs$interrupt_jobs"
   assert_no_stray_tests "$fake_interrupt" "interrupted-runner-jobs$interrupt_jobs"
   kill "$interrupt_sentinel_pid" 2>/dev/null || true
   wait "$interrupt_sentinel_pid" 2>/dev/null || true
@@ -580,7 +581,7 @@ if grep -q '^not ok - test_bbb.sh' "$fake_serial/stderr"; then
   fail "serial runner failed test_bbb.sh unexpectedly"
 fi
 grep -q '^FAILED files: test_aaa_fail.sh$' "$fake_serial/stderr" || fail "serial runner did not list only the failing file"
-assert_no_parallel_dir "$fake_serial_tmpdir" "serial"
+assert_no_runner_tempdirs "$fake_serial_tmpdir" "serial"
 assert_no_stray_tests "$fake_serial" "serial"
 assert_no_background_jobs "serial"
 ok "serial runner continues after a failure and reports only it"
@@ -743,7 +744,7 @@ rm -f "$gap_marker" "$fake_gap/shared/worker.pid" "$fake_gap/shared/child.pid"
   kill -0 "$gap_sentinel_pid" 2>/dev/null || fail "serial gap signaled an unrelated process ($gap_mode)"
   gap_worker_pid=''
   gap_child_pid=''
-  assert_no_parallel_dir "$fake_gap_tmpdir" "serial-gap-$gap_mode"
+  assert_no_runner_tempdirs "$fake_gap_tmpdir" "serial-gap-$gap_mode"
   assert_no_stray_tests "$fake_gap" "serial-gap-$gap_mode"
   kill "$gap_sentinel_pid" 2>/dev/null || true
   wait "$gap_sentinel_pid" 2>/dev/null || true
@@ -764,6 +765,8 @@ cp "$repo_dir/tests/run.sh" "$fake_pty_stdin/tests/run.sh"
 pty_ready_marker="$fake_pty_stdin/shared/ready"
 pty_got_marker="$fake_pty_stdin/shared/got"
 pty_group_file="$fake_pty_stdin/shared/group.pid"
+pty_traps_file="$fake_pty_stdin/shared/traps"
+pty_handler_marker="$fake_pty_stdin/shared/handled-int"
 pty_worker_file="$fake_pty_stdin/shared/worker.pid"
 pty_child_file="$fake_pty_stdin/shared/child.pid"
 pty_status_file="$fake_pty_stdin/shared/status"
@@ -771,13 +774,23 @@ pty_cancel_timeout_marker="$fake_pty_stdin/shared/cancel-timeout"
 pty_late_marker="$fake_pty_stdin/shared/late"
 cat > "$fake_pty_stdin/tests/test_aaa_stdin.sh" <<'STUB'
 if [[ -n ${STDIN_INTERRUPT_MODE:-} ]]; then
-  # Ignore INT so the wrapper must forward it without waiting for the test.
-  trap '' INT
-  printf '%s\n' "$PPID" > "$STDIN_GROUP_FILE"
+  # The test must be able to install handlers before it deliberately ignores
+  # INT, so the runner can be tested against prompt cancellation separately.
+  trap ':' INT
+  trap ':' QUIT
+  trap -p INT QUIT > "$STDIN_TRAPS_FILE"
+  if [[ $STDIN_INTERRUPT_MODE == ignore ]]; then
+    trap '' INT
+    sleep 8 &
+    child=$!
+    printf '%s\n' "$child" > "$STDIN_CHILD_PID_FILE"
+  else
+    trap 'printf handled > "$STDIN_HANDLER_MARKER"; exit 0' INT
+  fi
+  group=$(ps -o pgid= -p "$$" | tr -d '[:space:]')
+  [[ $group =~ ^[0-9]+$ ]] || exit 1
+  printf '%s\n' "$group" > "$STDIN_GROUP_FILE"
   printf '%s\n' "$$" > "$STDIN_WORKER_PID_FILE"
-  sleep 8 &
-  child=$!
-  printf '%s\n' "$child" > "$STDIN_CHILD_PID_FILE"
 fi
 if [[ -n ${STDIN_READY_MARKER:-} ]]; then
   printf 'ready\n' > "$STDIN_READY_MARKER"
@@ -790,9 +803,12 @@ else
   printf 'stdin read failed (status %s)\n' "$read_status" >&2
   exit 1
 fi
-if [[ -n ${STDIN_INTERRUPT_MODE:-} ]]; then
+if [[ ${STDIN_INTERRUPT_MODE:-} == ignore ]]; then
   printf 'got\n' > "$STDIN_GOT_MARKER"
   wait "$child"
+elif [[ ${STDIN_INTERRUPT_MODE:-} == handle ]]; then
+  printf 'got\n' > "$STDIN_GOT_MARKER"
+  while true; do sleep 8; done
 fi
 STUB
 cat > "$fake_pty_stdin/tests/test_bbb_late.sh" <<'STUB'
@@ -876,7 +892,8 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
       sleep 0.05
     done
   ) | STDIN_READY_MARKER="$pty_ready_marker" STDIN_GOT_MARKER="$pty_got_marker" \
-    STDIN_INTERRUPT_MODE=1 STDIN_GROUP_FILE="$pty_group_file" \
+    STDIN_INTERRUPT_MODE=ignore STDIN_GROUP_FILE="$pty_group_file" \
+    STDIN_TRAPS_FILE="$pty_traps_file" \
     STDIN_WORKER_PID_FILE="$pty_worker_file" STDIN_CHILD_PID_FILE="$pty_child_file" \
     STDIN_LATE_MARKER="$pty_late_marker" STATUS_FILE="$pty_status_file" \
     RUNNER="$fake_pty_stdin/tests/run.sh" TMPDIR="$fake_pty_stdin_tmpdir" \
@@ -888,6 +905,10 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
   }
   grep -q 'got:hello-pty' "$fake_pty_stdin/pty-output" || fail "serial runner did not read PTY input"
   [[ -s $pty_group_file && -s $pty_worker_file && -s $pty_child_file ]] || fail "PTY worker process identities missing"
+  grep -q 'SIGINT' "$pty_traps_file" && grep -q 'SIGQUIT' "$pty_traps_file" \
+    || fail "serial test could not install INT and QUIT handlers"
+  ! grep -q "trap -- ''" "$pty_traps_file" \
+    || fail "serial test inherited ignored INT or QUIT"
   wait_pid_gone "$(<"$pty_group_file")" "PTY wrapper"
   wait_pid_gone "$(<"$pty_worker_file")" "PTY test"
   wait_pid_gone "$(<"$pty_child_file")" "PTY sleeper"
@@ -898,6 +919,51 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
     cat "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr" >&2
     fail "PTY runner reported a test failure instead of interruption"
   fi
+  # A handled INT should run the test's own trap before the runner forces
+  # group cleanup; this protects cleanup paths that intentionally handle it.
+  rm -f "$pty_ready_marker" "$pty_got_marker" "$pty_group_file" \
+    "$pty_traps_file" "$pty_worker_file" "$pty_child_file" "$pty_status_file" \
+    "$pty_cancel_timeout_marker" "$pty_late_marker" "$pty_handler_marker"
+  (
+    deadline=$((SECONDS + 8))
+    while [[ ! -s "$pty_ready_marker" ]]; do
+      ((SECONDS < deadline)) || { printf 'timed out waiting for handled PTY test\n' >&2; exit 1; }
+      sleep 0.05
+    done
+    printf 'hello-pty\n'
+    while [[ ! -s "$pty_got_marker" ]]; do
+      ((SECONDS < deadline)) || { printf 'timed out waiting for handled PTY input\n' >&2; exit 1; }
+      sleep 0.05
+    done
+    group=$(<"$pty_group_file")
+    kill -INT -- "-$group"
+    cancel_deadline=$((SECONDS + 3))
+    while [[ ! -s "$pty_status_file" ]]; do
+      if ((SECONDS >= cancel_deadline)); then
+        printf 'runner did not stop after handled test interrupt\n' > "$pty_cancel_timeout_marker"
+        exit 1
+      fi
+      sleep 0.05
+    done
+  ) | STDIN_READY_MARKER="$pty_ready_marker" STDIN_GOT_MARKER="$pty_got_marker" \
+    STDIN_INTERRUPT_MODE=handle STDIN_GROUP_FILE="$pty_group_file" \
+    STDIN_TRAPS_FILE="$pty_traps_file" STDIN_HANDLER_MARKER="$pty_handler_marker" \
+    STDIN_WORKER_PID_FILE="$pty_worker_file" STDIN_CHILD_PID_FILE="$pty_child_file" \
+    STDIN_LATE_MARKER="$pty_late_marker" STATUS_FILE="$pty_status_file" \
+    RUNNER="$fake_pty_stdin/tests/run.sh" TMPDIR="$fake_pty_stdin_tmpdir" \
+    run_pty_command >"$fake_pty_stdin/handled-output" 2>"$fake_pty_stdin/handled-stderr" || true
+  [[ -s $pty_status_file && $(<"$pty_status_file") == 130 ]] || {
+    cat "$fake_pty_stdin/handled-output" "$fake_pty_stdin/handled-stderr" >&2
+    fail "handled PTY interrupt did not cancel the serial runner"
+  }
+  [[ -s $pty_handler_marker ]] || fail "serial runner terminated the test before its INT handler ran"
+  [[ ! -e $pty_late_marker ]] || fail "serial runner started a later test after handled PTY interrupt"
+  [[ ! -e $pty_cancel_timeout_marker ]] || fail "serial runner delayed handled PTY cancellation"
+  kill -0 "$pty_sentinel_pid" 2>/dev/null || fail "handled PTY interrupt signaled an unrelated process"
+  grep -q 'SIGINT' "$pty_traps_file" && grep -q 'SIGQUIT' "$pty_traps_file" \
+    || fail "serial test could not install INT and QUIT handlers in handled mode"
+  wait_pid_gone "$(<"$pty_group_file")" "handled PTY wrapper"
+  wait_pid_gone "$(<"$pty_worker_file")" "handled PTY test"
   kill "$pty_sentinel_pid" 2>/dev/null || true
   wait "$pty_sentinel_pid" 2>/dev/null || true
   pty_sentinel_pid=''
@@ -908,7 +974,7 @@ if ! printf 'hello-pipe\n' | TMPDIR="$fake_pty_stdin_tmpdir" bash "$fake_pty_std
 fi
 grep -q 'got:hello-pipe' "$fake_pty_stdin/pipe-output" || fail "serial runner did not echo piped input"
 grep -q 'all test files passed' "$fake_pty_stdin/pipe-output" || fail "piped runner did not report suite success"
-assert_no_parallel_dir "$fake_pty_stdin_tmpdir" "pty-stdin"
+assert_no_runner_tempdirs "$fake_pty_stdin_tmpdir" "pty-stdin"
 assert_no_stray_tests "$fake_pty_stdin" "pty-stdin"
 assert_no_background_jobs "pty-stdin"
 ok "serial runner preserves PTY and piped stdin with targeted interrupt cleanup"

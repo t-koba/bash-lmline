@@ -92,12 +92,14 @@ fi
 
 # Serial path preserves the historical start/result/duration output exactly.
 if ((jobs == 1)); then
-  # Each serial test runs in its own process group (job control) so an
-  # INT/TERM addressed only to the runner still stops the test and its
-  # children without touching unrelated processes. The test inherits live
-  # output and files still run serially in order.
+  # Keep each test in an owned process group so interruption cleanup cannot
+  # signal unrelated processes. A small pipe peer forwards group INT to the
+  # runner; the test itself stays a foreground command with normal signal
+  # dispositions, terminal/piped stdin, and unbuffered direct output.
   set -m
   serial_pid=""
+  serial_tmpdir=""
+  serial_ready_file=""
   serial_cleaning=0
   serial_cleanup() {
     local status=$1 gap_pid=""
@@ -122,25 +124,82 @@ if ((jobs == 1)); then
         wait "$gap_pid" 2>/dev/null || true
       done < <(jobs -pr 2>/dev/null || true)
     fi
+    if [[ -n $serial_tmpdir ]]; then
+      rm -rf -- "$serial_tmpdir" 2>/dev/null || true
+      serial_tmpdir=""
+    fi
     trap - INT TERM
     exit "$status"
   }
   trap 'serial_cleanup 143' TERM
   trap 'serial_cleanup 130' INT
-  # Shared serial launch/registration: the wrapper owns the test process
-  # group and keeps its descendants there. Waiting on an asynchronous child
-  # lets the wrapper forward INT immediately, even when the test ignores it.
+  serial_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-serial.XXXXXX") \
+    || { printf 'could not create serial state directory\n' >&2; exit 1; }
+  chmod u+rwx -- "$serial_tmpdir" || {
+    printf 'could not access serial state directory\n' >&2
+    serial_cleanup 1
+  }
+  serial_ready_file="$serial_tmpdir/ready"
+  # The runner's job control isolates the wrapper group. Inside it, a
+  # foreground pipeline carries only the test status to a signal peer; the
+  # test's stdout/stderr go directly to their original descriptors, while
+  # its stdin remains the terminal or caller's pipe. The peer installs its
+  # trap before releasing the test, forwards INT, gives the test handler up
+  # to about a second to finish, then ends the group so fg cannot wait forever
+  # on a test that ignores INT. The test itself remains a foreground command
+  # with normal signal dispositions, preserving its ability to install traps.
   serial_spawn() {
+    rm -f -- "$serial_ready_file" || {
+      printf 'could not reset serial readiness marker\n' >&2
+      serial_cleanup 1
+    }
     bash -c '
       serial_runner=$1
-      shift
+      serial_ready_file=$2
+      shift 2
       set +m
-      trap "kill -INT \"$serial_runner\" 2>/dev/null || true" INT
-      # Preserve terminal or piped stdin across async launch.
-      "$@" <&0 &
-      serial_test=$!
-      wait "$serial_test"
-    ' lmline-serial "$$" "$@" &
+      serial_group=$$
+      exec {serial_stdout}>&1
+      exec {serial_stderr}>&2
+      {
+        while [[ ! -e $serial_ready_file ]]; do
+          sleep 0.01
+        done
+        "$@" >&"$serial_stdout" 2>&"$serial_stderr" \
+          {serial_stdout}>&- {serial_stderr}>&-
+        serial_status=$?
+        printf "%s\n" "$serial_status"
+      } | {
+        serial_interrupt_seen=0
+        serial_interrupt_waits=0
+        serial_forward_int() {
+          serial_interrupt_seen=1
+          kill -INT "$serial_runner" 2>/dev/null || true
+        }
+        trap serial_forward_int INT
+        : > "$serial_ready_file"
+        while true; do
+          IFS= read -r -t 0.1 serial_status
+          read_status=$?
+          if ((read_status == 0)); then
+            break
+          fi
+          if ((read_status > 128)); then
+            if ((serial_interrupt_seen)); then
+              serial_interrupt_waits=$((serial_interrupt_waits + 1))
+              if ((serial_interrupt_waits >= 10)); then
+                kill -TERM -- "-$serial_group" 2>/dev/null || true
+                exit 130
+              fi
+            fi
+            continue
+          fi
+          exit 1
+        done
+        [[ $serial_status =~ ^[0-9]+$ ]] || exit 1
+        exit "$serial_status"
+      }
+    ' lmline-serial "$$" "$serial_ready_file" "$@" &
     serial_pid=$!
   }
   # Serial wait preserves PTY stdin: a background job in its own process
@@ -186,6 +245,12 @@ if ((jobs == 1)); then
     serial_pid=""
     printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
   done
+  if ! rm -rf -- "$serial_tmpdir"; then
+    printf 'could not remove serial state directory\n' >&2
+    failed+=("serial state cleanup")
+  else
+    serial_tmpdir=""
+  fi
   trap - INT TERM
   set +m
 else
