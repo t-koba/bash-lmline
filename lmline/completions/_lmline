@@ -80,6 +80,7 @@ _lmline() {
         help:*) compadd -- "${(@f)$($cmd complete subcommands "$words[3]" 2>/dev/null)}" ;;
         sandbox:setup) compadd -- --name --image --workspace --root --workdir --timeout --help ;;
         sandbox:run) compadd -- --name --image --timeout --max-output --help -- ;;
+        sandbox:check) compadd -- --raw ;;
         clip:--use|clip:--provider) _lmline_complete_profile_names_zsh "$cmd" clipboard-providers "" ;;
         endpoint:set-secret|endpoint:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
         model:add|model:list|model:refresh|model:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;

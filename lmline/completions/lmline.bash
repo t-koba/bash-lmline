@@ -113,6 +113,8 @@ __lmline_cli_complete() {
     __lmline_compgen_bash "$(lmline complete subcommands "${COMP_WORDS[2]}" 2>/dev/null)" "$cur"
   elif [[ $command == sandbox && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "setup run check" "$cur"
+  elif [[ $command == sandbox && $sub == check && $COMP_CWORD == 3 ]]; then
+    __lmline_compgen_bash "--raw" "$cur"
   elif [[ $command == sandbox && $sub == setup && $prev == --workspace ]]; then
     __lmline_compgen_bash "readonly writable none" "$cur"
   elif [[ $command == sandbox && $sub == setup && $COMP_CWORD -ge 3 ]]; then

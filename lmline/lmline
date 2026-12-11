@@ -191,7 +191,7 @@ commands:
   sandbox setup [options] create/check a project sandbox profile
   sandbox run [options] -- COMMAND
                           run COMMAND through the microsandbox CLI backend
-  sandbox check           check microsandbox CLI availability
+  sandbox check [--raw]   check microsandbox CLI availability
   clip [QUESTION...]      ask the model about current clipboard text
   clip --status           show selected clipboard provider
   clip --providers        list configured clipboard providers
@@ -646,7 +646,7 @@ EOF
     sandbox:) cat <<'EOF'
 usage: lmline sandbox setup [options]
        lmline sandbox run [options] -- COMMAND
-       lmline sandbox check
+       lmline sandbox check [--raw]
 
 Manage and use the microsandbox CLI execution backend.
 EOF
@@ -674,9 +674,10 @@ Unset defaults: image debian, timeout 3 seconds, max-output 12000 bytes.
 EOF
       ;;
     sandbox:check) cat <<'EOF'
-usage: lmline sandbox check
+usage: lmline sandbox check [--raw]
 
-Check whether the configured microsandbox CLI command is available.
+Check whether the configured microsandbox CLI command is available. Output is
+terminal-safe by default; --raw preserves exact command, path, and version text.
 EOF
       ;;
     clip:) cat <<'EOF'
@@ -1327,10 +1328,15 @@ print_clip() {
   __lmline_print_clip "$(engine_path)" bash "$question" "$LMLINE_PS0"
 }
 
-print_sandbox_check() {
+print_sandbox_check() (
   source_support_files
-  __lmline_microsandbox_check
-}
+  if [[ ${1-} == --raw ]]; then
+    __lmline_microsandbox_check
+  else
+    set -o pipefail
+    __lmline_microsandbox_check | __lmline_display_answer
+  fi
+)
 
 run_sandbox_command() {
   local image='' name='' timeout=${LMLINE_TOOL_COMMAND_RUN_TIMEOUT:-3} max_output=${LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT:-12000}
@@ -1757,7 +1763,14 @@ case "$cmd" in
     case "$sub" in
       setup) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help sandbox setup; exit 0; }; setup_sandbox "$@" ;;
       run) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help sandbox run; exit 0; }; run_sandbox_command "$@" ;;
-      check) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help sandbox check; exit 0; }; print_sandbox_check ;;
+      check)
+        [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help sandbox check; exit 0; }
+        case "${1-}" in
+          '') [[ $# == 0 ]] || { usage; exit 2; }; print_sandbox_check ;;
+          --raw) [[ $# == 1 ]] || { usage; exit 2; }; print_sandbox_check --raw ;;
+          *) usage; exit 2 ;;
+        esac
+        ;;
       *) usage; exit 2 ;;
     esac
     ;;

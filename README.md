@@ -1066,7 +1066,7 @@ lmline generate [--stdin-context] [REQUEST...]
 lmline payload MODE [LINE...]
 lmline sandbox setup [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
 lmline sandbox run [--name NAME] [--image IMAGE] [--timeout SECONDS] [--max-output BYTES] -- COMMAND
-lmline sandbox check
+lmline sandbox check [--raw]
 lmline clip [QUESTION...]
 lmline clip --status
 lmline clip --providers
@@ -1560,7 +1560,9 @@ available; otherwise it uses the local backend. Set
 path. lmline does not install microsandbox automatically. microsandbox is beta
 software and requires Linux with KVM, macOS on Apple Silicon, or Windows 10+
 with WHP (preview; see [Windows troubleshooting](https://docs.microsandbox.dev/troubleshooting/windows)).
-`lmline sandbox check` runs `msb --version` only.
+`lmline sandbox check` runs `msb --version` only. Its command, path, and version
+fields are terminal-safe by default; `lmline sandbox check --raw` preserves
+the exact values for machine transports.
 
 API keys are passed to `curl` through `-H @file` header files created in a
 temporary directory. They are not placed on the `curl` command line.
