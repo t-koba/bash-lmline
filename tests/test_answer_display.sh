@@ -155,13 +155,16 @@ EOF
 chmod +x "$tmp/fake-answer-engine"
 orig_display_answer=$(declare -f __lmline_display_answer)
 __lmline_display_answer() { cat >/dev/null; return 42; }
+# Avoid failing the separate CWD-field sanitizer before the answer renderer runs.
 status=0
-LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=7 LMLINE_STREAM=0 __lmline_print_explanation "$tmp/fake-answer-engine" bash 'echo hi' 7 '[lm] ' >"$tmp/explain-renderer-failure" 2>&1 || status=$?
+LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=7 LMLINE_STREAM=0 \
+  __lmline_print_explanation "$tmp/fake-answer-engine" bash 'echo hi' 7 '[lm] ' >"$tmp/explain-renderer-failure" 2>&1 || status=$?
 [[ "$status" == 42 ]] || fail "truncated explanation renderer failure preserved"
 orig_clipboard_read=$(declare -f __lmline_clipboard_read)
 __lmline_clipboard_read() { printf 'clipboard' >"$1"; }
 status=0
-LMLINE_CLIP_MAX_OUTPUT_BYTES=7 LMLINE_STREAM=0 __lmline_print_clip "$tmp/fake-answer-engine" bash 'question' '[lm] ' >"$tmp/clip-renderer-failure" 2>&1 || status=$?
+LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_CLIP_MAX_OUTPUT_BYTES=7 LMLINE_STREAM=0 \
+  __lmline_print_clip "$tmp/fake-answer-engine" bash 'question' '[lm] ' >"$tmp/clip-renderer-failure" 2>&1 || status=$?
 [[ "$status" == 42 ]] || fail "truncated clip renderer failure preserved"
 eval "$orig_display_answer"
 eval "$orig_clipboard_read"
