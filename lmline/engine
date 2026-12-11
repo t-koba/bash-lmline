@@ -50,6 +50,18 @@ source "$script_dir/profiles.bash"
 # shellcheck source=lmline/chatgpt.bash
 source "$script_dir/chatgpt.bash"
 
+# Invalid settings and CLI values are untrusted terminal text too. Load the
+# shared renderer only on display paths and in a subshell so context defaults
+# cannot alter engine behavior.
+__lmline_engine_display_field() (
+  local value=${1-}
+  if ! declare -F __lmline_display_field >/dev/null 2>&1; then
+    # shellcheck source=lmline/context.bash
+    source "$script_dir/context.bash" 2>/dev/null || { printf '%s' '[unavailable]'; return 0; }
+  fi
+  __lmline_display_field "$value" 2>/dev/null || printf '%s' '[unavailable]'
+)
+
 readonly __LMLINE_DEFAULT_N=3
 readonly __LMLINE_MAX_N=10
 readonly __LMLINE_DEFAULT_MAX_TOKENS=1200
@@ -145,14 +157,14 @@ done
 case "$mode" in
   generate|rewrite|fix|explain|clip) ;;
   *)
-    printf 'lmline-engine: invalid --mode: %s (expected generate, rewrite, fix, explain, or clip)\n' "$mode" >&2
+    printf 'lmline-engine: invalid --mode: %s (expected generate, rewrite, fix, explain, or clip)\n' "$(__lmline_engine_display_field "$mode")" >&2
     exit 2
     ;;
 esac
 case "$output_format" in
   annotated|plain) ;;
   *)
-    printf 'lmline-engine: invalid --format: %s (expected annotated or plain)\n' "$output_format" >&2
+    printf 'lmline-engine: invalid --format: %s (expected annotated or plain)\n' "$(__lmline_engine_display_field "$output_format")" >&2
     exit 2
     ;;
 esac
@@ -162,15 +174,15 @@ __lmline_clamp_int n "$__LMLINE_DEFAULT_N" "$__LMLINE_MAX_N"
 # became the defaults above, so only well-formed values pass here; the clamp
 # below still canonicalizes leading zeros and caps huge values.
 [[ "$LMLINE_MAX_TOOL_ROUNDS" =~ ^[0-9]+$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_MAX_TOOL_ROUNDS: %s (expected a nonnegative integer)\n' "$LMLINE_MAX_TOOL_ROUNDS" >&2
+  printf 'lmline-engine: invalid LMLINE_MAX_TOOL_ROUNDS: %s (expected a nonnegative integer)\n' "$(__lmline_engine_display_field "$LMLINE_MAX_TOOL_ROUNDS")" >&2
   exit 2
 }
 [[ "$LMLINE_MAX_TOOL_CALLS_PER_ROUND" =~ ^[1-9][0-9]*$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_MAX_TOOL_CALLS_PER_ROUND: %s (expected a positive integer)\n' "$LMLINE_MAX_TOOL_CALLS_PER_ROUND" >&2
+  printf 'lmline-engine: invalid LMLINE_MAX_TOOL_CALLS_PER_ROUND: %s (expected a positive integer)\n' "$(__lmline_engine_display_field "$LMLINE_MAX_TOOL_CALLS_PER_ROUND")" >&2
   exit 2
 }
 [[ "$LMLINE_TOOL_RESULT_MAX_BYTES" =~ ^[0-9]+$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_TOOL_RESULT_MAX_BYTES: %s (expected a nonnegative integer)\n' "$LMLINE_TOOL_RESULT_MAX_BYTES" >&2
+  printf 'lmline-engine: invalid LMLINE_TOOL_RESULT_MAX_BYTES: %s (expected a nonnegative integer)\n' "$(__lmline_engine_display_field "$LMLINE_TOOL_RESULT_MAX_BYTES")" >&2
   exit 2
 }
 __lmline_clamp_int LMLINE_MAX_TOOL_ROUNDS 4 0 1
@@ -189,26 +201,26 @@ __lmline_clamp_int LMLINE_CACHE_MAX_ENTRIES 256
 __lmline_clamp_int LMLINE_EXPLAIN_MAX_TOKENS "$__LMLINE_DEFAULT_EXPLAIN_MAX_TOKENS"
 __lmline_clamp_int LMLINE_CLIP_MAX_TOKENS "$__LMLINE_DEFAULT_CLIP_MAX_TOKENS"
 [[ "$LMLINE_TEMPERATURE" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_TEMPERATURE: %s (expected a JSON number)\n' "$LMLINE_TEMPERATURE" >&2
+  printf 'lmline-engine: invalid LMLINE_TEMPERATURE: %s (expected a JSON number)\n' "$(__lmline_engine_display_field "$LMLINE_TEMPERATURE")" >&2
   exit 2
 }
 [[ "$LMLINE_FIX_TEMPERATURE" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_FIX_TEMPERATURE: %s (expected a JSON number)\n' "$LMLINE_FIX_TEMPERATURE" >&2
+  printf 'lmline-engine: invalid LMLINE_FIX_TEMPERATURE: %s (expected a JSON number)\n' "$(__lmline_engine_display_field "$LMLINE_FIX_TEMPERATURE")" >&2
   exit 2
 }
 [[ "$LMLINE_AUTH_HEADER" =~ ^[A-Za-z0-9._~-]+$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_AUTH_HEADER: %s\n' "$LMLINE_AUTH_HEADER" >&2
+  printf 'lmline-engine: invalid LMLINE_AUTH_HEADER: %s\n' "$(__lmline_engine_display_field "$LMLINE_AUTH_HEADER")" >&2
   exit 2
 }
 [[ -z "$LMLINE_AUTH_SCHEME" || "$LMLINE_AUTH_SCHEME" =~ ^[A-Za-z0-9._~-]+$ ]] || {
-  printf 'lmline-engine: invalid LMLINE_AUTH_SCHEME: %s\n' "$LMLINE_AUTH_SCHEME" >&2
+  printf 'lmline-engine: invalid LMLINE_AUTH_SCHEME: %s\n' "$(__lmline_engine_display_field "$LMLINE_AUTH_SCHEME")" >&2
   exit 2
 }
 case "$LMLINE_TOOL_MODE" in
   none|off) LMLINE_TOOL_MODE=none ;;
   openai|text|auto) ;;
   *)
-    printf 'lmline-engine: invalid LMLINE_TOOL_MODE: %s (expected auto, openai, text, or none; off is an alias)\n' "$LMLINE_TOOL_MODE" >&2
+    printf 'lmline-engine: invalid LMLINE_TOOL_MODE: %s (expected auto, openai, text, or none; off is an alias)\n' "$(__lmline_engine_display_field "$LMLINE_TOOL_MODE")" >&2
     exit 2
     ;;
 esac
@@ -225,7 +237,7 @@ if [[ "$LMLINE_AUTH_MODE" == chatgpt ]]; then
   # exchange and the local tools stay off.
   if [[ "$LMLINE_TOOL_MODE" != none ]]; then
     if (( __lmline_tool_mode_explicit == 1 )); then
-      printf 'lmline-engine: warning: the ChatGPT subscription route makes one provider request per exchange; the local tools are disabled (LMLINE_TOOL_MODE=%s)\n' "$LMLINE_TOOL_MODE" >&2
+      printf 'lmline-engine: warning: the ChatGPT subscription route makes one provider request per exchange; the local tools are disabled (LMLINE_TOOL_MODE=%s)\n' "$(__lmline_engine_display_field "$LMLINE_TOOL_MODE")" >&2
     fi
     LMLINE_TOOL_MODE=$(__lmline_chatgpt_route_setting LMLINE_TOOL_MODE "$LMLINE_TOOL_MODE")
   fi
@@ -237,14 +249,14 @@ esac
 case "$LMLINE_AUTH_MODE" in
   api-key|chatgpt) ;;
   *)
-    printf 'lmline-engine: invalid LMLINE_AUTH_MODE: %s (expected api-key or chatgpt)\n' "$LMLINE_AUTH_MODE" >&2
+    printf 'lmline-engine: invalid LMLINE_AUTH_MODE: %s (expected api-key or chatgpt)\n' "$(__lmline_engine_display_field "$LMLINE_AUTH_MODE")" >&2
     exit 2
     ;;
 esac
 case "$LMLINE_EXPLAIN_DETAIL" in
   brief|normal|detailed) ;;
   *)
-    printf 'lmline-engine: invalid LMLINE_EXPLAIN_DETAIL: %s (expected brief, normal, or detailed)\n' "$LMLINE_EXPLAIN_DETAIL" >&2
+    printf 'lmline-engine: invalid LMLINE_EXPLAIN_DETAIL: %s (expected brief, normal, or detailed)\n' "$(__lmline_engine_display_field "$LMLINE_EXPLAIN_DETAIL")" >&2
     exit 2
     ;;
 esac
@@ -307,7 +319,7 @@ fi
 base=${LMLINE_BASE_URL%/}
 if [[ "$LMLINE_AUTH_MODE" == api-key ]] &&
   [[ -n "$LMLINE_API_KEY_FILE" && ! -r "$LMLINE_API_KEY_FILE" ]]; then
-  printf 'lmline-engine: could not read LMLINE_API_KEY_FILE: %s\n' "$LMLINE_API_KEY_FILE" >&2
+  printf 'lmline-engine: could not read LMLINE_API_KEY_FILE: %s\n' "$(__lmline_engine_display_field "$LMLINE_API_KEY_FILE")" >&2
   exit 1
 fi
 models_url=
@@ -350,7 +362,7 @@ curl_headers=("${__LMLINE_HTTP_HEADERS[@]}")
 if [[ ! -f "$work_dir/auth-header" ]]; then
   case "$base" in
     *api.openai.com*|*openrouter.ai*|*generativelanguage.googleapis.com*|*api.ai.sakura.ad.jp*|*api.cloudflare.com*|*opencode.ai*)
-      printf 'lmline-engine: warning: no API key configured for %s; set LMLINE_API_KEY_FILE or run lmline endpoint set-secret ENDPOINT\n' "$base" >&2
+      printf 'lmline-engine: warning: no API key configured for %s; set LMLINE_API_KEY_FILE or run lmline endpoint set-secret ENDPOINT\n' "$(__lmline_engine_display_field "$base")" >&2
       ;;
   esac
 fi
