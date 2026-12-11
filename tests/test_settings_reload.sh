@@ -7,8 +7,8 @@ reload_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-settings-reload-test.XXXXXX")
 trap 'rm -rf "$reload_tmp"' EXIT
 cd "$reload_tmp" || fail "test working directory"
 
-# Count full loads, not elapsed time: unchanged startup loads once, failed
-# checksums cannot suppress it, and a change between checks still reloads.
+# Count full loads, not elapsed time: unchanged startup loads once, checksum
+# failure forces a conservative reread, and a change between checks reloads.
 for startup_shell in bash zsh; do
   command -v "$startup_shell" >/dev/null 2>&1 || continue
   for startup_case in absent present failed raced; do
@@ -41,7 +41,7 @@ for startup_shell in bash zsh; do
       >"$startup_cfg/stdout" 2>"$startup_cfg/trace" || fail "$startup_shell startup config ($startup_case)"
     startup_loads=$(grep -Ec '^\++ __lmline_(zsh_)?load_all_config$' "$startup_cfg/trace")
     expected_loads=1
-    [[ "$startup_case" != raced ]] || expected_loads=2
+    [[ "$startup_case" != raced && "$startup_case" != failed ]] || expected_loads=2
     [[ "$startup_loads" == "$expected_loads" ]] || fail "$startup_shell startup load count ($startup_case): $startup_loads"
   done
 done
@@ -660,13 +660,13 @@ LMLINE_CONFIG_DIR="$combined/config" bash --norc -c '
   || fail "bash reload checksum pair matches standalone helpers"
 ok "bash reload checksum pair matches standalone helpers"
 
-# A failed project checksum must not suppress a real settings-file change:
-# the two inputs gate independently, as with a failed settings checksum.
+# Independent checksum failures must not suppress a real settings-file change.
 failed_project=$reload_tmp/failed-project
 for shell_name in bash zsh; do
   mkdir -p "$failed_project/$shell_name/config" "$failed_project/$shell_name/project"
   printf '%s\n' \
-    'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_PROGRESS=1' \
+    'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_TOOL_COMMAND_RUN=1' \
+    'export LMLINE_PROGRESS=1' \
     >"$failed_project/$shell_name/config/settings.bash"
   printf '%s\n' 'export LMLINE_SPINNER=1' \
     >"$failed_project/$shell_name/project/.lmline.bash"
@@ -675,6 +675,7 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   set -euo pipefail
   source "$1/lmline/config.bash"
   cd "$2/project"
+  unset LMLINE_TOOL_COMMAND_RUN
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
   # Fail only project hashing, after priming the settings checksum.
@@ -689,28 +690,45 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   }
   [[ $LMLINE_PROGRESS == 1 ]] || exit 71
   printf "%s\n" \
-    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=9" \
+    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_RUN=1" \
+    "export LMLINE_PROGRESS=9" >"$3/settings.bash"
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 72
+  # If the settings checksum itself fails, safely reread the file so edits and
+  # consent revocations are still applied instead of preserving stale values.
+  cksum() { return 1; }
+  printf "%s\n" \
+    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=10" \
     >"$3/settings.bash"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_PROGRESS == 9 ]] || exit 72
+  [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 75
 ' _ "$repo_dir" "$failed_project/bash" "$failed_project/bash/config" \
-  || fail "bash failed project checksum suppresses settings reload"
+  || fail "bash checksum failure suppresses settings reload"
 if command -v zsh >/dev/null 2>&1; then
   LMLINE_CONFIG_DIR="$failed_project/zsh/config" zsh -fic '
     cd "$2/project" || exit 1
+    unset LMLINE_TOOL_COMMAND_RUN
     source "$1/lmline/init.zsh" || exit 1
     __lmline_zsh_project_cksum() { return 1; }
     [[ $LMLINE_PROGRESS == 1 ]] || exit 73
     printf "%s\n" \
-      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=9" \
+      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_RUN=1" \
+      "export LMLINE_PROGRESS=9" >"$3/settings.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 74
+    # Fail the settings hash after the project hash failure case; the bridge
+    # must still apply the new value and revoke the old file-owned opt-in.
+    cksum() { return 1; }
+    printf "%s\n" \
+      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=10" \
       >"$3/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
-    [[ $LMLINE_PROGRESS == 9 ]] || exit 74
+    [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 75
   ' _ "$repo_dir" "$failed_project/zsh" "$failed_project/zsh/config" >/dev/null 2>&1 \
-    || fail "zsh failed project checksum suppresses settings reload"
-  ok "failed project checksums cannot suppress settings reloads"
+    || fail "zsh checksum failure suppresses settings reload"
+  ok "failed settings or project checksums cannot suppress settings reloads"
 else
-  ok "bash failed project checksum cannot suppress settings reload"
+  ok "bash failed settings or project checksum cannot suppress settings reload"
 fi
 
 # A project file may set the consent key itself after the loader applied it.

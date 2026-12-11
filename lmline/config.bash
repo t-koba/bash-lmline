@@ -189,8 +189,9 @@ __lmline_project_cksum() (
 
 # One boundary for both reload checksums, emitted as "settings<TAB>project".
 # A missing settings file leaves the first field empty (the reload helper maps
-# that to no-settings-file); a failed project hash leaves the second field
-# empty without hiding a genuine settings change.
+# that to no-settings-file); a failed settings hash makes the caller reload
+# conservatively. A failed project hash leaves the second field empty without
+# hiding a genuine settings change.
 __lmline_reload_cksums() (
   local settings_file=${1-} settings_sum='' project_sum=''
   __lmline_prepare_hash_environment || exit 1
@@ -518,7 +519,12 @@ __lmline_reload_settings_if_changed() {
   sum=${pair%%$'\t'*}
   project_sum=${pair#*$'\t'}
   if [[ -f "$file" ]]; then
-    [[ -n "$sum" ]] || return 0
+    if [[ -z "$sum" ]]; then
+      # Without a content identity, do not assume the file is unchanged:
+      # the allowlisted loader can still apply edits and revoke stale values.
+      __lmline_load_all_config
+      return 0
+    fi
   else
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"

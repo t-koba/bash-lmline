@@ -280,7 +280,13 @@ __lmline_zsh_reload_settings_if_changed() {
   local file=$LMLINE_CONFIG_DIR/settings.bash sum project_sum
   if [[ -f "$file" ]]; then
     sum=$(cksum <"$file" 2>/dev/null) || sum=
-    [[ -n "$sum" ]] || return 0
+    if [[ -z "$sum" ]]; then
+      # Without a content identity, use the bridge's allowlisted loader rather
+      # than assuming the file is unchanged and retaining stale values.
+      __lmline_zsh_load_all_config
+      __lmline_zsh_sync_async_notify_hook
+      return 0
+    fi
   else
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
