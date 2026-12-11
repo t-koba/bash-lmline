@@ -72,6 +72,16 @@ safe_output "$safe_candidates" 'provider completion labels'
 [[ "$safe_candidates" == $'auto\nclipprovider\nplain\nmissingprovider' ]] || fail 'provider completion is safe by default'
 raw_candidates=$("$lmline" complete clipboard-providers --raw)
 [[ "$raw_candidates" == "$(printf 'auto\n%s\nplain\n%s' "$raw_provider" "$raw_missing_provider")" ]] || fail 'raw provider completion preserves exact names'
+safe_setting_candidates=$("$lmline" complete setting-values LMLINE_CLIPBOARD_PROVIDER)
+safe_output "$safe_setting_candidates" 'setting-value completion labels'
+[[ "$safe_setting_candidates" == $'auto\nclipprovider\nplain\nmissingprovider' ]] || fail 'setting-value completion defaults to safe labels'
+raw_setting_candidates=$("$lmline" complete setting-values LMLINE_CLIPBOARD_PROVIDER --raw)
+[[ "$raw_setting_candidates" == "$raw_candidates" ]] || fail 'raw setting-value completion preserves exact names'
+if "$lmline" complete setting-values LMLINE_CLIPBOARD_PROVIDER --raw extra >/dev/null 2>&1; then
+  fail 'setting-value completion rejects extra raw arguments'
+fi
+setting_completion_help=$("$lmline" complete setting-values --help)
+grep -Fq 'setting-values KEY [--raw]' <<<"$setting_completion_help" || fail 'setting-value completion documents raw mode'
 completion_help=$("$lmline" complete clipboard-providers --help)
 grep -Fq 'clipboard-providers [--raw]' <<<"$completion_help" || fail 'provider completion documents raw mode'
 

@@ -137,7 +137,7 @@ case "${1-}:${2-}:${3-}" in
   chatgpt:logout:-h|chatgpt:logout:--help) : ;;
   config:defaults:*|complete:commands:*|complete:subcommands:*|complete:settings:*|cache:*:*) : ;;
   complete:setting-values:*)
-    if [[ ${3-} == LMLINE_CLIPBOARD_PROVIDER ]]; then __lmline_load_all_config; fi
+    if [[ ${3-} == LMLINE_CLIPBOARD_PROVIDER && ( $# == 3 || ( $# == 4 && ${4-} == --raw ) ) ]]; then __lmline_load_all_config; fi
     ;;
   config:get:*|config:set:*|config:unset:*|\
   config:project-get:*|config:project-set:*|config:project-unset:*|\
@@ -894,13 +894,14 @@ EOF
 usage: lmline complete commands
        lmline complete subcommands COMMAND
        lmline complete settings
-       lmline complete setting-values KEY
+       lmline complete setting-values KEY [--raw]
        lmline complete endpoints [--raw]
        lmline complete models [--raw] [ENDPOINT]
        lmline complete clipboard-providers [--raw]
 
 Print terminal-safe completion labels by default; --raw is reserved for shell
-integration transports that must preserve exact endpoint, model, or provider names.
+integration transports that must preserve exact endpoint, model, provider, or
+dynamic setting values.
 EOF
       ;;
     complete:commands|complete:settings) print_cli_help complete ;;
@@ -918,9 +919,11 @@ Print subcommands or modes for one lmline command.
 EOF
       ;;
     complete:setting-values) cat <<'EOF'
-usage: lmline complete setting-values KEY
+usage: lmline complete setting-values KEY [--raw]
 
-Print known values for one setting.
+Print terminal-safe values for one setting. Displayed provider labels may omit
+controls and are not lookup keys; --raw preserves exact names for machine
+transports.
 EOF
       ;;
     complete:models) cat <<'EOF'
@@ -1187,6 +1190,19 @@ __lmline_display_name() {
 __lmline_display_catalog_model_ids() { __lmline_display_names unknown-model "$@"; }
 __lmline_display_catalog_model() { __lmline_display_name unknown-model "$1"; }
 __lmline_display_endpoint() { __lmline_display_name unknown-endpoint "$1"; }
+
+__lmline_setting_value_candidates_display() {
+  local key=$1 candidates
+  local -a values=()
+  if [[ $key != LMLINE_CLIPBOARD_PROVIDER ]]; then
+    __lmline_setting_value_candidates "$key"
+    return
+  fi
+  candidates=$(__lmline_setting_value_candidates "$key") || return 1
+  [[ -n $candidates ]] || return 0
+  mapfile -t values <<<"$candidates"
+  __lmline_display_names unknown-provider "${values[@]}"
+}
 
 source_support_files() {
   local file
@@ -1913,7 +1929,24 @@ case "$cmd" in
       commands) [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help complete commands; exit 0; }; __lmline_cli_commands ;;
       subcommands) [[ "${3-}" == -h || "${3-}" == --help || -z "${3-}" ]] && { print_cli_help complete subcommands; exit 0; }; __lmline_cli_subcommands "${3-}" ;;
       settings) [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help complete settings; exit 0; }; __lmline_setting_keys ;;
-      setting-values) [[ "${3-}" == -h || "${3-}" == --help || -z "${3-}" ]] && { print_cli_help complete setting-values; exit 0; }; __lmline_setting_value_candidates "${3-}" ;;
+      setting-values)
+        [[ "${3-}" == -h || "${3-}" == --help || -z "${3-}" ]] && { print_cli_help complete setting-values; exit 0; }
+        case "${4-}" in
+          --raw)
+            [[ $# == 4 ]] || { usage; exit 2; }
+            __lmline_setting_value_candidates "${3-}"
+            ;;
+          '')
+            [[ $# == 3 ]] || { usage; exit 2; }
+            __lmline_setting_value_candidates_display "${3-}"
+            ;;
+          -h|--help)
+            [[ $# == 4 ]] || { usage; exit 2; }
+            print_cli_help complete setting-values
+            ;;
+          *) usage; exit 2 ;;
+        esac
+        ;;
       endpoints)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help complete endpoints; exit 0; }
         if [[ "${3-}" == --raw ]]; then
