@@ -17,6 +17,8 @@ cat >"$msb_path" <<'STUB'
 printf 'synthetic-msb 0.7.12 \033[32mcolored\302\23331m\342\200\256\n'
 STUB
 chmod 700 "$msb_path"
+# Keep the CLI shebang on the supported Bash that runs this test while PATH is narrowed.
+ln -s "$BASH" "$work/bin/bash"
 export PATH="$repo_dir/lmline:$work/bin:/usr/bin:/bin"
 
 sandbox_cli() {
