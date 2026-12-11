@@ -6,6 +6,9 @@ let buffer = Buffer.alloc(0);
 let signedIn = false;
 let lastOpenText = '';
 const emptyMode = process.env.LMLINE_FAKE_COPILOT_EMPTY === '1';
+const unsafeDisplay = process.env.LMLINE_FAKE_COPILOT_UNSAFE_DISPLAY === '1';
+const displayValue = value => unsafeDisplay ? `${value}\x1b[2J\nforged=1` : value;
+const deviceUri = displayValue('https://github.com/login/device?user_code=TEST-CODE');
 if (process.env.LMLINE_FAKE_COPILOT_PID_FILE) {
   fs.writeFileSync(process.env.LMLINE_FAKE_COPILOT_PID_FILE, `${process.pid}\n`);
 }
@@ -37,6 +40,7 @@ function handle(message) {
     send({ jsonrpc: '2.0', id: message.id, result: { capabilities: { textDocumentSync: 2 } } });
   } else if (message.method === 'initialized') {
     send({ jsonrpc: '2.0', id: 900, method: 'workspace/configuration', params: { items: [{ section: 'github.copilot' }] } });
+    if (unsafeDisplay) send({ jsonrpc: '2.0', method: 'window/showMessage', params: { message: displayValue('fake-notice') } });
   } else if (message.method === 'textDocument/inlineCompletion') {
     const text = lastOpenText;
     let items;
@@ -66,17 +70,17 @@ function handle(message) {
     }
     send({ jsonrpc: '2.0', id: message.id, result: { items } });
   } else if (message.method === 'checkStatus') {
-    if (signedIn) send({ jsonrpc: '2.0', id: message.id, result: { status: 'OK', user: 'fake-user' } });
+    if (signedIn) send({ jsonrpc: '2.0', id: message.id, result: { status: 'OK', user: displayValue('fake-user'), ...(unsafeDisplay ? { message: displayValue('fake-status-message') } : {}) } });
     else send({ jsonrpc: '2.0', id: message.id, result: { status: 'NotSignedIn' } });
   } else if (message.method === 'signIn') {
     signedIn = true;
     send({ jsonrpc: '2.0', id: message.id, result: {
-      userCode: 'TEST-CODE',
-      command: { command: 'openExternalBrowser', arguments: ['https://github.com/login/device?user_code=TEST-CODE'] }
+      userCode: displayValue('TEST-CODE'),
+      command: { command: 'openExternalBrowser', arguments: [deviceUri] }
     } });
   } else if (message.method === 'workspace/executeCommand' && message.params?.command === 'openExternalBrowser') {
-    send({ jsonrpc: '2.0', id: 901, method: 'window/showDocument', params: { uri: 'https://github.com/login/device?user_code=TEST-CODE', external: true } });
-    send({ jsonrpc: '2.0', id: 902, method: 'window/showDocument', params: { uri: 'https://github.com/login/device?user_code=TEST-CODE', external: true } });
+    send({ jsonrpc: '2.0', id: 901, method: 'window/showDocument', params: { uri: deviceUri, external: true } });
+    send({ jsonrpc: '2.0', id: 902, method: 'window/showDocument', params: { uri: deviceUri, external: true } });
     if (process.env.LMLINE_FAKE_COPILOT_BROWSER_ERROR === '1') {
       send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'fake browser command failed' } });
     } else {

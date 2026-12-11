@@ -20,8 +20,14 @@ function positiveInt(value, fallback) {
   return /^\d+$/.test(value || '') && Number(value) > 0 ? Number(value) : fallback;
 }
 
+function terminalText(value) {
+  return String(value)
+    .replace(/[\r\n\u2028\u2029\t]/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+}
+
 function fail(message, code = 1) {
-  process.stderr.write(`lmline-copilot: ${message}\n`);
+  process.stderr.write(`lmline-copilot: ${terminalText(message)}\n`);
   process.exit(code);
 }
 
@@ -621,7 +627,7 @@ async function main() {
   const response = await call(payload, timeout);
   if (!response.ok) throw new Error(response.error || 'request failed');
   if (command === 'edit' || command === 'edit-json') {
-    for (const message of response.messages || []) process.stderr.write(`lmline-copilot: ${message}\n`);
+    for (const message of response.messages || []) process.stderr.write(`lmline-copilot: ${terminalText(message)}\n`);
     const candidates = (response.candidates || []).filter(({ text }) => jsonl || !/[\r\n\0]/.test(text));
     for (const { token, text } of candidates) {
       const record = jsonl ? JSON.stringify({ v: 1, token, text }) : `${token}\t${text}`;
@@ -631,30 +637,30 @@ async function main() {
       process.stderr.write('lmline-copilot: no candidates from Copilot. The command may be complete with nothing to suggest, or the account has no completion access; check: lmline copilot status\n');
     }
   } else if (command === 'login') {
-    for (const message of response.messages || []) process.stderr.write(`lmline-copilot: ${message}\n`);
+    for (const message of response.messages || []) process.stderr.write(`lmline-copilot: ${terminalText(message)}\n`);
     if (response.alreadySignedIn) {
       process.stdout.write('already_signed_in=1\n');
-      if (response.result?.user) process.stdout.write(`user=${response.result.user}\n`);
+      if (response.result?.user) process.stdout.write(`user=${terminalText(response.result.user)}\n`);
     } else {
-      if (response.result?.userCode) process.stdout.write(`user_code=${response.result.userCode}\n`);
+      if (response.result?.userCode) process.stdout.write(`user_code=${terminalText(response.result.userCode)}\n`);
       if (response.result?.command) {
         let finish;
         try {
           finish = await call({ op: 'finishLogin', command: { command: response.result.command.command, arguments: response.result.command.arguments || [] } }, timeout);
         } catch (error) { finish = { error: error.message }; }
-        for (const message of finish.messages || []) process.stderr.write(`lmline-copilot: ${message}\n`);
-        if (finish.commandError || finish.error) process.stderr.write(`lmline-copilot: browser command failed: ${finish.commandError || finish.error}\n`);
+        for (const message of finish.messages || []) process.stderr.write(`lmline-copilot: ${terminalText(message)}\n`);
+        if (finish.commandError || finish.error) process.stderr.write(`lmline-copilot: browser command failed: ${terminalText(finish.commandError || finish.error)}\n`);
         process.stdout.write(`browser_opened=${finish.browserOpened === true ? 1 : 0}\n`);
         if (finish.browserOpened !== true) process.stderr.write('lmline-copilot: could not launch the browser; sign in manually using the device URL\n');
-        if (finish.uri) process.stderr.write(`lmline-copilot: if the browser did not open, visit: ${finish.uri}\n`);
+        if (finish.uri) process.stderr.write(`lmline-copilot: if the browser did not open, visit: ${terminalText(finish.uri)}\n`);
       }
       process.stderr.write('lmline-copilot: complete the sign-in in the browser, then run: lmline copilot status\n');
     }
   } else if (command === 'status') {
     const status = response.status || {};
-    process.stdout.write(`status=${status.status || status.kind || 'unknown'}\n`);
-    if (status.user) process.stdout.write(`user=${status.user}\n`);
-    if (status.message) process.stdout.write(`message=${status.message}\n`);
+    process.stdout.write(`status=${terminalText(status.status || status.kind || 'unknown')}\n`);
+    if (status.user) process.stdout.write(`user=${terminalText(status.user)}\n`);
+    if (status.message) process.stdout.write(`message=${terminalText(status.message)}\n`);
   } else process.stdout.write('ok\n');
 }
 
