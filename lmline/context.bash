@@ -1250,8 +1250,8 @@ __lmline_display_answer() {
   # reader would otherwise lose line boundaries at NUL). Feed complete lines
   # without starting a process per line, including lines without a final LF.
   {
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      printf '%s\n' "$line" || return
+    while IFS= builtin read -r line || [[ -n "$line" ]]; do
+      builtin printf '%s\n' "$line" || return
     done
     : # EOF is success even when the caller enables pipefail on older Bash.
   } | LC_ALL=C awk "${awk_options[@]+"${awk_options[@]}"}" '
