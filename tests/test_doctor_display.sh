@@ -7,6 +7,8 @@ trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/config" "$work/home"
 real_jq=$(command -v jq) || fail 'doctor display test requires jq'
+# Preserve this supported interpreter when the fixture narrows PATH below.
+test_bash=$BASH
 : >"$work/optional"
 printf 'curl\njq\nnode\n' >"$work/required"
 : >"$work/curl-denied"
@@ -47,7 +49,7 @@ doctor_cli() {
     LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
     LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" \
-    "$repo_dir/lmline/lmline" doctor "$@"
+    "$test_bash" -p "$repo_dir/lmline/lmline" doctor "$@"
 }
 assert_safe() {
   local file=$1 label=$2 control
