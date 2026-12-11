@@ -128,15 +128,18 @@ if ((jobs == 1)); then
   trap 'serial_cleanup 143' TERM
   trap 'serial_cleanup 130' INT
   # Shared serial launch/registration: the wrapper owns the test process
-  # group, forwards foreground-job INT to this runner, and keeps the test
-  # and its descendants in one cleanup group.
+  # group and keeps its descendants there. Waiting on an asynchronous child
+  # lets the wrapper forward INT immediately, even when the test ignores it.
   serial_spawn() {
     bash -c '
       serial_runner=$1
       shift
       set +m
       trap "kill -INT \"$serial_runner\" 2>/dev/null || true" INT
-      "$@"
+      # Preserve terminal or piped stdin across async launch.
+      "$@" <&0 &
+      serial_test=$!
+      wait "$serial_test"
     ' lmline-serial "$$" "$@" &
     serial_pid=$!
   }

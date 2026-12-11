@@ -754,8 +754,9 @@ done
 ok "serial runner recovers the launch gap without signaling unrelated processes"
 
 # Case 12: serial runner preserves PTY and piped stdin, and forwards
-# foreground-job INT to the runner so owned descendants stop without
-# signaling an unrelated process. PTY input is sent only after readiness.
+# foreground-job INT promptly to the runner even when the test ignores
+# INT, so owned descendants stop without signaling unrelated processes. PTY
+# input is sent only after readiness and cancellation has a short deadline.
 fake_pty_stdin="$runner_jobs_tmp/pty-stdin"
 fake_pty_stdin_tmpdir="$runner_jobs_tmp/pty-stdin-tmpdir"
 mkdir -p "$fake_pty_stdin/tests" "$fake_pty_stdin/shared" "$fake_pty_stdin_tmpdir"
@@ -766,12 +767,15 @@ pty_group_file="$fake_pty_stdin/shared/group.pid"
 pty_worker_file="$fake_pty_stdin/shared/worker.pid"
 pty_child_file="$fake_pty_stdin/shared/child.pid"
 pty_status_file="$fake_pty_stdin/shared/status"
+pty_cancel_timeout_marker="$fake_pty_stdin/shared/cancel-timeout"
 pty_late_marker="$fake_pty_stdin/shared/late"
 cat > "$fake_pty_stdin/tests/test_aaa_stdin.sh" <<'STUB'
 if [[ -n ${STDIN_INTERRUPT_MODE:-} ]]; then
+  # Ignore INT so the wrapper must forward it without waiting for the test.
+  trap '' INT
   printf '%s\n' "$PPID" > "$STDIN_GROUP_FILE"
   printf '%s\n' "$$" > "$STDIN_WORKER_PID_FILE"
-  sleep 15 &
+  sleep 8 &
   child=$!
   printf '%s\n' "$child" > "$STDIN_CHILD_PID_FILE"
 fi
@@ -863,6 +867,14 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
     done
     group=$(<"$pty_group_file")
     kill -INT -- "-$group"
+    cancel_deadline=$((SECONDS + 3))
+    while [[ ! -s "$pty_status_file" ]]; do
+      if ((SECONDS >= cancel_deadline)); then
+        printf 'runner did not stop promptly after interrupt\n' > "$pty_cancel_timeout_marker"
+        exit 1
+      fi
+      sleep 0.05
+    done
   ) | STDIN_READY_MARKER="$pty_ready_marker" STDIN_GOT_MARKER="$pty_got_marker" \
     STDIN_INTERRUPT_MODE=1 STDIN_GROUP_FILE="$pty_group_file" \
     STDIN_WORKER_PID_FILE="$pty_worker_file" STDIN_CHILD_PID_FILE="$pty_child_file" \
@@ -880,6 +892,7 @@ command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard
   wait_pid_gone "$(<"$pty_worker_file")" "PTY test"
   wait_pid_gone "$(<"$pty_child_file")" "PTY sleeper"
   [[ ! -e $pty_late_marker ]] || fail "serial runner started a later test after PTY interrupt"
+  [[ ! -e $pty_cancel_timeout_marker ]] || fail "serial wrapper delayed forwarding an ignored-INT test"
   kill -0 "$pty_sentinel_pid" 2>/dev/null || fail "PTY interrupt signaled an unrelated process"
   if grep -q '^not ok' "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr"; then
     cat "$fake_pty_stdin/pty-output" "$fake_pty_stdin/pty-stderr" >&2
