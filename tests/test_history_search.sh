@@ -497,9 +497,30 @@ source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
 spawn -noecho env HOME=$env(HS_TMP)/home INPUTRC=/dev/null LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-rl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 {LMLINE_TEST_HS_CANDIDATE=mark result} bash --noprofile --rcfile $env(HS_TMP)/bashrc -i
 set stage startup
-# Only report test-controlled ASCII labels and expected signals, never PTY output.
+# Report test labels and terminal/process metadata only, never PTY output.
 proc expect_required_failure {reason pattern} {
-  puts "$::stage: $reason: $pattern"
+  puts -nonewline "$::stage: $reason: $pattern"
+  # Snapshot the stalled reader without sending a probe or consuming input.
+  if {$::stage eq {Ctrl-C redraw}} {
+    if {[catch {exec python3 -c {
+import fcntl, os, struct, sys, termios as tty
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+_, _, _, flags, _, _, cc = tty.tcgetattr(fd)
+print("icanon=%d isig=%d intr_ctrl_c=%d" %
+      (bool(flags & tty.ICANON), bool(flags & tty.ISIG), cc[tty.VINTR] == b"\x03"))
+queued, = struct.unpack("i", fcntl.ioctl(fd, tty.FIONREAD, bytes(4)))
+print("queued=%d" % queued)
+} $::spawn_out(slave,name)} modes]} {set modes unavailable}
+    puts -nonewline "; tty: [join $modes]"
+    if {![catch {exec ps -p [exp_pid] -o pgid=,tpgid=,state=} shell]} {
+      puts -nonewline "; shell pgid/foreground/state: [join $shell]"
+      set fg [lindex $shell 1]
+      if {$fg > 0 && ![catch {exec ps -p $fg -o state=,sigmask=,sigignore=,sigcatch=} leader]} {
+        puts -nonewline "; foreground leader state/blocked/ignored/caught: [join $leader]"
+      }
+    }
+  }
+  puts ""
   exit 1
 }
 expect_required -exact READY:1:
@@ -529,10 +550,12 @@ expect_required -exact READY:2:
 set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
+set stage {Ctrl-C redraw}
 send "\003"
 # The confirmation subshell can run EXIT while it still owns the tty.
 # Wait for Readline to redraw after handling the interrupt before probing.
 expect_required {READY:[23]:}
+set stage {Ctrl-C probe}
 send "\030p"
 # Bash may keep the query or abort the edit and start a fresh prompt.
 expect_required {BUFFER:[23]:<}
