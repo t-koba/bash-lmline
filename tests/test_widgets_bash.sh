@@ -830,21 +830,14 @@ malformed_function_record=$(lmline_function_record $'bad\nname' 'printf malforme
 inherited_record=$(lmline_function_record 'foo%bar' 'printf protected-percent-body')
 LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   LMLINE_TEST_FUNCTION_NAMES_DIR="$widget_tmp/function-names" \
-  LMLINE_TEST_ASYNC_TRACE="$widget_tmp/async-collision.trace" \
   PATH="$widget_tmp/function-names/privacy-bin:$PATH" \
   bash --norc -e -i -c '
-  if [[ -n ${LMLINE_TEST_ASYNC_TRACE-} ]]; then
-    exec 9>"$LMLINE_TEST_ASYNC_TRACE"
-    BASH_XTRACEFD=9
-    PS4='+${LINENO}:'
-    set -x
-    stage() { printf "stage=%d\n" "$1" >&9; }
-  else
-    stage() { :; }
-  fi
-  stage 1
+  # Child -c line numbers; reinstall ERR only in assertion subshells.
+  # State labels are fixed below; helper indices are zero-based (-1 outside loops).
+  state=setup i=-1
+  collision_err="printf \"async collision line=%d state=%s helper=%d status=%d\\n\" \$LINENO \$state \$i \$? >&2"
+  trap "$collision_err" ERR
   source "$1/lmline/init.bash"
-  stage 2
   lmline_function_hash_privacy_probe() { :; }
   export -f lmline_function_hash_privacy_probe
   # A shadowed export silently doing nothing reproduces the original leak;
@@ -853,10 +846,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   builtin() { :; }
   command() { :; }
   declare -fx export builtin command
-  stage 3
   shell_functions=$(__lmline_collect_shell_functions)
   exported_functions=$(__lmline_collect_exported_functions)
-  stage 4
   # Independent reference for the exact lists and framing. The captured names
   # are already fixed; the checksum needs no exported-function or POSIX-mode
   # manipulation in this subshell.
@@ -866,6 +857,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   )
   expected=${expected%% *}
   for state in unset value exported posix; do (
+    trap "$collision_err" ERR
     unset POSIXLY_CORRECT
     set +o posix
     case $state in
@@ -879,24 +871,17 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     LMLINE_TEST_EXPECT_POSIX=:
     [[ $state != exported ]] || LMLINE_TEST_EXPECT_POSIX=x:original
     declare -x LMLINE_TEST_EXPECT_POSIX
-    stage 5
     [[ "$(__lmline_async_caller_names_key)" == "$expected" ]]
-    stage 6
     after=$(declare -p POSIXLY_CORRECT 2>/dev/null || :; set +o)
-    stage 7
     [[ "$before" == "$after" ]]
-    stage 8
     [[ "$exported_functions" == "$(__lmline_collect_exported_functions)" ]]
-    stage 9
     [[ -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
-    stage 10
     [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
-    stage 11
   ); done
   # Compare every affected key in an already-POSIX shell with its mutable
   # reference, including the environment inherited by the fake hash process.
-  stage 20
   for state in readonly readonly-exported readonly-privileged; do (
+    trap "$collision_err" ERR
     cd "$LMLINE_TEST_FUNCTION_NAMES_DIR/git"
     # Context gates use builtin test: a failing collision keeps their enabled
     # branches reachable while still detecting accidental builtin dispatch.
@@ -915,13 +900,12 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     [[ $state != readonly-privileged ]] || helpers=(__lmline_async_caller_names_key)
     state_exported_functions=$(__lmline_collect_exported_functions)
     expected_keys=()
-    stage 21
-    for helper in "${helpers[@]}"; do
-      key=$("$helper" generate)
-      stage 22
+    for i in "${!helpers[@]}"; do
+      key=$("${helpers[i]}" generate)
       [[ -n "$key" && $key != disabled && $key != absent ]]
       expected_keys+=("$key")
     done
+    i=-1
     [[ $state == readonly-privileged || ${expected_keys[0]} == "$expected" ]]
     readonly POSIXLY_CORRECT
     [[ -o posix ]]
@@ -930,6 +914,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
       key=$("${helpers[i]}" generate)
       [[ "$key" == "${expected_keys[i]}" ]]
     done
+    i=-1
     after=$(declare -p POSIXLY_CORRECT; set +o)
     [[ "$before" == "$after" ]]
     [[ "$state_exported_functions" == "$(__lmline_collect_exported_functions)" ]]
@@ -940,6 +925,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
       # imported and therefore cannot be unexported from the live shell.
       rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
       (
+        trap "$collision_err" ERR
         __lmline_collect_exported_functions() { printf "%s\n" __lmline_unimported_probe; }
         ! __lmline_async_caller_names_key generate >/dev/null 2>&1
         [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
@@ -949,7 +935,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   ); done
   # A readonly-but-unset variable is a distinct non-POSIX state. It cannot
   # enable special-builtin precedence by assignment, so keep failing closed.
+  state=readonly-unset
   (
+    trap "$collision_err" ERR
     unset POSIXLY_CORRECT
     set +o posix
     readonly POSIXLY_CORRECT
@@ -963,6 +951,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     [[ "$before" == "$after" ]]
     [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
   )
+  state=final
   # One helper from each remaining source file exercises the same private
   # unexport path with the collision functions still active.
   [[ -n "$(__lmline_async_frontend_key generate)" ]]
@@ -974,30 +963,17 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
   inherited_record=$3
   /usr/bin/env "$inherited_record" \
-    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-name-check.bash" "$1" \
-    || exit 1
+    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-name-check.bash" "$1"
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
   /usr/bin/env "$inherited_record" \
-    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-name-collision-check.bash" "$1" \
-    || exit 1
+    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-name-collision-check.bash" "$1"
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
   /usr/bin/env "$2" \
-    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-malformed-name-check.bash" "$1" \
-    || exit 1
+    "$BASH" --norc -p -i "$LMLINE_TEST_FUNCTION_NAMES_DIR/protected-malformed-name-check.bash" "$1"
 ' _ "$repo_dir" "$malformed_function_record" "$inherited_record" || {
-  if [[ -f "$widget_tmp/async-collision.trace" ]]; then
-    # Failure-only line numbers; no command text, paths, or values are printed.
-    printf 'async collision trace lines:' >&2
-    grep -oE '^\++[0-9]+:' "$widget_tmp/async-collision.trace" | tail -40 | tr '\n' ' ' >&2
-    printf '\n' >&2
-    printf 'async collision stage:' >&2
-    grep -oE 'stage=[0-9]+' "$widget_tmp/async-collision.trace" | tail -1 | tr -d '\n' >&2
-    printf '\n' >&2
-    if [[ -f "$widget_tmp/function-names/leak" ]]; then
-      printf 'async collision leak kind:' >&2
-      grep -oE '^(args|bashfunc|body|posix)$' "$widget_tmp/function-names/leak" | head -1 | tr -d '\n' >&2
-      printf '\n' >&2
-    fi
+  if [[ -f "$widget_tmp/function-names/leak" ]]; then
+    printf 'async collision leak kind: ' >&2
+    grep -Em1 '^(args|bashfunc|body|posix)$' "$widget_tmp/function-names/leak" >&2 || :
   fi
   fail "async identity sanitization resists builtin name collisions"
 }
