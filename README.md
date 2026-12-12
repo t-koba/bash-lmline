@@ -819,11 +819,10 @@ byte limits. Each `|` line uses Bash quoting, with non-ASCII and control bytes
 escaped. **Missed secrets may remain in terminal scrollback even if you cancel.**
 At the second prompt, only `y` or `Y` followed by Enter sends that same snapshot
 and your query. Other replies at either prompt cancel without changing the line.
-Wait for the editor to
-return before typing more. The widget consumes a paired LF already queued
-with Enter (CRLF); a delayed LF or another Enter can still submit the line.
-Bash cannot put a byte back into Readline, so if the next queued byte is
-not LF, Bash discards that byte and cancels the search.
+Wait for the editor to return before typing more. The widget accepts one
+paired LF already queued with Enter (CRLF). Any other queued input cancels
+the search and is discarded. A delayed LF or another Enter can still submit
+the line.
 
 **Redaction is best-effort:**
 secrets missed by the clipboard redactor will reach the provider.

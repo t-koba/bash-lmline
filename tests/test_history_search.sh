@@ -380,7 +380,10 @@ proc expect_required_failure {reason pattern} {
   report_failure "$::stage: $reason" $pattern
 }
 expect_required -exact READY:1:
-foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r\n result pn\r query] {
+# Send the incomplete UTF-8 lead byte literally, without transcoding.
+fconfigure $spawn_id -encoding binary
+foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r\n result pn\r query \
+    y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   set stage "reply [string map [list \r CR \n LF] $answer]"
   send "mark query\030\010"
   expect_required -exact {Proceed? [y/N] }
@@ -542,7 +545,10 @@ expect_required -exact READY:
 send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
 send "\r"
 expect_required -exact READY:
-foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query] {
+# Send the incomplete UTF-8 lead byte literally, without transcoding.
+fconfigure $spawn_id -encoding binary
+foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query \
+    y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   send "query\030\010"
   expect_required -exact {history search sends up to 1 recent shell-history entries}
   expect_required -exact {Proceed? [y/N] }
@@ -553,6 +559,7 @@ foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle
     set answer [string range $answer 1 end]
   }
   send $answer
+  if {$result eq "query"} {expect_required -exact {history search cancelled}}
   expect_required -exact "READY:$result"
   send "\030p"
   expect_required -exact "BUFFER:1:<$result>"

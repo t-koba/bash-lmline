@@ -231,7 +231,7 @@ __lmline_history_search_disclosure() {
 __lmline_history_search_confirm() {
   # Readline may leave CR untranslated. Consume the whole reply, including
   # Enter (CR or LF), so it cannot submit the returned command or query.
-  local LC_ALL=C ch reply || return 1
+  local LC_ALL=C ch reply paired=0 || return 1
   unset -v ch reply || return 1
   reply=''
   while IFS= read -r -n 1 ch; do
@@ -241,11 +241,14 @@ __lmline_history_search_confirm() {
       return 1
     fi
     if [[ -z $ch || $ch == $'\r' ]]; then
-      # CR may already have mapped to LF. Probe only the tty and take at
-      # most one queued byte; Readline has no shell-level pushback.
-      if [[ -t 0 ]] && IFS= read -r -t 0 ch; then
-        IFS= read -r -n 1 -d '' ch || return 1
-        [[ $ch == $'\n' ]] || return 1
+      # CR may already have mapped to LF. Allow one paired LF, but
+      # drain ambiguous typeahead so it cannot submit either line.
+      if [[ -t 0 ]]; then
+        while IFS= read -r -t 0; do
+          IFS= read -r -n 1 -d '' ch || return 1
+          if [[ $paired == 1 || $ch != $'\n' ]]; then reply=invalid; fi
+          paired=1
+        done
       fi
       if [[ ${1-} == offer && $reply == [pP] ]]; then
         preview=1

@@ -1975,15 +1975,18 @@ __lmline_zsh_history_search_confirm() {
   fi
   print -rn -u2 -- 'Proceed? [y/N] ' || return 1
   if (( ${+WIDGET} )); then
-    local extra
+    local extra paired=0
     unsetopt multibyte  # Never wait for a partial character during the probe.
-    # The tty can translate CRLF to two newlines. Return unrelated
-    # typeahead to ZLE instead of flushing the input queue.
+    # CRLF can arrive as two newlines. Drain anything beyond the
+    # paired LF rather than returning a possible submit key to ZLE.
     {
       IFS= read -r reply || reply=
-      if IFS= read -r -t -k 1 -u 0 extra && [[ $extra != $'\n' ]]; then
-        zle -U "$extra" || reply=
-      fi
+      # Resume ZLE tty mode: canonical mode hides an unterminated tail from -t.
+      zle -R || reply=
+      while IFS= read -r -t -k 1 -u 0 extra; do
+        if [[ $paired == 1 || $extra != $'\n' ]]; then reply=; fi
+        paired=1
+      done
     } </dev/tty || reply=
     zle redisplay 2>/dev/null || true
   else
