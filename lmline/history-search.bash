@@ -257,12 +257,21 @@ __lmline_history_search_trim() {
   if [[ ${3-} == redacted ]]; then
     max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096}
     __lmline_clamp_int max_len 4096 0 1 || return 1
+    # Every key includes its LF. Use only plain associative assignment and
+    # expansion, never evaluate command text in an arithmetic subscript.
+    local -A last_index=() || return 1
+    for ((i=0; i<${#lines[@]}; i++)); do
+      last_index["${lines[i]}"]=$i
+    done
   fi
   for ((i=0; i<${#lines[@]}; i++)); do
     length=${#lines[i]}
     consumed=$((consumed + length))
     # The delimiter counts toward the aggregate, not the candidate.
-    if [[ ${3-} == redacted ]] && (( length - 1 > max_len )); then continue; fi
+    if [[ ${3-} == redacted ]]; then
+      (( length - 1 <= max_len )) || continue
+      [[ ${last_index["${lines[i]}"]} == "$i" ]] || continue
+    fi
     lines[kept]=${lines[i]}
     kept=$((kept + 1))
     bytes=$((bytes + length))

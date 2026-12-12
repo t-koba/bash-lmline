@@ -182,6 +182,13 @@ rm -f "$hs_tmp/argv.log"
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-bounds" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
   LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-b" LMLINE_HISTORY_SEARCH_ENTRIES=2 bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  (
+    shopt -s nocasematch
+    input=$(printf "b\na\n*\nA\na \n*\na")
+    expected=$(printf "b\nA\na \n*\na")
+    builtin test "$(__lmline_history_search_trim "$input" 10 redacted)" = "$expected" || exit 1
+    builtin test "$(__lmline_history_search_trim "$input" 9 redacted)" = "${expected:2}" || exit 1
+  ) || exit 1
   builtin history -s "bound entry one"
   builtin history -s "bound entry two"
   builtin history -s "bound entry three"
@@ -245,7 +252,7 @@ for shell in bash zsh; do
   if [[ $shell == zsh ]]; then args=(zsh -f); fi
   rm -f "$hs_tmp/argv.log" "$hs_tmp/context.txt"
   HOME="$hs_tmp/home" LMLINE_CONFIG_DIR="$hs_tmp/$shell-recall" LMLINE_HISTORY_SEARCH=1 \
-    LMLINE_ENGINE="$hs_tmp/engine" LMLINE_TEST_HS_CANDIDATE='echo fit' LMLINE_HISTORY_SEARCH_ENTRIES=4 \
+    LMLINE_ENGINE="$hs_tmp/engine" LMLINE_TEST_HS_CANDIDATE='echo fit' LMLINE_HISTORY_SEARCH_ENTRIES=5 \
     LMLINE_MAX_CANDIDATE_BYTES=030 "${args[@]}" -e -i -c '
     source "$1/lmline/init.$2"
     if [[ $2 == bash ]]; then
@@ -255,6 +262,7 @@ for shell in bash zsh; do
       add() { print -s -- "$1"; }
       widget=lmline-zsh-history-search-widget
     fi
+    add "export GH_TOKEN=x"
     add "echo fit"
     add "echo oversize1234567890123456é"
     add "export GH_TOKEN=fake-synthetic-long-value"
@@ -272,6 +280,7 @@ y"
   [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "$shell sent unusable history"
   grep -Fxq 'history_entries=2' "$hs_tmp/context.txt" || fail "$shell wrong recall count"
   grep -Fxq 'export GH_TOKEN=***REDACTED***' "$hs_tmp/context.txt" || fail "$shell lost shortened entry"
+  [[ $(grep -Fc '  | export\ GH_TOKEN=' "$hs_tmp/fit") == 1 ]] || fail "$shell duplicate redacted preview"
   grep -Fq '  | echo\ fit' "$hs_tmp/fit" || fail "$shell missing preview"
   ! grep -E 'oversize|extra' "$hs_tmp/fit" "$hs_tmp/context.txt" || fail "$shell disclosed oversized entry"
   ok "$shell previews and sends only recallable redacted entries"

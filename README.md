@@ -888,8 +888,11 @@ history exceeds Bash’s raw read limit, lmline retries with fewer recent
 entries, dropping the oldest first. If even the newest entry exceeds that
 limit, nothing is sent. Before preview or transmission, lmline skips redacted
 entries longer than `LMLINE_MAX_CANDIDATE_BYTES` (default `4096`) because they
-cannot be recalled exactly. It then drops whole oldest entries as needed to
-fit the redacted byte budget. If no entries fit, nothing is sent.
+cannot be recalled exactly. Within that window, lmline keeps only the newest
+occurrence of each byte-identical redacted command, in chronological order.
+This omits repeat counts without fetching older history. It drops whole
+oldest entries as needed to fit the redacted byte budget. If no entries fit,
+nothing is sent.
 Invalid history bounds, unreadable history or failed redaction
 stop the request. Copilot cannot carry this context and is refused.
 
