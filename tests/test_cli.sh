@@ -2305,7 +2305,7 @@ doctor_dir="$cfg_tmp/doctor"
 mkdir -p "$doctor_dir"
 printf 'definitely-not-a-command-for-lmline\n' >"$doctor_dir/doctor_required_commands.txt"
 printf 'awk\n' >"$doctor_dir/doctor_optional_commands.txt"
-doctor_out=$(LMLINE_CONFIG_DIR="$doctor_dir" "$repo_dir/lmline/lmline" doctor)
+doctor_out=$(LMLINE_BASE_URL=https://example.invalid/v1 LMLINE_CONFIG_DIR="$doctor_dir" "$repo_dir/lmline/lmline" doctor)
 grep -q "missing command=definitely-not-a-command-for-lmline" <<<"$doctor_out" || fail "custom doctor commands"
 grep -q "install definitely-not-a-command-for-lmline or check PATH" <<<"$doctor_out" || fail "doctor missing command hint"
 grep -q "lmline endpoint set-secret ENDPOINT" <<<"$doctor_out" || fail "doctor auth hint"
