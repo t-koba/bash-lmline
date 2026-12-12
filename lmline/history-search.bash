@@ -21,6 +21,7 @@ __lmline_history_search_enabled() {
 # Readline can select a keymap independently of the shell editing mode.
 __lmline_history_search_map() (
   set +ax
+  builtin shopt -u localvar_inherit 2>/dev/null || :
   local line
   while IFS= read -r line; do
     case $line in
@@ -45,7 +46,13 @@ __lmline_history_search_owns_key() (
 # Keep the same shortcut in other maps until it changes or is disabled.
 # Refresh the current map before installing any potentially overlapping keys.
 __lmline_history_search_cleanup() {
-  local map key
+  if builtin shopt -q localvar_inherit 2>/dev/null; then
+    builtin shopt -u localvar_inherit
+    local map key
+    builtin shopt -s localvar_inherit
+  else
+    local map key
+  fi
   for map in "${!__LMLINE_HISTORY_BOUND_KEYS[@]}"; do
     key=${__LMLINE_HISTORY_BOUND_KEYS[$map]}
     if [[ -n $1 && $map != "$1" ]] && builtin test "$key" = "$LMLINE_KEY_HISTORY_SEARCH"; then

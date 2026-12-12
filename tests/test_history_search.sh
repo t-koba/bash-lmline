@@ -361,12 +361,17 @@ ok "bash history key collides safely and preserves native Ctrl-R"
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   bind -X &>/dev/null || exit 0
   init=$1/lmline/init.bash
+  if shopt -s localvar_inherit 2>/dev/null; then
+    declare -i line
+    declare -u map key
+  fi
+  original_opts=$BASHOPTS
   bind "set keymap emacs-standard"
   source "$init"
   bind "set keymap vi-insert"
   source "$init"
-  for map in emacs-standard vi-insert; do
-    [[ $(bind -m "$map" -X) == *history_search_widget* ]] || exit 1
+  for checked_map in emacs-standard vi-insert; do
+    [[ $(bind -m "$checked_map" -X) == *history_search_widget* ]] || exit 1
   done
   bind -m vi-insert -x "\"$LMLINE_KEY_HISTORY_SEARCH\": user_widget"
   LMLINE_KEY_HISTORY_SEARCH="\C-xz"
@@ -380,6 +385,7 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
   bind "set keymap vi-insert"
   source "$init"
   [[ $(bind -X) != *history_search_widget* ]] || exit 1
+  [[ $BASHOPTS == "$original_opts" ]] || exit 1
 ' _ "$repo_dir" || fail "bash history shortcut ownership lost across Readline maps"
 ok "bash history key changes and disable clean installed maps without removing user commands"
 
