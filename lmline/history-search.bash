@@ -36,7 +36,7 @@ __lmline_history_search_key_ok() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
   builtin shopt -u nocasematch
-  local key=${LMLINE_KEY_HISTORY_SEARCH-} other macros line candidate='' reserved
+  local key=${LMLINE_KEY_HISTORY_SEARCH-} other macros bindings line candidate='' reserved
   local probe="__lmline_probe_$BASHPID" marker="__lmline_reserved_$BASHPID"
   [[ -n "$key" ]] || return 1
   builtin bind "\"$key\": \"$probe\"" || return 1
@@ -44,8 +44,8 @@ __lmline_history_search_key_ok() (
     "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
     builtin bind "\"$other\": \"$marker\"" || return 1
   done
-  # An exact collision overwrites the probe. Readline prints a prefix
-  # binding as a fallback ending in \000 (a real NUL prints as \C-@).
+  # An exact collision overwrites the probe. Older Readline versions
+  # append \000 to prefix fallbacks; Bash 5.3 leaves the suffix empty.
   macros=$(builtin bind -s) || return 1
   local -a prefixes=()
   while IFS= read -r line; do
@@ -63,7 +63,16 @@ __lmline_history_search_key_ok() (
         break
       fi
     done
-    [[ -z $candidate ]] || return 0
+    # candidate includes the opening quote only. A non-quote after it
+    # on a binding line means a longer sequence uses this prefix.
+    bindings=$(builtin bind -p) || return 1
+    if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 3 )); then
+      bindings+=$'\n'$(builtin bind -X) || return 1
+    fi
+    bindings+=$'\n'$macros
+    if [[ -n $candidate && $'\n'$bindings != *$'\n'"$candidate"[!\"]* ]]; then
+      return 0
+    fi
   fi
   printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key, Ctrl-R or a Readline prefix; history search key not bound\n' >&2
   return 1
