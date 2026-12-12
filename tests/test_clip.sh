@@ -1785,9 +1785,9 @@ assert_fixture 'case 855' absent -Fq 'SYNTHCHAIN'
 assert_fixture 'case 856' present -Fxq 'echo token=***REDACTED***;***REDACTED***'
 assert_fixture 'case 857' present -Fxq 'token=***REDACTED***;token2=***REDACTED***;token3=***REDACTED***; echo KEEPCHAIN3'
 assert_fixture 'case 858' absent -Fq 'SYNTHCHAIN3'
-assert_fixture 'case 859' present -Fxq 'token=***REDACTED***,token2=***REDACTED***;token3=***REDACTED***; echo KEEPMIXCHAIN'
+assert_fixture 'case 859' present -Fxq 'token=***REDACTED***,***REDACTED***;token3=***REDACTED***; echo KEEPMIXCHAIN'
 assert_fixture 'case 860' absent -Fq 'SYNTHMIX1'
-assert_fixture 'case 861' present -Fxq 'token=***REDACTED***;token2=***REDACTED***,token3=***REDACTED***, echo KEEPMIXCHAIN2'
+assert_fixture 'case 861' present -Fxq 'token=***REDACTED***;token2=***REDACTED***,***REDACTED***, echo KEEPMIXCHAIN2'
 assert_fixture 'case 862' absent -Fq 'SYNTHMIX4'
 assert_fixture 'case 863' present -Fxq 'token = ***REDACTED***;token2 = ***REDACTED***; echo KEEPSPACEKEY'
 assert_fixture 'case 864' absent -Fq 'SYNTHSPACE1'
@@ -1803,7 +1803,7 @@ assert_fixture 'case 876' absent -Fq 'SYNTHDQKEY'
 assert_fixture 'case 877' present -Fxq "'test_key':***REDACTED***,'api_key':***REDACTED***, echo KEEPSQKEY"
 assert_fixture 'case 878' absent -Fq 'SYNTHSQKEY'
 assert_fixture 'case 879' present -Fxq '"token":***REDACTED***;***REDACTED***; echo KEEPQUOTEDOPAQUE'
-assert_fixture 'case 881' present -Fxq 'token=***REDACTED***,token2=***REDACTED***, echo KEEPCOMMA'
+assert_fixture 'case 881' present -Fxq 'token=***REDACTED***,***REDACTED***, echo KEEPCOMMA'
 assert_fixture 'case 882' absent -Fq 'SYNTHCOMMA'
 assert_fixture 'case 883' present -Fxq 'token=***REDACTED***;***REDACTED***; echo KEEPOPAQUE'
 assert_fixture 'case 886' present -Fxq 'echo token=***REDACTED***;def=***REDACTED***; echo KEEPCHAINLEAK'
@@ -2719,6 +2719,15 @@ expect_stable_redaction 'recognized chain after semicolon is preserved' \
 expect_stable_redaction 'shell tail after semicolon is preserved' \
   'token=abc; echo KEEP' \
   'token=***REDACTED***; echo KEEP'
+expect_stable_redaction 'comma assignment-shaped tail is masked' \
+  'token=SYNTHCMA1,mydef=SYNTHCMA2,SYNTHCMA3' \
+  'token=***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'comma credential chain is masked' \
+  'DATABASE_PASSWORD=SYNTHCMB1,API_TOKEN=SYNTHCMB2' \
+  'DATABASE_PASSWORD=***REDACTED***,***REDACTED***'
+expect_stable_redaction 'semicolon credential chain stays visible' \
+  'DATABASE_PASSWORD=SYNTHCMC1;API_TOKEN=SYNTHCMC2; echo KEEPCMCTRL' \
+  'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEPCMCTRL'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

@@ -1958,7 +1958,7 @@ function auth_shell_multiline_quote_end(s, p, q,   e, c) {
   }
   return view_size[s] + 1
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2069,6 +2069,29 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         onc = scan_slice(s, oe, 1)
         if (onc == " " || onc == "\t" || onc == "\n" || onc == "\r" || onc == ";" || onc == "," || onc == "&" || onc == "|" || onc == "<" || onc == ">" || onc == "(" || onc == ")" || onc == "{" || onc == "}" || onc == "\"" || onc == sq || onc == "`" || onc == "$" || onc == "\\" || onc == "=" || onc == ":" || onc == "?" || onc == "#") break
         oe++
+      }
+      has_comma = 0
+      for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ",") { has_comma = 1; break }
+      if (has_comma && (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":")) {
+        ov = skip_spaces(s, oe + 1)
+        if (ov > view_size[s] || scan_slice(s, ov, 1) == "\n" || scan_slice(s, ov, 1) == "\r") {
+          hit_text = hit_text scan_slice(s, hit_end, oq - hit_end) "***REDACTED***"
+          hit_end = (ov <= view_size[s] ? ov : view_size[s] + 1)
+          op = hit_end
+          continue
+        }
+        ove = glued_end(s, ov, url_context, url_query)
+        if (!ove) {
+          hit_text = hit_text scan_slice(s, hit_end, oq - hit_end) "***REDACTED***"
+          hit_end = view_size[s] + 1
+          op = hit_end
+          continue
+        }
+        if (ove <= ov) ove = ov
+        hit_text = hit_text scan_slice(s, hit_end, oq - hit_end) "***REDACTED***"
+        hit_end = ove
+        op = ove
+        continue
       }
       if (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":") break
       onc = scan_slice(s, oe, 1)
