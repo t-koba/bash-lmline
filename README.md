@@ -806,9 +806,14 @@ is left untouched. A key that collides with another lmline key is refused at
 bind time and the existing binding is kept.
 
 After enabling the setting, source the init script again to bind the key.
-The widget asks before reading history. Type `y` and press Enter to send
-recent commands and your query to the configured generation provider.
-Anything else cancels without changing the line. Wait for the editor to
+The widget asks before reading history. Type `y` or `Y` and press Enter to send
+recent commands and your query directly to the configured generation provider.
+Or type `p` or `P` and press Enter to preview every entry after redaction and
+byte limits. Each `|` line uses Bash quoting, with non-ASCII and control bytes
+escaped. **Missed secrets may remain in terminal scrollback even if you cancel.**
+At the second prompt, only `y` or `Y` followed by Enter sends that same snapshot
+and your query. Other replies at either prompt cancel without changing the line.
+Wait for the editor to
 return before typing more. The widget consumes a paired LF already queued
 with Enter (CRLF); a delayed LF or another Enter can still submit the line.
 Bash cannot put a byte back into Readline, so if the next queued byte is

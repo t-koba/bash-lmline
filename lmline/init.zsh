@@ -1954,9 +1954,21 @@ __lmline_zsh_history_search_request_line() {
 # Consume the full confirmation line so Enter cannot accept the result.
 __lmline_zsh_history_search_confirm() {
   emulate -L zsh
-  local disclosure=$1 reply
+  local reply
   if (( ${+WIDGET} )); then zle -I 2>/dev/null || true; fi
-  print -ru2 -- "$disclosure" || return 1
+  if (( $# )); then
+    print -ru2 -- "$1 p/P + Enter previews locally (may leave secrets in terminal scrollback)." || return 1
+  else
+    unsetopt multibyte
+    # Keep the pipeline inside command substitution: a foreground job
+    # changes ZLE tty mode and can leave Enter queued after the next read.
+    local display
+    display=$(builtin printf '%s\n' "$trimmed" | command bash -p -c '
+      source "$1/history-search.bash" || exit 1
+      __lmline_history_search_preview "$2"
+    ' _ "$LMLINE_DIR" "${#trimmed}") || return 1
+    print -ru2 -- "$display" || return 1
+  fi
   print -rn -u2 -- 'Proceed? [y/N] ' || return 1
   if (( ${+WIDGET} )); then
     local extra
@@ -1972,6 +1984,10 @@ __lmline_zsh_history_search_confirm() {
     zle redisplay 2>/dev/null || true
   else
     IFS= read -r reply || reply=
+  fi
+  if (( $# )) && [[ $reply == [pP] ]]; then
+    preview=1
+    return 0
   fi
   [[ "$reply" == [yY] ]]
 }
@@ -2040,7 +2056,7 @@ lmline-zsh-history-search-widget() {
     return 0
   fi
   local entries=$__LMLINE_ZSH_HISTORY_N max_bytes=$__LMLINE_ZSH_HISTORY_MAXB
-  local disclosure="lmline: history search sends up to ${entries} recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed."
+  local preview=0 disclosure="lmline: history search sends up to ${entries} recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed."
   if ! __lmline_zsh_history_search_confirm "$disclosure"; then
     __lmline_zsh_hint "${LMLINE_PS0}history search cancelled; line unchanged"
     zle redisplay 2>/dev/null || true
@@ -2074,6 +2090,11 @@ lmline-zsh-history-search-widget() {
     zle redisplay 2>/dev/null || true
     return 0
   }
+  if (( preview )) && ! __lmline_zsh_history_search_confirm; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search cancelled; line unchanged"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
   local request_line
   request_line=$(__lmline_zsh_history_search_request_line "$query") || {
     __lmline_zsh_hint "${LMLINE_PS0}history search could not build the request; nothing sent"

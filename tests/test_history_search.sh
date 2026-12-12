@@ -219,6 +219,14 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-longbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEA
 ' _ "$repo_dir" || fail "bash huge history bounds overflowed instead of clamping"
 ok "bash history-search bounds clamp huge decimals without overflow"
 
+export HS_CONTROL=$'echo test\033[31m\342\200\256end'
+check_preview() {
+  grep -Fq 'terminal scrollback' "$1" || fail "missing preview warning"
+  grep -Fq '  | '"$(LC_ALL=C printf '%q' "$HS_CONTROL")" "$1" || fail "unsafe or missing preview entry"
+  grep -Fq '  | export\ GH_TOKEN=\*\*\*REDACTED\*\*\*' "$1" || fail "missing redacted preview entry"
+  ! grep -Fq -e fake-synthetic -e "$HS_CONTROL" "$1" || fail "unsafe preview"
+}
+
 # Cancellation leaves the line unchanged and sends nothing.
 rm -f "$hs_tmp/argv.log"
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-cancel" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
@@ -228,9 +236,14 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-cancel" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH
   READLINE_LINE="cancel query"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_history_search_widget >/dev/null 2>"$HS_TMP/cerr.txt" <<<"n"
+  builtin history -s "$HS_CONTROL"
+  builtin history -s "export GH_TOKEN=fake-synthetic-preview"
+  __lmline_history_search_widget >/dev/null 2>"$HS_TMP/preview" <<<"P
+  n"
   [[ "$READLINE_LINE" == "cancel query" ]] || exit 1
 ' _ "$repo_dir" || fail "bash history cancellation changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "bash cancelled history search sent a request"
+check_preview "$hs_tmp/preview"
 grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellation hides its state"
 ok "bash history search cancellation sends nothing and keeps the line"
 
@@ -338,10 +351,16 @@ proc expect_required_failure {reason pattern} {
   report_failure "$::stage: $reason" $pattern
 }
 expect_required -exact READY:1:
-foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query] {
+foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r\n result pn\r query] {
   set stage "reply [string map [list \r CR \n LF] $answer]"
   send "mark query\030\010"
   expect_required -exact {Proceed? [y/N] }
+  if {[string index $answer 0] eq "p"} {
+    send "p\r\n"
+    expect_required -exact {lmline: send these entries and your query?}
+    expect_required -exact {Proceed? [y/N] }
+    set answer [string range $answer 1 end]
+  }
   send $answer
   expect_required -exact REPLY-READ:
   send "\030p"
@@ -369,7 +388,7 @@ send "exit\r"
 expect eof {} timeout {puts stderr {Bash did not exit}; exit 1}
 READLINETEST
   [[ ! -e "$hs_tmp/executed" ]] || fail "Readline executed the query or history result"
-  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 2 ]] || fail "expected two Readline history requests"
+  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 3 ]] || fail "expected three Readline history requests"
   ok "Readline history confirmation and cancellation leave the line unsubmitted"
 else
   ok "interactive Readline history confirmation/cancellation (expect unavailable; skipped)"
@@ -409,9 +428,14 @@ if command -v zsh >/dev/null 2>&1; then
     print -s "zsh cancel entry"
     BUFFER="zsh cancel query"; CURSOR=${#BUFFER}
     lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zcerr.txt" <<<"n"
+    print -s "$HS_CONTROL"
+    print -s "export GH_TOKEN=fake-synthetic-preview"
+    lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zpreview" <<<"P
+    n"
     [[ "$BUFFER" == "zsh cancel query" ]] || exit 1
   ' _ "$repo_dir" || fail "zsh history cancellation changed the line"
   [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh cancelled history search sent a request"
+  check_preview "$hs_tmp/zpreview"
   LMLINE_CONFIG_DIR="$hs_tmp/zcfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
     LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/zsugg-c" LMLINE_PROJECT_CONFIG=0 LMLINE_HISTORY_SEARCH_BYTES=10 \
     zsh -f -e -i -c '
@@ -474,10 +498,16 @@ expect_required -exact READY:
 send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
 send "\r"
 expect_required -exact READY:
-foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query] {
+foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query] {
   send "query\030\010"
   expect_required -exact {history search sends up to 50 recent shell-history entries}
   expect_required -exact {Proceed? [y/N] }
+  if {[string index $answer 0] eq "p"} {
+    send "p\r\n"
+    expect_required -exact {lmline: send these entries and your query?}
+    expect_required -exact {Proceed? [y/N] }
+    set answer [string range $answer 1 end]
+  }
   send $answer
   expect_required -exact "READY:$result"
   send "\030p"
@@ -486,7 +516,7 @@ foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle
 send "exit\r"
 expect eof {} timeout {exit 1}
 ZLETEST
-    [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log" 2>/dev/null || true) == 2 ]] || fail "expected two ZLE history requests"
+    [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log" 2>/dev/null || true) == 3 ]] || fail "expected three ZLE history requests"
     ok "ZLE history confirmation and cancellation preserve the buffer"
   else
     ok "interactive ZLE history confirmation/cancellation (expect unavailable; skipped)"
