@@ -35,19 +35,38 @@ __lmline_history_search_owns_key() (
 __lmline_history_search_key_ok() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
-  local key=${LMLINE_KEY_HISTORY_SEARCH-} other before after
+  builtin shopt -u nocasematch
+  local key=${LMLINE_KEY_HISTORY_SEARCH-} other macros line candidate='' reserved
+  local probe="__lmline_probe_$BASHPID" marker="__lmline_reserved_$BASHPID"
   [[ -n "$key" ]] || return 1
+  builtin bind "\"$key\": \"$probe\"" || return 1
   for other in '\C-r' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
     "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
-    builtin bind "\"$other\": \"__lmline_reserved\"" || return 1
+    builtin bind "\"$other\": \"$marker\"" || return 1
   done
-  before=$(builtin bind -s | command grep -F '__lmline_reserved') || return 1
-  builtin bind -x "\"$key\": __lmline_history_search_widget" || return 1
-  after=$(builtin bind -s | command grep -F '__lmline_reserved') || after=
-  if [[ "$before" != "$after" ]]; then
-    printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key or Ctrl-R; history search key not bound\n' >&2
-    return 1
+  # An exact collision overwrites the probe. Readline prints a prefix
+  # binding as a fallback ending in \000 (a real NUL prints as \C-@).
+  macros=$(builtin bind -s) || return 1
+  local -a prefixes=()
+  while IFS= read -r line; do
+    case $line in
+      *": \"$probe\"") candidate=${line%\": *} ;;
+      *": \"$marker\"")
+        reserved=${line%\": *}
+        prefixes+=("${reserved%\\000}") ;;
+    esac
+  done < <(builtin printf '%s\n' "$macros")
+  if [[ -n $candidate && $candidate != *'\000' ]] && (( ${#prefixes[@]} )); then
+    for reserved in "${prefixes[@]}"; do
+      if [[ $candidate == "$reserved"* ]]; then
+        candidate=
+        break
+      fi
+    done
+    [[ -z $candidate ]] || return 0
   fi
+  printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key, Ctrl-R or a Readline prefix; history search key not bound\n' >&2
+  return 1
 )
 
 # Compare two canonical decimal strings (no leading zeros unless exactly "0").

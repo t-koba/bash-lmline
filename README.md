@@ -834,10 +834,11 @@ never reads shell history, never adds history to any request, and never binds
 the history-search key. Set it to `1` and type a natural-language query on the
 current line, then press the history-search key (`Ctrl-x Ctrl-h` by default,
 configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
-is left untouched. A key that collides with another lmline key is refused at
-bind time and the existing binding is kept. In zsh, neither shortcut may
-be a prefix of the other. For example, `^Rh` would intercept `Ctrl-r` then
-`h`, and `^X` would overlap `^X^G`; `^Xz` can share the `^X` prefix.
+is left untouched. The search shortcut cannot equal, extend or be a prefix
+of `Ctrl-r` or another lmline shortcut. Bash also refuses a shortcut that
+is a prefix of an existing Readline sequence. For example, `\C-rh` would
+intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
+`\C-xz` can share the `Ctrl-x` prefix (`^Xz` in zsh).
 
 Source the init script again after enabling search, changing its key or
 turning it off. On change or disable, lmline removes the old shortcut only
