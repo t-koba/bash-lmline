@@ -336,7 +336,8 @@ replay_function=$(builtin declare -f __lmline_suggested_commands_key)
 # `2> /dev/null`. Normalize only that spacing in the captured function text
 # before matching; the replacement and sourced replay use the same text.
 replay_function=${replay_function//2>\/dev\/null/2> \/dev\/null}
-replay_needle='membership_digest=$(__lmline_collect_suggested_commands 2> /dev/null | __lmline_hash_stdin "${hash_command[@]}" 2> /dev/null)'
+replay_pipeline_source='__LMLINE_CALLER_ALIASES="$caller_alias_snapshot" __lmline_collect_suggested_commands 2> /dev/null | __lmline_hash_stdin "${hash_command[@]}" 2> /dev/null'
+replay_needle="membership_digest=\$($replay_pipeline_source)"
 replay_matches=0
 replay_tail=$replay_function
 while [[ $replay_tail == *"$replay_needle"* ]]; do
@@ -357,7 +358,7 @@ membership_digest=$(
     replay_monitor=0
     if [[ -o monitor ]]; then replay_monitor=1; fi
     replay_subshell=$BASH_SUBSHELL
-    __lmline_collect_suggested_commands 2> /dev/null | __lmline_hash_stdin "${hash_command[@]}" 2> /dev/null
+    @MEMBERSHIP_PIPELINE@
     replay_pipeline=("$?" "${PIPESTATUS[@]}")
     printf 'stdin-hash-replay: pipeline status=%s producer=%s hasher=%s errexit=%s pipefail=%s posix=%s monitor=%s subshell=%s\n' \
       "${replay_pipeline[0]}" "${replay_pipeline[1]}" "${replay_pipeline[2]}" \
@@ -369,6 +370,7 @@ MEMBERSHIP
 # The pipeline itself and its stdout are unchanged. The one assignment above
 # snapshots $? and both PIPESTATUS entries before anything can overwrite them;
 # explicit exit and EXIT markers retain the substitution's original status.
+replay_replacement=${replay_replacement/@MEMBERSHIP_PIPELINE@/"$replay_pipeline_source"}
 replay_function=${replay_function/"$replay_needle"/"$replay_replacement"}
 printf '%s\n' "$replay_function" >"$2/hash-key-membership-function.bash"
 # shellcheck disable=SC1090
