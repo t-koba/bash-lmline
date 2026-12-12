@@ -121,7 +121,7 @@ if grep -Fq bad-bound "$work/bytes"; then fail 'doctor displayed invalid history
 LMLINE_GENERATE_BACKEND=copilot history_doctor 0 bad-bound 0 >"$work/disabled" 2>&1
 printf -v huge '%0100d' 1
 huge=${huge//0/9}
-history_doctor 1 "$huge" "$huge" >"$work/huge" 2>&1
+LMLINE_GENERATE_BACKEND=engine history_doctor 1 "$huge" "$huge" >"$work/huge" 2>&1
 LMLINE_GENERATE_BACKEND=copilot history_doctor 1 bad-bound 0 --raw >"$work/raw" 2>"$work/raw-err"
 if grep -Eq 'LMLINE_HISTORY_SEARCH_|history search requires|bad-bound' "$work/disabled" "$work/huge" "$work/raw" "$work/raw-err"; then
   fail 'unexpected history diagnostics for disabled search, capped decimals or raw output'
