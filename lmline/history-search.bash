@@ -335,18 +335,15 @@ __lmline_history_search_prepare() {
   }
 }
 
-# Keep editor updates in the caller, but don't trace or auto-export even
-# redacted entries. Bash 4.2 lacks local - for saving shell options.
 __lmline_history_search_widget() {
-  local saved_flags=$- status=0
-  set +ax
-  __lmline_history_search_run || status=$?
-  if [[ $saved_flags == *a* ]]; then set -a; fi
-  if [[ $saved_flags == *x* ]]; then set -x; fi
-  return "$status"
-}
-
-__lmline_history_search_run() {
+  # Bash unwinds local options even when Ctrl-C skips the rest of the widget.
+  if [[ $- == *[ax]* ]]; then
+    local - 2>/dev/null || {
+      printf 'lmline: history search requires set +ax on Bash without local -; nothing sent\n' >&2
+      return 0
+    }
+    set +ax
+  fi
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __lmline_history_search_enabled || {
     __lmline_hint final "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"

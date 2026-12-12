@@ -811,6 +811,11 @@ recent commands and your query to the configured generation provider.
 Anything else cancels without changing the line. **Redaction is best-effort:**
 secrets missed by the clipboard redactor will reach the provider.
 
+Bash 4.4 and newer temporarily disable automatic export (`set -a`) and
+tracing (`set -x`) during history search. Older Bash versions lack `local -`
+to restore options after an interrupt, so the widget refuses to read or send
+history while either option is on. Use `set +ax` before searching there.
+
 lmline reads in-memory history (which may include earlier sessions) without
 opening `$HISTFILE`. It skips multiline entries and sends whole entries only,
 within `LMLINE_HISTORY_SEARCH_ENTRIES` (default `50`, maximum `200`) and

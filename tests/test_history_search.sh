@@ -318,6 +318,16 @@ foreach {answer result} {y result n query} {
   send "\030p"
   expect_required -exact "BUFFER:1:<mark $result>"
 }
+send "\025set -ax; flags=\$-\r"
+expect_required -exact READY:
+send "mark query\030\010"
+expect_required -exact {Proceed? [y/N] }
+send "\003"
+expect_required -exact READY:
+send "\025"
+send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
+send "\r"
+expect_required -exact FLAGS:preserved
 send "exit\r"
 expect eof {} timeout {puts stderr {Bash did not exit}; exit 1}
 READLINETEST
