@@ -43,6 +43,28 @@ done
 out=$(printf 'a\e]unfinished\nb\e[\nc\n' | __lmline_display_answer)
 [[ "$out" == $'a\nb\nc' ]] || fail "unfinished sequences cannot hide later lines"
 
+# Caller functions must neither swallow answers nor fake an endless read.
+for shadow in unset both readonly; do (
+  case $shadow in
+    unset) unset() { return 1; } ;;
+    both)
+      unset() { :; }
+      command() { return 1; }
+      # Bound the false-success regression even on a broken reader.
+      calls=0
+      builtin() { (( ++calls <= 2 )); }
+      ;;
+    readonly)
+      builtin() { command builtin "$@"; }
+      read() { return 1; }
+      printf() { return 1; }
+      readonly -f builtin read printf
+      ;;
+  esac
+  out=$(__lmline_display_answer <<<'answer')
+  [[ $out == answer ]] || fail "answer reader shadow: $shadow"
+); done
+
 # Process startup must stay bounded per answer, not grow with unsafe lines.
 # Wrap the existing dependency; count calls, never captured answer content.
 awk() {

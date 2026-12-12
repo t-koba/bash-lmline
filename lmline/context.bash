@@ -1277,6 +1277,17 @@ __lmline_collect_command_summaries() {
 
 # Shared utility helpers used by shell actions and engine inputs
 
+# Bash read removes NULs before mawk interactive input (whose C-string
+# reader would otherwise lose line boundaries at NUL). Feed complete lines
+# without starting a process per line, including lines without a final LF.
+__lmline_answer_lines() {
+  local line=''
+  while IFS= "$1" read -r line || [[ -n "$line" ]]; do
+    "$1" printf '%s\n' "$line" || return
+  done
+  : # EOF is success even when the caller enables pipefail on older Bash.
+}
+
 # Render untrusted answer bodies only, after raw-byte budgeting. Work in bytes
 # so locale cannot turn UTF-8 continuation bytes into C1 controls. Escape/control
 # strings are discarded through their terminator or LF: an unfinished sequence
@@ -1286,22 +1297,26 @@ __lmline_collect_command_summaries() {
 # consuming answer input; other awks use their normal line reader. Raw engine
 # data stays intact. Unicode Bidi_Control codepoints are removed as well.
 __lmline_display_answer() {
-  local LC_ALL=C line=''
+  local LC_ALL=C
   local -a awk_command=(awk)
   if [[ $(LC_ALL=C awk -W version </dev/null 2>&1) == mawk* ]]; then
     awk_command+=(-W interactive)
   fi
-  # Bash read removes NULs before mawk interactive input (whose C-string
-  # reader would otherwise lose line boundaries at NUL). Feed complete lines
-  # without starting a process per line, including lines without a final LF.
   {
-    # A caller function named builtin can fake EOF and break the uname
-    # writer with SIGPIPE. Remove it only in this pipeline subprocess.
-    \unset -f builtin || return 1
-    while IFS= builtin read -r line || [[ -n "$line" ]]; do
-      builtin printf '%s\n' "$line" || return
-    done
-    : # EOF is success even when the caller enables pipefail on older Bash.
+    # A caller's builtin function can fake EOF or an endless read. When
+    # both dispatchers are shadowed, give unset special-builtin precedence
+    # only in this pipeline subprocess. A readonly wrapper may remain.
+    if \declare -F builtin >/dev/null && \declare -F command >/dev/null; then
+      [[ -o posix ]] || \set -o posix 2>/dev/null || :
+      \unset -f builtin command 2>/dev/null || :
+    fi
+    if ! \declare -F builtin >/dev/null; then
+      __lmline_answer_lines builtin
+    elif ! \declare -F command >/dev/null; then
+      __lmline_answer_lines command
+    else
+      return 1
+    fi
   } | LC_ALL=C "${awk_command[@]}" '
   BEGIN {
     for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
