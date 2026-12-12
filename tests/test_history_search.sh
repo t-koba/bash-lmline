@@ -11,6 +11,9 @@ mkdir -p "$hs_tmp/home"
 
 cat >"$hs_tmp/engine" <<'ENGINE'
 #!/usr/bin/env bash
+if env | grep -E 'fake-synthetic-token-abcdef123456|echo deploy beta|GH_TOKEN=\*\*\*REDACTED'; then
+  touch "$HS_TMP/history-in-env"
+fi >/dev/null
 printf 'ARGS: %s\n' "$*" >>"$HS_TMP/argv.log"
 printf 'CACHE_TTL=%s TRACE=[%s] STORE=%s FALLBACK=%s\n' "${LMLINE_CACHE_TTL-}" "${LMLINE_TRACE_DIR-}" "${LMLINE_STORE-}" "${LMLINE_STORE_FALLBACK-}" >>"$HS_TMP/argv.log"
 prev=
@@ -76,9 +79,16 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   HISTFILE="$HS_TMP/sentinel"
   READLINE_LINE="find my recent deploys"
   READLINE_POINT=${#READLINE_LINE}
+  export raw last line pending clean redacted lines trimmed
+  set -ax
+  flags=$-
   __lmline_history_search_widget >"$HS_TMP/out.txt" 2>"$HS_TMP/err.txt" <<<"y"
-  [[ "$READLINE_LINE" == "echo deploy alpha" ]] || exit 1
+  [[ $- == "$flags" ]] || exit 1
+  set +ax
+  [[ "$READLINE_LINE" == "echo deploy alpha" && $READLINE_POINT == ${#READLINE_LINE} ]] || exit 1
 ' _ "$repo_dir" || fail "bash history search delivery failed"
+[[ ! -e "$hs_tmp/history-in-env" ]] || fail "bash history reached engine environment"
+! grep -Eq 'fake-synthetic-token-abcdef123456|echo deploy beta|GH_TOKEN=' "$hs_tmp/err.txt" || fail "bash history reached shell trace"
 [[ ! -e "$hs_tmp/sugg/suggestions.log" ]] || fail "history recall was recorded"
 grep -q -- "--history-search" "$hs_tmp/argv.log" || fail "missing history privacy flag"
 grep -q "## shell_history" "$hs_tmp/context.txt" || fail "bash history context section missing"

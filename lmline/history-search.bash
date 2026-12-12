@@ -102,6 +102,7 @@ __lmline_history_search_bounds() {
 # not even one entry fits, rather than sending truncated entries.
 __lmline_history_search_collect() {
   local LC_ALL=C entries=$1 max_bytes=$2 raw raw_limit last
+  export -n raw last || return 1
   if [[ ! "$entries" =~ ^[0-9]+$ ]] || [[ ! "$max_bytes" =~ ^[0-9]+$ ]]; then
     printf 'lmline: history search could not read shell history\n' >&2
     return 1
@@ -135,9 +136,11 @@ __lmline_history_search_collect() {
     HISTTIMEFORMAT= builtin history 1 2>/dev/null | command head -c 32
   ) || return 1
   local header='^ *([0-9]+)[ *] ' line num prev='' pending=''
+  export -n line pending || return 1
   [[ $last =~ $header ]] || return 1
   last=${BASH_REMATCH[1]}
   local -a clean=()
+  export -n clean || return 1
   while IFS= read -r line; do
     if [[ ! $line =~ $header ]]; then
       [[ -n $prev ]] || return 1
@@ -172,12 +175,15 @@ __lmline_history_search_collect() {
 # fit does not guarantee the redacted fit. Drops whole oldest entries until
 # the redacted bytes fit; fails when not even one entry fits.
 __lmline_history_search_trim_redacted() {
-  local LC_ALL=C redacted=$1 max_bytes=$2
+  local LC_ALL=C redacted max_bytes=$2
+  export -n redacted || return 1
+  redacted=$1
   [[ $redacted == *[![:space:]]* ]] || {
     printf 'lmline: history search redaction failed; nothing sent\n' >&2
     return 1
   }
   local -a lines=()
+  export -n lines || return 1
   mapfile -t lines <<<"$redacted" || return 1
   local bytes=${#redacted} start=0
   while (( bytes > 10#$max_bytes )); do
@@ -274,7 +280,9 @@ __lmline_history_search_filter_candidates() {
 # function; only redacted text does. Temporary files are removed on success,
 # error, and interruption (INT/TERM/HUP).
 __lmline_history_search_call_engine() (
-  local query=$1 point=$2 redacted=$3 shell_name=${4:-bash} tmp
+  local query=$1 point=$2 redacted shell_name=${4:-bash} tmp
+  export -n redacted || exit 1
+  redacted=$3
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-histsearch.XXXXXX") || exit 1
   trap 'command rm -rf -- "$tmp"' EXIT
   command chmod 0700 "$tmp" || exit 1
@@ -299,7 +307,38 @@ __lmline_history_search_call_engine() (
   cat "$tmp/engine"
 )
 
+# Run in command substitution so only redacted entries leave this shell.
+# Locals can inherit export attributes even with allexport off.
+__lmline_history_search_prepare() {
+  set +ax
+  local raw redacted
+  export -n raw redacted || return 1
+  raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || {
+    __lmline_hint final "${LMLINE_PS0}history search found no usable history; nothing sent" >&2
+    return 1
+  }
+  redacted=$(printf '%s' "$raw" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX") || {
+    __lmline_hint final "${LMLINE_PS0}history search redaction failed; nothing sent" >&2
+    return 1
+  }
+  __lmline_history_search_trim_redacted "$redacted" "$__LMLINE_HISTORY_SEARCH_MAXB" || {
+    __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent" >&2
+    return 1
+  }
+}
+
+# Keep editor updates in the caller, but don't trace or auto-export even
+# redacted entries. Bash 4.2 lacks local - for saving shell options.
 __lmline_history_search_widget() {
+  local saved_flags=$- status=0
+  set +ax
+  __lmline_history_search_run || status=$?
+  if [[ $saved_flags == *a* ]]; then set -a; fi
+  if [[ $saved_flags == *x* ]]; then set -x; fi
+  return "$status"
+}
+
+__lmline_history_search_run() {
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __lmline_history_search_enabled || {
     __lmline_hint final "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"
@@ -323,20 +362,10 @@ __lmline_history_search_widget() {
     __lmline_hint final "${LMLINE_PS0}history search cancelled; line unchanged"
     return 0
   }
-  local raw redacted trimmed request_line engine_output engine_status=0
-  raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || {
-    __lmline_hint final "${LMLINE_PS0}history search found no usable history; nothing sent"
-    return 0
-  }
+  local trimmed request_line engine_output engine_status=0
+  export -n trimmed || return 1
   __lmline_next_realm_shield_prefix
-  redacted=$(printf '%s' "$raw" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX") || {
-    __lmline_hint final "${LMLINE_PS0}history search redaction failed; nothing sent"
-    return 0
-  }
-  trimmed=$(__lmline_history_search_trim_redacted "$redacted" "$__LMLINE_HISTORY_SEARCH_MAXB") || {
-    __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent"
-    return 0
-  }
+  trimmed=$(__lmline_history_search_prepare) || return 0
   request_line=$(__lmline_history_search_request_line "$query") || {
     __lmline_hint final "${LMLINE_PS0}history search could not build the request; nothing sent"
     return 0
