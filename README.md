@@ -805,7 +805,13 @@ configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
 is left untouched. A key that collides with another lmline key is refused at
 bind time and the existing binding is kept.
 
-After enabling the setting, source the init script again to bind the key.
+Source the init script again after enabling search, changing its key or
+turning it off. On change or disable, lmline removes the old shortcut only
+if it still points to the search widget (current Bash keymap; zsh `emacs`
+and `viins` separately). It does not restore a binding overwritten at setup.
+Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
+fresh shell to clear it. The disabled widget cannot search history.
+
 The widget asks before reading history. Type `y` or `Y` and press Enter to send
 recent commands and your query directly to the configured generation provider.
 Or type `p` or `P` and press Enter to preview every entry after redaction and

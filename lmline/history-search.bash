@@ -18,6 +18,16 @@ __lmline_history_search_enabled() {
   [[ "${LMLINE_HISTORY_SEARCH:-0}" == 1 ]]
 }
 
+# Reinstalling our command must be a no-op in a disposable keymap.
+# Check functions and macros too: bind -X alone can retain stale commands.
+__lmline_history_search_owns_key() (
+  local before after
+  before=$(builtin bind -X 2>/dev/null && builtin bind -p && builtin bind -s) || return 1
+  builtin bind -x "\"$1\": __lmline_history_search_widget" || return 1
+  after=$(builtin bind -X && builtin bind -p && builtin bind -s) || return 1
+  builtin test "$before" = "$after"
+)
+
 # Resolve alternate spellings in a subshell. Use macro markers because
 # Bash 4.2 supports bind -s but cannot list shell bindings with bind -X.
 __lmline_history_search_key_ok() (

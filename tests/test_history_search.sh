@@ -277,7 +277,22 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
   source "$1/lmline/init.bash" 2>/dev/null
   if bindings=$(bind -X 2>/dev/null); then
     [[ $bindings == *history_search_widget* ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="\C-xz"
+    source "$1/lmline/init.bash"
+    bindings=$(bind -X)
+    [[ $bindings != *"\C-x\C-h"* && $bindings == *"\C-xz"*history_search_widget* ]] || exit 1
+    LMLINE_HISTORY_SEARCH=0
+    source "$1/lmline/init.bash"
+    [[ $(bind -X) != *history_search_widget* ]] || exit 1
   fi
+  for replacement in "\"mine\"" forward-char; do
+    LMLINE_HISTORY_SEARCH=1
+    source "$1/lmline/init.bash"
+    bind "\"$LMLINE_KEY_HISTORY_SEARCH\": $replacement"
+    LMLINE_HISTORY_SEARCH=0
+    source "$1/lmline/init.bash"
+    [[ $(bind -s; bind -p) == *"\"$LMLINE_KEY_HISTORY_SEARCH\": $replacement"* ]] || exit 1
+  done
   bind -p | grep -q "\"\\\\C-r\": reverse-search-history" || exit 1
 ' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
 ok "bash history key collides safely and preserves native Ctrl-R"
@@ -491,6 +506,17 @@ if command -v zsh >/dev/null 2>&1; then
     zsh -f -e -i -c '
     source "$1/lmline/init.zsh" 2>/dev/null
     [[ $(bindkey -M emacs "^X^H") == *history-search* ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xz"
+    source "$1/lmline/init.zsh"
+    for map in emacs viins; do
+      [[ $(bindkey -M "$map" "^X^H") == *undefined-key ]] || exit 1
+      [[ $(bindkey -M "$map" "^Xz") == *history-search-widget ]] || exit 1
+    done
+    bindkey -M viins "^Xz" forward-char
+    LMLINE_HISTORY_SEARCH=0
+    source "$1/lmline/init.zsh"
+    [[ $(bindkey -M emacs "^Xz") == *undefined-key ]] || exit 1
+    [[ $(bindkey -M viins "^Xz") == *forward-char ]] || exit 1
     [[ $(bindkey "^R") == *history-incremental-search-backward* ]] || exit 1
   ' _ "$repo_dir" || fail "zsh history key binding or native Ctrl-R broken"
   ok "zsh history key collides safely and preserves native Ctrl-R"

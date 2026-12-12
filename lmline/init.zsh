@@ -2157,6 +2157,22 @@ fi
 source "$LMLINE_DIR/completions/_lmline"
 compdef _lmline lmline 2>/dev/null || true
 
+__lmline_zsh_unbind_history_search() {
+  emulate -L zsh
+  local map binding
+  local -a words
+  for map in emacs viins; do
+    binding=$(builtin bindkey -L -M "$map" -- "$1") || continue
+    words=("${(@z)binding}")
+    if [[ ${words[-1]} == lmline-zsh-history-search-widget ]]; then
+      builtin bindkey -r -M "$map" -- "$1"
+    fi
+  done
+}
+if [[ -n ${__LMLINE_ZSH_HISTORY_BOUND_KEY-} ]]; then
+  __lmline_zsh_unbind_history_search "$__LMLINE_ZSH_HISTORY_BOUND_KEY"
+  unset __LMLINE_ZSH_HISTORY_BOUND_KEY
+fi
 if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   for pair in \
     "${LMLINE_KEY_GENERATE}:lmline-zsh-generate-widget" "${LMLINE_KEY_REWRITE}:lmline-zsh-rewrite-widget" \
@@ -2169,8 +2185,9 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   # History search stays unbound unless explicitly enabled, and never steals
   # another lmline key: a collision keeps the existing binding.
   if __lmline_zsh_history_search_enabled && __lmline_zsh_history_search_key_ok; then
-    bindkey -M emacs -- "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
-    bindkey -M viins -- "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
+    builtin bindkey -M emacs -- "$LMLINE_KEY_HISTORY_SEARCH" lmline-zsh-history-search-widget &&
+      builtin bindkey -M viins -- "$LMLINE_KEY_HISTORY_SEARCH" lmline-zsh-history-search-widget &&
+      typeset -g __LMLINE_ZSH_HISTORY_BOUND_KEY=$LMLINE_KEY_HISTORY_SEARCH
   fi
 fi
 
