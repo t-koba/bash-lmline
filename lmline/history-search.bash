@@ -137,6 +137,11 @@ __lmline_history_search_decimal_gt() {
   [[ "$1" > "$2" ]]
 }
 
+__lmline_history_search_valid_bound() {
+  local LC_ALL=C
+  [[ $1 =~ ^0*[1-9][0-9]*$ ]]
+}
+
 # Normalize the policy bounds into __LMLINE_HISTORY_SEARCH_N (entries) and
 # __LMLINE_HISTORY_SEARCH_MAXB (bytes), clamping hostile values to the hard
 # ceilings. Malformed values fail closed so no request is sent unbounded.
@@ -147,10 +152,10 @@ __lmline_history_search_bounds() {
   unset -v entries max_bytes entries_norm max_norm || return 1
   entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50}
   max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
+  __lmline_history_search_valid_bound "$entries" || return 1
+  __lmline_history_search_valid_bound "$max_bytes" || return 2
   entries_norm=${entries#"${entries%%[!0]*}"}
   max_norm=${max_bytes#"${max_bytes%%[!0]*}"}
-  [[ $entries_norm =~ ^[0-9]+$ ]] || return 1
-  [[ $max_norm =~ ^[0-9]+$ ]] || return 2
   if __lmline_history_search_decimal_gt "$entries_norm" "$__LMLINE_HISTORY_SEARCH_MAX_ENTRIES"; then
     entries_norm=$__LMLINE_HISTORY_SEARCH_MAX_ENTRIES
   fi

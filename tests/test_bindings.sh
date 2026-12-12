@@ -16,13 +16,24 @@ out=$(LMLINE_KEY_HISTORY_SEARCH=$'a\e[31mb\nforged' lmline/lmline keys)
 
 (
   export LMLINE_CONFIG_DIR=$tmp/history
-  unset LMLINE_HISTORY_SEARCH
+  unset LMLINE_HISTORY_SEARCH LMLINE_HISTORY_SEARCH_ENTRIES LMLINE_HISTORY_SEARCH_BYTES
   lmline/lmline config set LMLINE_HISTORY_SEARCH 1
   if out=$(lmline/lmline config set LMLINE_HISTORY_SEARCH yes 2>&1); then fail 'accepted yes'; fi
   [[ $out == *LMLINE_HISTORY_SEARCH*'0 or 1'* && $out != *yes* ]] || fail 'history setting diagnostic'
   [[ $(lmline/lmline keys) == *'History search is enabled'* ]] || fail 'lost history opt-in'
   lmline/lmline config set LMLINE_HISTORY_SEARCH 0
   [[ $(lmline/lmline keys) == *'History search is off.'* ]] || fail 'history opt-out'
+
+  for key in LMLINE_HISTORY_SEARCH_ENTRIES LMLINE_HISTORY_SEARCH_BYTES; do
+    valid=0008
+    [[ $key != LMLINE_HISTORY_SEARCH_BYTES ]] || valid=999999999999999999999999999999999999
+    lmline/lmline config set "$key" "$valid"
+    for bad in '' 000 '1+2' $'9\nforged'; do
+      if out=$(lmline/lmline config set "$key" "$bad" 2>&1); then fail "accepted invalid $key"; fi
+      [[ $out == "lmline: $key must be a positive decimal integer" ]] || fail "$key diagnostic"
+    done
+    [[ $(lmline/lmline config get --raw) == *"$key='$valid'"* ]] || fail "lost $key"
+  done
 )
 
 out=$(LMLINE_HISTORY_SEARCH=01 lmline/lmline keys)

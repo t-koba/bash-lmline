@@ -889,8 +889,10 @@ history while either option is on. Use `set +ax` before searching there.
 lmline reads in-memory history (which may include earlier sessions) without
 opening `$HISTFILE`. It skips multiline entries and sends whole entries only,
 within `LMLINE_HISTORY_SEARCH_ENTRIES` (default `50`, maximum `200`) and
-`LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). If the numbered
-history exceeds Bash’s raw read limit, lmline retries with fewer recent
+`LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). For both settings,
+`lmline config set` requires a positive decimal integer, preserves leading
+zeros and leaves the previous setting unchanged on error. The maxima apply
+at search time. If the numbered history exceeds Bash’s raw read limit, lmline retries with fewer recent
 entries, dropping the oldest first. If even the newest entry exceeds that
 limit, nothing is sent. Before preview or transmission, lmline skips redacted
 entries longer than `LMLINE_MAX_CANDIDATE_BYTES` (default `4096`) because they

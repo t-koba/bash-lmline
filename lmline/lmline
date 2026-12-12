@@ -854,6 +854,8 @@ usage: lmline config set KEY VALUE
 
 Persist a user setting in the lmline config directory.
 LMLINE_HISTORY_SEARCH accepts only 0 (off) or 1 (on).
+LMLINE_HISTORY_SEARCH_ENTRIES and LMLINE_HISTORY_SEARCH_BYTES require positive
+decimal integers (leading zeros allowed). Limits are capped at search time.
 EOF
       ;;
     config:unset) cat <<'EOF'
@@ -2095,6 +2097,14 @@ case "$cmd" in
         if [[ $key == LMLINE_HISTORY_SEARCH && $value != 0 && $value != 1 ]]; then
           printf 'lmline: LMLINE_HISTORY_SEARCH must be 0 or 1\n' >&2
           exit 2
+        fi
+        if [[ $key == LMLINE_HISTORY_SEARCH_ENTRIES || $key == LMLINE_HISTORY_SEARCH_BYTES ]]; then
+          # shellcheck source=lmline/history-search.bash
+          source "$script_dir/history-search.bash" || exit 1
+          __lmline_history_search_valid_bound "$value" || {
+            printf 'lmline: %s must be a positive decimal integer\n' "$key" >&2
+            exit 2
+          }
         fi
         with_config_lock write_config_value "$key" "$value"
         case "$key" in
