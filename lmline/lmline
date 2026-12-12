@@ -67,6 +67,10 @@ __lmline_tmp_paths=()
 __lmline_lock_path=
 __lmline_doctor_display_pids=()
 __lmline_doctor_display_dir=
+__lmline_doctor_display_stderr_fd=
+__lmline_doctor_filter_failure_message() {
+  printf 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics\n'
+}
 __lmline_cleanup_owner=$BASHPID
 __lmline_cleanup() {
   local __lmline_cleanup_status=$? __lmline_display_status=0 __lmline_display_pid=
@@ -81,9 +85,18 @@ __lmline_cleanup() {
     for __lmline_display_pid in "${__lmline_doctor_display_pids[@]}"; do
       wait "$__lmline_display_pid" || __lmline_display_status=$?
     done
-    if (( __lmline_cleanup_status == 0 && __lmline_display_status != 0 )); then
-      __lmline_cleanup_status=1
+    if (( __lmline_display_status != 0 )); then
+      if [[ -n "$__lmline_doctor_display_stderr_fd" ]]; then
+        __lmline_doctor_filter_failure_message >&"$__lmline_doctor_display_stderr_fd"
+      fi
+      if (( __lmline_cleanup_status == 0 )); then
+        __lmline_cleanup_status=1
+      fi
     fi
+  fi
+  if [[ -n "$__lmline_doctor_display_stderr_fd" ]]; then
+    exec {__lmline_doctor_display_stderr_fd}>&-
+    __lmline_doctor_display_stderr_fd=
   fi
   if [[ -n "$__lmline_lock_path" ]]; then
     # Owner-checked: never delete a successor's lock after a steal. The
@@ -100,6 +113,10 @@ __lmline_cleanup() {
     trap - EXIT
     exit "$__lmline_cleanup_status"
   fi
+}
+__lmline_doctor_display_filter() {
+  exec {__lmline_doctor_display_stderr_fd}>&-
+  __lmline_display_answer 2>/dev/null
 }
 trap __lmline_cleanup EXIT
 
@@ -1649,21 +1666,22 @@ case "$cmd" in
     if (( ! doctor_raw )); then
       # Validate the filter before asynchronous redirection can hide its failure.
       if ! printf '' | __lmline_display_answer >/dev/null 2>&1; then
-        printf 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics\n' >&2
+        __lmline_doctor_filter_failure_message >&2
         exit 1
       fi
       if ! {
         __lmline_doctor_display_dir=$(mktemp -d "$(__lmline_tmp_root)/lmline-doctor-display.XXXXXX" 2>/dev/null) &&
           __lmline_tmp_paths+=("$__lmline_doctor_display_dir") &&
           chmod 700 "$__lmline_doctor_display_dir" 2>/dev/null &&
-          mkfifo "$__lmline_doctor_display_dir/out" "$__lmline_doctor_display_dir/err" 2>/dev/null
+          mkfifo "$__lmline_doctor_display_dir/out" "$__lmline_doctor_display_dir/err" 2>/dev/null &&
+          exec {__lmline_doctor_display_stderr_fd}>&2
       }; then
         printf 'lmline: doctor safe output unavailable because terminal filter setup failed; use --raw to inspect unfiltered diagnostics\n' >&2
         exit 1
       fi
-      __lmline_display_answer <"$__lmline_doctor_display_dir/out" &
+      __lmline_doctor_display_filter <"$__lmline_doctor_display_dir/out" &
       __lmline_doctor_display_pids+=("$!")
-      __lmline_display_answer <"$__lmline_doctor_display_dir/err" >&2 &
+      __lmline_doctor_display_filter <"$__lmline_doctor_display_dir/err" >&2 &
       __lmline_doctor_display_pids+=("$!")
       exec >"$__lmline_doctor_display_dir/out" 2>"$__lmline_doctor_display_dir/err"
     fi

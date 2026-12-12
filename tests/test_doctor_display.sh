@@ -147,7 +147,17 @@ fi
 assert_safe "$work/filter-late-failure" 'late renderer failure stdout'
 assert_safe "$work/filter-late-failure-err" 'late renderer failure stderr'
 grep -Fq "config_dir=$work/config" "$work/filter-late-failure" || fail 'late renderer failure lost sanitized stdout'
+grep -Fxq 'lmline: doctor safe output unavailable because terminal filtering failed; use --raw to inspect unfiltered diagnostics' "$work/filter-late-failure-err" || fail 'late renderer failure lacks a safe recovery diagnostic'
 [[ ! -s "$work/curl-denied" ]] || fail 'late-filter doctor unexpectedly attempted an API request'
+status=0
+if LMLINE_TEST_PATH="$work/late-failing-awk:$bin:/usr/bin:/bin" doctor_cli --raw >"$work/filter-late-raw" 2>"$work/filter-late-raw-err"; then
+  status=0
+else
+  status=$?
+fi
+[[ $status == 0 ]] || fail 'raw doctor was affected by a safe-output filter failure'
+grep -Fq -- "base_url=$base_url" "$work/filter-late-raw" || fail 'raw doctor output changed when the safe-output filter fails'
+! grep -Fq 'terminal filtering failed' "$work/filter-late-raw-err" || fail 'raw doctor reported a safe-output filter failure'
 
 missing_file="$work/missing${sgr}commands"
 safe_missing_file=${missing_file//"$sgr"/}
