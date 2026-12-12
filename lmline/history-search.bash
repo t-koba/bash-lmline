@@ -46,6 +46,8 @@ __lmline_history_search_key_ok() (
   done
   # An exact collision overwrites the probe. Older Readline versions
   # append \000 to prefix fallbacks; Bash 5.3 leaves the suffix empty.
+  # A literal backslash is doubled in the listing.
+  local fallback='[^\\](\\\\)*\\000$'
   macros=$(builtin bind -s) || return 1
   local -a prefixes=()
   while IFS= read -r line; do
@@ -53,10 +55,11 @@ __lmline_history_search_key_ok() (
       *": \"$probe\"") candidate=${line%\": *} ;;
       *": \"$marker\"")
         reserved=${line%\": *}
-        prefixes+=("${reserved%\\000}") ;;
+        [[ $reserved =~ $fallback ]] && reserved=${reserved%\\000}
+        prefixes+=("$reserved") ;;
     esac
   done < <(builtin printf '%s\n' "$macros")
-  if [[ -n $candidate && $candidate != *'\000' ]] && (( ${#prefixes[@]} )); then
+  if [[ -n $candidate && ! $candidate =~ $fallback ]] && (( ${#prefixes[@]} )); then
     for reserved in "${prefixes[@]}"; do
       if [[ $candidate == "$reserved"* ]]; then
         candidate=

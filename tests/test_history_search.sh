@@ -314,10 +314,12 @@ grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellatio
 ok "bash history search cancellation sends nothing and keeps the line"
 
 # Key collisions and native Ctrl-R preservation in Bash.
-for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t'; do
+for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u' '\C-v'; do
   LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
     LMLINE_KEY_HISTORY_SEARCH="$key" bash --norc -e -i -c '
     bind "\"\C-tz\": forward-char"
+    bind -x "\"\C-uz\": :"
+    bind "\"\C-vz\": \"long\""
     bind "\"\C-rz\": forward-char"
     source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
     [[ -z ${__LMLINE_HISTORY_BOUND_KEY-} ]] || exit 1
@@ -331,6 +333,8 @@ done
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash" 2>/dev/null
   [[ ${__LMLINE_HISTORY_BOUND_KEY-} == "\C-x\C-h" ]] || exit 1
+  # A literal backslash followed by 000 is not a Readline fallback.
+  LMLINE_KEY_HISTORY_SEARCH="\C-x\\\\000" __lmline_history_search_key_ok || exit 1
   if bindings=$(bind -X 2>/dev/null); then
     [[ $bindings == *history_search_widget* ]] || exit 1
     LMLINE_KEY_HISTORY_SEARCH="\C-xz"
