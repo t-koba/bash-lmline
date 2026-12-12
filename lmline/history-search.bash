@@ -225,10 +225,14 @@ __lmline_history_search_request_line() {
 # Disclosure shown before history is collected or sent. Secret redaction is
 # best-effort: the redacted entries still go to the configured provider.
 __lmline_history_search_disclosure() {
-  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed. p/P + Enter previews locally (may leave secrets in terminal scrollback). Proceed? [y/N] ' "$1" >&2
+  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed. p/P + Enter previews locally (may leave secrets in terminal scrollback). ' "$1" >&2
 }
 
-__lmline_history_search_confirm() {
+# Older bind -x handlers can defer SIGINT during read. Give the foreground
+# reader its own trap before inviting input; leave the shell's traps alone.
+__lmline_history_search_confirm() (
+  trap 'exit 1' INT || return 1
+  builtin printf 'Proceed? [y/N] ' >&2 || return 1
   # Readline may leave CR untranslated. Consume the whole reply, including
   # Enter (CR or LF), so it cannot submit the returned command or query.
   local LC_ALL=C ch reply paired=0 || return 1
@@ -251,8 +255,7 @@ __lmline_history_search_confirm() {
         done
       fi
       if [[ ${1-} == offer && $reply == [pP] ]]; then
-        preview=1
-        return 0
+        return 3 # preview only
       fi
       [[ $reply == [yY] ]]
       return
@@ -260,7 +263,7 @@ __lmline_history_search_confirm() {
     if [[ -z $reply ]]; then reply=$ch; else reply=invalid; fi
   done
   return 1
-}
+)
 
 # Both shells pipe the prepared snapshot plus a final LF. Check its byte
 # count so a short read cannot turn a partial display into consent.
@@ -415,10 +418,11 @@ __lmline_history_search_widget() {
   }
   __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" || return 0
   preview=0
-  __lmline_history_search_confirm offer || {
+  __lmline_history_search_confirm offer || preview=$?
+  if [[ $preview != 0 && $preview != 3 ]]; then
     __lmline_hint final "${LMLINE_PS0}history search cancelled; line unchanged"
     return 0
-  }
+  fi
   engine_status=0
   __lmline_next_realm_shield_prefix
   trimmed=$(__lmline_history_search_prepare) || return 0
@@ -427,8 +431,7 @@ __lmline_history_search_widget() {
       shopt -u localvar_inherit 2>/dev/null || :
       local LC_ALL=C || return 1
       builtin printf '%s\n' "$trimmed" | __lmline_history_search_preview "${#trimmed}" >&2
-    ) ||
-       ! builtin printf 'Proceed? [y/N] ' >&2 || ! __lmline_history_search_confirm; then
+    ) || ! __lmline_history_search_confirm; then
       __lmline_hint final "${LMLINE_PS0}history search cancelled; line unchanged"
       return 0
     fi
