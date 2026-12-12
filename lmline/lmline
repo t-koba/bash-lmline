@@ -1761,13 +1761,11 @@ case "$cmd" in
       if (( show_setup )); then
         if (( endpoint_count )); then
           printf '%s\n' '  Choose an endpoint and model (replace NAME and MODEL):' \
-            '  -> lmline endpoint list' '  -> lmline model list NAME'
+            '  -> lmline endpoint list' '  -> lmline model list NAME' \
+            '  If MODEL is not listed for NAME: lmline model add NAME MODEL'
         else
           printf '%s\n' '  Set up a local or hosted model offline (replace NAME, BASE_URL and MODEL):' \
-            '  -> lmline endpoint add NAME BASE_URL'
-        fi
-        if (( ! endpoint_count || ! model_count )); then
-          printf '  -> lmline model add NAME MODEL\n'
+            '  -> lmline endpoint add NAME BASE_URL' '  -> lmline model add NAME MODEL'
         fi
         printf '  -> lmline use NAME MODEL\n'
       fi

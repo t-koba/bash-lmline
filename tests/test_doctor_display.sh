@@ -81,13 +81,15 @@ for stage in endpoint model; do
   if grep -Eq 'endpoint (add|set-secret)|inactive-provider|inactive-model' "$work/inactive"; then
     fail 'unexpected inactive profile guidance'
   fi
+  grep -Fq 'If MODEL is not listed for NAME: lmline model add NAME MODEL' "$work/inactive" ||
+    fail 'registration must depend on the selected endpoint list'
   if [[ $stage == endpoint ]]; then
-    grep -Fq 'lmline model add NAME MODEL' "$work/inactive" || fail 'missing model registration step'
+    printf 'empty-provider\thttps://empty.invalid\n' >>"$work/config/endpoints.tsv"
     key_file=$work/missing
     printf 'inactive-provider\tinactive-model\n' >"$work/config/models.tsv"
   elif ! grep -Fq "API key file is missing" "$work/inactive"; then
     fail "missing file diagnostic lost during setup"
-  elif grep -Fq 'lmline model add' "$work/inactive"; then
+  elif grep -Fq '  -> lmline model add' "$work/inactive"; then
     fail 'doctor suggested registering an existing model'
   fi
 done
