@@ -69,6 +69,11 @@ else
   ok "zsh history search off by default (zsh unavailable; skipped)"
 fi
 
+check_byte_hint() {
+  [[ $(grep -o 'history search ' "$1" | wc -l) -eq 2 ]] || fail "expected only disclosure and one history search hint"
+  grep -q 'LMLINE_HISTORY_SEARCH_BYTES' "$1" || fail "history search hides the byte limit"
+}
+
 # Bash delivery: redacted context, separate query, no local tools, no persist, no HISTFILE read.
 rm -f "$hs_tmp/argv.log"
 LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
@@ -148,7 +153,7 @@ ok "Bash history search skips multiline entries as whole commands"
 bash -e -s -- "$repo_dir" <<'BASH' || fail "Bash collector accepted partial history"
 source "$1/lmline/history-search.bash"
 builtin history -s $'first\n    2  continuation'
-if __lmline_history_search_collect 2 100 2>/dev/null; then exit 1; fi
+if __lmline_history_search_collect 2 100 2>/dev/null; then exit 1; else [[ $? == 4 ]]; fi
 printf -v padding '%40s' ''
 builtin history -s "ok${padding// /$'\n'}tail"
 if __lmline_history_search_collect 1 4 2>/dev/null; then exit 1; fi
@@ -200,6 +205,7 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-redact-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_
   [[ "$READLINE_LINE" == "find docker login" ]] || exit 1
 ' _ "$repo_dir" || fail "redaction expansion exceeded the byte budget but changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "history search sent redaction-expanded history over its byte limit"
+check_byte_hint "$hs_tmp/redact-bytes.err"
 ok "history search enforces the byte bound after redaction"
 rm -f "$hs_tmp/argv.log"
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
@@ -212,7 +218,7 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=
   [[ "$READLINE_LINE" == "byte query" ]] || exit 1
 ' _ "$repo_dir" || fail "bash byte-bound history search changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "bash byte-bound history search sent a request"
-grep -q "HISTORY_SEARCH_BYTES" "$hs_tmp/berr.txt" || fail "bash byte-bound history search hides the reason"
+check_byte_hint "$hs_tmp/berr.txt"
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-badbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
   LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-d" LMLINE_HISTORY_SEARCH_ENTRIES=bogus bash --norc -e -i -c '
   source "$1/lmline/init.bash"
@@ -484,10 +490,11 @@ if command -v zsh >/dev/null 2>&1; then
     source "$1/lmline/init.zsh"
     print -s "a much longer zsh history entry that cannot fit in ten bytes"
     BUFFER="zsh byte query"; CURSOR=${#BUFFER}
-    lmline-zsh-history-search-widget >/dev/null 2>/dev/null <<<"y"
+    lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zbytes.err" <<<"y"
     [[ "$BUFFER" == "zsh byte query" ]] || exit 1
   ' _ "$repo_dir" || fail "zsh byte-bound history search changed the line"
   [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh byte-bound history search sent a request"
+  check_byte_hint "$hs_tmp/zbytes.err"
   ok "zsh history search cancellation and byte bound fail closed"
   rm -f "$hs_tmp/argv.log"
   LMLINE_TEST_HS_CANDIDATE='echo zsh safe' LMLINE_CONFIG_DIR="$hs_tmp/zcfg-multiline" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \

@@ -1898,6 +1898,16 @@ __lmline_zsh_history_search_bounds() {
   return 0
 }
 
+# Collection and trimming reserve status 2 for the byte limit.
+__lmline_zsh_history_search_error() {
+  if (( $1 == 2 )); then
+    __lmline_zsh_hint "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent"
+  else
+    __lmline_zsh_hint "${LMLINE_PS0}history search $2; nothing sent"
+  fi
+  zle redisplay 2>/dev/null || true
+}
+
 # Collect up to $1 recent entries through the in-memory history only with work
 # bounded to the requested count. Each entry is read individually by number
 # through the history parameter, so the whole history is never formatted or
@@ -1924,18 +1934,23 @@ __lmline_zsh_history_search_collect() {
   local first=$((current - 10#$entries + 1))
   (( first < 1 )) && first=1
   local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
+  local empty_status=1
   local -a clean=()
   # Walk newest first, reserving a newline before each older entry.
   for ((i = current; i >= first; i--)); do
     entry_bytes=${#history[$i]}
-    (( entry_bytes > 0 && entry_bytes <= maxb )) || continue
+    if (( entry_bytes > maxb )); then
+      empty_status=2
+      continue
+    fi
+    (( entry_bytes > 0 )) || continue
     entry=${history[$i]-}
     [[ $entry == *[![:space:]]* && $entry != *$'\n'* && $entry != *$'\r'* ]] || continue
     (( entry_bytes <= remaining )) || break
     clean+=("$entry")
     remaining=$((remaining - entry_bytes - 1))
   done
-  (( ${#clean[@]} > 0 )) || return 1
+  (( ${#clean[@]} > 0 )) || return "$empty_status"
   printf '%s\n' "${(@Oa)clean}"
 }
 
@@ -1955,7 +1970,7 @@ __lmline_zsh_history_search_trim_redacted() {
   while (( bytes > 10#$max_bytes )); do
     bytes=$((bytes - ${#lines[start]} - 1))
     start=$((start + 1))
-    (( start <= ${#lines} )) || return 1
+    (( start <= ${#lines} )) || return 2
   done
   print -r -- "${(F)lines[start,-1]}"
 }
@@ -2089,8 +2104,7 @@ lmline-zsh-history-search-widget() {
   fi
   local raw
   raw=$(__lmline_zsh_history_search_collect "$entries" "$max_bytes") || {
-    __lmline_zsh_hint "${LMLINE_PS0}history search found no usable history; nothing sent"
-    zle redisplay 2>/dev/null || true
+    __lmline_zsh_history_search_error "$?" "found no usable single-line history"
     return 0
   }
   __LMLINE_ZSH_HISTORY_SEQ=$(( ${__LMLINE_ZSH_HISTORY_SEQ:-0} + 1 ))
@@ -2111,8 +2125,7 @@ lmline-zsh-history-search-widget() {
   fi
   local trimmed
   trimmed=$(__lmline_zsh_history_search_trim_redacted "$redacted" "$max_bytes") || {
-    __lmline_zsh_hint "${LMLINE_PS0}history search entries exceed the byte budget; nothing sent"
-    zle redisplay 2>/dev/null || true
+    __lmline_zsh_history_search_error "$?" "redaction failed"
     return 0
   }
   if (( preview )) && ! __lmline_zsh_history_search_confirm; then

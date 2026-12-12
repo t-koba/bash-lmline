@@ -70,26 +70,10 @@ __lmline_history_search_bounds() {
   unset -v entries max_bytes entries_norm max_norm || return 1
   entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50}
   max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
-  if [[ ! "$entries" =~ ^[0-9]+$ ]]; then
-    printf 'lmline: invalid LMLINE_HISTORY_SEARCH_ENTRIES: expected a positive integer\n' >&2
-    return 1
-  fi
-  if [[ ! "$max_bytes" =~ ^[0-9]+$ ]]; then
-    printf 'lmline: invalid LMLINE_HISTORY_SEARCH_BYTES: expected a positive integer\n' >&2
-    return 1
-  fi
   entries_norm=${entries#"${entries%%[!0]*}"}
   max_norm=${max_bytes#"${max_bytes%%[!0]*}"}
-  [[ -z "$entries_norm" ]] && entries_norm=0
-  [[ -z "$max_norm" ]] && max_norm=0
-  if [[ "$entries_norm" == 0 ]]; then
-    printf 'lmline: invalid LMLINE_HISTORY_SEARCH_ENTRIES: expected a positive integer\n' >&2
-    return 1
-  fi
-  if [[ "$max_norm" == 0 ]]; then
-    printf 'lmline: invalid LMLINE_HISTORY_SEARCH_BYTES: expected a positive integer\n' >&2
-    return 1
-  fi
+  [[ $entries_norm =~ ^[0-9]+$ ]] || return 1
+  [[ $max_norm =~ ^[0-9]+$ ]] || return 2
   if __lmline_history_search_decimal_gt "$entries_norm" "$__LMLINE_HISTORY_SEARCH_MAX_ENTRIES"; then
     entries_norm=$__LMLINE_HISTORY_SEARCH_MAX_ENTRIES
   fi
@@ -118,7 +102,6 @@ __lmline_history_search_collect() {
   local LC_ALL=C entries=$1 max_bytes=$2 raw raw_limit last || return 1
   export -n raw last || return 1
   if [[ ! "$entries" =~ ^[0-9]+$ ]] || [[ ! "$max_bytes" =~ ^[0-9]+$ ]]; then
-    printf 'lmline: history search could not read shell history\n' >&2
     return 1
   fi
   # Include bounded room for at most 32 bytes of history numbering per entry,
@@ -135,10 +118,7 @@ __lmline_history_search_collect() {
     probe=$(
       set +o pipefail
       HISTTIMEFORMAT= builtin history "$count" 2>/dev/null | command head -c "$raw_limit" && printf .
-    ) || {
-      printf 'lmline: history search could not read shell history\n' >&2
-      return 1
-    }
+    ) || return 1
     probe=${probe%.}
     if (( ${#probe} >= raw_limit )); then
       high=$((10#$count - 1))
@@ -148,14 +128,8 @@ __lmline_history_search_collect() {
     fi
     count=$(((low + high + 1) / 2))
   done
-  if (( low == 0 )); then
-    printf 'lmline: history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; not sending history\n' >&2
-    return 1
-  fi
-  [[ $raw == *$'\n' ]] || {
-    printf 'lmline: history search found no shell history\n' >&2
-    return 1
-  }
+  (( low > 0 )) || return 2
+  [[ $raw == *$'\n' ]] || return 1
   # A continuation can mimic the next number even on the final record.
   # Pin the actual last number from an independent bounded prefix.
   last=$(
@@ -164,36 +138,29 @@ __lmline_history_search_collect() {
   ) || return 1
   local header='^ *([0-9]+)[ *] ' line num prev='' pending='' consumed=0 || return 1
   export -n line pending || return 1
-  [[ $last =~ $header ]] || return 1
+  [[ $last =~ $header ]] || return 4
   last=${BASH_REMATCH[1]}
   local -a clean=() || return 1
   export -n clean || return 1
   while IFS= read -r line; do
     consumed=$((consumed + ${#line} + 1))
     if [[ ! $line =~ $header ]]; then
-      [[ -n $prev ]] || return 1
+      [[ -n $prev ]] || return 4
       pending=
       continue
     fi
     num=${BASH_REMATCH[1]}
     if (( ${#num} > 18 )) || { [[ -n $prev ]] && (( 10#$num != 10#$prev + 1 )); }; then
-      printf 'lmline: history search could not establish entry boundaries; nothing sent\n' >&2
-      return 1
+      return 4
     fi
     [[ -z $pending ]] || clean+=("$pending")
     prev=$num
     pending=${line:${#BASH_REMATCH[0]}}
     [[ $pending != *$'\r'* && $pending == *[![:space:]]* ]] || pending=
   done < <(builtin printf '%s' "$raw")
-  [[ $consumed == "${#raw}" && $prev == "$last" ]] || {
-    printf 'lmline: history search could not establish entry boundaries; nothing sent\n' >&2
-    return 1
-  }
+  [[ $consumed == "${#raw}" && $prev == "$last" ]] || return 4
   [[ -z $pending ]] || clean+=("$pending")
-  ((${#clean[@]} > 0)) || {
-    printf 'lmline: history search found no usable single-line history; nothing sent\n' >&2
-    return 1
-  }
+  ((${#clean[@]} > 0)) || return 1
   local IFS=$'\n'
   __lmline_history_search_trim_redacted "${clean[*]}" "$max_bytes"
 }
@@ -206,10 +173,7 @@ __lmline_history_search_trim_redacted() {
   local LC_ALL=C redacted max_bytes=$2 || return 1
   export -n redacted || return 1
   redacted=$1
-  [[ $redacted == *[![:space:]]* ]] || {
-    printf 'lmline: history search redaction failed; nothing sent\n' >&2
-    return 1
-  }
+  [[ $redacted == *[![:space:]]* ]] || return 3
   local -a lines=() || return 1
   export -n lines || return 1
   # Keep delimiters to verify the entire pipe, including the added final LF.
@@ -222,10 +186,7 @@ __lmline_history_search_trim_redacted() {
   while (( bytes > 10#$max_bytes )); do
     bytes=$((bytes - ${#lines[start]}))
     start=$((start + 1))
-    (( start < ${#lines[@]} )) || {
-      printf 'lmline: history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; not sending history\n' >&2
-      return 1
-    }
+    (( start < ${#lines[@]} )) || return 2
   done
   printf '%s' "${lines[@]:$start}"
 }
@@ -388,18 +349,9 @@ __lmline_history_search_prepare() {
   shopt -u localvar_inherit 2>/dev/null || :
   local raw redacted || return 1
   export -n raw redacted || return 1
-  raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || {
-    __lmline_hint final "${LMLINE_PS0}history search found no usable history; nothing sent" >&2
-    return 1
-  }
-  redacted=$(printf '%s' "$raw" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX") || {
-    __lmline_hint final "${LMLINE_PS0}history search redaction failed; nothing sent" >&2
-    return 1
-  }
-  __lmline_history_search_trim_redacted "$redacted" "$__LMLINE_HISTORY_SEARCH_MAXB" || {
-    __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent" >&2
-    return 1
-  }
+  raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || return $?
+  redacted=$(printf '%s' "$raw" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX") || return 3
+  __lmline_history_search_trim_redacted "$redacted" "$__LMLINE_HISTORY_SEARCH_MAXB"
 }
 
 __lmline_history_search_widget() {
@@ -430,7 +382,10 @@ __lmline_history_search_widget() {
     return 0
   fi
   __lmline_history_search_bounds || {
-    __lmline_hint final "${LMLINE_PS0}history search bounds are invalid; not sending history"
+    case $? in
+      2) __lmline_hint final "${LMLINE_PS0}invalid LMLINE_HISTORY_SEARCH_BYTES: expected a positive integer" ;;
+      *) __lmline_hint final "${LMLINE_PS0}invalid LMLINE_HISTORY_SEARCH_ENTRIES: expected a positive integer" ;;
+    esac
     return 0
   }
   __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" || return 0
@@ -442,7 +397,15 @@ __lmline_history_search_widget() {
   fi
   engine_status=0
   __lmline_next_realm_shield_prefix
-  trimmed=$(__lmline_history_search_prepare) || return 0
+  trimmed=$(__lmline_history_search_prepare) || {
+    case $? in
+      2) __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent" ;;
+      3) __lmline_hint final "${LMLINE_PS0}history search redaction failed; nothing sent" ;;
+      4) __lmline_hint final "${LMLINE_PS0}history search could not establish entry boundaries; nothing sent" ;;
+      *) __lmline_hint final "${LMLINE_PS0}history search found no usable single-line history; nothing sent" ;;
+    esac
+    return 0
+  }
   if (( preview )); then
     if ! (
       shopt -u localvar_inherit 2>/dev/null || :
