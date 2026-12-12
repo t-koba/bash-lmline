@@ -760,7 +760,10 @@ Project files (entries 3 and 4) are only loaded when the user enables
 `LMLINE_PROJECT_CONFIG` (`lmline config set LMLINE_PROJECT_CONFIG 1`) in
 their own settings or environment. It defaults to `0`, so a cloned
 repository cannot change the engine, provider, or tool settings on its own,
-and a project file cannot enable it by itself.
+and a project file cannot enable it by itself. **Enable project settings only
+if you trust the projects you work in.** Once enabled, `.lmline.bash` can
+also turn on shell-history search, change its limits and select the engine
+and provider, overriding your personal settings.
 
 ## Keys
 
@@ -842,6 +845,11 @@ if it still points to the search widget (current Bash keymap; zsh `emacs`
 and `viins` separately). It does not restore a binding overwritten at setup.
 Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
 fresh shell to clear it. The disabled widget cannot search history.
+
+If you use project settings, run `lmline config effective` in the target
+directory to check `LMLINE_HISTORY_SEARCH`, its limits and `LMLINE_ENGINE`.
+`lmline current` shows the configured endpoint. If the settings are unexpected,
+cancel the search and review the project files.
 
 The widget asks before reading history. Type `y` or `Y` and press Enter to send
 recent commands, your query and enabled generation context (such as the working
