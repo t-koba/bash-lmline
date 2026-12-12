@@ -363,16 +363,12 @@ supports_local_options() { local - 2>/dev/null; }
 source "$HS_REPO/lmline/init.bash"
 mark() { touch "$HS_TMP/executed"; }
 history -s 'mark result'
-# A bind -x redisplay need not print PS1. Signal after the reply (including
-# any queued LF) has been consumed, before Expect sends the probe key.
+# Signal from inside the confirmation subshell: SIGINT may unwind bind -x
+# without returning to a wrapper or printing a fresh prompt. Keep the real
+# INT handler and read loop; add only an EXIT notification beside the trap.
+reader_done() { printf 'REPLY-READ:\n' >&2; }
 confirm=$(declare -f __lmline_history_search_confirm)
-eval "${confirm/#__lmline_history_search_confirm/original_confirm}"
-__lmline_history_search_confirm() {
-  local status=0
-  original_confirm "$@" || status=$?
-  printf 'REPLY-READ:%s\n' "$status" >&2
-  return "$status"
-}
+eval "${confirm/trap /trap reader_done EXIT; trap }"
 # Count fresh prompts too: even submitting an empty line is a failure.
 prompts=0 PROMPT_COMMAND='((++prompts))' PS1='READY:$prompts:'
 probe() {
@@ -418,18 +414,11 @@ set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-# SIGINT may unwind bind -x without printing a fresh prompt. Allow the
-# terminal to finish flushing input, then require a real editor response
-# even if Bash produced no output. Do not send Enter to unblock read.
-expect {
-  -timeout 1
-  -exact READY: {}
-  -exact REPLY-READ:1 {}
-  timeout {}
-  eof {expect_required_failure eof {interrupt return}}
-}
+# Never queue the probe behind a literal Ctrl-C: read would consume it as
+# more reply bytes and wait for Enter. Silence is not proof of cancellation.
+expect_required -exact REPLY-READ:
 send "\030p"
-expect_required -exact BUFFER:
+expect_required {BUFFER:[0-9]:<}
 send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
 send "\r"
 expect_required -exact FLAGS:preserved
