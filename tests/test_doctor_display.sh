@@ -118,12 +118,16 @@ grep -Fq "history search requires LMLINE_GENERATE_BACKEND=engine" "$work/entries
 history_doctor 1 50 bad-bound >"$work/bytes" 2>&1
 grep -Fq 'set LMLINE_HISTORY_SEARCH_BYTES to a positive integer' "$work/bytes" || fail 'missing byte limit remedy'
 if grep -Fq bad-bound "$work/bytes"; then fail 'doctor displayed invalid history setting'; fi
+history_doctor invalid-opt-in bad-bound 0 >"$work/invalid" 2>&1
+grep -Fq 'LMLINE_HISTORY_SEARCH must be 0 or 1; history search is disabled' "$work/invalid" || fail 'missing history opt-in remedy'
+if grep -Eq 'invalid-opt-in|LMLINE_HISTORY_SEARCH_' "$work/invalid"; then fail 'invalid opt-in leaked or checked bounds'; fi
+history_doctor invalid-opt-in bad-bound 0 --raw >"$work/invalid-raw" 2>&1
 LMLINE_GENERATE_BACKEND=copilot history_doctor 0 bad-bound 0 >"$work/disabled" 2>&1
 printf -v huge '%0100d' 1
 huge=${huge//0/9}
 LMLINE_GENERATE_BACKEND=engine history_doctor 1 "$huge" "$huge" >"$work/huge" 2>&1
 LMLINE_GENERATE_BACKEND=copilot history_doctor 1 bad-bound 0 --raw >"$work/raw" 2>"$work/raw-err"
-if grep -Eq 'LMLINE_HISTORY_SEARCH_|history search requires|bad-bound' "$work/disabled" "$work/huge" "$work/raw" "$work/raw-err"; then
+if grep -Eq 'LMLINE_HISTORY_SEARCH|history search requires|bad-bound|invalid-opt-in' "$work/invalid-raw" "$work/disabled" "$work/huge" "$work/raw" "$work/raw-err"; then
   fail 'unexpected history diagnostics for disabled search, capped decimals or raw output'
 fi
 grep -Fq -- "base_url=$base_url" "$work/raw" || fail 'raw endpoint changed'

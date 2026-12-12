@@ -1274,7 +1274,9 @@ still requires an endpoint. Review the JSON before
 sharing it: it includes your input and can include local context such as the
 working directory.
 
-When history search is enabled, `lmline doctor` checks that the generation
+`lmline doctor` warns if `LMLINE_HISTORY_SEARCH` is nonempty and not `0`
+or `1`. History search stays disabled unless the value is exactly `1`.
+When enabled, doctor checks that the generation
 backend is `engine`. It also checks `LMLINE_HISTORY_SEARCH_ENTRIES`
 and `LMLINE_HISTORY_SEARCH_BYTES` offline without reading history. It warns about
 the first invalid bound; set it to a positive integer. Values above the limits

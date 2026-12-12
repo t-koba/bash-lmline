@@ -1758,6 +1758,8 @@ case "$cmd" in
         esac
         printf 'warning: history search cannot run; set %s to a positive integer\n' "$history_setting"
       }
+    elif (( ! doctor_raw )) && [[ ${LMLINE_HISTORY_SEARCH:-0} != 0 ]]; then
+      printf 'warning: LMLINE_HISTORY_SEARCH must be 0 or 1; history search is disabled\n'
     fi
     printf '\nrequired_commands\n'
     required_file=$(__lmline_resolve_data_file doctor_required_commands \
