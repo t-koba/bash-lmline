@@ -14,6 +14,17 @@ LMLINE_KEY_GENERATE=\C-g
 out=$(LMLINE_KEY_HISTORY_SEARCH=$'a\e[31mb\nforged' lmline/lmline keys)
 [[ $out != *$'\e'* && $out == *'LMLINE_KEY_HISTORY_SEARCH=ab forged'* ]] || fail 'unsafe key display'
 
+(
+  export LMLINE_CONFIG_DIR=$tmp/history
+  unset LMLINE_HISTORY_SEARCH
+  lmline/lmline config set LMLINE_HISTORY_SEARCH 1
+  if out=$(lmline/lmline config set LMLINE_HISTORY_SEARCH yes 2>&1); then fail 'accepted yes'; fi
+  [[ $out == *LMLINE_HISTORY_SEARCH*'0 or 1'* && $out != *yes* ]] || fail 'history setting diagnostic'
+  [[ $(lmline/lmline keys) == *'History search is enabled'* ]] || fail 'lost history opt-in'
+  lmline/lmline config set LMLINE_HISTORY_SEARCH 0
+  [[ $(lmline/lmline keys) == *'History search is off.'* ]] || fail 'history opt-out'
+)
+
 out=$(LMLINE_HISTORY_SEARCH=01 lmline/lmline keys)
 [[ $out == *'History search is off.'*'lmline config set LMLINE_HISTORY_SEARCH 1'* &&
    $out == *'Automatic binding is off.'* ]] || fail 'history requires exact opt-in'

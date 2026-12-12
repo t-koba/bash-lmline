@@ -397,7 +397,7 @@ LMLINE_KEY_EXPLAIN	\C-x\C-e	explain key binding
 LMLINE_KEY_FIX	\C-x\C-f	fix key binding
 LMLINE_KEY_CLIP	\C-x\C-v	clipboard key binding
 LMLINE_KEY_PREVIEW_WORD	\C-x\C-w	Zsh preview word key binding
-LMLINE_HISTORY_SEARCH	0	opt-in natural-language shell-history search (only exact 1 enables; confirm before sending recent commands to the provider; redaction is best effort)
+LMLINE_HISTORY_SEARCH	0	opt-in natural-language shell-history search (0 disables, only exact 1 enables; confirm before sending recent commands to the provider; redaction is best effort)
 LMLINE_KEY_HISTORY_SEARCH	\C-x\C-h	history-search key binding
 LMLINE_HISTORY_SEARCH_ENTRIES	50	recent history entries per history search (positive integer, capped at 200; invalid values fail the request)
 LMLINE_HISTORY_SEARCH_BYTES	12000	redacted history byte limit per history search (positive integer, capped at 65536 bytes; invalid values fail the request)
@@ -853,6 +853,7 @@ EOF
 usage: lmline config set KEY VALUE
 
 Persist a user setting in the lmline config directory.
+LMLINE_HISTORY_SEARCH accepts only 0 (off) or 1 (on).
 EOF
       ;;
     config:unset) cat <<'EOF'
@@ -2091,6 +2092,10 @@ case "$cmd" in
           printf 'lmline: unknown setting: %s\n' "$key" >&2
           exit 2
         }
+        if [[ $key == LMLINE_HISTORY_SEARCH && $value != 0 && $value != 1 ]]; then
+          printf 'lmline: LMLINE_HISTORY_SEARCH must be 0 or 1\n' >&2
+          exit 2
+        fi
         with_config_lock write_config_value "$key" "$value"
         case "$key" in
           LMLINE_REWRITE_BACKEND|LMLINE_GENERATE_BACKEND|LMLINE_FIX_BACKEND)
