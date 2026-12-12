@@ -159,10 +159,12 @@ live_engine() {
   [[ "$ready" == ready ]] || return 78
   printf 'second\n'
 }
-__lmline_action_stream_engine '' "$tmp/stderr" live_engine >"$tmp/live" &
+TMOUT=1 __lmline_action_stream_engine '' "$tmp/stderr" live_engine >"$tmp/live" &
 pid=$!
 IFS= read -r -t 3 first <&9 || { wait "$pid" || true; fail "stream line flushed before engine completion"; }
 [[ "$first" == first ]] || fail "first stream line sanitized"
+# A model pause beyond the inherited shell timeout must not close the reader.
+sleep 1.2
 printf 'ready\n' >&8
 IFS= read -r -t 3 second <&9 || fail "second stream line available"
 wait "$pid" || fail "live stream status"
