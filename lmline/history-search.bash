@@ -341,13 +341,16 @@ __lmline_history_search_confirm() (
 # Both shells pipe the prepared snapshot plus a final LF. Check its byte
 # count so a short read cannot turn a partial display into consent.
 __lmline_history_search_preview() {
-  local LC_ALL=C line bytes=-1 || return 1
+  local LC_ALL=C line count=0 bytes=-1 || return 1
   builtin printf '\nlmline: redacted history (Bash-quoted, oldest first):\n' || return 1
   while IFS= read -r line; do
     builtin printf '  | %q\n' "$line" || return 1
+    count=$((count + 1))
     bytes=$((bytes + ${#line} + 1))
   done
-  (( bytes == $1 )) && builtin printf 'lmline: send these entries, your query and enabled generation context?\n'
+  (( bytes == $1 )) || return 1
+  builtin printf 'lmline: redacted history: entries=%d, bytes=%d\n' "$count" "$bytes" || return 1
+  builtin printf 'lmline: send these entries, your query and enabled generation context?\n'
 }
 
 # Append the redacted history as its own context section for this request.

@@ -868,7 +868,9 @@ Or type `p` or `P` and press Enter to preview every entry after redaction and
 byte limits. This previews only history, not the query or other context.
 Each `|` line uses Bash quoting, with non-ASCII and control bytes
 escaped. **Missed secrets may remain in terminal scrollback even if you cancel.**
-At the second prompt, only `y` or `Y` followed by Enter sends that same snapshot
+The second prompt shows the exact entry count and byte size of the redacted
+history, including newlines between entries but not the display quoting.
+Only `y` or `Y` followed by Enter sends that same snapshot
 with your query and enabled context. Other replies at either prompt cancel without changing the line.
 Wait for the editor to return before typing more. The widget accepts one
 paired LF already queued with Enter (CRLF). Any other queued input cancels
