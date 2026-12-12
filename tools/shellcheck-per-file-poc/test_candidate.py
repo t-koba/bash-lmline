@@ -910,12 +910,28 @@ print(json.dumps({([row] * 2)!r})); sys.exit(1)
                     self.assertEqual([r["index"] for r in targets], [0, 1, 2])
                     self.assertEqual([r["status"] for r in targets], [0, 1, 2 if bad else 0])
                     self.assertEqual([r["target_diagnostic_count"] for r in targets], [0, 2, 0])
+                    self.assertEqual(rows[-1]["failed_target_indices"], [1, 2] if bad else [1])
                     for projected, full in zip(targets, records[2:-1]):
                         self.assertEqual(projected["target"], Path(full["target"]).relative_to(c.ROOT).as_posix())
                         for key in ("elapsed_s", "peak_rss_kib"):
                             self.assertEqual(projected[key], full["measurement"][key])
                             self.assertGreater(projected[key], 0)
                         self.assertEqual(projected["tool_status"], full["measurement"]["status"])
+
+    def test_summary_bounds_failed_indices_without_exposing_child_text(self):
+        failed = list(range(1000))
+        record = dict(type="summary", status=1, complete=True, total_elapsed_s=1,
+                      failed_target_indices=failed)
+        line = c.progress_record(record)
+        self.assert_safe(line)
+        summary = json.loads(line)
+        shown = summary["failed_target_indices"]
+        self.assertEqual(summary["failed_target_count"], 1000)
+        self.assertTrue(0 < len(shown) < 1000)
+        self.assertEqual(shown, failed[:len(shown)])
+        failed.append("DISTINCTIVE_RAW_DIAGNOSTIC")
+        with self.assertRaises(ValueError):
+            c.progress_record(record)
 
     def test_clean_cli_with_and_without_progress(self):
         fake = self.fake('print("[]")\n')

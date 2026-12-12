@@ -169,8 +169,19 @@ def progress_record(record):
                     target_diagnostic_count=len(record["target_diagnostics"]),
                     error_count=len(record["errors"]))
     elif kind == "summary":
+        failed = record["failed_target_indices"]
+        if type(failed) is not list or any(type(i) is not int or i < 0 for i in failed):
+            raise ValueError("invalid failed target indices")
         data.update(status=record["status"], complete=record["complete"],
-                    total_elapsed_s=record["total_elapsed_s"])
+                    total_elapsed_s=record["total_elapsed_s"],
+                    failed_target_count=len(failed), failed_target_indices=[])
+        # Budget the ASCII list contents including separators and reserve the newline.
+        remaining = PROGRESS_BYTES - len(json.dumps(data)) - 1
+        for index in failed:
+            remaining -= len(str(index)) + (2 if data["failed_target_indices"] else 0)
+            if remaining < 0:
+                break
+            data["failed_target_indices"].append(index)
     else:
         raise ValueError("unknown progress record")
     line = json.dumps(data, ensure_ascii=True, allow_nan=False) + "\n"
@@ -622,10 +633,11 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
         max_group_size=max((len(t["group"]) for t in report["targets"]), default=0))
     report["status"] = (2 if report["errors"] or any(t["errors"] for t in report["targets"])
                         else int(bool(report["target_diagnostics"])))
+    report["failed_target_indices"] = [t["index"] for t in report["targets"] if t["status"] != 0]
     report["complete"] = report["status"] != 2
     report["total_elapsed_s"] = time.monotonic() - started
     emit("summary", {key: report[key] for key in
-                     ("status", "complete", "source_counts", "errors", "total_elapsed_s")})
+                     ("status", "complete", "failed_target_indices", "source_counts", "errors", "total_elapsed_s")})
     return report
 
 

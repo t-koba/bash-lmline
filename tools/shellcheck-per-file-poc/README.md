@@ -183,6 +183,10 @@ one final JSON document. Records have a `type` and occur in this order:
    KiB. Failed targets and duplicate occurrences each retain their own record.
 5. **`summary`**, only after all targets: `status`, `complete`, `source_counts`
    (with `max_group_size` always `1`), setup `errors`, and `total_elapsed_s`.
+   `failed_target_indices` lists zero-based manifest occurrences with nonzero
+   target `status` (1 or 2), not child exit status. Live progress includes the
+   first indices that fit its 1 KiB line and the full `failed_target_count`;
+   if fewer indices appear, read the full list in the report summary.
    Per-target errors stay in target records.
 
 Every record is flushed immediately. If the job is cancelled or killed, completed
