@@ -534,11 +534,19 @@ set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-# Never queue the probe behind a literal Ctrl-C: read would consume it as
-# more reply bytes and wait for Enter. Silence is not proof of cancellation.
-expect_required -exact REPLY-READ:
+# A literal Ctrl-C can leave the reader draining queued input, so never
+# send the probe until the reader exits or Readline redraws. SIGINT can
+# bypass the subshell EXIT notification; a redraw after Proceed is itself
+# proof that the editor regained control, even without a new prompt count.
+expect {
+  -exact REPLY-READ: {}
+  -re {READY:[23]:} {}
+  timeout {expect_required_failure timeout {reader exit or editor redraw}}
+  eof {expect_required_failure eof {reader exit or editor redraw}}
+}
 send "\030p"
-expect_required {BUFFER:[0-9]:<}
+# Bash may keep the query or abort the edit and start a fresh prompt.
+expect_required {BUFFER:[23]:<}
 send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
 send "\r"
 expect_required -exact FLAGS:preserved
