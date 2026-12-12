@@ -1386,13 +1386,24 @@ __lmline_zsh_preview_clear() {
   builtin bindkey -D __lmline_zsh_preview_map 2>/dev/null || true
   unset __LMLINE_ZSH_PREVIEW_KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER __LMLINE_ZSH_PREVIEW_CURSOR \
     __LMLINE_ZSH_PREVIEW_TAB __LMLINE_ZSH_PREVIEW_CTRL_G __LMLINE_ZSH_PREVIEW_WORD_KEY \
-    __LMLINE_ZSH_PREVIEW_WORD_SAVED __LMLINE_ZSH_PREVIEW_OFFSET
+    __LMLINE_ZSH_PREVIEW_WORD_SAVED __LMLINE_ZSH_PREVIEW_OFFSET __LMLINE_ZSH_PREVIEW_SOURCE
   builtin zle -M -- '' 2>/dev/null || true
 }
 
 __lmline_zsh_preview_matches() {
-  [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && $KEYMAP == "$__LMLINE_ZSH_PREVIEW_KEYMAP" &&
-     $BUFFER == "$__LMLINE_ZSH_PREVIEW_BUFFER" && $CURSOR == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]]
+  emulate -L zsh
+  [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && $KEYMAP == "$__LMLINE_ZSH_PREVIEW_KEYMAP" ]] || return 1
+  local old=$__LMLINE_ZSH_PREVIEW_BUFFER offset=${__LMLINE_ZSH_PREVIEW_OFFSET:-0}
+  local candidate=${__LMLINE_ZSH_CANDIDATES[$__LMLINE_ZSH_INDEX]-}
+  [[ $offset == 0 || $__LMLINE_ZSH_PREVIEW_SOURCE == "${__LMLINE_ZSH_INDEX}:$candidate" ]] || return 1
+  [[ $BUFFER == "$old" && $CURSOR == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]] && return 0
+
+  # Only redraw can advance an explicitly accepted prefix by matching typing.
+  [[ $1 == redraw && $offset != 0 && $offset == ${#old} &&
+     $__LMLINE_ZSH_PREVIEW_CURSOR == "$offset" &&
+     $CURSOR == ${#BUFFER} && $BUFFER == "$old"?* && $candidate == "$BUFFER"?* ]] || return 1
+  typeset -g __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR \
+    __LMLINE_ZSH_PREVIEW_OFFSET=$CURSOR
 }
 
 # Incremental word acceptance is deliberately conservative: only plain ASCII
@@ -1434,7 +1445,7 @@ __lmline_zsh_preview_word_next_offset() {
     [[ $ch == ' ' || $ch == $'\t' ]] && break
     (( i++ ))
   done
-  (( i > off )) || return 1
+  # Typing may already have finished the word but not its separators.
   while (( i < n )); do
     ch=${cand:$i:1}
     [[ $ch == ' ' || $ch == $'\t' ]] || break
@@ -1489,7 +1500,7 @@ __lmline_zsh_preview_accept_word() {
   BUFFER=${candidate:0:$next}
   CURSOR=${#BUFFER}
   typeset -g __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR
-  typeset -g __LMLINE_ZSH_PREVIEW_OFFSET=$next
+  typeset -g __LMLINE_ZSH_PREVIEW_OFFSET=$next __LMLINE_ZSH_PREVIEW_SOURCE="${index}:$candidate"
   __lmline_zsh_preview_message 2>/dev/null || true
   return 0
 }
@@ -1568,7 +1579,7 @@ __lmline_zsh_preview_redraw() {
   if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]]; then
     [[ "$BUFFER" == "$__LMLINE_ZSH_PREVIEW_BUFFER" ]] || buffer_changed=1
     [[ "$CURSOR" == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]] || cursor_changed=1
-    if ! __lmline_zsh_preview_matches || ! __lmline_zsh_preview_message 2>/dev/null; then
+    if ! __lmline_zsh_preview_matches redraw || ! __lmline_zsh_preview_message 2>/dev/null; then
       __lmline_zsh_preview_clear
       if (( buffer_changed || cursor_changed )); then
         __lmline_zsh_preview_drop_candidates
@@ -1666,6 +1677,7 @@ __lmline_zsh_preview_start() {
 
 __lmline_zsh_offer_index() {
   __LMLINE_ZSH_INDEX=$1
+  unset __LMLINE_ZSH_PREVIEW_SOURCE
   typeset -g __LMLINE_ZSH_PREVIEW_OFFSET=0
   if [[ ${LMLINE_ZSH_PREVIEW:-0} == 1 && -n ${KEYMAP-} ]] && builtin zle; then
     if __lmline_zsh_preview_matches || { __lmline_zsh_preview_clear; __lmline_zsh_preview_start 2>/dev/null; }; then

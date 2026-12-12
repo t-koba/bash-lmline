@@ -856,9 +856,12 @@ candidate. Ctrl-G cancels the remaining preview while retaining any accepted
 prefix. This binding exists only in the temporary preview keymap and never
 replaces the global binding; if configured to collide with Tab, Ctrl-G, or
 another lmline key, incremental acceptance is unavailable for that preview.
-Editing or moving the cursor discards the candidate list; switching keymaps
-dismisses the preview. Enter submits the line buffer as it stands, so after a
-partial accept it submits only the explicitly accepted prefix. If ZLE cannot
+After accepting a word, you can type more of the same candidate at the end
+of the line. While the text still matches exactly and some suggestion remains,
+the word key continues from where you stopped, even mid-word. Typing never
+requests or records a suggestion. Finishing the candidate by typing, other
+edits, or cursor movement discard the list; switching keymaps dismisses the
+preview. Enter submits only the current line buffer. If ZLE cannot
 set up the preview, normal immediate insertion and history behavior is used.
 Headless and screen-reader behavior has not been verified.
 

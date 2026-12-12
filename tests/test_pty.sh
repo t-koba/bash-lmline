@@ -739,6 +739,8 @@ send -- "\031"
 expect_required -exact "\[lmline preview 1/1\] word key accepts next word / Tab accepts / Ctrl-G cancels\r\n"
 send -- "\030\027"
 state main {echo } 5 1
+send -- "o"
+state main {echo o} 6 1
 send -- "\030\027"
 state main {echo one  } 10 1
 send -- "\030\027"

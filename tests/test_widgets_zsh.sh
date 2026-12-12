@@ -2006,6 +2006,43 @@ __lmline_zsh_preview_word_next_offset "$triple_tab" 10 || exit 49
 [[ "$REPLY" == 14 ]] || exit 50
 [[ "${triple_tab:0:6}" == "echo  " ]] || exit 51
 [[ "${triple_tab:0:10}" == $'echo  foo\t' ]] || exit 52
+# Simulate redraw outside ZLE and reject any history or bridge calls.
+(
+  __lmline_zsh_preview_message() { return 0; }
+  __lmline_zsh_record_suggestion() { exit 102; }
+  __lmline_zsh_run_bridge() { exit 103; }
+  for edit in initial mismatch complete move map index candidate boundary matching; do
+    KEYMAP=emacs BUFFER='' CURSOR=0
+    __LMLINE_ZSH_CANDIDATES=("echo foo bar" "echo foo bar")
+    __LMLINE_ZSH_RISKS=(low low)
+    __LMLINE_ZSH_INDEX=1
+    __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+    __lmline_zsh_preview_start || exit 104
+    if [[ $edit != initial ]]; then
+      __lmline_zsh_preview_accept_word || exit 105
+    fi
+    BUFFER='echo f'
+    case $edit in
+      mismatch) BUFFER='echo *' ;;
+      complete) BUFFER='echo foo bar' ;;
+      boundary) BUFFER="echo foo" ;;
+      map) KEYMAP=viins ;;
+      index) __LMLINE_ZSH_INDEX=2 ;;
+      candidate) __LMLINE_ZSH_CANDIDATES[1]='echo foo other' ;;
+    esac
+    CURSOR=${#BUFFER}
+    [[ $edit != move ]] || CURSOR=4
+    __lmline_zsh_preview_redraw || exit 106
+    if [[ $edit == matching || $edit == boundary ]]; then
+      [[ $__LMLINE_ZSH_PREVIEW_OFFSET == ${#BUFFER} ]] || exit 107
+      __lmline_zsh_preview_accept_word || exit 108
+      [[ $BUFFER == 'echo foo ' && $CURSOR == 9 ]] || exit 109
+      __lmline_zsh_preview_cancel
+    else
+      [[ -z ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && ${#__LMLINE_ZSH_CANDIDATES} == 0 ]] || exit 110
+    fi
+  done
+) || exit $?
 # Progressive prefix: each press accepts the next complete word exactly.
 __LMLINE_ZSH_CANDIDATES=("$triple_tab")
 __LMLINE_ZSH_RISKS=(low)
