@@ -22,10 +22,10 @@ __lmline_history_search_enabled() {
 __lmline_history_search_map() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
-  local line
-  while IFS= read -r line; do
-    case $line in
-      'set keymap '*) printf '%s\n' "${line#set keymap }"; return ;;
+  local map_setting
+  while IFS= read -r map_setting; do
+    case $map_setting in
+      'set keymap '*) printf '%s\n' "${map_setting#set keymap }"; return ;;
     esac
   done < <(builtin bind -v)
   return 1
@@ -36,11 +36,11 @@ __lmline_history_search_map() (
 __lmline_history_search_owns_key() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
-  local before after
-  before=$(builtin bind -m "$1" -X 2>/dev/null && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
+  local bindings_before bindings_after
+  bindings_before=$(builtin bind -m "$1" -X 2>/dev/null && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
   builtin bind -m "$1" -x "\"$2\": __lmline_history_search_widget" || return 1
-  after=$(builtin bind -m "$1" -X && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
-  builtin test "$before" = "$after"
+  bindings_after=$(builtin bind -m "$1" -X && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
+  builtin test "$bindings_before" = "$bindings_after"
 )
 
 # Keep the same shortcut in other maps until it changes or is disabled.
@@ -71,55 +71,55 @@ __lmline_history_search_key_ok() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
   builtin shopt -u nocasematch
-  local key=${LMLINE_KEY_HISTORY_SEARCH-} other macros bindings line candidate='' reserved
-  local probe="__lmline_probe_$BASHPID" marker="__lmline_reserved_$BASHPID"
-  [[ -n "$key" ]] || return 1
-  builtin bind "\"$key\": \"$probe\"" || return 1
-  for other in '\C-r' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
+  local search_key=${LMLINE_KEY_HISTORY_SEARCH-} key_other key_macros key_bindings key_line key_candidate='' key_reserved
+  local key_probe="__lmline_probe_$BASHPID" key_marker="__lmline_reserved_$BASHPID"
+  [[ -n "$search_key" ]] || return 1
+  builtin bind "\"$search_key\": \"$key_probe\"" || return 1
+  for key_other in '\C-r' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
     "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
-    builtin bind "\"$other\": \"$marker\"" || return 1
+    builtin bind "\"$key_other\": \"$key_marker\"" || return 1
   done
   # An exact collision overwrites the probe. Some Readline versions
   # append \000 to prefix fallbacks; others leave the suffix empty.
   # A literal backslash is doubled in the listing.
-  local fallback='[^\\](\\\\)*\\000$'
-  macros=$(builtin bind -s) || return 1
-  local -a prefixes=()
-  while IFS= read -r line; do
-    case $line in
-      *": \"$probe\"") candidate=${line%\": *} ;;
-      *": \"$marker\"")
-        reserved=${line%\": *}
-        [[ $reserved =~ $fallback ]] && reserved=${reserved%\\000}
-        prefixes+=("$reserved") ;;
+  local key_fallback='[^\\](\\\\)*\\000$'
+  key_macros=$(builtin bind -s) || return 1
+  local -a key_prefixes=()
+  while IFS= read -r key_line; do
+    case $key_line in
+      *": \"$key_probe\"") key_candidate=${key_line%\": *} ;;
+      *": \"$key_marker\"")
+        key_reserved=${key_line%\": *}
+        [[ $key_reserved =~ $key_fallback ]] && key_reserved=${key_reserved%\\000}
+        key_prefixes+=("$key_reserved") ;;
     esac
-  done < <(builtin printf '%s\n' "$macros")
-  if [[ -n $candidate && ! $candidate =~ $fallback ]] && (( ${#prefixes[@]} )); then
-    for reserved in "${prefixes[@]}"; do
-      if [[ $candidate == "$reserved"* ]]; then
-        candidate=
+  done < <(builtin printf '%s\n' "$key_macros")
+  if [[ -n $key_candidate && ! $key_candidate =~ $key_fallback ]] && (( ${#key_prefixes[@]} )); then
+    for key_reserved in "${key_prefixes[@]}"; do
+      if [[ $key_candidate == "$key_reserved"* ]]; then
+        key_candidate=
         break
       fi
     done
     # candidate includes the opening quote only. A non-quote after it
     # on a binding line means a longer sequence uses this prefix.
-    bindings=$(builtin bind -p) || return 1
+    key_bindings=$(builtin bind -p) || return 1
     if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 3 )); then
-      bindings+=$'\n'$(builtin bind -X) || return 1
+      key_bindings+=$'\n'$(builtin bind -X) || return 1
     else
       # Bash 4.2 bind -x can hide a continuation only under a single
       # key. Its bind -u clears top-level functions but not fallbacks.
-      case ${candidate#\"} in
-        ?|'\'?|'\C-'?|'\C-\\'|'\'[0-7][0-7][0-7])
-          builtin bind "\"$key\": abort" && builtin bind -u abort || return 1
-          local remaining
-          remaining=$(builtin bind -p) || return 1
-          [[ $'\n'$remaining$'\n' == *$'\n'"$candidate\": abort"$'\n'* ]] && candidate=
+      case ${key_candidate#\"} in
+        ?|\\?|\\C-?|\\C-\\\\|\\[0-7][0-7][0-7])
+          builtin bind "\"$search_key\": abort" && builtin bind -u abort || return 1
+          local key_remaining
+          key_remaining=$(builtin bind -p) || return 1
+          [[ $'\n'$key_remaining$'\n' == *$'\n'"$key_candidate\": abort"$'\n'* ]] && key_candidate=
           ;;
       esac
     fi
-    bindings+=$'\n'$macros
-    if [[ -n $candidate && $'\n'$bindings != *$'\n'"$candidate"[!\"]* ]]; then
+    key_bindings+=$'\n'$key_macros
+    if [[ -n $key_candidate && $'\n'$key_bindings != *$'\n'"$key_candidate"[!\"]* ]]; then
       return 0
     fi
   fi
@@ -401,30 +401,38 @@ __lmline_history_search_filter_candidates() {
 # error, and interruption (INT/TERM/HUP).
 __lmline_history_search_call_engine() (
   shopt -u localvar_inherit 2>/dev/null || :
-  local query=$1 point=$2 shell_name=${4:-bash} tmp || return 1
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-histsearch.XXXXXX") || exit 1
-  trap 'command rm -rf -- "$tmp"' EXIT
-  command chmod 0700 "$tmp" || exit 1
-  printf '%s' "$query" >"$tmp/line" || exit 1
+  local history_tmp || return 1
+  history_tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-histsearch.XXXXXX") || exit 1
+  trap 'command rm -rf -- "$history_tmp"' EXIT
+  command chmod 0700 "$history_tmp" || exit 1
+  __lmline_history_search_request "$history_tmp" "$@"
+)
+
+# Keep caller snapshots local to the request, not the temp directory owner.
+__lmline_history_search_request() {
+  local request_dir=$1 || return 1
+  shift
+  local query=$1 point=$2 shell_name=${4:-bash} || return 1
+  printf '%s' "$query" >"$request_dir/line" || return 1
   # The zsh bridge has already captured its caller namespace.
   if [[ $shell_name == bash ]]; then
     local __LMLINE_CALLER_ALIASES __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS
-    export -n __LMLINE_CALLER_ALIASES __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS || exit 1
-    __LMLINE_CALLER_ALIASES=$(__lmline_collect_shell_aliases) || exit 1
-    __LMLINE_CALLER_FUNCTIONS=$(__lmline_collect_shell_functions) || exit 1
-    __LMLINE_EXPORTED_FUNCTIONS=$(__lmline_collect_exported_functions) || exit 1
+    export -n __LMLINE_CALLER_ALIASES __LMLINE_CALLER_FUNCTIONS __LMLINE_EXPORTED_FUNCTIONS || return 1
+    __LMLINE_CALLER_ALIASES=$(__lmline_collect_shell_aliases) || return 1
+    __LMLINE_CALLER_FUNCTIONS=$(__lmline_collect_shell_functions) || return 1
+    __LMLINE_EXPORTED_FUNCTIONS=$(__lmline_collect_exported_functions) || return 1
   fi
-  __lmline_context_file "$tmp/context" "$query" generate || exit 1
-  __lmline_history_search_context_section "$tmp/context" "$3" || exit 1
+  __lmline_context_file "$request_dir/context" "$query" generate || return 1
+  __lmline_history_search_context_section "$request_dir/context" "$3" || return 1
   LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" \
     LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" \
     LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" \
     LMLINE_CACHE_TTL=0 LMLINE_TRACE_DIR='' LMLINE_STORE=0 LMLINE_STORE_FALLBACK=0 LMLINE_WEB_SEARCH=0 \
     "$LMLINE_ENGINE" --mode generate --shell "$shell_name" --cwd "$PWD" --point "$point" \
-      --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT" \
-      --no-local-tools --history-search >"$tmp/engine" 2>/dev/null || exit $?
-  cat "$tmp/engine"
-)
+      --line-file "$request_dir/line" --context-file "$request_dir/context" --n "$LMLINE_CANDIDATE_COUNT" \
+      --no-local-tools --history-search >"$request_dir/engine" 2>/dev/null || return $?
+  cat "$request_dir/engine"
+}
 
 # Run in command substitution so only redacted entries leave this shell.
 # Locals can inherit export attributes even with allexport off.

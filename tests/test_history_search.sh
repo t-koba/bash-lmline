@@ -362,7 +362,7 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
   bind -X &>/dev/null || exit 0
   init=$1/lmline/init.bash
   if shopt -s localvar_inherit 2>/dev/null; then
-    declare -i line
+    declare -i line map_setting
     declare -u map key
   fi
   original_opts=$BASHOPTS
