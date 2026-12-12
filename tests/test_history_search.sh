@@ -341,15 +341,18 @@ grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellatio
 ok "bash history search cancellation sends nothing and keeps the line"
 
 # Key collisions and native Ctrl-R preservation in Bash.
-for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u' '\C-v'; do
+for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u' '\C-v' '\C-az'; do
   LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
     LMLINE_KEY_HISTORY_SEARCH="$key" bash --norc -e -i -c '
+    bind "\"\C-a\": beginning-of-line"
+    before=$(bind -q beginning-of-line)
     bind "\"\C-tz\": forward-char"
     bind -x "\"\C-uz\": :"
     bind "\"\C-vz\": \"long\""
     bind "\"\C-rz\": forward-char"
     source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
     (( ${#__LMLINE_HISTORY_BOUND_KEYS[@]} == 0 )) || exit 1
+    [[ $(bind -q beginning-of-line) == "$before" ]] || exit 1
     bind -q reverse-search-history | grep -Fq "\C-r" || exit 1
     if bindings=$(bind -X 2>/dev/null); then
       [[ $bindings != *history_search_widget* && $bindings == *__lmline_generate_widget* ]] || exit 1

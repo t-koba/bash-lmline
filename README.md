@@ -842,8 +842,10 @@ is left untouched. The search shortcut cannot equal, extend or be a prefix
 of `Ctrl-r` or another lmline shortcut. In zsh, the exact shortcut must be
 free in both `emacs` and `viins`. If either map has a widget or string macro
 there, lmline warns and skips both maps. Bash warns and skips a shortcut
-that matches or prefixes a Readline function, macro or listed shell command.
-For example, `\C-rh` would intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
+that matches, prefixes or extends a direct Readline binding (function, macro
+or listed shell command). For instance, `\C-az` would turn `Ctrl-a` from
+an immediate beginning-of-line command into a prefix.
+`\C-rh` would intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
 `\C-xz` can share the `Ctrl-x` prefix (`^Xz` in zsh).
 
 Source the init script again after enabling search, changing its key or

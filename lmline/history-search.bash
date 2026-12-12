@@ -120,7 +120,20 @@ __lmline_history_search_key_ok() (
       esac
     fi
     if [[ -n $key_candidate && $'\n'$key_bindings != *$'\n'"$key_candidate"* ]]; then
-      return 0
+      # Extending a direct binding turns it into a prefix fallback.
+      # A shorter entry with listed continuations is already a prefix,
+      # even when Readline prints its fallback without a suffix.
+      local key_entry='^("([^"\\]|\\.)*)"'
+      while IFS= read -r key_line; do
+        [[ $key_line =~ $key_entry ]] || continue
+        key_reserved=${BASH_REMATCH[1]}
+        if [[ $key_candidate == "$key_reserved"* &&
+              $'\n'$key_bindings != *$'\n'"$key_reserved"[!\"]* ]]; then
+          key_candidate=
+          break
+        fi
+      done < <(builtin printf '%s\n' "$key_bindings")
+      [[ -n $key_candidate ]] && return 0
     fi
   fi
   printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key, Ctrl-R or an existing Readline binding; history search key not bound\n' >&2
