@@ -111,6 +111,7 @@ unset -f awk
 (
   set +o pipefail
   # Compare with this Bash's own launch status, not a fixed errno mapping.
+  # shellcheck disable=SC2030 # The BASH shadow must stay local to this subshell.
   BASH="$tmp/missing"
   expected=0
   "$BASH" </dev/null 2>/dev/null || expected=$?
