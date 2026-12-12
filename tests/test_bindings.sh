@@ -44,6 +44,11 @@ bindkey -N custom
 bindkey -M custom '^Xz' lmline-zsh-clip-widget
 bindkey -M custom -s '^Xy' lmline-zsh-next-widget
 bindkey -M custom '^Xw' 'private lmline-zsh-fix-widget'
+set -x
+lmline-bindings >/dev/null 2>"$HOME/trace" || exit 1
+[[ -o xtrace ]] || exit 1
+set +x
+[[ $(<"$HOME/trace") != *private* ]] || exit 1
 [[ $(lmline-bindings) == 'custom "^Xz" lmline-zsh-clip-widget' ]]
 ZSH
 )" || fail 'live ZLE bindings'
