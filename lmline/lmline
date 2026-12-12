@@ -221,7 +221,7 @@ commands:
   command-info COMMAND...
                           print local command path, kind, version, and help snippets
   commands [QUERY]        print local commands matching QUERY
-  generate [--stdin-context] [REQUEST...]
+  generate [--stdin-context] [--] [REQUEST...]
                           print validated command candidates without executing them
   payload MODE [LINE...]
                           print the OpenAI-compatible JSON payload without sending it

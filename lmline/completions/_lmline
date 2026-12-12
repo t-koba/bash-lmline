@@ -57,7 +57,7 @@ _lmline() {
     3)
       case $words[2] in
         use) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
-        generate) compadd -- --stdin-context --help ;;
+        generate) compadd -- --stdin-context --help -- ;;
         payload) compadd -- generate rewrite explain fix clip ;;
         help) compadd -- "${(@f)$($cmd complete commands 2>/dev/null)}" ;;
         sandbox) compadd -- setup run check ;;
@@ -76,7 +76,7 @@ _lmline() {
       ;;
     4)
       case "$words[2]:$words[3]" in
-        payload:generate) compadd -- --stdin-context --help ;;
+        payload:generate) compadd -- --stdin-context --help -- ;;
         use:*) _lmline_complete_profile_names_zsh "$cmd" models "$words[3]" ;;
         help:*) compadd -- "${(@f)$($cmd complete subcommands "$words[3]" 2>/dev/null)}" ;;
         sandbox:setup) compadd -- --raw --name --image --workspace --root --workdir --timeout --help ;;

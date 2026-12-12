@@ -105,7 +105,7 @@ __lmline_cli_complete() {
     __lmline_complete_names_bash models "${COMP_WORDS[2]}" "$cur"
   elif [[ $command == generate && $COMP_CWORD == 2 ||
           $command == payload && $sub == generate && $COMP_CWORD == 3 ]]; then
-    __lmline_compgen_bash "--stdin-context --help" "$cur"
+    __lmline_compgen_bash "--stdin-context --help --" "$cur"
   elif [[ $command == payload && $COMP_CWORD == 2 ]]; then
     __lmline_compgen_bash "generate rewrite explain fix clip" "$cur"
   elif [[ $command == help && $COMP_CWORD == 2 ]]; then

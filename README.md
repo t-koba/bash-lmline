@@ -1168,7 +1168,7 @@ lmline context [LINE...]
 lmline command-exists COMMAND...
 lmline command-info COMMAND...
 lmline commands [QUERY]
-lmline generate [--stdin-context] [REQUEST...]
+lmline generate [--stdin-context] [--] [REQUEST...]
 lmline payload MODE [LINE...]
 lmline payload generate --stdin-context [--] [REQUEST...]
 lmline sandbox setup [--raw] [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
