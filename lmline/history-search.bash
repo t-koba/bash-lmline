@@ -244,7 +244,8 @@ __lmline_history_search_filter_candidates() {
     candidate=${__LMLINE_CANDIDATES[$i]}
     found=0
     for entry in "${redacted_entries[@]}"; do
-      if [[ "$candidate" == "$entry" ]]; then
+      # The test builtin compares literally even under nocasematch.
+      if [ "$candidate" = "$entry" ]; then
         found=1
         break
       fi

@@ -96,7 +96,8 @@ rm -f "$hs_tmp/argv.log"
 LMLINE_TEST_HS_CANDIDATE='echo invented candidate' LMLINE_CONFIG_DIR="$hs_tmp/cfg-invented" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
   LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-invented" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
-  builtin history -s "echo actual history entry"
+  shopt -s nocasematch
+  builtin history -s "echo Invented candidate"
   READLINE_LINE="find the old command"; READLINE_POINT=${#READLINE_LINE}
   __lmline_history_search_widget >/dev/null 2>"$HS_TMP/invented.err" <<<"y"
   [[ "$READLINE_LINE" == "find the old command" ]] || exit 1
