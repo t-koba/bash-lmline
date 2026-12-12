@@ -735,12 +735,12 @@ printf '%s\n' 'echo \"prefix https://x/?q=a,//user:TOKENCOMMA@host/KEEP\"'
 printf '%s\n' 'curl "https://ok/x";//user:SYNTHPLAINLEAK@host"'
 printf '%s\n' "echo 'https://ok/x';//user:SYNTHSQLOCK@host'"
 printf '%s\n' 'curl "https://ok/x",//user:SYNTHPLAINCOMMA@host"'
-printf '%s\n' 'curl \"https://x/?q=a;//user:SYNTHMIXCLOSE@host/KEEP\"'
-printf '%s\n' 'curl \"https://x/?q=a;//user:SYNTHMIXOPEN@host/KEEP\"'
-printf '%s\n' 'curl "https://x/?q=a;//user:SYNTHMIXCLOSE2@host/KEEP\"'
-printf '%s\n' 'curl "https://x/?q=a,//user:SYNTHMIXCLOSE3@host/KEEP\"'
-# Paired boundary battery: quoted URL data stays byte-for-byte; the same
-# separator after a closed quote fully redacts its paired token.
+# Only matching ordinary quotes preserve ;// and ,// query data. Escaping
+# either or both double quotes, or closing before the separator, exposes userinfo.
+printf '%s\n' 'curl \"https://x/?q=a;//user:SYNBATOPENSEM@host/KEEPOPENSEM"'
+printf '%s\n' 'curl \"https://x/?q=a,//user:SYNBATOPENCOM@host/KEEPOPENCOM"'
+printf '%s\n' 'curl "https://x/?q=a;//user:SYNBATCLOSESEM@host/KEEPCLOSESEM\"'
+printf '%s\n' 'curl "https://x/?q=a,//user:SYNBATCLOSECOM@host/KEEPCLOSECOM\"'
 printf '%s\n' 'curl "https://x/?q=a;//user:SYNBATDQDSEM@host/KEEPDQDSEM"'
 printf '%s\n' 'curl "https://ok/x";//user:SYNBATDQDSLP@host"'
 printf '%s\n' 'curl "https://x/?q=a,//user:SYNBATDQDCOM@host/KEEPDQDCOM"'
@@ -2089,29 +2089,25 @@ assert_fixture 'case 1165' present -Fxq "echo 'https://ok/x';//user:***REDACTED*
 assert_fixture 'case 1166' absent -Fq 'SYNTHSQLOCK'
 assert_fixture 'case 1167' present -Fxq 'curl "https://ok/x",//user:***REDACTED***@host"'
 assert_fixture 'case 1168' absent -Fq 'SYNTHPLAINCOMMA'
-assert_fixture 'case 1169' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-assert_fixture 'case 1170' absent -Fq 'SYNTHMIXCLOSE'
-assert_fixture 'case 1171' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-assert_fixture 'case 1172' absent -Fq 'SYNTHMIXOPEN'
-assert_fixture 'case 1173' present -Fxq 'curl "https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-assert_fixture 'case 1174' absent -Fq 'SYNTHMIXCLOSE2'
-assert_fixture 'case 1175' present -Fxq 'curl "https://x/?q=a,//user:***REDACTED***@host/KEEP\"'
-assert_fixture 'case 1176' absent -Fq 'SYNTHMIXCLOSE3'
+assert_fixture 'case 1169' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEPOPENSEM"'
+assert_fixture 'case 1170' absent -Fq 'SYNBATOPENSEM'
+assert_fixture 'case 1171' present -Fxq 'curl \"https://x/?q=a,//user:***REDACTED***@host/KEEPOPENCOM"'
+assert_fixture 'case 1172' absent -Fq 'SYNBATOPENCOM'
+assert_fixture 'case 1173' present -Fxq 'curl "https://x/?q=a;//user:***REDACTED***@host/KEEPCLOSESEM\"'
+assert_fixture 'case 1174' absent -Fq 'SYNBATCLOSESEM'
+assert_fixture 'case 1175' present -Fxq 'curl "https://x/?q=a,//user:***REDACTED***@host/KEEPCLOSECOM\"'
+assert_fixture 'case 1176' absent -Fq 'SYNBATCLOSECOM'
 # Paired boundary battery: exact preservation or exact redaction, no leak.
 assert_fixture 'case 1177' present -Fxq 'curl "https://x/?q=a;//user:SYNBATDQDSEM@host/KEEPDQDSEM"'
-assert_fixture 'case 1178' present -Fq 'SYNBATDQDSEM'
 assert_fixture 'case 1179' present -Fxq 'curl "https://ok/x";//user:***REDACTED***@host"'
 assert_fixture 'case 1180' absent -Fq 'SYNBATDQDSLP'
 assert_fixture 'case 1181' present -Fxq 'curl "https://x/?q=a,//user:SYNBATDQDCOM@host/KEEPDQDCOM"'
-assert_fixture 'case 1182' present -Fq 'SYNBATDQDCOM'
 assert_fixture 'case 1183' present -Fxq 'curl "https://ok/x",//user:***REDACTED***@host"'
 assert_fixture 'case 1184' absent -Fq 'SYNBATDQDCLP'
 assert_fixture 'case 1185' present -Fxq "echo 'https://x/?q=a;//user:SYNBATSQDSEM@host/KEEPSQDSEM'"
-assert_fixture 'case 1186' present -Fq 'SYNBATSQDSEM'
 assert_fixture 'case 1187' present -Fxq "echo 'https://ok/x';//user:***REDACTED***@host'"
 assert_fixture 'case 1188' absent -Fq 'SYNBATSQLP'
 assert_fixture 'case 1189' present -Fxq "echo 'https://x/?q=a,//user:SYNBATSQDCOM@host/KEEPSQDCOM'"
-assert_fixture 'case 1190' present -Fq 'SYNBATSQDCOM'
 assert_fixture 'case 1191' present -Fxq "echo 'https://ok/x',//user:***REDACTED***@host'"
 assert_fixture 'case 1192' absent -Fq 'SYNBATSQCLP'
 assert_fixture 'case 1193' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEPEQDSEM\"'
