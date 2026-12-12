@@ -107,9 +107,13 @@ unset -f awk
 # A reader startup failure must survive an empty, successful awk pass.
 (
   set +o pipefail
+  # Compare with this Bash's own launch status, not a fixed errno mapping.
+  BASH="$tmp/missing"
+  expected=0
+  "$BASH" </dev/null 2>/dev/null || expected=$?
   status=0
-  BASH="$tmp/missing" __lmline_display_answer </dev/null 2>/dev/null || status=$?
-  [[ $status == 127 ]] || fail "answer reader failure preserved"
+  __lmline_display_answer </dev/null 2>/dev/null || status=$?
+  [[ $status != 0 && $status == "$expected" ]] || fail "answer reader failure preserved (expected $expected, got $status)"
 )
 
 # A failed implementation probe is not fatal, but a failed renderer is.
