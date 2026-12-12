@@ -1075,8 +1075,8 @@ It assumes conventional default history characters and interactive Bash/zsh
 options. Custom `histchars`, disabled history expansion, Bash POSIX mode,
 quick `^old^new^` substitution, and full parsing of nested shell constructs
 are outside its supported scope; nested quoting can be classified
-conservatively. lmline neither reads/expands shell history nor changes history
-settings or `!` in candidate text. Only the existing high-risk review-comment
+conservatively. The risk check neither reads nor expands shell history. It leaves history
+settings or `!` in candidate text unchanged. Only the existing high-risk review-comment
 prefix changes the presented line.
 
 The first inserted candidate shows the candidate count and model metadata.
