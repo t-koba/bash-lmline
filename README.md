@@ -1248,6 +1248,11 @@ still requires an endpoint. Review the JSON before
 sharing it: it includes your input and can include local context such as the
 working directory.
 
+When history search is enabled, `lmline doctor` checks `LMLINE_HISTORY_SEARCH_ENTRIES`
+and `LMLINE_HISTORY_SEARCH_BYTES` offline without reading history. It warns about
+the first invalid bound; set it to a positive integer. Values above the limits
+are capped, not rejected. `--raw` omits this guidance.
+
 `doctor --check-api` calls the configured endpoint's model catalog. Doctor
 output is terminal-safe by default; use `--raw` for exact machine output.
 `sandbox run` requires the microsandbox CLI and never falls back to host

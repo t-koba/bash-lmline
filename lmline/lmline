@@ -1741,6 +1741,18 @@ case "$cmd" in
         printf '  -> lmline endpoint set-secret ENDPOINT\n'
       fi
     fi
+    if (( ! doctor_raw )) && [[ ${LMLINE_HISTORY_SEARCH:-0} == 1 ]]; then
+      # Use the widget's bounds check without collecting any history.
+      # shellcheck source=lmline/history-search.bash
+      source "$script_dir/history-search.bash" || exit 1
+      __lmline_history_search_bounds || {
+        case $? in
+          2) history_setting=LMLINE_HISTORY_SEARCH_BYTES ;;
+          *) history_setting=LMLINE_HISTORY_SEARCH_ENTRIES ;;
+        esac
+        printf 'warning: history search cannot run; set %s to a positive integer\n' "$history_setting"
+      }
+    fi
     printf '\nrequired_commands\n'
     required_file=$(__lmline_resolve_data_file doctor_required_commands \
       "${LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE:-}" \

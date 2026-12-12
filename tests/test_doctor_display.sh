@@ -108,7 +108,23 @@ grep -Fq 'node: v22.10.0 bluedone' "$work/safe" || fail 'safe node version displ
 grep -Fq 'clipboard' "$work/safe" || fail 'doctor output was truncated before clipboard diagnostics'
 [[ ! -s "$work/curl-denied" ]] || fail 'doctor unexpectedly attempted an API request'
 
-doctor_cli --raw >"$work/raw" 2>"$work/raw-err"
+history_doctor() {
+  LMLINE_HISTORY_SEARCH=$1 LMLINE_HISTORY_SEARCH_ENTRIES=$2 LMLINE_HISTORY_SEARCH_BYTES=$3 \
+    doctor_cli "${@:4}"
+}
+history_doctor 1 000 12000 >"$work/entries"
+grep -Fq 'set LMLINE_HISTORY_SEARCH_ENTRIES to a positive integer' "$work/entries" || fail 'missing entry limit remedy'
+history_doctor 1 50 bad-bound >"$work/bytes" 2>&1
+grep -Fq 'set LMLINE_HISTORY_SEARCH_BYTES to a positive integer' "$work/bytes" || fail 'missing byte limit remedy'
+if grep -Fq bad-bound "$work/bytes"; then fail 'doctor displayed invalid history setting'; fi
+history_doctor 0 bad-bound 0 >"$work/disabled" 2>&1
+printf -v huge '%0100d' 1
+huge=${huge//0/9}
+history_doctor 1 "$huge" "$huge" >"$work/huge" 2>&1
+history_doctor 1 bad-bound 0 --raw >"$work/raw" 2>"$work/raw-err"
+if grep -Eq 'LMLINE_HISTORY_SEARCH_|bad-bound' "$work/disabled" "$work/huge" "$work/raw" "$work/raw-err"; then
+  fail 'unexpected history diagnostics for disabled search, capped decimals or raw output'
+fi
 grep -Fq -- "base_url=$base_url" "$work/raw" || fail 'raw endpoint changed'
 grep -Fq -- "model=$model_id" "$work/raw" || fail 'raw model ID changed'
 grep -Fq -- "active_model=$model_id" "$work/raw" || fail 'raw active-model ID changed'
