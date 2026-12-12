@@ -126,16 +126,29 @@ __lmline_history_search_collect() {
   # it can grow with an oversized history entry; reaching the sentinel byte
   # means the complete requested window did not fit and is rejected.
   raw_limit=$((10#$max_bytes + 32 * 10#$entries + 1))
-  # A marker preserves newlines at the cap across command substitution.
-  raw=$(
-    set +o pipefail
-    HISTTIMEFORMAT= builtin history "$entries" 2>/dev/null | command head -c "$raw_limit" && printf .
-  ) || {
-    printf 'lmline: history search could not read shell history\n' >&2
-    return 1
-  }
-  raw=${raw%.}
-  if (( ${#raw} >= raw_limit )); then
+  # Try the full count first. On overflow, binary-search for the largest
+  # complete recent window under the same cap; never parse a cut prefix.
+  local low=0 high=$((10#$entries)) count=$entries probe || return 1
+  export -n probe || return 1
+  while (( low < high )); do
+    # A marker preserves newlines at the cap across command substitution.
+    probe=$(
+      set +o pipefail
+      HISTTIMEFORMAT= builtin history "$count" 2>/dev/null | command head -c "$raw_limit" && printf .
+    ) || {
+      printf 'lmline: history search could not read shell history\n' >&2
+      return 1
+    }
+    probe=${probe%.}
+    if (( ${#probe} >= raw_limit )); then
+      high=$((10#$count - 1))
+    else
+      low=$((10#$count))
+      raw=$probe
+    fi
+    count=$(((low + high + 1) / 2))
+  done
+  if (( low == 0 )); then
     printf 'lmline: history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; not sending history\n' >&2
     return 1
   fi

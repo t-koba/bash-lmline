@@ -849,9 +849,11 @@ history while either option is on. Use `set +ax` before searching there.
 lmline reads in-memory history (which may include earlier sessions) without
 opening `$HISTFILE`. It skips multiline entries and sends whole entries only,
 within `LMLINE_HISTORY_SEARCH_ENTRIES` (default `50`, maximum `200`) and
-`LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). Invalid
-bounds, unreadable history or failed redaction stop the request. Copilot
-cannot carry this context and is refused.
+`LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). If the numbered
+history exceeds Bash’s raw read limit, lmline retries with fewer recent
+entries, dropping the oldest first. If even the newest entry exceeds that
+limit, nothing is sent. Invalid bounds, unreadable history or failed redaction
+stop the request. Copilot cannot carry this context and is refused.
 
 The bundled engine disables local tools, web search, caching and traces and
 requests no provider storage. Provider retention policies still apply. Only

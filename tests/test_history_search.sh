@@ -155,6 +155,12 @@ if __lmline_history_search_collect 1 4 2>/dev/null; then exit 1; fi
 builtin history -s safe
 builtin history -s $'bad\rentry'
 [[ $(__lmline_history_search_collect 2 100) == safe ]]
+printf -v huge '%4096s' x
+builtin history -s "$huge"
+for entry in one two three; do builtin history -s "$entry"; done
+[[ $(__lmline_history_search_collect 8 13) == $'one\ntwo\nthree' ]]
+builtin history -s "$huge"
+if __lmline_history_search_collect 8 13 2>/dev/null; then exit 1; fi
 BASH
 if command -v zsh >/dev/null 2>&1; then
   LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collector" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
