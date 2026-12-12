@@ -1712,6 +1712,8 @@ case "$cmd" in
     else
       printf 'model=%s\n' "$( __lmline_display_catalog_model "${LMLINE_MODEL:-auto-discover}" )"
     fi
+    endpoint_count=0
+    [[ -f "$endpoints_file" ]] && endpoint_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$endpoints_file")
     if [[ -n "${LMLINE_API_KEY_FILE:-}" ]]; then
       printf 'auth=configured\n'
       if [[ ! -f "$LMLINE_API_KEY_FILE" || ! -r "$LMLINE_API_KEY_FILE" ]]; then
@@ -1719,7 +1721,14 @@ case "$cmd" in
       fi
     else
       printf 'auth=not-configured\n'
-      printf '  -> lmline endpoint set-secret ENDPOINT\n'
+      if (( ! doctor_raw && endpoint_count == 0 )) && [[ -z ${LMLINE_BASE_URL:-} ]]; then
+        printf '%s\n' '  Set up a local or hosted model offline (replace NAME, BASE_URL and MODEL):' \
+          '  -> lmline endpoint add NAME BASE_URL' \
+          '  -> lmline model add NAME MODEL' \
+          '  -> lmline use NAME MODEL'
+      else
+        printf '  -> lmline endpoint set-secret ENDPOINT\n'
+      fi
     fi
     printf '\nrequired_commands\n'
     required_file=$(__lmline_resolve_data_file doctor_required_commands \
@@ -1743,9 +1752,7 @@ case "$cmd" in
       printf '  WARNING: curl %s is older than 7.55; "-H @file" auth headers require 7.55+\n' "$curl_version"
     fi
     printf '\nprofiles\n'
-    endpoint_count=0
     model_count=0
-    [[ -f "$endpoints_file" ]] && endpoint_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$endpoints_file")
     [[ -f "$models_file" ]] && model_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$models_file")
     printf 'endpoints=%s\nmodels=%s\n' "$endpoint_count" "$model_count"
     if (( doctor_raw )); then

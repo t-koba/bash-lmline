@@ -36,6 +36,10 @@ The installer copies files under `~/.config/lmline/` by default and links
 `LMLINE_BIN_DIR` before installing to choose another one, so the `lmline`
 commands below resolve.
 
+Run `lmline doctor` to check dependencies and see [first-run setup](#provider-setup)
+without contacting a provider. Only add `--check-api` when you want to test
+connectivity.
+
 Temporary Bash session:
 
 ```bash
@@ -152,8 +156,20 @@ Install and test scripts also use common POSIX tools such as `install`, `ln`,
 
 ## Provider Setup
 
-Register an endpoint and model, then activate it. Endpoint URLs are
-API base paths. The engine uses the model profile's API format:
+If you know the model ID, you can register and select a local or hosted
+model offline. Replace `NAME` with a short profile name, `BASE_URL` with the
+API base path and `MODEL` with the model ID:
+
+```bash
+lmline endpoint add NAME BASE_URL
+lmline model add NAME MODEL
+lmline use NAME MODEL
+```
+
+Only set a secret if your provider requires one. For a trusted local HTTP
+server, set `LMLINE_ALLOW_INSECURE_HTTP=1` before making requests.
+
+The engine uses the model profile's API format:
 `chat`, `responses`, or `messages`. Model discovery uses the endpoint's model
 catalog.
 

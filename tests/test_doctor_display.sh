@@ -63,6 +63,14 @@ assert_safe() {
   done
 }
 
+base_url= model_id= LMLINE_API_KEY_FILE= doctor_cli >"$work/first-run"
+for step in 'endpoint add NAME BASE_URL' 'model add NAME MODEL' 'use NAME MODEL'; do
+  grep -Fq "lmline $step" "$work/first-run" || fail "missing first-run step: $step"
+done
+if grep -Fq 'endpoint set-secret' "$work/first-run"; then
+  fail 'doctor suggested a secret before registering an endpoint'
+fi
+
 doctor_cli >"$work/safe" 2>"$work/safe-err"
 assert_safe "$work/safe" 'doctor stdout'
 assert_safe "$work/safe-err" 'doctor stderr'
