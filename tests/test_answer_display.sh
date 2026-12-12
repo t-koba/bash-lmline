@@ -44,29 +44,36 @@ out=$(printf 'a\e]unfinished\nb\e[\nc\n' | __lmline_display_answer)
 [[ "$out" == $'a\nb\nc' ]] || fail "unfinished sequences cannot hide later lines"
 
 # Caller functions must neither swallow answers nor fake an endless read.
-for shadow in unset declare declare-failure both readonly readonly-unset; do (
+printf 'exit 71\n' >"$tmp/startup"
+for shadow in unset declare builtin both readonly-builtin readonly-command exported; do (
+  case $shadow in
+    readonly-*)
+      unset POSIXLY_CORRECT
+      readonly POSIXLY_CORRECT
+      unset() { :; }
+      ;;
+    both)
+      set() { :; }
+      unset() { :; }
+      command() { return 1; }
+      ;;
+  esac
+  # Bound false success even on a broken reader.
+  calls=0
   case $shadow in
     unset) unset() { return 1; } ;;
     declare) declare() { :; } ;;
-    declare-failure|both|readonly-unset)
-      if [[ $shadow == both ]]; then
-        set() { :; }
-        unset() { :; }
-        command() { return 1; }
-      elif [[ $shadow == readonly-unset ]]; then
-        unset POSIXLY_CORRECT
-        readonly POSIXLY_CORRECT
-        unset() { :; }
-      fi
+    readonly-command) command() { (( ++calls <= 2 )); }; readonly -f command ;;
+    builtin|both|readonly-builtin)
       declare() { return 1; }
-      # Bound the false-success regression even on a broken reader.
-      calls=0
       builtin() { (( ++calls <= 2 )); }
       ;;
-    readonly)
+    exported)
+      export BASH_ENV="$tmp/startup"
       builtin() { command builtin "$@"; }
       read() { return 1; }
       printf() { return 1; }
+      export -f builtin read printf
       readonly -f builtin read printf
       ;;
   esac

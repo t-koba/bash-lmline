@@ -1277,17 +1277,6 @@ __lmline_collect_command_summaries() {
 
 # Shared utility helpers used by shell actions and engine inputs
 
-# Bash read removes NULs before mawk interactive input (whose C-string
-# reader would otherwise lose line boundaries at NUL). Feed complete lines
-# without starting a process per line, including lines without a final LF.
-__lmline_answer_lines() {
-  local line=''
-  while IFS= "$1" read -r line || [[ -n "$line" ]]; do
-    "$1" printf '%s\n' "$line" || return
-  done
-  : # EOF is success even when the caller enables pipefail on older Bash.
-}
-
 # Render untrusted answer bodies only, after raw-byte budgeting. Work in bytes
 # so locale cannot turn UTF-8 continuation bytes into C1 controls. Escape/control
 # strings are discarded through their terminator or LF: an unfinished sequence
@@ -1302,22 +1291,23 @@ __lmline_display_answer() {
   if [[ $(LC_ALL=C awk -W version </dev/null 2>&1) == mawk* ]]; then
     awk_command+=(-W interactive)
   fi
-  {
-    # In this pipeline child, give unset special-builtin precedence without
-    # calling a possibly shadowed set. A readonly, unset POSIXLY_CORRECT
-    # leaves ordinary lookup in effect; prefer command over builtin then.
-    [[ -o posix ]] || \local POSIXLY_CORRECT=1 2>/dev/null || :
-    if [[ ! -o posix ]]; then
-      \unset -f command 2>/dev/null || :
-      __lmline_answer_lines command
-    elif \unset -f builtin 2>/dev/null; then
-      __lmline_answer_lines builtin
-    elif \unset -f command 2>/dev/null; then
-      __lmline_answer_lines command
+  # Strip NUL before mawk interactive input can lose line boundaries. Use
+  # the running Bash, not PATH; -p skips BASH_ENV and exported functions.
+  # Only Bash 4.2 needs explicit NUL delimiters and byte reads to stay live.
+  # shellcheck disable=SC2016
+  LC_ALL=C "$BASH" --noprofile --norc -p -c '
+    if [[ $BASH_VERSION == 4.2.* ]]; then
+      while IFS= read -r -n 1 -d "" byte; do
+        printf "%s" "$byte" || exit
+      done
     else
-      return 1
+      line=""
+      while IFS= read -r line || [[ -n $line ]]; do
+        printf "%s\n" "$line" || exit
+      done
     fi
-  } | LC_ALL=C "${awk_command[@]}" '
+    : # EOF is success under pipefail.
+  ' | LC_ALL=C "${awk_command[@]}" '
   BEGIN {
     for (i = 0; i < 256; i++) byte[sprintf("%c", i)] = i
   }
