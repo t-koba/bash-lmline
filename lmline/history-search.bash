@@ -216,9 +216,17 @@ __lmline_history_search_disclosure() {
 }
 
 __lmline_history_search_confirm() {
-  local reply=
-  IFS= read -r reply || return 1
-  [[ "$reply" == [yY] ]]
+  # Readline may leave CR untranslated. Consume the whole reply, including
+  # Enter (CR or LF), so it cannot submit the returned command or query.
+  local ch reply=''
+  while IFS= read -r -n 1 ch; do
+    if [[ -z $ch || $ch == $'\r' ]]; then
+      [[ $reply == [yY] ]]
+      return
+    fi
+    if [[ -z $reply ]]; then reply=$ch; else reply=invalid; fi
+  done
+  return 1
 }
 
 # Append the redacted history as its own context section for this request.

@@ -289,6 +289,45 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-copilot" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARC
 grep -q "needs LMLINE_GENERATE_BACKEND=engine" "$hs_tmp/copilot.err" "$hs_tmp/copilot.out" || fail "bash copilot refusal hides the reason"
 ok "bash history search refuses backends without history context"
 
+if command -v expect >/dev/null 2>&1; then
+  rm -f "$hs_tmp/argv.log"
+  cat >"$hs_tmp/bashrc" <<'RC'
+set -o emacs
+source "$HS_REPO/lmline/init.bash"
+mark() { touch "$HS_TMP/executed"; }
+history -s 'mark result'
+# Count fresh prompts too: even submitting an empty line is a failure.
+prompts=0 PROMPT_COMMAND='((++prompts))' PS1='READY:'
+probe() {
+  printf 'BUFFER:%s:<%s>\n' "$prompts" "$READLINE_LINE"
+  READLINE_LINE= READLINE_POINT=0
+}
+bind -x '"\C-xp":probe'
+RC
+  HS_REPO="$repo_dir" expect <<'READLINETEST' || fail "interactive Readline history confirmation/cancellation failed"
+set timeout 12
+source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
+log_user 0
+spawn -noecho env HOME=$env(HS_TMP)/home INPUTRC=/dev/null LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-rl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 {LMLINE_TEST_HS_CANDIDATE=mark result} bash --noprofile --rcfile $env(HS_TMP)/bashrc -i
+expect_required -exact READY:
+foreach {answer result} {y result n query} {
+  send "mark query\030\010"
+  expect_required -exact {Proceed? [y/N] }
+  send "$answer\r"
+  expect_required -exact READY:
+  send "\030p"
+  expect_required -exact "BUFFER:1:<mark $result>"
+}
+send "exit\r"
+expect eof {} timeout {puts stderr {Bash did not exit}; exit 1}
+READLINETEST
+  [[ ! -e "$hs_tmp/executed" ]] || fail "Readline executed the query or history result"
+  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "expected one Readline history request"
+  ok "Readline history confirmation and cancellation leave the line unsubmitted"
+else
+  ok "interactive Readline history confirmation/cancellation (expect unavailable; skipped)"
+fi
+
 if command -v zsh >/dev/null 2>&1; then
   # Zsh delivery mirrors Bash: redacted context, no local tools, inert insert.
   rm -f "$hs_tmp/argv.log"
