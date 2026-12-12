@@ -135,13 +135,14 @@ __lmline_history_search_collect() {
     set +o pipefail
     HISTTIMEFORMAT= builtin history 1 2>/dev/null | command head -c 32
   ) || return 1
-  local header='^ *([0-9]+)[ *] ' line num prev='' pending=''
+  local header='^ *([0-9]+)[ *] ' line num prev='' pending='' consumed=0
   export -n line pending || return 1
   [[ $last =~ $header ]] || return 1
   last=${BASH_REMATCH[1]}
   local -a clean=()
   export -n clean || return 1
   while IFS= read -r line; do
+    consumed=$((consumed + ${#line} + 1))
     if [[ ! $line =~ $header ]]; then
       [[ -n $prev ]] || return 1
       pending=
@@ -156,8 +157,8 @@ __lmline_history_search_collect() {
     prev=$num
     pending=${line:${#BASH_REMATCH[0]}}
     [[ $pending != *$'\r'* && $pending == *[![:space:]]* ]] || pending=
-  done <<<"${raw%$'\n'}"
-  [[ $prev == "$last" ]] || {
+  done < <(builtin printf '%s' "$raw")
+  [[ $consumed == "${#raw}" && $prev == "$last" ]] || {
     printf 'lmline: history search could not establish entry boundaries; nothing sent\n' >&2
     return 1
   }
@@ -184,17 +185,22 @@ __lmline_history_search_trim_redacted() {
   }
   local -a lines=()
   export -n lines || return 1
-  mapfile -t lines <<<"$redacted" || return 1
-  local bytes=${#redacted} start=0
+  # Keep delimiters to verify the entire pipe, including the added final LF.
+  mapfile lines < <(builtin printf '%s\n' "$redacted") || return 1
+  local bytes=-1 start=0 i
+  for ((i=0; i<${#lines[@]}; i++)); do
+    bytes=$((bytes + ${#lines[i]}))
+  done
+  (( bytes == ${#redacted} )) || return 1
   while (( bytes > 10#$max_bytes )); do
-    bytes=$((bytes - ${#lines[start]} - 1))
+    bytes=$((bytes - ${#lines[start]}))
     start=$((start + 1))
     (( start < ${#lines[@]} )) || {
       printf 'lmline: history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; not sending history\n' >&2
       return 1
     }
   done
-  printf '%s\n' "${lines[@]:$start}"
+  printf '%s' "${lines[@]:$start}"
 }
 
 # Build the explicit request line sent as the generate line. The plain
