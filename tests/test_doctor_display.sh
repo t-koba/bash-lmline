@@ -63,7 +63,7 @@ assert_safe() {
   done
 }
 
-base_url= model_id= LMLINE_API_KEY_FILE= doctor_cli >"$work/first-run"
+base_url="" model_id="" LMLINE_API_KEY_FILE="" doctor_cli >"$work/first-run"
 for step in 'endpoint add NAME BASE_URL' 'model add NAME MODEL' 'use NAME MODEL'; do
   grep -Fq "lmline $step" "$work/first-run" || fail "missing first-run step: $step"
 done
@@ -74,7 +74,7 @@ fi
 printf 'inactive-provider\thttps://example.invalid\n' >"$work/config/endpoints.tsv"
 key_file=
 for stage in endpoint model; do
-  base_url= model_id= LMLINE_API_KEY_FILE="$key_file" doctor_cli >"$work/inactive"
+  base_url="" model_id="" LMLINE_API_KEY_FILE="$key_file" doctor_cli >"$work/inactive"
   for step in 'endpoint list' 'model list NAME' 'use NAME MODEL'; do
     grep -Fq "lmline $step" "$work/inactive" || fail "missing inactive profile step: $step"
   done
