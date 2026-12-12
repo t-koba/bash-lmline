@@ -117,7 +117,7 @@ __lmline_history_search_collect() {
     # A marker preserves newlines at the cap across command substitution.
     probe=$(
       set +o pipefail
-      HISTTIMEFORMAT= builtin history "$count" 2>/dev/null | command head -c "$raw_limit" && printf .
+      HISTTIMEFORMAT='' builtin history "$count" 2>/dev/null | command head -c "$raw_limit" && printf .
     ) || return 1
     probe=${probe%.}
     if (( ${#probe} >= raw_limit )); then
@@ -134,7 +134,7 @@ __lmline_history_search_collect() {
   # Pin the actual last number from an independent bounded prefix.
   last=$(
     set +o pipefail
-    HISTTIMEFORMAT= builtin history 1 2>/dev/null | command head -c 32
+    HISTTIMEFORMAT='' builtin history 1 2>/dev/null | command head -c 32
   ) || return 1
   local header='^ *([0-9]+)[ *] ' line num prev='' pending='' consumed=0 || return 1
   export -n line pending || return 1
@@ -315,9 +315,7 @@ __lmline_history_search_filter_candidates() {
 # error, and interruption (INT/TERM/HUP).
 __lmline_history_search_call_engine() (
   shopt -u localvar_inherit 2>/dev/null || :
-  local query=$1 point=$2 redacted shell_name=${4:-bash} tmp || return 1
-  export -n redacted || exit 1
-  redacted=$3
+  local query=$1 point=$2 shell_name=${4:-bash} tmp || return 1
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-histsearch.XXXXXX") || exit 1
   trap 'command rm -rf -- "$tmp"' EXIT
   command chmod 0700 "$tmp" || exit 1
@@ -331,7 +329,7 @@ __lmline_history_search_call_engine() (
     __LMLINE_EXPORTED_FUNCTIONS=$(__lmline_collect_exported_functions) || exit 1
   fi
   __lmline_context_file "$tmp/context" "$query" generate || exit 1
-  __lmline_history_search_context_section "$tmp/context" "$redacted" || exit 1
+  __lmline_history_search_context_section "$tmp/context" "$3" || exit 1
   LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" \
     LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" \
     LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" \
