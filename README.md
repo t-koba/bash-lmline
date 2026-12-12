@@ -773,9 +773,11 @@ LMLINE_KEY_PREV=\C-x\C-p
 LMLINE_KEY_EXPLAIN=\C-x\C-e
 LMLINE_KEY_FIX=\C-x\C-f
 LMLINE_KEY_CLIP=\C-x\C-v
+LMLINE_KEY_PREVIEW_WORD=\C-x\C-w
 ```
 
-zsh key settings use zsh notation, for example:
+`LMLINE_KEY_PREVIEW_WORD` is used only by the opt-in Zsh preview; other shells
+ignore it. Zsh key settings use zsh notation, for example:
 
 ```zsh
 lmline config set LMLINE_KEY_GENERATE '^G'
@@ -808,12 +810,26 @@ immediately; use next/previous to compare alternatives without executing them.
 
 In interactive Zsh only, `lmline config set LMLINE_ZSH_PREVIEW 1` shows a
 plain-text preview below the prompt instead of inserting the candidate. Only
-`1` enables it. Next/previous change the preview; Tab inserts the chosen
-candidate, and Ctrl-G cancels. Only Tab acceptance records a preview; editing or moving the cursor also
-discards its candidate list. Switching keymaps dismisses the preview. Enter
-without Tab submits your original line. If ZLE cannot set up the preview, the
-normal immediate insertion and history behavior is used. Headless and
-screen-reader behavior has not been verified.
+`1` enables it. Next/previous change the preview; Tab accepts the full
+candidate, and Ctrl-G cancels. When available, `LMLINE_KEY_PREVIEW_WORD`
+(default `\C-x\C-w`, zsh `^X^W`) accepts one complete word per press for
+low-risk, single-line candidates made only of unquoted ASCII plain words
+separated by spaces/tabs. It preserves exact source whitespace and leaves the
+remainder visible. The preview message says whether this action is available.
+Unsupported syntax (including truncation, quotes, escapes, substitutions,
+operators, comments and here-documents) leaves `BUFFER` unchanged; Tab still
+accepts the full candidate. Accepting the final word uses the normal full-accept
+path so risk handling and history recording stay consistent. Partial accepts
+are not recorded; only full acceptance (Tab or the final word) records the
+candidate. Ctrl-G cancels the remaining preview while retaining any accepted
+prefix. This binding exists only in the temporary preview keymap and never
+replaces the global binding; if configured to collide with Tab, Ctrl-G, or
+another lmline key, incremental acceptance is unavailable for that preview.
+Editing or moving the cursor discards the candidate list; switching keymaps
+dismisses the preview. Enter submits the line buffer as it stands, so after a
+partial accept it submits only the explicitly accepted prefix. If ZLE cannot
+set up the preview, normal immediate insertion and history behavior is used.
+Headless and screen-reader behavior has not been verified.
 
 The engine filters candidates before printing them:
 
@@ -1948,6 +1964,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_KEY_EXPLAIN` | `\C-x\C-e` | explain key binding |
 | `LMLINE_KEY_FIX` | `\C-x\C-f` | fix key binding |
 | `LMLINE_KEY_CLIP` | `\C-x\C-v` | clipboard key binding |
+| `LMLINE_KEY_PREVIEW_WORD` | `\C-x\C-w` | Zsh preview word key binding |
 | `LMLINE_CLIPBOARD_PROVIDER` | `auto` | clipboard provider name |
 | `LMLINE_CLIPBOARD_PROVIDERS_FILE` | installed defaults | provider TSV path |
 | `LMLINE_CREDENTIAL_ARGUMENTS_FILE` | installed defaults | command credential-argument TSV path |

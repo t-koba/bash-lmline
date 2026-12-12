@@ -444,6 +444,33 @@ probe() {
   zle -M -- "STATE $KEYMAP $CURSOR ${(qqqq)BUFFER} ${redraw_hook:-missing} count=${#__LMLINE_ZSH_CANDIDATES[@]};"
   return 0
 }
+preview_words() {
+  __LMLINE_ZSH_CANDIDATES=('echo one  two')
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  __LMLINE_ZSH_LAST_ORIGINAL=$BUFFER
+  __LMLINE_ZSH_LAST_MODE=generate
+  __lmline_zsh_offer_index 1
+}
+preview_unsafe() {
+  __LMLINE_ZSH_CANDIDATES=('echo "two words"')
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  __LMLINE_ZSH_LAST_ORIGINAL=$BUFFER
+  __LMLINE_ZSH_LAST_MODE=generate
+  __lmline_zsh_offer_index 1
+}
+preview_tabs() {
+  __LMLINE_ZSH_CANDIDATES=($'echo\tfoo bar')
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  __LMLINE_ZSH_LAST_ORIGINAL=$BUFFER
+  __LMLINE_ZSH_LAST_MODE=generate
+  __lmline_zsh_offer_index 1
+}
 original_tab() { LBUFFER+=T; }
 rebound_tab() { LBUFFER+=R; }
 switch_map() {
@@ -454,8 +481,11 @@ switch_map() {
     zle -K main
   fi
 }
-for w in probe original_tab rebound_tab switch_map; do zle -N "$w"; done
+for w in probe original_tab rebound_tab switch_map preview_words preview_unsafe preview_tabs; do zle -N "$w"; done
 bindkey '^]' probe
+bindkey '^Y' preview_words
+bindkey '^V' preview_unsafe
+bindkey '^X^B' preview_tabs
 bindkey '^T' switch_map
 bindkey '^I' original_tab
 bindkey -s '^G' '?'
@@ -488,9 +518,9 @@ proc preview {} {
 }
 proc marker {index} {
   if {$index == 1} {
-    expect_required -exact "\[lmline preview 1/2\] Tab accepts / Ctrl-G cancels\r\n"
+    expect_required -exact "\[lmline preview 1/2\] word accept unavailable / Tab accepts / Ctrl-G cancels\r\n"
   } else {
-    expect_required -exact "\[lmline preview 2/2; high risk, accepted as a comment\] Tab accepts / Ctrl-G cancels\r\n"
+    expect_required -exact "\[lmline preview 2/2; high risk, accepted as a comment\] word accept unavailable / Tab accepts / Ctrl-G cancels\r\n"
   }
   if {$index == 1} {
     expect_required -exact "touch preview-executed\r\necho preview-second-line"
@@ -569,9 +599,11 @@ if {![file exists original-entered] || ![file exists finish-hook] || ![file exis
 
 # Aborting the line also restores the temporary bindings on the next prompt.
 send -- "\025# interrupt-preview"
-preview
-# Confirm the edit is active before interrupting it.
-state main {# interrupt-preview} end 2
+send -- "\031"
+expect_required -exact "\[lmline preview 1/1\] word key accepts next word / Tab accepts / Ctrl-G cancels\r\n"
+expect_required -exact "echo one  two"
+send -- "\030\027"
+state main {echo } 5 1
 send -- "\003"
 # Probe while reading the PTY. A shell repainting after the abort cannot
 # accept the probe until the harness drains that output, and an unread
@@ -667,9 +699,58 @@ expect_required -exact "PREVIEW_READY\r\n"
 preview
 send -- "\007"
 state main {} end 0
+
+# Unsupported syntax stays unchanged on the incremental key, while Tab and
+# Ctrl-G remain available in the preview's temporary keymap.
+send -- "\025# unsafe-preview"
+send -- "\026"
+expect_required -exact "\[lmline preview 1/1\] word accept unavailable / Tab accepts / Ctrl-G cancels\r\n"
+expect_required -exact "echo \"two words\""
+send -- "\030\027"
+expect_required -exact "\[lmline preview 1/1\] word-accept unavailable for this candidate; Tab accepts full candidate / Ctrl-G cancels\r\n"
+state main {# unsafe-preview} end 1
+send -- "\007"
+state main {# unsafe-preview} end 0
+
+# Tab-separated plain words remain eligible even though the preview display
+# renders tabs visibly as ^I.
+send -- "\025# tab-preview"
+send -- "\030\002"
+expect_required -exact "\[lmline preview 1/1\] word key accepts next word / Tab accepts / Ctrl-G cancels\r\n"
+expect_required -exact "echo^Ifoo bar"
+send -- "\030\027"
+state main {echo\t} 5 1
+send -- "\007"
+state main {echo\t} 5 0
+
+# Exact source whitespace is accepted progressively; cancellation preserves
+# the explicit prefix, and the final word uses ordinary full acceptance.
+send -- "\025# incremental"
+send -- "\031"
+expect_required -exact "\[lmline preview 1/1\] word key accepts next word / Tab accepts / Ctrl-G cancels\r\n"
+expect_required -exact "echo one  two"
+send -- "\030\027"
+state main {echo } 5 1
+send -- "\007"
+state main {echo } 5 0
+records 7
+send -- "\025# incremental"
+send -- "\031"
+expect_required -exact "\[lmline preview 1/1\] word key accepts next word / Tab accepts / Ctrl-G cancels\r\n"
+send -- "\030\027"
+state main {echo } 5 1
+send -- "\030\027"
+state main {echo one  } 10 1
+send -- "\030\027"
+state main {echo one  two} 13
+send -- "\r"
+expect_required -exact "one two\r\n"
+state main {} end 0
+records 8
+
 send -- "zle -N zle-line-pre-redraw previous_redraw\r"
 expect_required -exact "PREVIEW_READY\r\n"
-ordinary_cycle $accepted 8
+ordinary_cycle $accepted 9
 send -- "exit\r"
 expect eof
 EXPECT

@@ -1964,6 +1964,221 @@ EOF
     lmline-zsh-next-widget 2>>"$zsh_tmp/widget-cycle-risk.err"
     [[ "$BUFFER" == "# REVIEW REQUIRED: rm -rf /tmp/lmline-zsh-cycle-risk" ]]
   ' _ "$repo_dir" || fail "zsh cycling restores the high-risk review marker"
+  # Opt-in Zsh preview incremental word acceptance: progressive prefixes with
+  # exact whitespace, Tab full accept, Ctrl-G/interrupt after partial accept,
+  # and conservative no-change fallback. Candidates never execute before Enter.
+  cat >"$zsh_tmp/preview-word-test.zsh" <<'ZSH_EOF'
+# Word-accept unit coverage for the temporary preview map (no PTY).
+# $1 is the repo root, $2 is the temp dir (positional params survive source).
+[[ "$LMLINE_KEY_PREVIEW_WORD" == '^X^W' ]] || exit 30
+defaults=$("$1/lmline/lmline" config defaults) || exit 31
+print -r -- "$defaults" | grep -q 'LMLINE_KEY_PREVIEW_WORD' || exit 32
+print -r -- "$defaults" | grep -q 'preview word key binding' || exit 32
+# Conservative eligibility matrix.
+__lmline_zsh_preview_word_supported "echo foo bar" low "-" || exit 33
+__lmline_zsh_preview_word_supported "git status --short" low "-" || exit 34
+__lmline_zsh_preview_word_supported "ls -la /tmp" low "-" || exit 35
+triple_tab=$'echo  foo\tbar '
+__lmline_zsh_preview_word_supported "$triple_tab" low "-" || exit 36
+__lmline_zsh_preview_word_supported "echo --opt=val" low "-" || exit 37
+__lmline_zsh_preview_word_supported "echo hi" medium "-" && exit 38
+__lmline_zsh_preview_word_supported "echo hi" high "-" && exit 39
+__lmline_zsh_preview_word_supported "echo hi" low "truncated" && exit 40
+__lmline_zsh_preview_word_supported "echo hi" low "copilot:tok,multiline" && exit 41
+multiline_candidate=$(printf 'a\nb')
+__lmline_zsh_preview_word_supported "$multiline_candidate" low "-" && exit 42
+cr_candidate="echo $(printf 'x\ry')"
+__lmline_zsh_preview_word_supported "$cr_candidate" low "-" && exit 43
+dquote='"'
+squote="'"
+bslash='\'
+backtick='`'
+dollar='$'
+for _cand in "echo ${dquote}hi${dquote}" "echo ${squote}hi${squote}" "echo ${bslash}hi" "echo ${dollar}HOME" "echo ${backtick}date${backtick}" 'echo $(date)' 'echo a|cat' 'echo a&b' 'echo a;b' 'echo (sub)' 'echo a>out' 'echo a<in' 'echo a*' 'echo [a]' 'echo {a}' 'echo # comment' 'cat <<EOF' 'echo ~user' 'echo hi!' 'echo a^b' 'FOO=bar' ' leading' ""; do
+  __lmline_zsh_preview_word_supported "$_cand" low "-" && exit 44
+done
+# Exact source offsets preserve every space/tab.
+__lmline_zsh_preview_word_next_offset "$triple_tab" 0 || exit 45
+[[ "$REPLY" == 6 ]] || exit 46
+__lmline_zsh_preview_word_next_offset "$triple_tab" 6 || exit 47
+[[ "$REPLY" == 10 ]] || exit 48
+__lmline_zsh_preview_word_next_offset "$triple_tab" 10 || exit 49
+[[ "$REPLY" == 14 ]] || exit 50
+[[ "${triple_tab:0:6}" == "echo  " ]] || exit 51
+[[ "${triple_tab:0:10}" == $'echo  foo\t' ]] || exit 52
+# Progressive prefix: each press accepts the next complete word exactly.
+__LMLINE_ZSH_CANDIDATES=("$triple_tab")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(-)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+KEYMAP=emacs
+BUFFER=""
+CURSOR=0
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="" __LMLINE_ZSH_PREVIEW_CURSOR=0 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__LMLINE_ZSH_LAST_ORIGINAL=""
+__LMLINE_ZSH_LAST_MODE=generate
+__lmline_zsh_preview_accept_word || exit 53
+[[ "$BUFFER" == "echo  " && "$CURSOR" == 6 && "$__LMLINE_ZSH_PREVIEW_OFFSET" == 6 ]] || exit 54
+__lmline_zsh_preview_matches || exit 55
+[[ ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 ]] || exit 56
+__lmline_zsh_preview_accept_word || exit 57
+[[ "$BUFFER" == $'echo  foo\t' && "$__LMLINE_ZSH_PREVIEW_OFFSET" == 10 ]] || exit 58
+# Last word finalizes through the full-accept path (history recorded).
+__lmline_zsh_preview_accept_word || exit 59
+[[ "$BUFFER" == "$triple_tab" ]] || exit 60
+[[ -z "${__LMLINE_ZSH_PREVIEW_KEYMAP-}" ]] || exit 61
+[[ -n "${__LMLINE_ZSH_LAST_SUGGESTION_ID-}" ]] || exit 62
+# Tab still accepts the full candidate from a fresh preview.
+__LMLINE_ZSH_CANDIDATES=("echo foo bar")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(-)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+BUFFER="orig-line"
+CURSOR=9
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="orig-line" __LMLINE_ZSH_PREVIEW_CURSOR=9 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__LMLINE_ZSH_LAST_ORIGINAL="orig-line"
+__LMLINE_ZSH_LAST_MODE=generate
+__lmline_zsh_preview_accept || exit 63
+[[ "$BUFFER" == "echo foo bar" ]] || exit 64
+# Ctrl-G after a partial accept keeps the prefix and drops the remainder.
+__LMLINE_ZSH_CANDIDATES=("echo foo bar")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(-)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+BUFFER=""
+CURSOR=0
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="" __LMLINE_ZSH_PREVIEW_CURSOR=0 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__LMLINE_ZSH_LAST_ORIGINAL=""
+__LMLINE_ZSH_LAST_MODE=generate
+__lmline_zsh_preview_accept_word || exit 65
+[[ "$BUFFER" == "echo " ]] || exit 66
+__lmline_zsh_preview_cancel || exit 67
+[[ "$BUFFER" == "echo " ]] || exit 68
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 69
+[[ -z "${__LMLINE_ZSH_PREVIEW_KEYMAP-}" ]] || exit 70
+# Line finish after a partial accept clears safely.
+__LMLINE_ZSH_CANDIDATES=("echo foo bar")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(-)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+BUFFER=""
+CURSOR=0
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="" __LMLINE_ZSH_PREVIEW_CURSOR=0 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__lmline_zsh_preview_accept_word || exit 71
+__lmline_zsh_preview_finish || exit 72
+[[ "$BUFFER" == "echo " ]] || exit 73
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 74
+# Unsupported input leaves BUFFER/candidate text untouched and stays available.
+for _cand in "echo ${dquote}hi${dquote}" "echo ${dollar}HOME" 'echo a|cat' 'echo # comment' 'cat <<EOF' "echo ${bslash}hi"; do
+  __LMLINE_ZSH_CANDIDATES=("$_cand")
+  __LMLINE_ZSH_RISKS=(low)
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  __LMLINE_ZSH_INDEX=1
+  typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+  BUFFER="kept"
+  CURSOR=4
+  typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="kept" __LMLINE_ZSH_PREVIEW_CURSOR=4 __LMLINE_ZSH_PREVIEW_OFFSET=0
+  __lmline_zsh_preview_accept_word || exit 75
+  [[ "$BUFFER" == "kept" && "$CURSOR" == 4 ]] || exit 76
+  __lmline_zsh_preview_matches || exit 77
+  [[ ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 ]] || exit 78
+done
+# Non-low-risk and truncated candidates also fall back without changes.
+for _risk in medium high; do
+  __LMLINE_ZSH_CANDIDATES=("echo foo bar")
+  __LMLINE_ZSH_RISKS=("$_risk")
+  __LMLINE_ZSH_REASONS=(-)
+  __LMLINE_ZSH_FLAGS=(-)
+  __LMLINE_ZSH_INDEX=1
+  typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+  BUFFER="kept"
+  CURSOR=4
+  typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="kept" __LMLINE_ZSH_PREVIEW_CURSOR=4 __LMLINE_ZSH_PREVIEW_OFFSET=0
+  __lmline_zsh_preview_accept_word || exit 79
+  [[ "$BUFFER" == "kept" ]] || exit 80
+  __lmline_zsh_preview_matches || exit 81
+done
+__LMLINE_ZSH_CANDIDATES=("echo foo bar")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(truncated)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+BUFFER="kept"
+CURSOR=4
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="kept" __LMLINE_ZSH_PREVIEW_CURSOR=4 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__lmline_zsh_preview_accept_word || exit 82
+[[ "$BUFFER" == "kept" ]] || exit 83
+# Temporary word binding is saved and restored like Tab/Ctrl-G.
+KEYMAP=emacs
+BUFFER="orig-bind"
+CURSOR=9
+__lmline_zsh_preview_start || exit 84
+[[ $(builtin bindkey -M __lmline_zsh_preview_map "^X^W") == *preview_accept_word* ]] || exit 85
+__lmline_zsh_preview_clear || exit 86
+[[ $(builtin bindkey -M emacs "^X^W") == *undefined-key* ]] || exit 87
+LMLINE_KEY_PREVIEW_WORD="^X^T"
+BUFFER="orig-custom"
+CURSOR=11
+__lmline_zsh_preview_start || exit 88
+[[ $(builtin bindkey -M __lmline_zsh_preview_map "^X^T") == *preview_accept_word* ]] || exit 89
+[[ "$__LMLINE_ZSH_PREVIEW_WORD_KEY" == "^X^T" && "$__LMLINE_ZSH_PREVIEW_WORD_SAVED" == *undefined-key* ]] || exit 90
+__lmline_zsh_preview_clear || exit 91
+[[ $(builtin bindkey -M emacs "^X^T") == *undefined-key* ]] || exit 92
+builtin bindkey -M emacs -r "^X^T" 2>/dev/null || true
+# A colliding setting never replaces the preview's Tab or Ctrl-G actions.
+LMLINE_KEY_PREVIEW_WORD='\C-i'
+BUFFER="orig-collision"
+CURSOR=14
+__lmline_zsh_preview_start || exit 93
+[[ -z "$__LMLINE_ZSH_PREVIEW_WORD_KEY" ]] || exit 94
+[[ $(builtin bindkey -M __lmline_zsh_preview_map '^I') == *preview_accept* ]] || exit 95
+[[ $(builtin bindkey -M __lmline_zsh_preview_map '^G') == *preview_cancel* ]] || exit 96
+__lmline_zsh_preview_clear || exit 97
+# Alternate spellings that collide with an existing lmline binding also stay
+# reserved, so incremental acceptance cannot disable candidate navigation.
+LMLINE_KEY_PREVIEW_WORD='\C-x\C-n'
+BUFFER="orig-next-collision"
+CURSOR=20
+__lmline_zsh_preview_start || exit 98
+[[ -z "$__LMLINE_ZSH_PREVIEW_WORD_KEY" ]] || exit 99
+[[ $(builtin bindkey -M __lmline_zsh_preview_map "^X^N") == *lmline-zsh-next-widget* ]] || exit 100
+__lmline_zsh_preview_clear || exit 101
+unset LMLINE_KEY_PREVIEW_WORD
+# Word acceptance never executes: the marker must not exist before Enter.
+_noexec_marker="$2/preview-word-noexec-marker"
+rm -f "$_noexec_marker"
+__LMLINE_ZSH_CANDIDATES=("touch $_noexec_marker")
+__LMLINE_ZSH_RISKS=(low)
+__LMLINE_ZSH_REASONS=(-)
+__LMLINE_ZSH_FLAGS=(-)
+__LMLINE_ZSH_INDEX=1
+typeset -g __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES=1
+BUFFER=""
+CURSOR=0
+typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=emacs __LMLINE_ZSH_PREVIEW_BUFFER="" __LMLINE_ZSH_PREVIEW_CURSOR=0 __LMLINE_ZSH_PREVIEW_OFFSET=0
+__LMLINE_ZSH_LAST_ORIGINAL=""
+__LMLINE_ZSH_LAST_MODE=generate
+__lmline_zsh_preview_accept_word || exit 92
+[[ "$BUFFER" == "touch " ]] || exit 93
+[[ ! -e "$_noexec_marker" ]] || exit 94
+__lmline_zsh_preview_accept_word || exit 95
+[[ "$BUFFER" == "touch $_noexec_marker" ]] || exit 96
+[[ ! -e "$_noexec_marker" ]] || exit 97
+ZSH_EOF
+  LMLINE_CONFIG_DIR="$zsh_tmp/config-preview-word" LMLINE_HISTORY_DIR="$zsh_tmp/history-preview-word" LMLINE_ASYNC=0 LMLINE_PROJECT_CONFIG=0 \
+    zsh -efic 'source "$1/lmline/init.zsh"; source "$2/preview-word-test.zsh"' _ "$repo_dir" "$zsh_tmp" || fail "zsh preview incremental word acceptance"
+  [[ ! -e "$zsh_tmp/preview-word-noexec-marker" ]] || fail "zsh preview word acceptance executed a candidate"
+  ok "zsh preview incremental word acceptance"
   zsh_fix_marker="$zsh_tmp/fix-disabled-marker"
   zsh_fix_survived="$zsh_tmp/fix-disabled-survived"
   env -u LMLINE_EXEC_BACKEND LMLINE_CONFIG_DIR="$zsh_tmp/config-fix-disabled" LMLINE_ENGINE="$zsh_tmp/engine" zsh -efic '

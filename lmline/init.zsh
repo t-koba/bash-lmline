@@ -328,6 +328,7 @@ typeset -g LMLINE_KEY_PREV=${LMLINE_KEY_PREV:-'^X^P'}
 typeset -g LMLINE_KEY_EXPLAIN=${LMLINE_KEY_EXPLAIN:-'^X^E'}
 typeset -g LMLINE_KEY_FIX=${LMLINE_KEY_FIX:-'^X^F'}
 typeset -g LMLINE_KEY_CLIP=${LMLINE_KEY_CLIP:-'^X^V'}
+typeset -g LMLINE_KEY_PREVIEW_WORD=${LMLINE_KEY_PREVIEW_WORD:-'^X^W'}
 typeset -g LMLINE_FIX_TIMEOUT=${LMLINE_FIX_TIMEOUT:-12}
 typeset -g LMLINE_FIX_MAX_OUTPUT=${LMLINE_FIX_MAX_OUTPUT:-12000}
 typeset -g LMLINE_FIX_ALLOW_MEDIUM=${LMLINE_FIX_ALLOW_MEDIUM:-0}
@@ -1365,15 +1366,119 @@ __lmline_zsh_preview_clear() {
   [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] || return 0
   __lmline_zsh_preview_restore_key '^I' __lmline_zsh_preview_accept "$__LMLINE_ZSH_PREVIEW_TAB"
   __lmline_zsh_preview_restore_key '^G' __lmline_zsh_preview_cancel "$__LMLINE_ZSH_PREVIEW_CTRL_G"
+  if [[ -n ${__LMLINE_ZSH_PREVIEW_WORD_KEY-} ]]; then
+    __lmline_zsh_preview_restore_key "$__LMLINE_ZSH_PREVIEW_WORD_KEY" \
+      __lmline_zsh_preview_accept_word "$__LMLINE_ZSH_PREVIEW_WORD_SAVED"
+  fi
   builtin bindkey -D __lmline_zsh_preview_map 2>/dev/null || true
   unset __LMLINE_ZSH_PREVIEW_KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER __LMLINE_ZSH_PREVIEW_CURSOR \
-    __LMLINE_ZSH_PREVIEW_TAB __LMLINE_ZSH_PREVIEW_CTRL_G
+    __LMLINE_ZSH_PREVIEW_TAB __LMLINE_ZSH_PREVIEW_CTRL_G __LMLINE_ZSH_PREVIEW_WORD_KEY \
+    __LMLINE_ZSH_PREVIEW_WORD_SAVED __LMLINE_ZSH_PREVIEW_OFFSET
   builtin zle -M -- '' 2>/dev/null || true
 }
 
 __lmline_zsh_preview_matches() {
   [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && $KEYMAP == "$__LMLINE_ZSH_PREVIEW_KEYMAP" &&
      $BUFFER == "$__LMLINE_ZSH_PREVIEW_BUFFER" && $CURSOR == "$__LMLINE_ZSH_PREVIEW_CURSOR" ]]
+}
+
+# Incremental word acceptance is deliberately conservative: only plain ASCII
+# single-line low-risk words separated by spaces/tabs are accepted. Anything
+# quoted, escaped, substituted, operated, commented, heredoc, truncated or
+# otherwise ambiguous falls back to full Tab acceptance.
+__lmline_zsh_preview_word_supported() {
+  emulate -L zsh
+  setopt localoptions nomultibyte extendedglob
+  local LC_ALL=C
+  local candidate=$1 risk=$2 flags=$3
+  local MATCH MBEGIN MEND
+  local -a match mbegin mend
+  [[ $risk == low ]] || return 1
+  [[ ,$flags, != *,truncated,* ]] || return 1
+  [[ ,$flags, != *,multiline,* ]] || return 1
+  [[ $candidate != *$'\n'* && $candidate != *$'\r'* ]] || return 1
+  [[ $candidate != '# TRUNCATED: '* && $candidate != '# REVIEW REQUIRED: '* ]] || return 1
+  [[ -n $candidate ]] || return 1
+  local word='[A-Za-z0-9_./:+,=@-]+'
+  local sep='[[:blank:]]+'
+  [[ $candidate =~ "^${word}(${sep}${word})*[[:blank:]]*$" ]] || return 1
+  local first=${candidate%%[[:blank:]]*}
+  [[ $first != *=* ]] || return 1
+  return 0
+}
+
+# Computes the source offset after the next complete word (word plus its
+# trailing spaces/tabs) from $2 in $1. Sets REPLY; returns 1 when exhausted.
+__lmline_zsh_preview_word_next_offset() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local cand=$1 off=$2 n=${#1} i ch
+  (( off < n )) || return 1
+  i=$off
+  while (( i < n )); do
+    ch=${cand:$i:1}
+    [[ $ch == ' ' || $ch == $'\t' ]] && break
+    (( i++ ))
+  done
+  (( i > off )) || return 1
+  while (( i < n )); do
+    ch=${cand:$i:1}
+    [[ $ch == ' ' || $ch == $'\t' ]] || break
+    (( i++ ))
+  done
+  REPLY=$i
+  return 0
+}
+
+__lmline_zsh_preview_word_hint() {
+  local index=$__LMLINE_ZSH_INDEX
+  local candidate=${__LMLINE_ZSH_CANDIDATES[$index]:-}
+  local risk=${__LMLINE_ZSH_RISKS[$index]:-high} flags=${__LMLINE_ZSH_FLAGS[$index]:--}
+  local annotation=
+  case "$risk" in
+    high) annotation='; high risk, accepted as a comment' ;;
+    medium) annotation='; medium risk, review before Enter' ;;
+  esac
+  if [[ ",$flags," == *,truncated,* || "$candidate" == '# TRUNCATED: '* ]]; then
+    annotation+='; candidate truncated'
+  fi
+  candidate=${candidate//$'\r'/^M}
+  candidate=${candidate//$'\t'/^I}
+  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] word-accept unavailable for this candidate; Tab accepts full candidate / Ctrl-G cancels"$'\n'"$candidate"
+}
+
+__lmline_zsh_preview_accept_word() {
+  local index=$__LMLINE_ZSH_INDEX
+  if ! __lmline_zsh_preview_matches; then
+    __lmline_zsh_preview_clear
+    return 0
+  fi
+  local candidate=${__LMLINE_ZSH_CANDIDATES[$index]:-}
+  local risk=${__LMLINE_ZSH_RISKS[$index]:-high}
+  local flags=${__LMLINE_ZSH_FLAGS[$index]:--}
+  [[ -n "$candidate" ]] || return 0
+  if ! __lmline_zsh_preview_word_supported "$candidate" "$risk" "$flags"; then
+    __lmline_zsh_preview_word_hint 2>/dev/null || true
+    return 0
+  fi
+  local offset=${__LMLINE_ZSH_PREVIEW_OFFSET:-0}
+  local n=${#candidate} next=0
+  [[ "$offset" =~ '^[0-9]+$' ]] || offset=0
+  (( offset < n )) || return 0
+  __lmline_zsh_preview_word_next_offset "$candidate" "$offset" || return 0
+  next=$REPLY
+  if (( next >= n )); then
+    __lmline_zsh_preview_clear
+    __lmline_zsh_apply_index "$index"
+    return 0
+  fi
+  BUFFER=${candidate:0:$next}
+  CURSOR=${#BUFFER}
+  typeset -g __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR
+  typeset -g __LMLINE_ZSH_PREVIEW_OFFSET=$next
+  __lmline_zsh_preview_message 2>/dev/null || true
+  return 0
 }
 
 __lmline_zsh_preview_accept() {
@@ -1401,8 +1506,12 @@ __lmline_zsh_preview_message() {
   local index=$__LMLINE_ZSH_INDEX
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}
   local risk=${__LMLINE_ZSH_RISKS[$index]:-high} flags=${__LMLINE_ZSH_FLAGS[$index]:--}
-  local annotation=
+  local annotation= word_action='word accept unavailable'
   [[ -n "$candidate" ]] || return 1
+  if [[ -n ${__LMLINE_ZSH_PREVIEW_WORD_KEY-} ]] && \
+      __lmline_zsh_preview_word_supported "$candidate" "$risk" "$flags"; then
+    word_action='word key accepts next word'
+  fi
   case "$risk" in
     high) annotation='; high risk, accepted as a comment' ;;
     medium) annotation='; medium risk, review before Enter' ;;
@@ -1416,7 +1525,7 @@ __lmline_zsh_preview_message() {
   # terminal message. The accepted command remains unchanged.
   candidate=${candidate//$'\r'/^M}
   candidate=${candidate//$'\t'/^I}
-  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
+  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] $word_action / Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
 }
 
 __lmline_zsh_preview_drop_candidates() {
@@ -1428,6 +1537,7 @@ __lmline_zsh_preview_drop_candidates() {
   __LMLINE_ZSH_FLAGS=()
   __LMLINE_ZSH_INDEX=1
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+  unset __LMLINE_ZSH_PREVIEW_OFFSET
 }
 
 __lmline_zsh_preview_cancel() {
@@ -1482,7 +1592,7 @@ __lmline_zsh_preview_hooks() {
       fi
       builtin zle -N "$hook" "$widget" || return 1
     done
-    builtin zle -N __lmline_zsh_preview_accept && builtin zle -N __lmline_zsh_preview_cancel || return 1
+    builtin zle -N __lmline_zsh_preview_accept && builtin zle -N __lmline_zsh_preview_cancel && builtin zle -N __lmline_zsh_preview_accept_word || return 1
     typeset -g __LMLINE_ZSH_PREVIEW_HOOKS=1
   fi
   # If another plugin replaced a hook, don't take it back or leave temporary
@@ -1493,21 +1603,56 @@ __lmline_zsh_preview_hooks() {
 }
 
 __lmline_zsh_preview_start() {
-  local map=__lmline_zsh_preview_map tab ctrl_g
+  local map=__lmline_zsh_preview_map tab ctrl_g tab_binding ctrl_g_binding \
+    word_key word_saved word_binding reserved_key reserved_binding
+  local -a reserved_keys
   __lmline_zsh_preview_hooks || return 1
   ! builtin bindkey -l "$map" 2>/dev/null && builtin bindkey -A "$KEYMAP" "$map" || return 1
   if ! tab=$(builtin bindkey -L -M "$map" '^I') || ! ctrl_g=$(builtin bindkey -L -M "$map" '^G'); then
     builtin bindkey -D "$map"
     return 1
   fi
+  word_key=${LMLINE_KEY_PREVIEW_WORD:-'^X^W'}
+  # Compare resolved bindings, not spellings: ^I and \C-i are the same key.
+  if ! tab_binding=$(builtin bindkey -M "$map" '^I') || \
+      ! ctrl_g_binding=$(builtin bindkey -M "$map" '^G'); then
+    builtin bindkey -D "$map"
+    return 1
+  fi
+  word_saved=
+  word_binding=
+  if [[ -n "$word_key" ]]; then
+    word_saved=$(builtin bindkey -L -M "$map" "$word_key" 2>/dev/null) || word_key=
+    if [[ -n "$word_key" ]]; then
+      word_binding=$(builtin bindkey -M "$map" "$word_key" 2>/dev/null) || word_key=
+      if [[ "$word_binding" == "$tab_binding" || "$word_binding" == "$ctrl_g_binding" ]]; then
+        word_key=
+      else
+        reserved_keys=("$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
+          "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP")
+        for reserved_key in "${reserved_keys[@]}"; do
+          [[ -n "$reserved_key" ]] || continue
+          reserved_binding=$(builtin bindkey -M "$map" "$reserved_key" 2>/dev/null) || continue
+          if [[ "$word_binding" == "$reserved_binding" && "$reserved_binding" != *' undefined-key' ]]; then
+            word_key=
+            break
+          fi
+        done
+      fi
+    fi
+  fi
   typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=$KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER \
     __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR __LMLINE_ZSH_PREVIEW_TAB=$tab __LMLINE_ZSH_PREVIEW_CTRL_G=$ctrl_g
+  typeset -g __LMLINE_ZSH_PREVIEW_WORD_KEY=$word_key __LMLINE_ZSH_PREVIEW_WORD_SAVED=$word_saved \
+    __LMLINE_ZSH_PREVIEW_OFFSET=0
   builtin bindkey -M "$map" '^I' __lmline_zsh_preview_accept &&
-    builtin bindkey -M "$map" '^G' __lmline_zsh_preview_cancel
+    builtin bindkey -M "$map" '^G' __lmline_zsh_preview_cancel || return 1
+  [[ -z "$word_key" ]] || builtin bindkey -M "$map" "$word_key" __lmline_zsh_preview_accept_word
 }
 
 __lmline_zsh_offer_index() {
   __LMLINE_ZSH_INDEX=$1
+  typeset -g __LMLINE_ZSH_PREVIEW_OFFSET=0
   if [[ ${LMLINE_ZSH_PREVIEW:-0} == 1 && -n ${KEYMAP-} ]] && builtin zle; then
     if __lmline_zsh_preview_matches || { __lmline_zsh_preview_clear; __lmline_zsh_preview_start 2>/dev/null; }; then
       if __lmline_zsh_preview_message 2>/dev/null; then

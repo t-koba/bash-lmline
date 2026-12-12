@@ -377,6 +377,7 @@ LMLINE_KEY_PREV	\C-x\C-p	previous candidate key binding
 LMLINE_KEY_EXPLAIN	\C-x\C-e	explain key binding
 LMLINE_KEY_FIX	\C-x\C-f	fix key binding
 LMLINE_KEY_CLIP	\C-x\C-v	clipboard key binding
+LMLINE_KEY_PREVIEW_WORD	\C-x\C-w	Zsh preview word key binding
 LMLINE_CLIPBOARD_PROVIDER	auto	clipboard provider name
 LMLINE_CLIPBOARD_PROVIDERS_FILE	installed defaults	provider TSV path
 LMLINE_CREDENTIAL_ARGUMENTS_FILE	installed defaults	command credential-argument TSV path
@@ -2321,6 +2322,7 @@ LMLINE_KEY_PREV=${LMLINE_KEY_PREV:-\\C-x\\C-p}
 LMLINE_KEY_EXPLAIN=${LMLINE_KEY_EXPLAIN:-\\C-x\\C-e}
 LMLINE_KEY_FIX=${LMLINE_KEY_FIX:-\\C-x\\C-f}
 LMLINE_KEY_CLIP=${LMLINE_KEY_CLIP:-\\C-x\\C-v}
+LMLINE_KEY_PREVIEW_WORD=${LMLINE_KEY_PREVIEW_WORD:-\\C-x\\C-w}
 
 Example:
   lmline config set LMLINE_KEY_GENERATE '\\C-g'
