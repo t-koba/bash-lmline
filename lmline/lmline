@@ -224,7 +224,7 @@ commands:
   generate [--stdin-context] [--] [REQUEST...]
                           print validated command candidates without executing them
   payload MODE [LINE...]
-                          print the OpenAI-compatible JSON payload without sending it
+                          preview the engine request JSON without sending it
   payload generate --stdin-context [--] [REQUEST...]
                           preview CLI engine generation with piped context
   sandbox setup [--raw] [options] create/check a project sandbox profile
@@ -718,6 +718,8 @@ usage: lmline payload $modes [LINE...]
        lmline payload generate --stdin-context [--] [REQUEST...]
 
 Print request JSON without sending it. MODE is generate, rewrite, explain, fix or clip.
+The bundled engine previews chat, responses or messages JSON offline. ChatGPT
+requires an allowed endpoint and uses responses without starting sign-in.
 generate LINE previews a shell buffer; use -- before a literal --stdin-context.
 With --stdin-context, preview CLI engine generation (not Copilot), without
 local tools. The same stdin checks and byte limit as lmline generate apply.

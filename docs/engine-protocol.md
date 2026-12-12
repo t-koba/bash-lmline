@@ -25,7 +25,7 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--format` | `annotated` (default) or `plain` (bare single-line candidates; each multi-line candidate as one fenced ```sh block; no risk annotations) |
 | `--history-search` | opt-in history recall in generate mode; disable local tools, web search, cache, traces and storage requests regardless of settings |
 | `--no-local-tools` | disable local model tools regardless of configured tool mode; used by the `lmline generate` CLI |
-| `--dry-run-payload` | print the provider request JSON to stdout and exit 0 without contacting the provider |
+| `--dry-run-payload` | print the provider request JSON to stdout and exit 0 without contacting the provider or starting sign-in |
 
 Settings start from the process environment. The engine then loads persistent
 settings, Git-root project config, and `$PWD` project config in that order.

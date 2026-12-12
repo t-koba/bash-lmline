@@ -1233,9 +1233,12 @@ previews the engine request, not a Copilot completion: the request becomes a
 shell comment, local model tools are disabled, and the same stdin checks and
 framing described below apply. The JSON includes the piped text.
 
-The bundled engine's default API-key route makes no network requests for
-`payload`. If no model is set, it prints `<auto-discover>` instead of querying
-a catalog. Live generation still requires an endpoint. Review the JSON before
+The bundled engine builds `payload` offline, without ChatGPT sign-in or
+provider requests. The API-key route previews Chat Completions (`chat`),
+Responses (`responses`) or Messages (`messages`) JSON. The ChatGPT route
+requires an allowed endpoint and uses Responses. If no model is set, the
+preview shows `<auto-discover>` instead of querying a catalog. Live generation
+still requires an endpoint. Review the JSON before
 sharing it: it includes your input and can include local context such as the
 working directory.
 
