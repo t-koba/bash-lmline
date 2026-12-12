@@ -2434,8 +2434,9 @@ another lmline shortcut. Bash also protects existing Readline prefixes.
 Example (Bash):
   lmline config set LMLINE_KEY_GENERATE '\C-g'
 
-After changes, restart your shell or source init.bash (Bash) or init.zsh (zsh)
-again. Run lmline-bindings in that shell to check live bindings.
+After changing or disabling shortcuts, start a fresh shell. Re-sourcing
+init.bash or init.zsh can leave old bindings active. Run lmline-bindings
+in the new shell to check live bindings (Bash 4.3+ or zsh).
 EOF
     ;;
   explain)

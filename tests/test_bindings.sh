@@ -22,7 +22,7 @@ out=$(LMLINE_HISTORY_SEARCH=1 LMLINE_BIND_KEYS=01 lmline/lmline keys)
    $out != *'config set LMLINE_HISTORY_SEARCH'* ]] || fail 'manual history binding'
 out=$(LMLINE_HISTORY_SEARCH=1 LMLINE_BIND_KEYS='' lmline/lmline keys)
 [[ $out == *'Automatic binding is enabled'*'Ctrl-R'*'Readline'* &&
-   $out == *init.bash*init.zsh*lmline-bindings* ]] || fail 'binding safeguards and reload'
+   $out == *"fresh shell"*"old bindings active"*lmline-bindings* ]] || fail 'binding safeguards and reload'
 
 if out=$(lmline/lmline debug bindings 2>&1); then fail 'external binding inspection claimed success'; fi
 [[ $out == *lmline-bindings* && $out == *'parent shell'* ]] || fail 'missing binding instructions'

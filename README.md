@@ -821,8 +821,9 @@ Each row shows the map, key sequence and widget. Bash checks `emacs-standard`,
 another map). The helper leaves an existing command, alias or function of
 that name alone. Bash 4.2 lacks `bind -X`; use Bash 4.3+ for live inspection.
 `lmline keys` shows configured shortcuts instead and reports history search
-and automatic binding separately. After changes, restart your shell or source
-its init script again, then check `lmline-bindings`. Printable notation such as
+and automatic binding separately. After changing or disabling shortcuts, start a fresh shell. Re-sourcing
+the init script can leave old bindings active. Check `lmline-bindings`
+in the new shell. Printable notation such as
 `\C-g` stays intact, but controls may be removed or replaced. For exact values,
 pipe `lmline config describe --raw KEY` to a program, not the terminal.
 `lmline debug bindings` prints
