@@ -38,8 +38,9 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-off" HOME="$hs_tmp/home" LMLINE_ENGINE="$hs_tmp/e
   fc() { printf "FC-CALLED\n" >>"$HS_TMP/probe"; return 1; }
   history() { printf "HISTORY-CALLED\n" >>"$HS_TMP/probe"; return 1; }
   source "$1/lmline/init.bash"
-  bind -X | grep -q history_search_widget && exit 1
-  bind -X | grep -q __lmline_generate_widget || exit 1
+  if bindings=$(bind -X 2>/dev/null); then
+    [[ $bindings != *history_search_widget* && $bindings == *__lmline_generate_widget* ]] || exit 1
+  fi
   builtin history -s "off entry one"
   READLINE_LINE="# off query"
   READLINE_POINT=${#READLINE_LINE}
@@ -80,8 +81,16 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   READLINE_LINE="find my recent deploys"
   READLINE_POINT=${#READLINE_LINE}
   export raw last line pending clean redacted lines trimmed
+  supports_local_options() { local - 2>/dev/null; }
   set -ax
   flags=$-
+  if ! supports_local_options; then
+    __lmline_history_search_widget >/dev/null 2>"$HS_TMP/refused.err" <<<"y"
+    [[ $- == "$flags" && ! -e "$HS_TMP/argv.log" && $READLINE_LINE == "find my recent deploys" ]] || exit 1
+    set +ax
+    grep -Fq "requires set +ax" "$HS_TMP/refused.err" || exit 1
+    flags=$-
+  fi
   __lmline_history_search_widget >"$HS_TMP/out.txt" 2>"$HS_TMP/err.txt" <<<"y"
   [[ $- == "$flags" ]] || exit 1
   set +ax
@@ -230,15 +239,18 @@ for key in '\C-x\C-g' '\C-X\C-G' '\C-r'; do
   LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
     LMLINE_KEY_HISTORY_SEARCH="$key" bash --norc -e -i -c '
     source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
-    bind -X | grep -q history_search_widget && exit 1
     bind -q reverse-search-history | grep -Fq "\C-r" || exit 1
-    bind -X | grep -q __lmline_generate_widget || exit 1
+    if bindings=$(bind -X 2>/dev/null); then
+      [[ $bindings != *history_search_widget* && $bindings == *__lmline_generate_widget* ]] || exit 1
+    fi
   ' _ "$repo_dir" || fail "bash history key collision was not refused: $key"
   grep -q "collides with another lmline key" "$hs_tmp/collide.err" || fail "bash key collision is silent"
 done
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash" 2>/dev/null
-  bind -X | grep -q history_search_widget || exit 1
+  if bindings=$(bind -X 2>/dev/null); then
+    [[ $bindings == *history_search_widget* ]] || exit 1
+  fi
   bind -p | grep -q "\"\\\\C-r\": reverse-search-history" || exit 1
 ' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
 ok "bash history key collides safely and preserves native Ctrl-R"
@@ -293,6 +305,7 @@ if command -v expect >/dev/null 2>&1; then
   rm -f "$hs_tmp/argv.log"
   cat >"$hs_tmp/bashrc" <<'RC'
 set -o emacs
+supports_local_options() { local - 2>/dev/null; }
 source "$HS_REPO/lmline/init.bash"
 mark() { touch "$HS_TMP/executed"; }
 history -s 'mark result'
@@ -318,7 +331,7 @@ foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query] {
   send "\030p"
   expect_required -exact "BUFFER:1:<mark $result>"
 }
-send "\025set -ax; flags=\$-\r"
+send "\025supports_local_options && set -ax; flags=\$-\r"
 expect_required -exact READY:
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
