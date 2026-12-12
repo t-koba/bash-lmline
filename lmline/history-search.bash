@@ -162,14 +162,12 @@ __lmline_history_search_collect() {
   [[ -z $pending ]] || clean+=("$pending")
   ((${#clean[@]} > 0)) || return 1
   local IFS=$'\n'
-  __lmline_history_search_trim_redacted "${clean[*]}" "$max_bytes"
+  __lmline_history_search_trim "${clean[*]}" "$max_bytes"
 }
 
-# Trim redacted entries (newline-separated, one entry per line) to the byte
-# budget actually sent. Redaction can expand entries, so the raw pre-redaction
-# fit does not guarantee the redacted fit. Drops whole oldest entries until
-# the redacted bytes fit; fails when not even one entry fits.
-__lmline_history_search_trim_redacted() {
+# Both passes drop whole oldest entries to fit the aggregate budget. Only
+# redacted commands need to fit a candidate: redaction can shrink or expand.
+__lmline_history_search_trim() {
   local LC_ALL=C redacted max_bytes=$2 || return 1
   export -n redacted || return 1
   redacted=$1
@@ -178,17 +176,28 @@ __lmline_history_search_trim_redacted() {
   export -n lines || return 1
   # Keep delimiters to verify the entire pipe, including the added final LF.
   mapfile lines < <(builtin printf '%s\n' "$redacted") || return 1
-  local bytes=-1 start=0 i
+  local bytes=-1 consumed=-1 start=0 kept=0 i length max_len
+  if [[ ${3-} == redacted ]]; then
+    max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096}
+    __lmline_clamp_int max_len 4096 0 1 || return 1
+  fi
   for ((i=0; i<${#lines[@]}; i++)); do
-    bytes=$((bytes + ${#lines[i]}))
+    length=${#lines[i]}
+    consumed=$((consumed + length))
+    # The delimiter counts toward the aggregate, not the candidate.
+    if [[ ${3-} == redacted ]] && (( length - 1 > max_len )); then continue; fi
+    lines[kept]=${lines[i]}
+    kept=$((kept + 1))
+    bytes=$((bytes + length))
   done
-  (( bytes == ${#redacted} )) || return 1
+  (( consumed == ${#redacted} )) || return 1
+  (( kept )) || return 5
   while (( bytes > 10#$max_bytes )); do
     bytes=$((bytes - ${#lines[start]}))
     start=$((start + 1))
-    (( start < ${#lines[@]} )) || return 2
+    (( start < kept )) || return 2
   done
-  printf '%s' "${lines[@]:$start}"
+  printf '%s' "${lines[@]:start:kept-start}"
 }
 
 # Build the explicit request line sent as the generate line. The plain
@@ -345,11 +354,18 @@ __lmline_history_search_call_engine() (
 __lmline_history_search_prepare() {
   set +ax
   shopt -u localvar_inherit 2>/dev/null || :
-  local raw redacted || return 1
-  export -n raw redacted || return 1
+  local raw || return 1
+  export -n raw || return 1
   raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || return $?
-  redacted=$(printf '%s' "$raw" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX") || return 3
-  __lmline_history_search_trim_redacted "$redacted" "$__LMLINE_HISTORY_SEARCH_MAXB"
+  printf '%s' "$raw" | __lmline_history_search_redact "$__LMLINE_REALM_SHIELD_PREFIX" "$__LMLINE_HISTORY_SEARCH_MAXB"
+}
+
+# Shared with the Zsh redaction bridge so both shells use engine validation.
+__lmline_history_search_redact() {
+  local redacted || return 3
+  export -n redacted || return 3
+  redacted=$(__lmline_redact_clip_text "$1") || return 3
+  __lmline_history_search_trim "$redacted" "$2" redacted
 }
 
 __lmline_history_search_widget() {
@@ -399,6 +415,7 @@ __lmline_history_search_widget() {
     case $? in
       2) __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent" ;;
       3) __lmline_hint final "${LMLINE_PS0}history search redaction failed; nothing sent" ;;
+      5) __lmline_hint final "${LMLINE_PS0}history search redacted entries exceed LMLINE_MAX_CANDIDATE_BYTES; nothing sent" ;;
       4) __lmline_hint final "${LMLINE_PS0}history search could not establish entry boundaries; nothing sent" ;;
       *) __lmline_hint final "${LMLINE_PS0}history search found no usable single-line history; nothing sent" ;;
     esac

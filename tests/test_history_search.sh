@@ -237,6 +237,46 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-longbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEA
 ' _ "$repo_dir" || fail "bash huge history bounds overflowed instead of clamping"
 ok "bash history-search bounds clamp huge decimals without overflow"
 
+# The 30-byte redacted export fits even when its raw value does not. A
+# shorter raw command expands past the limit; UTF-8 counts as bytes.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null || continue
+  args=(bash --norc)
+  if [[ $shell == zsh ]]; then args=(zsh -f); fi
+  rm -f "$hs_tmp/argv.log" "$hs_tmp/context.txt"
+  HOME="$hs_tmp/home" LMLINE_CONFIG_DIR="$hs_tmp/$shell-recall" LMLINE_HISTORY_SEARCH=1 \
+    LMLINE_ENGINE="$hs_tmp/engine" LMLINE_TEST_HS_CANDIDATE='echo fit' LMLINE_HISTORY_SEARCH_ENTRIES=4 \
+    LMLINE_MAX_CANDIDATE_BYTES=030 "${args[@]}" -e -i -c '
+    source "$1/lmline/init.$2"
+    if [[ $2 == bash ]]; then
+      add() { builtin history -s "$1"; }
+      widget=__lmline_history_search_widget
+    else
+      add() { print -s -- "$1"; }
+      widget=lmline-zsh-history-search-widget
+    fi
+    add "echo fit"
+    add "echo oversize1234567890123456é"
+    add "export GH_TOKEN=fake-synthetic-long-value"
+    add "echo GH_TOKEN=x extra"
+    BUFFER=find READLINE_LINE=find CURSOR=4 READLINE_POINT=4
+    "$widget" >/dev/null 2>"$HS_TMP/fit" <<<"p
+y"
+    [[ $BUFFER == "echo fit" || $READLINE_LINE == "echo fit" ]] || exit 1
+    LMLINE_MAX_CANDIDATE_BYTES=0
+    BUFFER=find READLINE_LINE=find CURSOR=4 READLINE_POINT=4
+    "$widget" >/dev/null 2>"$HS_TMP/none" <<<"y"
+    [[ $BUFFER == find && $READLINE_LINE == find ]] || exit 1
+  ' _ "$repo_dir" "$shell" || fail "$shell candidate-limited recall changed the wrong line"
+  grep -Fq 'LMLINE_MAX_CANDIDATE_BYTES; nothing sent' "$hs_tmp/none" || fail "$shell missing candidate limit hint"
+  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "$shell sent unusable history"
+  grep -Fxq 'history_entries=2' "$hs_tmp/context.txt" || fail "$shell wrong recall count"
+  grep -Fxq 'export GH_TOKEN=***REDACTED***' "$hs_tmp/context.txt" || fail "$shell lost shortened entry"
+  grep -Fq '  | echo\ fit' "$hs_tmp/fit" || fail "$shell missing preview"
+  ! grep -E 'oversize|extra' "$hs_tmp/fit" "$hs_tmp/context.txt" || fail "$shell disclosed oversized entry"
+  ok "$shell previews and sends only recallable redacted entries"
+done
+
 export HS_CONTROL=$'echo test\033[31m\342\200\256end'
 check_preview() {
   grep -Fq 'terminal scrollback' "$1" || fail "missing preview warning"

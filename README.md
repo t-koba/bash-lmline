@@ -871,7 +871,11 @@ within `LMLINE_HISTORY_SEARCH_ENTRIES` (default `50`, maximum `200`) and
 `LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). If the numbered
 history exceeds Bash’s raw read limit, lmline retries with fewer recent
 entries, dropping the oldest first. If even the newest entry exceeds that
-limit, nothing is sent. Invalid bounds, unreadable history or failed redaction
+limit, nothing is sent. Before preview or transmission, lmline skips redacted
+entries longer than `LMLINE_MAX_CANDIDATE_BYTES` (default `4096`) because they
+cannot be recalled exactly. It then drops whole oldest entries as needed to
+fit the redacted byte budget. If no entries fit, nothing is sent.
+Invalid history bounds, unreadable history or failed redaction
 stop the request. Copilot cannot carry this context and is refused.
 
 The bundled engine disables local tools, web search, caching and traces and

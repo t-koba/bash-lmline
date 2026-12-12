@@ -1902,6 +1902,8 @@ __lmline_zsh_history_search_bounds() {
 __lmline_zsh_history_search_error() {
   if (( $1 == 2 )); then
     __lmline_zsh_hint "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent"
+  elif (( $1 == 5 )); then
+    __lmline_zsh_hint "${LMLINE_PS0}history search redacted entries exceed LMLINE_MAX_CANDIDATE_BYTES; nothing sent"
   else
     __lmline_zsh_hint "${LMLINE_PS0}history search $2; nothing sent"
   fi
@@ -1952,27 +1954,6 @@ __lmline_zsh_history_search_collect() {
   done
   (( ${#clean[@]} > 0 )) || return "$empty_status"
   printf '%s\n' "${(@Oa)clean}"
-}
-
-# Trim redacted entries (newline-separated, one entry per line) to the byte
-# budget actually sent. Redaction can expand entries, so the raw fit does not
-# guarantee the redacted fit. Drops whole oldest entries until the redacted
-# bytes fit; fails when not even one entry fits.
-__lmline_zsh_history_search_trim_redacted() {
-  emulate -L zsh
-  setopt localoptions nomultibyte
-  local LC_ALL=C
-  local redacted=$1 max_bytes=$2
-  [[ $redacted == *[![:space:]]* ]] || return 1
-  local -a lines
-  lines=("${(@f)redacted}")
-  local bytes=${#redacted} start=1
-  while (( bytes > 10#$max_bytes )); do
-    bytes=$((bytes - ${#lines[start]} - 1))
-    start=$((start + 1))
-    (( start <= ${#lines} )) || return 2
-  done
-  print -r -- "${(F)lines[start,-1]}"
 }
 
 # Build the explicit request line sent as the generate line. The plain query
@@ -2113,18 +2094,14 @@ lmline-zsh-history-search-widget() {
   [[ -n "${LMLINE_DEFAULTS_DIR-}" ]] && redact_env+=("LMLINE_DEFAULTS_DIR=$LMLINE_DEFAULTS_DIR")
   [[ -n "${LMLINE_CREDENTIAL_ARGUMENTS_FILE-}" ]] && redact_env+=("LMLINE_CREDENTIAL_ARGUMENTS_FILE=$LMLINE_CREDENTIAL_ARGUMENTS_FILE")
   [[ -n "${LMLINE_CLIP_USERINFO_MIN-}" ]] && redact_env+=("LMLINE_CLIP_USERINFO_MIN=$LMLINE_CLIP_USERINFO_MIN")
-  local redacted
-  redacted=$(print -r -- "$raw" | command env "${redact_env[@]}" bash -p -c '
-    source "${LMLINE_DIR:?}/actions.bash" || exit 1
-    __lmline_redact_clip_text "$1" || exit 1
-  ' _ "$shield") || redacted=
-  if [[ -z "${redacted//[[:space:]]/}" ]]; then
-    __lmline_zsh_hint "${LMLINE_PS0}history search redaction failed; nothing sent"
-    zle redisplay 2>/dev/null || true
-    return 0
-  fi
   local trimmed
-  trimmed=$(__lmline_zsh_history_search_trim_redacted "$redacted" "$max_bytes") || {
+  trimmed=$(print -r -- "$raw" | command env "${redact_env[@]}" bash -p -c '
+    source "${LMLINE_DIR:?}/config.bash" || exit 1
+    source "$LMLINE_DIR/actions.bash" || exit 1
+    source "$LMLINE_DIR/history-search.bash" || exit 1
+    LMLINE_MAX_CANDIDATE_BYTES=$3
+    __lmline_history_search_redact "$1" "$2"
+  ' _ "$shield" "$max_bytes" "${LMLINE_MAX_CANDIDATE_BYTES-}") || {
     __lmline_zsh_history_search_error "$?" "redaction failed"
     return 0
   }
