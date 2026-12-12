@@ -1295,6 +1295,9 @@ __lmline_display_answer() {
   # reader would otherwise lose line boundaries at NUL). Feed complete lines
   # without starting a process per line, including lines without a final LF.
   {
+    # A caller function named builtin can fake EOF and break the uname
+    # writer with SIGPIPE. Remove it only in this pipeline subprocess.
+    \unset -f builtin || return 1
     while IFS= builtin read -r line || [[ -n "$line" ]]; do
       builtin printf '%s\n' "$line" || return
     done

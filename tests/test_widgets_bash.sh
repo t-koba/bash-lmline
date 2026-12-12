@@ -888,6 +888,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     # Context gates use builtin test: a failing collision keeps their enabled
     # branches reachable while still detecting accidental builtin dispatch.
     builtin() { return 1; }
+    # Even when the writer wins the race, hashing empty uname output twice
+    # would pass the key comparison. Check the rendered bytes directly.
+    [[ $(uname() { printf probe; }; __lmline_uname_context) == uname=probe ]]
     [[ $state != readonly-privileged ]] || set -p
     POSIXLY_CORRECT=1
     [[ $state != readonly-exported ]] || declare -x POSIXLY_CORRECT
