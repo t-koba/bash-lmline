@@ -45,6 +45,8 @@ out=$(printf 'a\e]unfinished\nb\e[\nc\n' | __lmline_display_answer)
 
 # Caller functions must neither swallow answers nor fake an endless read.
 printf 'exit 71\n' >"$tmp/startup"
+# These traps must remain uncalled when the reader is isolated.
+# shellcheck disable=SC2329
 for shadow in unset declare builtin both readonly-builtin readonly-command exported; do (
   case $shadow in
     readonly-*)
@@ -67,6 +69,7 @@ for shadow in unset declare builtin both readonly-builtin readonly-command expor
     builtin|both|readonly-builtin)
       declare() { return 1; }
       builtin() { (( ++calls <= 2 )); }
+      if [[ $shadow == readonly-builtin ]]; then readonly -f builtin; fi
       ;;
     exported)
       export BASH_ENV="$tmp/startup"
