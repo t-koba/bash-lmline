@@ -309,8 +309,18 @@ supports_local_options() { local - 2>/dev/null; }
 source "$HS_REPO/lmline/init.bash"
 mark() { touch "$HS_TMP/executed"; }
 history -s 'mark result'
+# A bind -x redisplay need not print PS1. Signal after the reply (including
+# any queued LF) has been consumed, before Expect sends the probe key.
+confirm=$(declare -f __lmline_history_search_confirm)
+eval "${confirm/#__lmline_history_search_confirm/original_confirm}"
+__lmline_history_search_confirm() {
+  local status=0
+  original_confirm "$@" || status=$?
+  printf 'REPLY-READ:%s\n' "$status" >&2
+  return "$status"
+}
 # Count fresh prompts too: even submitting an empty line is a failure.
-prompts=0 PROMPT_COMMAND='((++prompts))' PS1='READY:'
+prompts=0 PROMPT_COMMAND='((++prompts))' PS1='READY:$prompts:'
 probe() {
   printf 'BUFFER:%s:<%s>\n' "$prompts" "$READLINE_LINE"
   READLINE_LINE= READLINE_POINT=0
@@ -322,21 +332,35 @@ set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
 spawn -noecho env HOME=$env(HS_TMP)/home INPUTRC=/dev/null LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-rl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 {LMLINE_TEST_HS_CANDIDATE=mark result} bash --noprofile --rcfile $env(HS_TMP)/bashrc -i
-expect_required -exact READY:
+set stage startup
+rename expect_required_failure report_failure
+proc expect_required_failure {reason pattern} {
+  report_failure "$::stage: $reason" $pattern
+}
+expect_required -exact READY:1:
 foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query] {
+  set stage "reply [string map [list \r CR \n LF] $answer]"
   send "mark query\030\010"
   expect_required -exact {Proceed? [y/N] }
   send $answer
-  expect_required -exact READY:
+  expect_required -exact REPLY-READ:
   send "\030p"
   expect_required -exact "BUFFER:1:<mark $result>"
 }
+set stage {Ctrl-C setup}
 send "\025supports_local_options && set -ax; flags=\$-\r"
-expect_required -exact READY:
+expect_required -exact READY:2:
+set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-expect_required -exact READY:
+# Either Bash unwinds the widget or read returns failure to it.
+expect {
+  -exact READY: {}
+  -exact REPLY-READ:1 {}
+  timeout {expect_required_failure timeout {interrupt return}}
+  eof {expect_required_failure eof {interrupt return}}
+}
 send "\025"
 send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
 send "\r"
