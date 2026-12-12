@@ -483,12 +483,6 @@ supports_local_options() { local - 2>/dev/null; }
 source "$HS_REPO/lmline/init.bash"
 mark() { touch "$HS_TMP/executed"; }
 history -s 'mark result'
-# Signal from inside the confirmation subshell: SIGINT may unwind bind -x
-# without returning to a wrapper or printing a fresh prompt. Keep the real
-# INT handler and read loop; add only an EXIT notification beside the trap.
-reader_done() { printf 'REPLY-READ:\n' >&2; }
-confirm=$(declare -f __lmline_history_search_confirm)
-eval "${confirm/trap /trap reader_done EXIT; trap }"
 # Count fresh prompts too: even submitting an empty line is a failure.
 prompts=0 PROMPT_COMMAND='((++prompts))' PS1='READY:$prompts:'
 probe() {
@@ -497,22 +491,23 @@ probe() {
 }
 bind -x '"\C-xp":probe'
 RC
-  HS_REPO="$repo_dir" expect <<'READLINETEST' || fail "interactive Readline history confirmation/cancellation failed"
+  if ! diagnostic=$(HS_REPO="$repo_dir" expect <<'READLINETEST'
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
 spawn -noecho env HOME=$env(HS_TMP)/home INPUTRC=/dev/null LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-rl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 {LMLINE_TEST_HS_CANDIDATE=mark result} bash --noprofile --rcfile $env(HS_TMP)/bashrc -i
 set stage startup
-rename expect_required_failure report_failure
+# Only report test-controlled ASCII labels and expected signals, never PTY output.
 proc expect_required_failure {reason pattern} {
-  report_failure "$::stage: $reason" $pattern
+  puts "$::stage: $reason: $pattern"
+  exit 1
 }
 expect_required -exact READY:1:
 # Send the incomplete UTF-8 lead byte literally, without transcoding.
 fconfigure $spawn_id -encoding binary
 foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r\n result pn\r query \
     y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
-  set stage "reply [string map [list \r CR \n LF] $answer]"
+  set stage "reply [string map [list \r CR \n LF \xc3 C3] $answer]"
   send "mark query\030\010"
   expect_required -exact {your query and enabled generation context}
   expect_required -exact {Proceed? [y/N] }
@@ -523,7 +518,8 @@ foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r
     set answer [string range $answer 1 end]
   }
   send $answer
-  expect_required -exact REPLY-READ:
+  # Wait for the parent editor, not just the end of the reply read.
+  expect_required -exact READY:1:
   send "\030p"
   expect_required -exact "BUFFER:1:<mark $result>"
 }
@@ -534,25 +530,22 @@ set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-# A literal Ctrl-C can leave the reader draining queued input, so never
-# send the probe until the reader exits or Readline redraws. SIGINT can
-# bypass the subshell EXIT notification; a redraw after Proceed is itself
-# proof that the editor regained control, even without a new prompt count.
-expect {
-  -exact REPLY-READ: {}
-  -re {READY:[23]:} {}
-  timeout {expect_required_failure timeout {reader exit or editor redraw}}
-  eof {expect_required_failure eof {reader exit or editor redraw}}
-}
+# The confirmation subshell can run EXIT while it still owns the tty.
+# Wait for Readline to redraw after handling the interrupt before probing.
+expect_required {READY:[23]:}
 send "\030p"
 # Bash may keep the query or abort the edit and start a fresh prompt.
 expect_required {BUFFER:[23]:<}
 send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
 send "\r"
 expect_required -exact FLAGS:preserved
+set stage shutdown
 send "exit\r"
-expect eof {} timeout {puts stderr {Bash did not exit}; exit 1}
+expect eof {} timeout {expect_required_failure timeout EOF}
 READLINETEST
+  ); then
+    fail "interactive Readline history confirmation/cancellation failed: ${diagnostic:-Expect error}"
+  fi
   [[ ! -e "$hs_tmp/executed" ]] || fail "Readline executed the query or history result"
   [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 3 ]] || fail "expected three Readline history requests"
   ok "Readline history confirmation and cancellation leave the line unsubmitted"
