@@ -225,6 +225,11 @@ __lmline_history_search_confirm() {
   unset -v ch reply || return 1
   reply=''
   while IFS= read -r -n 1 ch; do
+    # Readline may deliver Ctrl-C as a byte instead of SIGINT. Cancel
+    # immediately unless a queued reply still needs its Enter consumed.
+    if [[ $ch == $'\003' ]] && ! IFS= read -r -t 0; then
+      return 1
+    fi
     if [[ -z $ch || $ch == $'\r' ]]; then
       # CR may already have mapped to LF. Probe only the tty and take at
       # most one queued byte; Readline has no shell-level pushback.
