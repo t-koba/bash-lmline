@@ -71,11 +71,56 @@ __lmline_filter_safe_context_lines() {
   '
 }
 
+__lmline_command_name_is_safe() {
+  local LC_ALL=C name=${1-}
+  [[ -n "$name" && $name != *[[:cntrl:]]* &&
+    $name != *$'\302'[$'\200'-$'\237']* &&
+    $name != *$'\330\234'* &&
+    $name != *$'\342\200'[$'\216'-$'\217']* &&
+    $name != *$'\342\200'[$'\252'-$'\256']* &&
+    $name != *$'\342\201'[$'\246'-$'\251']* ]]
+}
+
+# `compgen -A command` is newline-delimited, so a PATH filename containing a
+# newline becomes several plausible-looking command names. Enumerate PATH
+# entries as shell words, reject unsafe names while each boundary is intact,
+# then serialize only printable names for the context pipeline.
+__lmline_path_command_names() {
+  local LC_ALL=C remaining=${PATH-} entry candidate name more
+  while :; do
+    if [[ $remaining == *:* ]]; then
+      entry=${remaining%%:*}
+      remaining=${remaining#*:}
+      more=1
+    else
+      entry=$remaining
+      more=0
+    fi
+    [[ -n "$entry" ]] || entry=.
+    for candidate in "$entry"/* "$entry"/.[!.]* "$entry"/..?*; do
+      [[ -f $candidate && -x $candidate ]] || continue
+      name=${candidate##*/}
+      __lmline_command_name_is_safe "$name" || continue
+      printf '%s\n' "$name"
+    done
+    (( more )) || break
+  done
+}
+
+__lmline_cached_command_names() {
+  local name
+  for name in "${!BASH_CMDS[@]}"; do
+    __lmline_command_name_is_safe "$name" && printf '%s\n' "$name"
+  done
+}
+
 __lmline_collect_all_commands() {
   {
-    compgen -A command
+    __lmline_path_command_names
+    __lmline_cached_command_names
     compgen -A builtin
     compgen -A function
+    compgen -A keyword
     __lmline_caller_alias_names
     true
   } 2>/dev/null |

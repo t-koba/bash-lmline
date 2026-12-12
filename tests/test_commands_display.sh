@@ -13,9 +13,10 @@ unicode_name=lmline-cmdλ-$suffix
 unsafe_name=$'lmline-cmdbad-'"$suffix"$'\033[31m'
 c1_name=$'lmline-cmdc1-'"$suffix"$'\302\233'
 bidi_name=$'lmline-cmdbidi-'"$suffix"$'\342\200\256'
+newline_name="lmline-cmdbreakone-$suffix"$'\n'"lmline-cmdbreaktwo-$suffix"
 [[ "$c1_name" == *$'\302\233'* && "$bidi_name" == *$'\342\200\256'* ]] || fail 'synthetic command names are missing control characters'
 [[ "$unsafe_name" == *$'\033'* ]] || fail 'synthetic command name is missing an ANSI escape'
-for name in "$safe_name" "$at_name" "$unicode_name" "$unsafe_name" "$c1_name" "$bidi_name"; do
+for name in "$safe_name" "$at_name" "$unicode_name" "$unsafe_name" "$c1_name" "$bidi_name" "$newline_name"; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$name"
   chmod +x "$bin/$name"
 done
@@ -33,3 +34,9 @@ assert bytes([0xe2, 0x80, 0xae]) not in output, "command list emitted a bidi con
 assert not any(any(byte < 0x20 for byte in row) for row in rows), "command list contains control bytes"
 PY_DATA
 ok "command list omits terminal-control names and preserves printable names"
+PATH="$bin:$PATH" LMLINE_CONFIG_DIR="$work/config" LMLINE_TOOL_COMMANDS_LIMIT=1000 \
+  "$repo_dir/lmline/lmline" commands >"$work/commands"
+for keyword in if for while case select coproc; do
+  grep -Fxq "$keyword" "$work/commands" || fail "command list omitted Bash keyword: $keyword"
+done
+ok "command list retains Bash reserved words"
