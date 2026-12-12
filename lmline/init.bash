@@ -1128,6 +1128,34 @@ if [[ "${LMLINE_ASYNC_NOTIFY:-0}" == 1 ]]; then
   esac
 fi
 
+# Alias expansion is off here, so type alone would miss aliases.
+if ! builtin alias lmline-bindings &>/dev/null && ! builtin type -t lmline-bindings &>/dev/null; then
+  lmline-bindings() (
+    # Keep unrelated shell bindings out of traces and here-string files.
+    set +ax
+    builtin shopt -u localvar_inherit 2>/dev/null || :
+    local LC_ALL=C map other line key found=0
+    local pattern='^("([^"\\]|\\.)+"): "(__lmline_(generate|rewrite|next|prev|explain|fix|clip|history_search)_widget)"$'
+    builtin shopt -u nocasematch
+    for map in emacs-standard vi-insert vi-command; do
+      if ! builtin bind -m "$map" -X &>/dev/null; then
+        builtin printf '%s\n' 'lmline-bindings: need bind -X; use Bash 4.3+ with Readline. Run lmline keys for configured shortcuts.' >&2
+        return 1
+      fi
+      # Some versions retain shell entries after a macro or function remap.
+      other=$(builtin bind -m "$map" -p && builtin bind -m "$map" -s) || return 1
+      while IFS= builtin read -r line; do
+        [[ $line =~ $pattern ]] || continue
+        key=${BASH_REMATCH[1]}
+        [[ $key != *[![:print:]]* && $'\n'$other != *$'\n'"$key: "* ]] || continue
+        builtin printf '%s %s %s\n' "$map" "$key" "${BASH_REMATCH[3]}"
+        found=1
+      done < <(builtin bind -m "$map" -X)
+    done
+    (( found )) || builtin printf '%s\n' 'No lmline widget bindings found.'
+  )
+fi
+
 if (( __LMLINE_INIT_RESTORE_ALIASES )); then
   \command builtin shopt -s expand_aliases
 fi

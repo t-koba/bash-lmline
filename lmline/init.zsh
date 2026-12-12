@@ -2195,3 +2195,20 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
 fi
 
 __lmline_zsh_sync_async_notify_hook
+
+if ! builtin whence 'lmline-bindings' >/dev/null; then
+  function 'lmline-bindings' {
+    emulate -L zsh
+    local LC_ALL=C map line found=0
+    local pattern='^("([^"\\]|\\.)+"(-"([^"\\]|\\.)+")?) (lmline-zsh-(generate|rewrite|next|prev|explain|fix|clip|history-search)-widget)$'
+    for map in "${(@f)$(builtin bindkey -l)}"; do
+      [[ $map != *[![:print:]]* ]] || continue
+      for line in "${(@f)$(builtin bindkey -M "$map")}"; do
+        [[ $line =~ $pattern && $line != *[![:print:]]* ]] || continue
+        builtin print -r -- "$map $line"
+        found=1
+      done
+    done
+    (( found )) || builtin print -r -- 'No lmline widget bindings found.'
+  }
+fi

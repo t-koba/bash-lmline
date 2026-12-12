@@ -283,7 +283,7 @@ commands:
   cache clear             remove completed response cache entries
   risk COMMAND...         show risk level and reason
   help [TOPIC...]         show lmline CLI help
-  debug bindings          show lmline Readline bindings
+  debug bindings          explain how to run lmline-bindings in your shell
   debug on|off            toggle verbose lmline status logging
   debug trace on|off      save engine request/response trace files
   keys                    show lmline key binding config variables
@@ -1097,13 +1097,14 @@ usage: lmline debug bindings
        lmline debug off
        lmline debug trace on|off
 
-Inspect bindings or toggle debug and trace settings.
+Get binding inspection instructions or toggle debug and trace settings.
 EOF
       ;;
     debug:bindings) cat <<'EOF'
 usage: lmline debug bindings
 
-Print active Bash Readline bindings that call lmline widgets.
+Run lmline-bindings in the interactive shell after sourcing init.bash or init.zsh.
+The external lmline command cannot inspect its parent shell.
 EOF
       ;;
     debug:on) cat <<'EOF'
@@ -2318,7 +2319,8 @@ case "$cmd" in
     case "${2-}" in
       bindings)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help debug bindings; exit 0; }
-        bind -X 2>/dev/null | grep -F __lmline_ || true
+        print_cli_help debug bindings >&2
+        exit 2
         ;;
       on)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help debug on; exit 0; }

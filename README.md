@@ -794,6 +794,15 @@ source ~/.config/lmline/init.bash
 bind -x '"\C-g": __lmline_generate_widget'
 ```
 
+Run `lmline-bindings` in the interactive shell that sourced `init.bash` or
+`init.zsh` to see live lmline widget shortcuts, including manual remaps.
+Each row shows the map, key sequence and widget. Bash checks `emacs-standard`,
+`vi-insert` and `vi-command`; zsh checks all named maps (so `main` can repeat
+another map). The helper leaves an existing command, alias or function of
+that name alone. Bash 4.2 lacks `bind -X`; use Bash 4.3+ for live inspection.
+`lmline keys` shows configuration instead. `lmline debug bindings` prints
+instructions because an external process cannot read its parent shell's maps.
+
 ### Shell-history search (opt-in)
 
 `LMLINE_HISTORY_SEARCH` enables a natural-language search over the current
