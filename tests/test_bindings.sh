@@ -18,35 +18,51 @@ if out=$(lmline/lmline debug bindings 2>&1); then fail 'external binding inspect
 [[ $out == *lmline-bindings* && $out == *'parent shell'* ]] || fail 'missing binding instructions'
 
 bash --norc -ic "$(cat <<'BASH'
+# Only fixed stage labels and the shell version leave the child; never replay stderr.
+failed() {
+  printf 'Readline (Bash %s): %s\n' "${BASH_VERSION%%(*}" "$1"
+  exit 1
+}
 alias lmline-bindings=true
 source lmline/init.bash
-declare -F lmline-bindings && exit 1
+declare -F lmline-bindings >/dev/null && failed 'alias preservation'
 unalias lmline-bindings
 source lmline/init.bash
+declare -F lmline-bindings >/dev/null || failed 'helper registration'
 if ! bind -X &>/dev/null; then
-  out=$(lmline-bindings 2>&1) && exit 1
-  [[ $out == *'bind -X'* && $out == *'lmline keys'* ]]
-  exit $?
+  out=$(lmline-bindings 2>&1) && failed 'unsupported bind -X accepted'
+  [[ $out == *'bind -X'* && $out == *'lmline keys'* ]] || failed 'unsupported bind -X guidance'
+  exit 0
 fi
-[[ $(lmline-bindings) == 'No lmline widget bindings found.' ]] || exit 1
-bind -m emacs -x '"\C-xz": __lmline_generate_widget'
-bind -m emacs -x '"\C-xy": __lmline_next_widget'
-bind -m emacs -x '"\C-xw": echo private __lmline_fix_widget'
-bind -m vi-insert -x '"zz": __lmline_history_search_widget'
-[[ $(lmline-bindings) == *'"\C-xz" __lmline_generate_widget'* ]] || exit 1
-bind -m emacs '"\C-xz": "private"'
-bind -m emacs '"\C-xy": beginning-of-line'
-[[ $(lmline-bindings) == 'vi-insert "zz" __lmline_history_search_widget' ]] || exit 1
+[[ $(lmline-bindings) == 'No lmline widget bindings found.' ]] || failed 'empty maps'
+bind -m emacs -x '"\C-xz": __lmline_generate_widget' || failed 'bind generate'
+bind -m emacs -x '"\C-xy": __lmline_next_widget' || failed 'bind next'
+bind -m emacs -x '"\C-xw": echo private __lmline_fix_widget' || failed 'bind unrelated command'
+bind -m vi-insert -x '"zz": __lmline_history_search_widget' || failed 'bind vi history'
+[[ $(lmline-bindings) == *'"\C-xz" __lmline_generate_widget'* ]] || {
+  # Distinguish changes in bind -X formatting from filtering by -p/-s.
+  case $(bind -m emacs-standard -X) in
+    *'"\C-xz": "__lmline_generate_widget"'*) ;;
+    *__lmline_generate_widget*) failed 'unexpected bind -X format or key' ;;
+    *) failed 'generate absent from emacs-standard bind -X' ;;
+  esac
+  [[ $(bind -m emacs-standard -p) != *'"\C-xz": '* ]] || failed 'generate also listed by bind -p'
+  [[ $(bind -m emacs-standard -s) != *'"\C-xz": '* ]] || failed 'generate also listed by bind -s'
+  failed 'generate parsing or map inspection'
+}
+bind -m emacs '"\C-xz": "private"' || failed 'bind macro remap'
+bind -m emacs '"\C-xy": beginning-of-line' || failed 'bind function remap'
+[[ $(lmline-bindings) == 'vi-insert "zz" __lmline_history_search_widget' ]] || failed 'vi history and remap filtering'
 LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='\C-x:'
 source lmline/init.bash
-[[ $(lmline-bindings) == *'"\C-x:" __lmline_generate_widget'* ]] || exit 1
+[[ $(lmline-bindings) == *'"\C-x:" __lmline_generate_widget'* ]] || failed 'configured colon key'
 LMLINE_HISTORY_SEARCH=1
 source lmline/init.bash
-bind '"\C-xz": "macro-sample"'
+bind '"\C-xz": "macro-sample"' || failed 'reload macro setup'
 LMLINE_HISTORY_SEARCH=0
 set -x
-source lmline/init.bash || exit 1
-[[ $- == *x* ]] || exit 1
+source lmline/init.bash || failed 'traced reload'
+[[ $- == *x* ]] || failed 'xtrace restoration'
 set +x
 BASH
 )" 2>"$tmp/reload" || fail 'live Readline bindings'
