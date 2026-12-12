@@ -44,8 +44,8 @@ __lmline_history_search_key_ok() (
     "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
     builtin bind "\"$other\": \"$marker\"" || return 1
   done
-  # An exact collision overwrites the probe. Older Readline versions
-  # append \000 to prefix fallbacks; Bash 5.3 leaves the suffix empty.
+  # An exact collision overwrites the probe. Some Readline versions
+  # append \000 to prefix fallbacks; others leave the suffix empty.
   # A literal backslash is doubled in the listing.
   local fallback='[^\\](\\\\)*\\000$'
   macros=$(builtin bind -s) || return 1
@@ -71,6 +71,17 @@ __lmline_history_search_key_ok() (
     bindings=$(builtin bind -p) || return 1
     if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 3 )); then
       bindings+=$'\n'$(builtin bind -X) || return 1
+    else
+      # Bash 4.2 bind -x can hide a continuation only under a single
+      # key. Its bind -u clears top-level functions but not fallbacks.
+      case ${candidate#\"} in
+        ?|'\'?|'\C-'?|'\C-\\'|'\'[0-7][0-7][0-7])
+          builtin bind "\"$key\": abort" && builtin bind -u abort || return 1
+          local remaining
+          remaining=$(builtin bind -p) || return 1
+          [[ $'\n'$remaining$'\n' == *$'\n'"$candidate\": abort"$'\n'* ]] && candidate=
+          ;;
+      esac
     fi
     bindings+=$'\n'$macros
     if [[ -n $candidate && $'\n'$bindings != *$'\n'"$candidate"[!\"]* ]]; then
