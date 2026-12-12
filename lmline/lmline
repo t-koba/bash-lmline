@@ -1742,6 +1742,9 @@ case "$cmd" in
       fi
     fi
     if (( ! doctor_raw )) && [[ ${LMLINE_HISTORY_SEARCH:-0} == 1 ]]; then
+      if [[ ${LMLINE_GENERATE_BACKEND:-engine} != engine ]]; then
+        printf "warning: history search requires LMLINE_GENERATE_BACKEND=engine\n"
+      fi
       # Use the widget's bounds check without collecting any history.
       # shellcheck source=lmline/history-search.bash
       source "$script_dir/history-search.bash" || exit 1
