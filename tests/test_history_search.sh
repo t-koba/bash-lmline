@@ -398,10 +398,11 @@ foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query pY\r
     y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   set stage "reply [string map [list \r CR \n LF] $answer]"
   send "mark query\030\010"
+  expect_required -exact {your query and enabled generation context}
   expect_required -exact {Proceed? [y/N] }
   if {[string index $answer 0] eq "p"} {
     send "p\r\n"
-    expect_required -exact {lmline: send these entries and your query?}
+    expect_required -exact {lmline: send these entries, your query and enabled generation context?}
     expect_required -exact {Proceed? [y/N] }
     set answer [string range $answer 1 end]
   }
@@ -565,10 +566,11 @@ foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle
     y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   send "query\030\010"
   expect_required -exact {history search sends up to 1 recent shell-history entries}
+  expect_required -exact {your query and enabled generation context}
   expect_required -exact {Proceed? [y/N] }
   if {[string index $answer 0] eq "p"} {
     send "p\r\n"
-    expect_required -exact {lmline: send these entries and your query?}
+    expect_required -exact {lmline: send these entries, your query and enabled generation context?}
     expect_required -exact {Proceed? [y/N] }
     set answer [string range $answer 1 end]
   }

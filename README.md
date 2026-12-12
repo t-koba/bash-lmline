@@ -844,12 +844,14 @@ Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
 fresh shell to clear it. The disabled widget cannot search history.
 
 The widget asks before reading history. Type `y` or `Y` and press Enter to send
-recent commands and your query directly to the configured generation provider.
+recent commands, your query and enabled generation context (such as the working
+directory) to the configured provider.
 Or type `p` or `P` and press Enter to preview every entry after redaction and
-byte limits. Each `|` line uses Bash quoting, with non-ASCII and control bytes
+byte limits. This previews only history, not the query or other context.
+Each `|` line uses Bash quoting, with non-ASCII and control bytes
 escaped. **Missed secrets may remain in terminal scrollback even if you cancel.**
 At the second prompt, only `y` or `Y` followed by Enter sends that same snapshot
-and your query. Other replies at either prompt cancel without changing the line.
+with your query and enabled context. Other replies at either prompt cancel without changing the line.
 Wait for the editor to return before typing more. The widget accepts one
 paired LF already queued with Enter (CRLF). Any other queued input cancels
 the search and is discarded. A delayed LF or another Enter can still submit

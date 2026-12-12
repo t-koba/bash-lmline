@@ -1994,7 +1994,7 @@ __lmline_zsh_history_search_confirm() {
   local reply
   if (( ${+WIDGET} )); then zle -I 2>/dev/null || true; fi
   if (( $# )); then
-    print -ru2 -- "$1 p/P + Enter previews locally (may leave secrets in terminal scrollback)." || return 1
+    print -ru2 -- "$1 p/P + Enter previews history only, locally (may leave secrets in terminal scrollback)." || return 1
   else
     unsetopt multibyte
     # Keep the pipeline inside command substitution: a foreground job
@@ -2096,7 +2096,7 @@ lmline-zsh-history-search-widget() {
     return 0
   fi
   local entries=$__LMLINE_ZSH_HISTORY_N max_bytes=$__LMLINE_ZSH_HISTORY_MAXB
-  local preview=0 disclosure="lmline: history search sends up to ${entries} recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed."
+  local preview=0 disclosure="lmline: history search sends up to ${entries} recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query and enabled generation context to the configured provider for this request only. History is never executed."
   if ! __lmline_zsh_history_search_confirm "$disclosure"; then
     __lmline_zsh_hint "${LMLINE_PS0}history search cancelled; line unchanged"
     zle redisplay 2>/dev/null || true

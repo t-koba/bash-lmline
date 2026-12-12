@@ -203,7 +203,7 @@ __lmline_history_search_request_line() {
 # Disclosure shown before history is collected or sent. Secret redaction is
 # best-effort: the redacted entries still go to the configured provider.
 __lmline_history_search_disclosure() {
-  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed. p/P + Enter previews locally (may leave secrets in terminal scrollback). ' "$1" >&2
+  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query and enabled generation context to the configured provider for this request only. History is never executed. p/P + Enter previews history only, locally (may leave secrets in terminal scrollback). ' "$1" >&2
 }
 
 # Older bind -x handlers can defer SIGINT during read. Give the foreground
@@ -252,7 +252,7 @@ __lmline_history_search_preview() {
     builtin printf '  | %q\n' "$line" || return 1
     bytes=$((bytes + ${#line} + 1))
   done
-  (( bytes == $1 )) && builtin printf 'lmline: send these entries and your query?\n'
+  (( bytes == $1 )) && builtin printf 'lmline: send these entries, your query and enabled generation context?\n'
 }
 
 # Append the redacted history as its own context section for this request.
