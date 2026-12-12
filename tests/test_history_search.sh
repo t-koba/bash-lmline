@@ -837,6 +837,44 @@ if command -v zsh >/dev/null 2>&1; then
   done
   ! grep -q "private macro" "$hs_tmp/zbusy.err" || fail "zsh diagnostic exposed macro"
   ok "zsh history key collides safely and preserves native Ctrl-R"
+
+  # A shortcut must not extend a directly bound key: ^Az would steal ^A
+  # (beginning-of-line in emacs, self-insert in viins). Pure prefixes such
+  # as ^X stay usable.
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-prefix" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>/dev/null
+    [[ $(bindkey -M emacs "^X^H") == *history-search-widget* ]] || exit 1
+    [[ $(bindkey -M viins "^X^H") == *history-search-widget* ]] || exit 1
+    __lmline_zsh_unbind_history_search "^X^H"
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    __lmline_zsh_history_search_key_ok || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xq"
+    __lmline_zsh_history_search_key_ok || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Az"
+    __lmline_zsh_history_search_key_ok 2>"$HS_TMP/zprefix.err" && exit 1
+    LMLINE_KEY_HISTORY_SEARCH="\\C-az"
+    __lmline_zsh_history_search_key_ok 2>>"$HS_TMP/zprefix.err" && exit 1
+    source "$1/lmline/init.zsh" 2>>"$HS_TMP/zprefix.err"
+    for map in emacs viins; do
+      [[ $(bindkey -M "$map" -- "^Az") != *history-search-widget* ]] || exit 1
+      [[ $(bindkey -M "$map" -- "^X^H") == *undefined-key* ]] || exit 1
+    done
+    [[ $(bindkey -M emacs "^A") == *beginning-of-line* ]] || exit 1
+    [[ $(bindkey -M viins "^A") == *self-insert* ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xq"
+    source "$1/lmline/init.zsh" 2>>"$HS_TMP/zprefix.err"
+    for map in emacs viins; do
+      [[ $(bindkey -M "$map" -- "^Xq") == *history-search-widget* ]] || exit 1
+    done
+    bindkey -M emacs -- "^Xq" forward-char
+    source "$1/lmline/init.zsh" 2>>"$HS_TMP/zprefix.err"
+    [[ $(bindkey -M emacs -- "^Xq") == *forward-char* ]] || exit 1
+    [[ $(bindkey -M viins -- "^Xq") == *undefined-key* ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history shortcut extended a directly bound key"
+  grep -q "extends a binding in emacs" "$hs_tmp/zprefix.err" || fail "zsh prefix extension refusal is silent"
+  grep -q "must be free in emacs" "$hs_tmp/zprefix.err" || fail "zsh exact occupancy refusal is silent"
+  ok "zsh history shortcut refuses extensions of directly bound keys"
   if command -v expect >/dev/null 2>&1; then
     rm -f "$hs_tmp/argv.log"
     export HS_REPO="$repo_dir" HS_TEST_CANDIDATE='echo zle candidate'

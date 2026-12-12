@@ -1837,6 +1837,47 @@ __lmline_zsh_history_binding_is() {
   [[ $binding == "bindkey -M $1 "*" $3" ]]
 }
 
+# True when a proper prefix of the candidate is directly bound in the map.
+# Extending such a key would steal its first keystroke (e.g. ^Az over ^A),
+# so the candidate is refused. A pure prefix key (undefined-key, e.g. ^X)
+# stays usable. The candidate is canonicalized through bindkey itself and
+# cut only at token boundaries (^X pairs, backslash escapes, meta), so
+# spellings like \C-a match ^A.
+__lmline_zsh_history_prefix_bound() {
+  emulate -L zsh
+  unsetopt xtrace allexport
+  local map=$1 key=$2 line canon prefix
+  local i=1 step
+  line=$(builtin bindkey -M "$map" -- "$key" 2>/dev/null) || return 0
+  [[ $line == *$'\n'* ]] && return 0
+  [[ $line == '"'* ]] || return 0
+  canon=${line#\"}
+  canon=${canon%\" *}
+  [[ -n $canon ]] || return 0
+  while (( i <= ${#canon} )); do
+    step=1
+    if [[ ${canon[i]} == '^' ]]; then
+      step=2
+    elif [[ ${canon[i]} == '\' ]]; then
+      if [[ ${canon[i+1]} == 'M' && ${canon[i+2]} == '-' ]]; then
+        if [[ ${canon[i+3]} == '^' || ${canon[i+3]} == '\' ]]; then
+          step=5
+        else
+          step=4
+        fi
+      else
+        step=2
+      fi
+    fi
+    (( i += step ))
+    if (( i <= ${#canon} )); then
+      prefix=${canon[1,i-1]}
+      __lmline_zsh_history_binding_is "$map" "$prefix" undefined-key || return 0
+    fi
+  done
+  return 1
+}
+
 __lmline_zsh_history_search_key_ok() {
   emulate -L zsh
   unsetopt xtrace allexport
@@ -1874,6 +1915,10 @@ __lmline_zsh_history_search_key_ok() {
   for map in emacs viins; do
     if ! __lmline_zsh_history_binding_is "$map" "$key" undefined-key; then
       print -ru2 -- "lmline: LMLINE_KEY_HISTORY_SEARCH must be free in $map; history search key not bound"
+      return 1
+    fi
+    if __lmline_zsh_history_prefix_bound "$map" "$key"; then
+      print -ru2 -- "lmline: LMLINE_KEY_HISTORY_SEARCH extends a binding in $map; history search key not bound"
       return 1
     fi
   done
