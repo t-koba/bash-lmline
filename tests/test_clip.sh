@@ -347,10 +347,10 @@ printf '%s\n' 'curl -H "Authorization: Bearer abc\\"dblSlashQuote9045" -H "X: ke
 printf '%s\n' 'curl -H "Authorization: abc"tailAUDIT028 -H "X: keep" https://example.test'
 printf '%s\n' "curl -H \"Authorization: Bearer abc\"'tailAUDIT027' -H \"X: keep\" https://example.test"
 printf '%s\n' "curl -H 'Authorization: abc'\"tailAUDIT029\" -H \"X: keep\" https://example.test"
-printf '%s\n' 'curl -H "Authorization: abc""tail innerSPACE1" -H "X: keep" https://example.test'
-printf '%s\n' "curl -H \"Authorization: abc\"'tail innerSPACE2' -H \"X: keep\" https://example.test"
-printf '%s\n' "curl -H 'Authorization: abc'\"tail innerSPACE4\" -H \"X: keep\" https://example.test"
-printf '%s\n' "curl -H 'Authorization: abc''tail innerSPACE5' -H \"X: keep\" https://example.test"
+printf '%s\n' 'curl -H "Authorization: abc""tail innerSPACE1" -H "X: keep-dd" https://example.test'
+printf '%s\n' "curl -H \"Authorization: abc\"'tail innerSPACE2' -H \"X: keep-ds\" https://example.test"
+printf '%s\n' "curl -H 'Authorization: abc'\"tail innerSPACE4\" -H \"X: keep-sd\" https://example.test"
+printf '%s\n' "curl -H 'Authorization: abc''tail innerSPACE5' -H \"X: keep-ss\" https://example.test"
 printf '%s\n' 'curl -H "Authorization: abc""tail multiDQ901""tail multiDQ903" -H "X: keep" https://example.test'
 printf '%s\n' "curl -H \"Authorization: Bearer abc\"'tail multiSQ902''tail multiSQ904' -H \"X: keep\" https://example.test"
 printf '%s\n' 'curl -H "Authorization: abc""multiDQ905""multiDQ906""multiDQ907" -H "X: keep" https://example.test'
@@ -1393,9 +1393,10 @@ assert_fixture 'case 478' absent -Fq 'tailAUDIT027'
 assert_fixture 'case 479' present -Fxq 'curl -H "Authorization: Bearer ***REDACTED***" -H "X: keep" https://example.test'
 assert_fixture 'case 480' absent -Fq 'tailAUDIT029'
 assert_fixture 'case 481' absent -Fq 'innerSPACE'
-assert_fixture 'case 482' present -Fxq 'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
-assert_fixture 'case 483' present -Fxq "curl -H 'Authorization: ***REDACTED***' -H \"X: keep\" https://example.test"
-assert_fixture 'case 484' present -Fxq "curl -H 'Authorization: ***REDACTED***' -H \"X: keep\" https://example.test"
+assert_fixture 'case 482' present -Fxq 'curl -H "Authorization: ***REDACTED***" -H "X: keep-dd" https://example.test'
+assert_fixture 'case 482b' present -Fxq 'curl -H "Authorization: ***REDACTED***" -H "X: keep-ds" https://example.test'
+assert_fixture 'case 483' present -Fxq "curl -H 'Authorization: ***REDACTED***' -H \"X: keep-sd\" https://example.test"
+assert_fixture 'case 484' present -Fxq "curl -H 'Authorization: ***REDACTED***' -H \"X: keep-ss\" https://example.test"
 assert_fixture 'case 485' absent -Fq 'multiDQ90'
 assert_fixture 'case 486' absent -Fq 'multiSQ90'
 assert_fixture 'case 487' present -Fxq 'curl -H "Authorization: ***REDACTED***" -H "X: keep" https://example.test'
