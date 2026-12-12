@@ -674,7 +674,7 @@ PS1='READY:'
 PROMPT='READY:'
 mark() { touch "$HS_TMP/executed"; }
 RC
-  if ! diagnostic=$(HS_REPO="$repo_dir" expect <<'ZSHCTRLC'
+  if ! diagnostic=$(HS_REPO="$repo_dir" expect 2>&1 <<'ZSHCTRLC'
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
@@ -684,9 +684,10 @@ send "mark query"
 send "\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-# A ZLE abort redraws the prompt again and can flush typeahead sent
-# during the interrupt; settle before probing the returned prompt.
-sleep 1
+# A ZLE abort redraws the interrupted line, then a fresh prompt follows.
+# Wait for both before probing: typeahead sent during the interrupt can
+# be flushed, and the fresh prompt proves ZLE is accepting keys again.
+expect_required -exact READY:
 expect_required -exact READY:
 send "\030p"
 # Ctrl-C cancels either by value (query kept) or by aborting the ZLE line
