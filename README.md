@@ -1170,6 +1170,7 @@ lmline command-info COMMAND...
 lmline commands [QUERY]
 lmline generate [--stdin-context] [REQUEST...]
 lmline payload MODE [LINE...]
+lmline payload generate --stdin-context [--] [REQUEST...]
 lmline sandbox setup [--raw] [--name NAME] [--image IMAGE] [--workspace readonly|writable|none] [--root PATH] [--workdir PATH] [--timeout SECONDS]
 lmline sandbox run [--name NAME] [--image IMAGE] [--timeout SECONDS] [--max-output BYTES] -- COMMAND
 lmline sandbox check [--raw]
@@ -1218,6 +1219,19 @@ Preview the request JSON before configuring an endpoint or model:
 ```bash
 lmline payload generate '# list files'
 ```
+
+Without options, `payload generate` treats the line as a shell buffer. Use
+`lmline payload generate -- --stdin-context` to preview that literal line.
+To inspect the initial JSON for `lmline generate --stdin-context` instead:
+
+```bash
+lmline payload generate --stdin-context 'Suggest a command to diagnose this error' < example.log
+```
+
+This runs the engine in dry-run mode, even if generation uses Copilot. It
+previews the engine request, not a Copilot completion: the request becomes a
+shell comment, local model tools are disabled, and the same stdin checks and
+framing described below apply. The JSON includes the piped text.
 
 The bundled engine's default API-key route makes no network requests for
 `payload`. If no model is set, it prints `<auto-discover>` instead of querying
@@ -2036,7 +2050,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_ENGINE` | installed engine | engine executable |
 | `LMLINE_REWRITE_BACKEND` | `engine` | rewrite provider: `engine` or `copilot` |
 | `LMLINE_GENERATE_BACKEND` | `engine` | generate provider: `engine` or `copilot` |
-| `LMLINE_STDIN_CONTEXT_MAX_BYTES` | `65536` | maximum `lmline generate --stdin-context` input bytes (nonnegative decimal integer up to 9223372036854775806) |
+| `LMLINE_STDIN_CONTEXT_MAX_BYTES` | `65536` | maximum `lmline generate --stdin-context` input bytes (also applies to its payload preview) (nonnegative decimal integer up to 9223372036854775806) |
 | `LMLINE_FIX_BACKEND` | `engine` | fix provider: `engine` or `copilot` |
 | `LMLINE_FIX_CONTEXT_SOURCE` | `rerun` | fix context source: `rerun` or `clipboard` |
 | `LMLINE_COPILOT_TIMEOUT` | `15000` | Copilot LSP request timeout in milliseconds |

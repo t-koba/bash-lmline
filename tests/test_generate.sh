@@ -50,6 +50,13 @@ fresh payload generate '# list files' >preview
 jq -e '.model == "<auto-discover>" and
   any(.messages[]; .role == "user" and (.content | contains("# list files")))' preview >/dev/null ||
   fail 'fresh payload missing model placeholder or input'
+fresh payload generate -- --stdin-context </dev/null >preview
+jq -e '.messages[1].content | contains("User line:\n--stdin-context")' preview >/dev/null ||
+  fail 'escaped flag was not a literal shell buffer'
+printf 'example log' | fresh payload generate --stdin-context diagnose >preview
+jq -e '.model == "<auto-discover>" and
+  (.messages[1].content | contains("example log") and contains("User line:\n# diagnose"))' preview >/dev/null ||
+  fail 'fresh stdin preview missing placeholder, context or request'
 if fresh generate 'list files' >actual.out 2>err; then
   fail 'live generation without an endpoint succeeded'
 fi
@@ -101,12 +108,17 @@ for call in 2 3; do
       (split($framed) | length == 2 and all(.[]; contains("ran-stdin") | not)))
   ' "request.$call" >/dev/null || fail "stdin framing or preservation in request $call"
 done
+# Even with Copilot selected, preview the initial engine request, not a retry.
+printf 'export LMLINE_GENERATE_BACKEND=copilot\n' >>config/settings.bash
+"$cli" payload generate --stdin-context -- "$request" <input >preview
+jq -es 'length == 2 and .[0] == .[1]' request.2 preview >/dev/null || fail 'preview differs from initial engine request'
+[[ $(cat calls) == 3 ]] || fail 'preview contacted curl'
 [[ ! -e ran-stdin && ! -e ran-request && ! -e ran-candidate ]] || fail 'prompt or candidate was executed'
 
 rejected_context() {
   local diagnostic=$1
   shift
-  if "$cli" generate --stdin-context "$@" >actual.out 2>err; then
+  if "$cli" "$@" generate --stdin-context >actual.out 2>err; then
     fail "expected stdin rejection: $diagnostic"
   fi
   grep -Fq "$diagnostic" err || { cat err >&2; fail "missing diagnostic: $diagnostic"; }
@@ -117,9 +129,11 @@ LMLINE_STDIN_CONTEXT_MAX_BYTES=9223372036854775807 rejected_context 'invalid LML
 LMLINE_STDIN_CONTEXT_MAX_BYTES=1x rejected_context 'invalid LMLINE_STDIN_CONTEXT_MAX_BYTES' <input
 dd if=/dev/zero of=input bs=65537 count=1 2>/dev/null
 rejected_context 'stdin context exceeds' <input
+rejected_context 'stdin context exceeds' payload <input
 rejected_context 'failed to read stdin context' <"$work"
 printf 'before\0after' >input
 rejected_context 'stdin context contains NUL' <input
+rejected_context 'stdin context contains NUL' payload <input
 printf '\377' >input
 rejected_context 'stdin context must be valid UTF-8' <input
 
