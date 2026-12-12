@@ -216,13 +216,16 @@ grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellatio
 ok "bash history search cancellation sends nothing and keeps the line"
 
 # Key collisions and native Ctrl-R preservation in Bash.
-LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
-  LMLINE_KEY_HISTORY_SEARCH='\C-x\C-g' bash --norc -e -i -c '
-  source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
-  bind -X | grep -q history_search_widget && exit 1
-  bind -X | grep -q __lmline_generate_widget || exit 1
-' _ "$repo_dir" || fail "bash history key collision stole the generate key"
-grep -q "collides with another lmline key" "$hs_tmp/collide.err" || fail "bash key collision is silent"
+for key in '\C-x\C-g' '\C-X\C-G' '\C-r'; do
+  LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
+    LMLINE_KEY_HISTORY_SEARCH="$key" bash --norc -e -i -c '
+    source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
+    bind -X | grep -q history_search_widget && exit 1
+    bind -q reverse-search-history | grep -Fq "\C-r" || exit 1
+    bind -X | grep -q __lmline_generate_widget || exit 1
+  ' _ "$repo_dir" || fail "bash history key collision was not refused: $key"
+  grep -q "collides with another lmline key" "$hs_tmp/collide.err" || fail "bash key collision is silent"
+done
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash" 2>/dev/null
   bind -X | grep -q history_search_widget || exit 1
@@ -339,13 +342,17 @@ if command -v zsh >/dev/null 2>&1; then
   ok "zsh history search skips multiline entries as whole commands"
 
   # Zsh keys: binding, collision refusal, and native Ctrl-R preservation.
-  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
-    LMLINE_KEY_HISTORY_SEARCH='^X^G' zsh -f -e -i -c '
-    source "$1/lmline/init.zsh" 2>"$HS_TMP/zcollide.err"
-    [[ $(bindkey -M emacs "^X^H") == *"undefined-key"* ]] || exit 1
-    [[ $(bindkey -M emacs "^X^G") == *generate* ]] || exit 1
-  ' _ "$repo_dir" || fail "zsh history key collision stole the generate key"
-  grep -q "collides with another lmline key" "$hs_tmp/zcollide.err" || fail "zsh key collision is silent"
+  for key in '^X^G' '\C-X\C-G' '^R' '\C-R'; do
+    LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+      LMLINE_KEY_HISTORY_SEARCH="$key" zsh -f -e -i -c '
+      source "$1/lmline/init.zsh" 2>"$HS_TMP/zcollide.err"
+      for map in emacs viins; do
+        [[ $(bindkey -M "$map" "^R") != *history-search-widget* ]] || exit 1
+        [[ $(bindkey -M "$map" "^X^G") == *generate* ]] || exit 1
+      done
+    ' _ "$repo_dir" || fail "zsh history key collision was not refused: $key"
+    grep -q "collides with another lmline key" "$hs_tmp/zcollide.err" || fail "zsh key collision is silent"
+  done
   LMLINE_CONFIG_DIR="$hs_tmp/zcfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
     zsh -f -e -i -c '
     source "$1/lmline/init.zsh" 2>/dev/null

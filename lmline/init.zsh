@@ -1820,16 +1820,18 @@ __lmline_zsh_history_search_enabled() {
 # Refuse to bind when the configured history key collides with another lmline
 # key so the new widget can never steal an existing binding.
 __lmline_zsh_history_search_key_ok() {
-  local key=${LMLINE_KEY_HISTORY_SEARCH-} other
+  local key=${LMLINE_KEY_HISTORY_SEARCH-} other binding
   [[ -n "$key" ]] || {
     print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH is empty; history search key not bound'
     return 1
   }
-  for other in "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
+  # Compare canonical sequences, including the temporarily bound preview key.
+  binding=$(builtin bindkey -M emacs -- "$key") || return 1
+  for other in '^R' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
       "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP" \
       "$LMLINE_KEY_PREVIEW_WORD"; do
-    [[ -n "$other" && "$key" == "$other" ]] || continue
-    print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key; history search key not bound'
+    [[ -n "$other" && "$binding" == "$(builtin bindkey -M emacs -- "$other")" ]] || continue
+    print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key or Ctrl-R; history search key not bound'
     return 1
   done
   return 0
@@ -2121,8 +2123,8 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   # History search stays unbound unless explicitly enabled, and never steals
   # another lmline key: a collision keeps the existing binding.
   if __lmline_zsh_history_search_enabled && __lmline_zsh_history_search_key_ok; then
-    bindkey -M emacs "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
-    bindkey -M viins "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
+    bindkey -M emacs -- "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
+    bindkey -M viins -- "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
   fi
 fi
 

@@ -18,23 +18,23 @@ __lmline_history_search_enabled() {
   [[ "${LMLINE_HISTORY_SEARCH:-0}" == 1 ]]
 }
 
-# Refuse to bind when the configured history key collides with another lmline
-# key so the new widget can never steal an existing binding. Returns 0 when
-# the key is free, 1 with a message when it collides or is empty.
-__lmline_history_search_key_ok() {
-  local key=${LMLINE_KEY_HISTORY_SEARCH-} other
-  [[ -n "$key" ]] || {
-    printf 'lmline: LMLINE_KEY_HISTORY_SEARCH is empty; history search key not bound\n' >&2
-    return 1
-  }
-  for other in "${LMLINE_KEY_GENERATE-}" "${LMLINE_KEY_REWRITE-}" "${LMLINE_KEY_NEXT-}" \
-    "${LMLINE_KEY_PREV-}" "${LMLINE_KEY_EXPLAIN-}" "${LMLINE_KEY_FIX-}" "${LMLINE_KEY_CLIP-}"; do
-    [[ -n "$other" && "$key" == "$other" ]] || continue
-    printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key; history search key not bound\n' >&2
-    return 1
+# Resolve alternate spellings in a subshell. Use macro markers because
+# Bash 4.2 supports bind -s but cannot list shell bindings with bind -X.
+__lmline_history_search_key_ok() (
+  local key=${LMLINE_KEY_HISTORY_SEARCH-} other before after
+  [[ -n "$key" ]] || return 1
+  for other in '\C-r' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
+    "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
+    builtin bind "\"$other\": \"__lmline_reserved\"" || return 1
   done
-  return 0
-}
+  before=$(builtin bind -s | command grep -F '__lmline_reserved') || return 1
+  builtin bind -x "\"$key\": __lmline_history_search_widget" || return 1
+  after=$(builtin bind -s | command grep -F '__lmline_reserved') || after=
+  if [[ "$before" != "$after" ]]; then
+    printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key or Ctrl-R; history search key not bound\n' >&2
+    return 1
+  fi
+)
 
 # Compare two canonical decimal strings (no leading zeros unless exactly "0").
 # Returns 0 when $1 > $2 without using shell arithmetic, so hostile numeric
