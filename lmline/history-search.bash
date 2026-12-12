@@ -298,7 +298,7 @@ __lmline_history_search_request_line() {
 # Disclosure shown before history is collected or sent. Secret redaction is
 # best-effort: the redacted entries still go to the configured provider.
 __lmline_history_search_disclosure() {
-  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query and enabled generation context to the configured provider for this request only. History is never executed. p/P + Enter previews history only, locally (may leave secrets in terminal scrollback). ' "$1" >&2
+  printf 'lmline: history search sends up to %s recent shell-history entries (max %s bytes after redaction; detection is imperfect) plus your query and enabled generation context to the configured provider for this request only. History is never executed. p/P + Enter previews history only, locally (may leave secrets in terminal scrollback). ' "$1" "$2" >&2
 }
 
 # Older bind -x handlers can defer SIGINT during read. Give the foreground
@@ -496,7 +496,7 @@ __lmline_history_search_widget() {
     esac
     return 0
   }
-  __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" || return 0
+  __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB" || return 0
   preview=0
   __lmline_history_search_confirm offer || preview=$?
   if [[ $preview != 0 && $preview != 3 ]]; then

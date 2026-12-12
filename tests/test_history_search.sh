@@ -253,12 +253,6 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-badbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEAR
 ' _ "$repo_dir" || fail "bash invalid-bound history search changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "bash invalid-bound history search sent a request"
 ok "bash history search fails closed on bounds"
-LMLINE_CONFIG_DIR="$hs_tmp/cfg-longbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999 LMLINE_HISTORY_SEARCH_BYTES=999999999999999999999999999999 bash --norc -e -i -c '
-  source "$1/lmline/init.bash"
-  __lmline_history_search_bounds
-  [[ "$__LMLINE_HISTORY_SEARCH_N" == 200 && "$__LMLINE_HISTORY_SEARCH_MAXB" == 65536 ]]
-' _ "$repo_dir" || fail "bash huge history bounds overflowed instead of clamping"
-ok "bash history-search bounds clamp huge decimals without overflow"
 
 # The 30-byte redacted export fits even when its raw value does not. A
 # shorter raw command expands past the limit; UTF-8 counts as bytes.
@@ -268,7 +262,7 @@ for shell in bash zsh; do
   if [[ $shell == zsh ]]; then args=(zsh -f); fi
   rm -f "$hs_tmp/argv.log" "$hs_tmp/context.txt"
   HOME="$hs_tmp/home" LMLINE_CONFIG_DIR="$hs_tmp/$shell-recall" LMLINE_HISTORY_SEARCH=1 \
-    LMLINE_ENGINE="$hs_tmp/engine" LMLINE_TEST_HS_CANDIDATE='echo fit é' LMLINE_HISTORY_SEARCH_ENTRIES=5 \
+    LMLINE_ENGINE="$hs_tmp/engine" LMLINE_TEST_HS_CANDIDATE='echo fit é' LMLINE_HISTORY_SEARCH_ENTRIES=5 LMLINE_HISTORY_SEARCH_BYTES=01024 \
     LMLINE_MAX_CANDIDATE_BYTES=030 "${args[@]}" -e -i -c '
     source "$1/lmline/init.$2"
     if [[ $2 == bash ]]; then
@@ -291,11 +285,17 @@ y"
     BUFFER=find READLINE_LINE=find CURSOR=4 READLINE_POINT=4
     "$widget" >/dev/null 2>"$HS_TMP/none" <<<"y"
     [[ $BUFFER == find && $READLINE_LINE == find ]] || exit 1
+    LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999
+    LMLINE_HISTORY_SEARCH_BYTES=$LMLINE_HISTORY_SEARCH_ENTRIES
+    "$widget" >/dev/null 2>"$HS_TMP/capped" <<<"n"
+    [[ $BUFFER == find && $READLINE_LINE == find ]] || exit 1
   ' _ "$repo_dir" "$shell" || fail "$shell candidate-limited recall changed the wrong line"
   grep -Fq 'LMLINE_MAX_CANDIDATE_BYTES; nothing sent' "$hs_tmp/none" || fail "$shell missing candidate limit hint"
   [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "$shell sent unusable history"
   grep -Fxq 'history_entries=2' "$hs_tmp/context.txt" || fail "$shell wrong recall count"
   grep -Fxq 'history_redacted_bytes=42' "$hs_tmp/context.txt" || fail "$shell wrong snapshot size"
+  grep -Fq 'up to 5 recent shell-history entries (max 1024 bytes after redaction' "$hs_tmp/fit" || fail "$shell wrong history limits"
+  grep -Fq 'up to 200 recent shell-history entries (max 65536 bytes after redaction' "$hs_tmp/capped" || fail "$shell huge history bounds not clamped"
   grep -Fxq 'lmline: redacted history: entries=2, bytes=42' "$hs_tmp/fit" || fail "$shell wrong preview totals"
   grep -Fxq 'export GH_TOKEN=***REDACTED***' "$hs_tmp/context.txt" || fail "$shell lost shortened entry"
   [[ $(grep -Fc '  | export\ GH_TOKEN=' "$hs_tmp/fit") == 1 ]] || fail "$shell duplicate redacted preview"
@@ -686,12 +686,6 @@ if command -v zsh >/dev/null 2>&1; then
   done
   ! grep -q "private macro" "$hs_tmp/zbusy.err" || fail "zsh diagnostic exposed macro"
   ok "zsh history key collides safely and preserves native Ctrl-R"
-  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-longbound" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999 LMLINE_HISTORY_SEARCH_BYTES=999999999999999999999999999999 zsh -f -e -i -c '
-    source "$1/lmline/init.zsh"
-    __lmline_zsh_history_search_bounds
-    [[ "$__LMLINE_ZSH_HISTORY_N" == 200 && "$__LMLINE_ZSH_HISTORY_MAXB" == 65536 ]]
-  ' _ "$repo_dir" || fail "zsh huge history bounds overflowed instead of clamping"
-  ok "zsh history-search bounds clamp huge decimals without overflow"
   if command -v expect >/dev/null 2>&1; then
     rm -f "$hs_tmp/argv.log"
     export HS_REPO="$repo_dir" HS_TEST_CANDIDATE='echo zle candidate'

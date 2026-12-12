@@ -861,9 +861,10 @@ directory to check `LMLINE_HISTORY_SEARCH`, its limits and `LMLINE_ENGINE`.
 `lmline current` shows the configured endpoint. If the settings are unexpected,
 cancel the search and review the project files.
 
-The widget asks before reading history. Type `y` or `Y` and press Enter to send
-recent commands, your query and enabled generation context (such as the working
-directory) to the configured provider.
+Before reading history, the widget shows the effective limits on recent entries
+and bytes after redaction. These limits apply only to history. Type `y` or `Y`
+and press Enter to send recent commands plus your query and enabled generation
+context (such as the working directory) to the configured provider.
 Or type `p` or `P` and press Enter to preview every entry after redaction and
 byte limits. This previews only history, not the query or other context.
 Each `|` line uses Bash quoting, with non-ASCII and control bytes
