@@ -1296,6 +1296,7 @@ __lmline_display_answer() {
   # Only Bash 4.2 needs explicit NUL delimiters and byte reads to stay live.
   # shellcheck disable=SC2016
   LC_ALL=C "$BASH" --noprofile --norc -p -c '
+    unset TMOUT # A pause in model output is not EOF.
     if [[ $BASH_VERSION == 4.2.* ]]; then
       while IFS= read -r -n 1 -d "" byte; do
         printf "%s" "$byte" || exit
