@@ -36,7 +36,10 @@ bind -m vi-insert -x '"zz": __lmline_history_search_widget'
 [[ $(lmline-bindings) == *'"\C-xz" __lmline_generate_widget'* ]] || exit 1
 bind -m emacs '"\C-xz": "private"'
 bind -m emacs '"\C-xy": beginning-of-line'
-[[ $(lmline-bindings) == 'vi-insert "zz" __lmline_history_search_widget' ]]
+[[ $(lmline-bindings) == 'vi-insert "zz" __lmline_history_search_widget' ]] || exit 1
+LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='\C-x:'
+source lmline/init.bash
+[[ $(lmline-bindings) == *'"\C-x:" __lmline_generate_widget'* ]] || exit 1
 BASH
 )" || fail 'live Readline bindings'
 
@@ -57,7 +60,12 @@ lmline-bindings >/dev/null 2>"$HOME/trace" || exit 1
 [[ -o xtrace ]] || exit 1
 set +x
 [[ $(<"$HOME/trace") != *private* ]] || exit 1
-[[ $(lmline-bindings) == 'custom "^Xz" lmline-zsh-clip-widget' ]]
+[[ $(lmline-bindings) == 'custom "^Xz" lmline-zsh-clip-widget' ]] || exit 1
+LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='-:'
+source lmline/init.zsh
+for map in emacs viins; do
+  [[ $(bindkey -M "$map" -- '-:') == *' lmline-zsh-generate-widget' ]] || exit 1
+done
 ZSH
 )" || fail 'live ZLE bindings'
 fi

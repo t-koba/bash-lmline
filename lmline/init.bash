@@ -1107,7 +1107,7 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
     "${LMLINE_KEY_NEXT}:__lmline_next_widget" "${LMLINE_KEY_PREV}:__lmline_prev_widget" \
     "${LMLINE_KEY_EXPLAIN}:__lmline_explain_widget" "${LMLINE_KEY_FIX}:__lmline_fix_widget" \
     "${LMLINE_KEY_CLIP}:__lmline_clip_widget"; do
-    bind -x "\"${pair%%:*}\": ${pair#*:}"
+    bind -x "\"${pair%:*}\": ${pair##*:}"
   done
   # History search stays unbound unless explicitly enabled, and never
   # steals another lmline key: a collision keeps the existing binding.
