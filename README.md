@@ -1405,7 +1405,7 @@ include:
 
 ```text
 VAR_TOKEN/SECRET/PASSWORD/KEY=value and key: value assignments (spaces around =/: allowed)
-Between unquoted credential assignments, `;`, `,`, `&` and `|` are preserved and both values are masked. Text after a separator can remain visible: `token=one;next` becomes `token=***REDACTED***;next`.
+Between unquoted credential assignments, `;`, `,`, `&` and `|` are preserved and both values are masked. Opaque text after a separator inside a credential value is masked (`token=one;next` becomes `token=***REDACTED***;***REDACTED***`); only a recognized following assignment continues the chain visibly (`DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP` becomes `DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP`), while real shell tails stay visible (`token=abc; echo KEEP` becomes `token=***REDACTED***; echo KEEP`).
 Authorization: <scheme> <value> headers, custom token schemes excluding `*` and quote delimiters, or bare values (case-insensitive)
 Authorization: <scheme><sep> <value> headers, custom token schemes excluding `*` and quote delimiters with `:` or `=` before spaces, quoted or unquoted (case-insensitive; shell separators after the closing quote are kept)
 Unquoted Authorization values with backslash-escaped spaces are masked whole, keeping the following shell command; a known scheme and its separator are kept, while a custom scheme with a plain whitespace separator is canonicalized to `Authorization: ***REDACTED***`

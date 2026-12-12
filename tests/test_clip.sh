@@ -1768,15 +1768,15 @@ assert_fixture 'case 845' present -Fxq 'api_key=***REDACTED***; echo KEEPAPIFIX'
 assert_fixture 'case 846' present -Fxq '"token=***REDACTED***"; echo KEEPQUOTEDFIX'
 assert_fixture 'case 847' present -Fxq "'token=***REDACTED***'; echo KEEPQUOTED2FIX"
 assert_fixture 'case 848' present -Fxq 'token=***REDACTED***'
-# Redaction preserves opaque shell tails while masking chained assignments.
-assert_fixture 'case 849' present -Fxq 'token=***REDACTED***;defFIX'
+# Redaction masks opaque tails after separators while masking chained assignments.
+assert_fixture 'case 849' present -Fxq 'token=***REDACTED***;***REDACTED***'
 assert_fixture 'case 850' present -Fxq 'token=***REDACTED***; password=***REDACTED***; echo KEEP_TWO'
 assert_fixture 'case 851' present -Fxq 'token=***REDACTED***; password=***REDACTED***; key=***REDACTED***; echo KEEP_MULTI'
 assert_fixture 'case 852' present -Fxq 'token=***REDACTED***;token2=***REDACTED***; echo KEEPDOUBLEFIX'
 assert_fixture 'case 853' absent -Fq 'SYNTHSEMIKEY'
 assert_fixture 'case 854' present -Fxq 'echo token=***REDACTED***;token2=***REDACTED***; echo KEEPCHAIN'
 assert_fixture 'case 855' absent -Fq 'SYNTHCHAIN'
-assert_fixture 'case 856' present -Fxq 'echo token=***REDACTED***;defFIX'
+assert_fixture 'case 856' present -Fxq 'echo token=***REDACTED***;***REDACTED***'
 assert_fixture 'case 857' present -Fxq 'token=***REDACTED***;token2=***REDACTED***;token3=***REDACTED***; echo KEEPCHAIN3'
 assert_fixture 'case 858' absent -Fq 'SYNTHCHAIN3'
 assert_fixture 'case 859' present -Fxq 'token=***REDACTED***,token2=***REDACTED***;token3=***REDACTED***; echo KEEPMIXCHAIN'
@@ -1785,21 +1785,21 @@ assert_fixture 'case 861' present -Fxq 'token=***REDACTED***;token2=***REDACTED*
 assert_fixture 'case 862' absent -Fq 'SYNTHMIX4'
 assert_fixture 'case 863' present -Fxq 'token = ***REDACTED***;token2 = ***REDACTED***; echo KEEPSPACEKEY'
 assert_fixture 'case 864' absent -Fq 'SYNTHSPACE1'
-assert_fixture 'case 865' present -Fxq 'token=***REDACTED***,defTAILCOMMA, echo KEEPCOMMAOPAQUE'
+assert_fixture 'case 865' present -Fxq 'token=***REDACTED***,***REDACTED***, echo KEEPCOMMAOPAQUE'
 assert_fixture 'case 867' present -Fxq 'token=***REDACTED***&token2=***REDACTED***& echo KEEPAMPKEY'
 assert_fixture 'case 868' absent -Fq 'SYNTHAMPKEY'
 assert_fixture 'case 869' present -Fxq 'token=***REDACTED***|token2=***REDACTED***; echo KEEPPIPEKEY'
 assert_fixture 'case 870' absent -Fq 'SYNTHPIPEKEY'
-assert_fixture 'case 871' present -Fxq 'token=***REDACTED***&defTAILAMP& echo KEEPAMPOPAQUE'
-assert_fixture 'case 873' present -Fxq 'token=***REDACTED***|defTAILPIPE; echo KEEPPIPEOPAQUE'
+assert_fixture 'case 871' present -Fxq 'token=***REDACTED***&***REDACTED***& echo KEEPAMPOPAQUE'
+assert_fixture 'case 873' present -Fxq 'token=***REDACTED***|***REDACTED***; echo KEEPPIPEOPAQUE'
 assert_fixture 'case 875' present -Fxq '"token":***REDACTED***;"password":***REDACTED***; echo KEEPDQKEY'
 assert_fixture 'case 876' absent -Fq 'SYNTHDQKEY'
 assert_fixture 'case 877' present -Fxq "'test_key':***REDACTED***,'api_key':***REDACTED***, echo KEEPSQKEY"
 assert_fixture 'case 878' absent -Fq 'SYNTHSQKEY'
-assert_fixture 'case 879' present -Fxq '"token":***REDACTED***;defTAILQUOTED; echo KEEPQUOTEDOPAQUE'
+assert_fixture 'case 879' present -Fxq '"token":***REDACTED***;***REDACTED***; echo KEEPQUOTEDOPAQUE'
 assert_fixture 'case 881' present -Fxq 'token=***REDACTED***,token2=***REDACTED***, echo KEEPCOMMA'
 assert_fixture 'case 882' absent -Fq 'SYNTHCOMMA'
-assert_fixture 'case 883' present -Fxq 'token=***REDACTED***;defTAILCHAIN; echo KEEPOPAQUE'
+assert_fixture 'case 883' present -Fxq 'token=***REDACTED***;***REDACTED***; echo KEEPOPAQUE'
 assert_fixture 'case 886' present -Fxq 'echo token=***REDACTED***;def=***REDACTED***; echo KEEPCHAINLEAK'
 assert_fixture 'case 887' absent -Fq 'SYNTHCHAINLEAK'
 assert_fixture 'case 888' present -Fxq 'x=1;url=//user:***REDACTED***@example.test/path'
@@ -2685,6 +2685,28 @@ expect_exact 'quoted generic key keeps a following word second pass' \
 expect_exact 'bare generic key second pass' \
   'X-Api-Key: ***REDACTED***; echo KEEPX5' \
   'X-Api-Key: ***REDACTED***; echo KEEPX5'
+
+# Opaque text after a separator inside an unquoted credential value is masked
+# fail-closed; only a recognized following assignment continues the chain
+# visibly, and real shell tails (e.g. "; echo KEEP") stay byte-identical.
+expect_stable_redaction 'opaque tail after semicolon is masked' \
+  'token=abc;def' \
+  'token=***REDACTED***;***REDACTED***'
+expect_stable_redaction 'opaque tail after comma is masked' \
+  'token=abc,def' \
+  'token=***REDACTED***,***REDACTED***'
+expect_stable_redaction 'opaque tail after ampersand is masked' \
+  'token=abc&def' \
+  'token=***REDACTED***&***REDACTED***'
+expect_stable_redaction 'opaque tail after pipe is masked' \
+  'token=abc|def' \
+  'token=***REDACTED***|***REDACTED***'
+expect_stable_redaction 'recognized chain after semicolon is preserved' \
+  'DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP' \
+  'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP'
+expect_stable_redaction 'shell tail after semicolon is preserved' \
+  'token=abc; echo KEEP' \
+  'token=***REDACTED***; echo KEEP'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

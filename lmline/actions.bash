@@ -1946,7 +1946,7 @@ function auth_shell_multiline_quote_end(s, p, q,   e, c) {
   }
   return view_size[s] + 1
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2038,6 +2038,44 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     if (quote_output != "") hit_text = hit_text quote_output
   } else hit_text = prefix "***REDACTED***" quote_output
   hit_end = val_end
+  if (!encoded_value && outer_quote == "" && !url_context && !url_query && quote_output == "") {
+    op = val_end
+    while (1) {
+      osp = op
+      while (osp <= view_size[s] && (scan_slice(s, osp, 1) == " " || scan_slice(s, osp, 1) == "\t")) osp++
+      if (osp > view_size[s] || scan_slice(s, osp, 1) == "\n" || scan_slice(s, osp, 1) == "\r") break
+      if (scan_slice(s, osp, 1) != ";" && scan_slice(s, osp, 1) != "," && scan_slice(s, osp, 1) != "&" && scan_slice(s, osp, 1) != "|") break
+      osep = osp
+      while (osep <= view_size[s] && (scan_slice(s, osep, 1) == ";" || scan_slice(s, osep, 1) == "," || scan_slice(s, osep, 1) == "&" || scan_slice(s, osep, 1) == "|")) osep++
+      oq = osep
+      while (oq <= view_size[s] && (scan_slice(s, oq, 1) == " " || scan_slice(s, oq, 1) == "\t")) oq++
+      if (oq > view_size[s] || scan_slice(s, oq, 1) == "\n" || scan_slice(s, oq, 1) == "\r") break
+      oc = scan_slice(s, oq, 1)
+      if (oc !~ /[A-Za-z0-9_]/) break
+      oe = oq + 1
+      while (oe <= view_size[s]) {
+        onc = scan_slice(s, oe, 1)
+        if (onc == " " || onc == "\t" || onc == "\n" || onc == "\r" || onc == ";" || onc == "," || onc == "&" || onc == "|" || onc == "<" || onc == ">" || onc == "(" || onc == ")" || onc == "{" || onc == "}" || onc == "\"" || onc == sq || onc == "`" || onc == "$" || onc == "\\" || onc == "=" || onc == ":" || onc == "?" || onc == "#") break
+        oe++
+      }
+      if (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":") break
+      onc = scan_slice(s, oe, 1)
+      if (onc == "\"" || onc == sq || onc == "`" || onc == "$" || onc == "\\") break
+      if (onc == " " || onc == "\t") {
+        orr = oe
+        while (orr <= view_size[s] && (scan_slice(s, orr, 1) == " " || scan_slice(s, orr, 1) == "\t")) orr++
+        if (orr > view_size[s] || scan_slice(s, orr, 1) == "\n" || scan_slice(s, orr, 1) == "\r") {
+        } else {
+          orc = scan_slice(s, orr, 1)
+          if (orc == ";" || orc == "," || orc == "&" || orc == "|" || orc == "<" || orc == ">" || orc == "(" || orc == ")" || orc == "{" || orc == "}" || orc == "?" || orc == "#") {
+          } else break
+        }
+      }
+      hit_text = hit_text scan_slice(s, hit_end, oq - hit_end) "***REDACTED***"
+      hit_end = oe
+      op = oe
+    }
+  }
   return 1
 }
 function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, key, sep_pos, sep_end, after_sep, val_start, prefix, key_prefix, q, open_len, after_key, escaped, duplicate, partial_escaped, keep_escaped, url_context, url_query, query_quote, delim_len, strict_json, sep_len, sep_text, outer_quote, chain_candidate, chain_sep, cred_key, result, quote_end) {
