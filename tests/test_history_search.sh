@@ -402,14 +402,18 @@ set stage {Ctrl-C cancellation}
 send "mark query\030\010"
 expect_required -exact {Proceed? [y/N] }
 send "\003"
-# Either Bash unwinds the widget or read returns failure to it.
+# SIGINT may unwind bind -x without printing a fresh prompt. Allow the
+# terminal to finish flushing input, then require a real editor response
+# even if Bash produced no output. Do not send Enter to unblock read.
 expect {
+  -timeout 1
   -exact READY: {}
   -exact REPLY-READ:1 {}
-  timeout {expect_required_failure timeout {interrupt return}}
+  timeout {}
   eof {expect_required_failure eof {interrupt return}}
 }
-send "\025"
+send "\030p"
+expect_required -exact BUFFER:
 send {[[ $- == "$flags" ]] && printf 'FLAGS:%s\n' preserved}
 send "\r"
 expect_required -exact FLAGS:preserved
