@@ -145,7 +145,7 @@ done
 mkfifo "$tmp/ready" "$tmp/live"
 exec 8<>"$tmp/ready" 9<>"$tmp/live"
 live_engine() {
-  printf '\e[31mfirst\e[0m\n'
+  printf '\e[31mfi\000rst\e[0m\n'
   local ready
   IFS= read -r -t 5 ready <&8 || return 77
   [[ "$ready" == ready ]] || return 78
