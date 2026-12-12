@@ -507,14 +507,14 @@ if command -v zsh >/dev/null 2>&1; then
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
-spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
+spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_HISTORY_SEARCH_ENTRIES=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
 expect_required -exact READY:
 send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
 send "\r"
 expect_required -exact READY:
 foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query] {
   send "query\030\010"
-  expect_required -exact {history search sends up to 50 recent shell-history entries}
+  expect_required -exact {history search sends up to 1 recent shell-history entries}
   expect_required -exact {Proceed? [y/N] }
   if {[string index $answer 0] eq "p"} {
     send "p\r\n"

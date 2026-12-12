@@ -1899,7 +1899,11 @@ __lmline_zsh_history_search_collect() {
   (( ${#histcmd} <= 18 )) || return 1
   while [[ "$histcmd" == 0* && "$histcmd" != "0" ]]; do histcmd=${histcmd#0}; done
   (( 10#$histcmd >= 1 )) || return 1
-  local current=$((10#$histcmd)) first=$((10#$histcmd - 10#$entries + 1))
+  # In ZLE HISTCMD can name the pending line, whereas after print -s
+  # outside the editor it can already name the latest stored entry.
+  local current=$((10#$histcmd))
+  if (( ${+WIDGET} )); then current=$((current - 1)); fi
+  local first=$((current - 10#$entries + 1))
   (( first < 1 )) && first=1
   local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
   local -a clean=()
