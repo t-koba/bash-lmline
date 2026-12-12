@@ -661,6 +661,55 @@ else
   ok "interactive Readline history confirmation/cancellation (expect unavailable; skipped)"
 fi
 
+if command -v expect >/dev/null 2>&1 && command -v zsh >/dev/null 2>&1; then
+  rm -f "$hs_tmp/argv.log" "$hs_tmp/executed"
+  cat >"$hs_tmp/.zshrc" <<'RC'
+source "$HS_REPO/lmline/init.zsh"
+print -s -- 'echo deploy alpha'
+print -s -- 'echo deploy beta'
+probe() { print -r -- "BUFFER:<$BUFFER>"; BUFFER=; CURSOR=0; }
+zle -N probe
+bindkey '^Xp' probe
+PS1='READY:'
+PROMPT='READY:'
+mark() { touch "$HS_TMP/executed"; }
+RC
+  if ! diagnostic=$(HS_REPO="$repo_dir" expect <<'ZSHCTRLC'
+set timeout 12
+source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
+log_user 0
+spawn -noecho env HOME=$env(HS_TMP)/home ZDOTDIR=$env(HS_TMP) LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-zrl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 zsh -i
+expect_required -exact READY:
+send "mark query"
+send "\030\010"
+expect_required -exact {Proceed? [y/N] }
+send "\003"
+# A ZLE abort redraws the prompt again and can flush typeahead sent
+# during the interrupt; settle before probing the returned prompt.
+sleep 1
+expect_required -exact READY:
+send "\030p"
+# Ctrl-C cancels either by value (query kept) or by aborting the ZLE line
+# (buffer cleared); either way the probe prefix proves nothing was submitted.
+expect_required -exact {BUFFER:<}
+# The arithmetic output appears only if the shell runs the command: the
+# typed line itself never contains it.
+send "echo alive-\$((6*7))\r"
+expect_required -exact alive-42
+expect_required -exact READY:
+send "exit\r"
+expect eof {} timeout {expect_required_failure timeout EOF}
+ZSHCTRLC
+  ); then
+    fail "interactive ZLE history Ctrl-C cancellation failed: ${diagnostic:-Expect error}"
+  fi
+  [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh Ctrl-C history search sent a request"
+  [[ ! -e "$hs_tmp/executed" ]] || fail "zsh Ctrl-C history search executed a command"
+  ok "zsh history confirmation Ctrl-C cancels without sending or executing"
+else
+  ok "zsh history confirmation Ctrl-C cancels without sending or executing (expect or zsh unavailable; skipped)"
+fi
+
 if command -v zsh >/dev/null 2>&1; then
   # Zsh delivery mirrors Bash: redacted context, no local tools, inert insert.
   rm -f "$hs_tmp/argv.log"
