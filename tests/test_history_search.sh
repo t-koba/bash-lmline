@@ -81,6 +81,11 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   READLINE_LINE="find my recent deploys"
   READLINE_POINT=${#READLINE_LINE}
   export raw last line pending clean redacted lines trimmed
+  if shopt -s localvar_inherit 2>/dev/null; then
+    declare -u redacted=ORIGINAL query
+    declare -i raw trimmed=42 ch reply engine_output redacted_entries entry
+  fi
+  parent_shopts=$BASHOPTS
   supports_local_options() { local - 2>/dev/null; }
   set -ax
   flags=$-
@@ -94,6 +99,7 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   __lmline_history_search_widget >"$HS_TMP/out.txt" 2>"$HS_TMP/err.txt" <<<"y"
   [[ $- == "$flags" ]] || exit 1
   set +ax
+  [[ $BASHOPTS == "$parent_shopts" && ${trimmed-42} == 42 && ${redacted-ORIGINAL} == ORIGINAL ]] || exit 1
   [[ "$READLINE_LINE" == "echo deploy alpha" && $READLINE_POINT == ${#READLINE_LINE} ]] || exit 1
 ' _ "$repo_dir" || fail "bash history search delivery failed"
 [[ ! -e "$hs_tmp/history-in-env" ]] || fail "bash history reached engine environment"
@@ -236,11 +242,19 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-cancel" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH
   READLINE_LINE="cancel query"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_history_search_widget >/dev/null 2>"$HS_TMP/cerr.txt" <<<"n"
+  if shopt -s localvar_inherit 2>/dev/null; then
+    declare -u line=ORIGINAL
+    declare -i ch reply trimmed
+  fi
+  parent_shopts=$BASHOPTS
   builtin history -s "$HS_CONTROL"
   builtin history -s "export GH_TOKEN=fake-synthetic-preview"
   __lmline_history_search_widget >/dev/null 2>"$HS_TMP/preview" <<<"P
   n"
-  [[ "$READLINE_LINE" == "cancel query" ]] || exit 1
+  [[ $BASHOPTS == "$parent_shopts" && ${line-ORIGINAL} == ORIGINAL ]] || exit 1
+  readonly trimmed=42
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+  [[ "$READLINE_LINE" == "cancel query" && $trimmed == 42 ]] || exit 1
 ' _ "$repo_dir" || fail "bash history cancellation changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "bash cancelled history search sent a request"
 check_preview "$hs_tmp/preview"

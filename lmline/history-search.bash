@@ -40,11 +40,10 @@ __lmline_history_search_key_ok() (
 # Returns 0 when $1 > $2 without using shell arithmetic, so hostile numeric
 # settings with hundreds of digits cannot wrap.
 __lmline_history_search_decimal_gt() {
-  local left=$1 right=$2
   local LC_ALL=C
-  (( ${#left} > ${#right} )) && return 0
-  (( ${#left} < ${#right} )) && return 1
-  [[ "$left" > "$right" ]]
+  (( ${#1} > ${#2} )) && return 0
+  (( ${#1} < ${#2} )) && return 1
+  [[ "$1" > "$2" ]]
 }
 
 # Normalize the policy bounds into __LMLINE_HISTORY_SEARCH_N (entries) and
@@ -53,9 +52,10 @@ __lmline_history_search_decimal_gt() {
 # Huge numeric strings are compared as decimals, never through shell
 # arithmetic, so they cannot overflow before the ceiling applies.
 __lmline_history_search_bounds() {
-  local entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50} max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
-  local entries_norm max_norm
-  local LC_ALL=C
+  local entries max_bytes entries_norm max_norm LC_ALL=C || return 1
+  unset -v entries max_bytes entries_norm max_norm || return 1
+  entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50}
+  max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
   if [[ ! "$entries" =~ ^[0-9]+$ ]]; then
     printf 'lmline: invalid LMLINE_HISTORY_SEARCH_ENTRIES: expected a positive integer\n' >&2
     return 1
@@ -101,7 +101,7 @@ __lmline_history_search_bounds() {
 # history is unavailable, empty, has no usable single-line entry, or when
 # not even one entry fits, rather than sending truncated entries.
 __lmline_history_search_collect() {
-  local LC_ALL=C entries=$1 max_bytes=$2 raw raw_limit last
+  local LC_ALL=C entries=$1 max_bytes=$2 raw raw_limit last || return 1
   export -n raw last || return 1
   if [[ ! "$entries" =~ ^[0-9]+$ ]] || [[ ! "$max_bytes" =~ ^[0-9]+$ ]]; then
     printf 'lmline: history search could not read shell history\n' >&2
@@ -135,11 +135,11 @@ __lmline_history_search_collect() {
     set +o pipefail
     HISTTIMEFORMAT= builtin history 1 2>/dev/null | command head -c 32
   ) || return 1
-  local header='^ *([0-9]+)[ *] ' line num prev='' pending='' consumed=0
+  local header='^ *([0-9]+)[ *] ' line num prev='' pending='' consumed=0 || return 1
   export -n line pending || return 1
   [[ $last =~ $header ]] || return 1
   last=${BASH_REMATCH[1]}
-  local -a clean=()
+  local -a clean=() || return 1
   export -n clean || return 1
   while IFS= read -r line; do
     consumed=$((consumed + ${#line} + 1))
@@ -176,14 +176,14 @@ __lmline_history_search_collect() {
 # fit does not guarantee the redacted fit. Drops whole oldest entries until
 # the redacted bytes fit; fails when not even one entry fits.
 __lmline_history_search_trim_redacted() {
-  local LC_ALL=C redacted max_bytes=$2
+  local LC_ALL=C redacted max_bytes=$2 || return 1
   export -n redacted || return 1
   redacted=$1
   [[ $redacted == *[![:space:]]* ]] || {
     printf 'lmline: history search redaction failed; nothing sent\n' >&2
     return 1
   }
-  local -a lines=()
+  local -a lines=() || return 1
   export -n lines || return 1
   # Keep delimiters to verify the entire pipe, including the added final LF.
   mapfile lines < <(builtin printf '%s\n' "$redacted") || return 1
@@ -208,23 +208,22 @@ __lmline_history_search_trim_redacted() {
 # to preserve; prefixing with "# " marks it as a comment request for a new
 # command. Newlines collapse to spaces so the line file stays one comment.
 __lmline_history_search_request_line() {
-  local query=$1 single
-  single=${query//$'\n'/ }
-  single=${single//$'\r'/ }
-  printf '# history search request: %s' "$single"
+  set -- "${1//$'\n'/ }"
+  printf '# history search request: %s' "${1//$'\r'/ }"
 }
 
 # Disclosure shown before history is collected or sent. Secret redaction is
 # best-effort: the redacted entries still go to the configured provider.
 __lmline_history_search_disclosure() {
-  local entries=$1
-  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed. p/P + Enter previews locally (may leave secrets in terminal scrollback). Proceed? [y/N] ' "$entries" >&2
+  printf 'lmline: history search sends up to %s recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed. p/P + Enter previews locally (may leave secrets in terminal scrollback). Proceed? [y/N] ' "$1" >&2
 }
 
 __lmline_history_search_confirm() {
   # Readline may leave CR untranslated. Consume the whole reply, including
   # Enter (CR or LF), so it cannot submit the returned command or query.
-  local LC_ALL=C ch reply=''
+  local LC_ALL=C ch reply || return 1
+  unset -v ch reply || return 1
+  reply=''
   while IFS= read -r -n 1 ch; do
     if [[ -z $ch || $ch == $'\r' ]]; then
       # CR may already have mapped to LF. Probe only the tty and take at
@@ -248,7 +247,7 @@ __lmline_history_search_confirm() {
 # Both shells pipe the prepared snapshot plus a final LF. Check its byte
 # count so a short read cannot turn a partial display into consent.
 __lmline_history_search_preview() {
-  local LC_ALL=C line bytes=-1
+  local LC_ALL=C line bytes=-1 || return 1
   builtin printf '\nlmline: redacted history (Bash-quoted, oldest first):\n' || return 1
   while IFS= read -r line; do
     builtin printf '  | %q\n' "$line" || return 1
@@ -260,7 +259,7 @@ __lmline_history_search_preview() {
 # Append the redacted history as its own context section for this request.
 # $1 is the context file, $2 the redacted entries actually sent.
 __lmline_history_search_context_section() {
-  local context_file=$1 redacted=$2 count bytes
+  local context_file=$1 redacted=$2 count bytes || return 1
   count=$(printf '%s\n' "$redacted" | wc -l | tr -d ' ') || return 1
   bytes=$(LC_ALL=C printf '%s' "$redacted" | wc -c | tr -d ' ') || return 1
   {
@@ -277,11 +276,11 @@ __lmline_history_search_context_section() {
 # must retrieve, not invent: any invented or altered command is dropped
 # locally. $1 is the redacted entries actually sent (newline-separated).
 __lmline_history_search_filter_candidates() {
-  local redacted=$1
+  local redacted_entries kept kept_risks kept_reasons kept_flags i candidate entry found || return 1
+  unset -v redacted_entries kept kept_risks kept_reasons kept_flags i candidate entry found || return 1
   local -a redacted_entries=()
-  mapfile -t redacted_entries <<<"$redacted" || return 1
+  mapfile -t redacted_entries <<<"$1" || return 1
   local -a kept=() kept_risks=() kept_reasons=() kept_flags=()
-  local i candidate entry found
   for i in "${!__LMLINE_CANDIDATES[@]}"; do
     candidate=${__LMLINE_CANDIDATES[$i]}
     found=0
@@ -316,7 +315,8 @@ __lmline_history_search_filter_candidates() {
 # function; only redacted text does. Temporary files are removed on success,
 # error, and interruption (INT/TERM/HUP).
 __lmline_history_search_call_engine() (
-  local query=$1 point=$2 redacted shell_name=${4:-bash} tmp
+  shopt -u localvar_inherit 2>/dev/null || :
+  local query=$1 point=$2 redacted shell_name=${4:-bash} tmp || return 1
   export -n redacted || exit 1
   redacted=$3
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-histsearch.XXXXXX") || exit 1
@@ -347,7 +347,8 @@ __lmline_history_search_call_engine() (
 # Locals can inherit export attributes even with allexport off.
 __lmline_history_search_prepare() {
   set +ax
-  local raw redacted
+  shopt -u localvar_inherit 2>/dev/null || :
+  local raw redacted || return 1
   export -n raw redacted || return 1
   raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || {
     __lmline_hint final "${LMLINE_PS0}history search found no usable history; nothing sent" >&2
@@ -377,7 +378,11 @@ __lmline_history_search_widget() {
     __lmline_hint final "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"
     return 0
   }
-  local query=$READLINE_LINE
+  # Reset inherited attributes without changing shopt in the interactive shell.
+  # Only unset after successful localization (a caller variable may be readonly).
+  local query preview trimmed request_line engine_output engine_status || return 0
+  unset -v query preview trimmed request_line engine_output engine_status || return 0
+  query=$READLINE_LINE
   [[ -n "${query//[[:space:]]/}" ]] || {
     __lmline_hint final "${LMLINE_PS0}type a search query first"
     return 0
@@ -391,18 +396,18 @@ __lmline_history_search_widget() {
     return 0
   }
   __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" || return 0
-  local preview=0
+  preview=0
   __lmline_history_search_confirm offer || {
     __lmline_hint final "${LMLINE_PS0}history search cancelled; line unchanged"
     return 0
   }
-  local trimmed request_line engine_output engine_status=0
-  export -n trimmed || return 1
+  engine_status=0
   __lmline_next_realm_shield_prefix
   trimmed=$(__lmline_history_search_prepare) || return 0
   if (( preview )); then
     if ! (
-      local LC_ALL=C
+      shopt -u localvar_inherit 2>/dev/null || :
+      local LC_ALL=C || return 1
       builtin printf '%s\n' "$trimmed" | __lmline_history_search_preview "${#trimmed}" >&2
     ) ||
        ! builtin printf 'Proceed? [y/N] ' >&2 || ! __lmline_history_search_confirm; then
