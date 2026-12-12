@@ -244,6 +244,22 @@ __lmline_engine_meta_status() {
   printf '%s' "$__LMLINE_ENGINE_STATUS_LINE"
 }
 
+__lmline_clear_candidates() {
+  __LMLINE_CANDIDATES=()
+  __LMLINE_CANDIDATE_RISKS=()
+  __LMLINE_CANDIDATE_REASONS=()
+  __LMLINE_CANDIDATE_FLAGS=()
+  __LMLINE_INDEX=0
+  __LMLINE_SHOW_CANDIDATE_COUNT=0
+}
+
+# Never cycle a previous result under a new recording mode, even while pending.
+__lmline_begin_request() {
+  __lmline_clear_candidates
+  __LMLINE_LAST_MODE=$1
+  __LMLINE_LAST_ORIGINAL=$2
+}
+
 # Parses "lmline-candidate:" protocol lines from stdin into the candidate
 # arrays. The engine owns validation and risk classification; this keeps only
 # a control-character defense and dedupe. Multi-line candidates arrive as one
@@ -252,10 +268,7 @@ __lmline_engine_meta_status() {
 __lmline_parse_candidates() {
   local payload risk reason flags candidate existing seen decoded
   local LC_ALL=C
-  __LMLINE_CANDIDATES=()
-  __LMLINE_CANDIDATE_RISKS=()
-  __LMLINE_CANDIDATE_REASONS=()
-  __LMLINE_CANDIDATE_FLAGS=()
+  __lmline_clear_candidates
   while IFS= read -r payload; do
     [[ "$payload" == 'lmline-candidate: '* ]] || continue
     payload=${payload#lmline-candidate: }
@@ -888,7 +901,6 @@ __lmline_select_candidate() {
 
 __lmline_load_candidates() {
   local mode=$1 original=$2 point=$3 label=${4:-generating} engine_status
-  __LMLINE_CANDIDATES=()
   engine_status=0
   __lmline_call_engine "$mode" "$original" "$point" "$label" >/dev/null || engine_status=$?
   if (( engine_status != 0 )); then
@@ -1000,9 +1012,7 @@ __lmline_generate_or_rewrite() {
     __lmline_hint final "${LMLINE_PS0}no command to rewrite"
     return 0
   fi
-  __LMLINE_LAST_ORIGINAL=$original
-  __LMLINE_LAST_MODE=$mode
-  __LMLINE_INDEX=0
+  __lmline_begin_request "$mode" "$original"
   if [[ "${LMLINE_ASYNC:-0}" == 1 ]]; then
     __lmline_generate_async_widget "$original" "$mode" "$READLINE_POINT"
     return 0
@@ -1030,9 +1040,7 @@ __lmline_fix_widget() {
     return 0
   }
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix.XXXXXX") || return 1
-  __LMLINE_LAST_ORIGINAL=$original
-  __LMLINE_LAST_MODE=fix
-  __LMLINE_INDEX=0
+  __lmline_begin_request "fix" "$original"
   __LMLINE_ENGINE_OUTPUT=""
   engine_status=0
   __lmline_run_internal_job "fixing command" "$tmp/engine" __lmline_fix_run "$original" bash "${#original}" "$LMLINE_ENGINE" "$LMLINE_CANDIDATE_COUNT" "$LMLINE_PS0" || engine_status=$?

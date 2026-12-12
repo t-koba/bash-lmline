@@ -391,10 +391,7 @@ __lmline_history_search_filter_candidates() {
     kept_reasons+=("${__LMLINE_CANDIDATE_REASONS[$i]}")
     kept_flags+=("${__LMLINE_CANDIDATE_FLAGS[$i]}")
   done
-  __LMLINE_CANDIDATES=()
-  __LMLINE_CANDIDATE_RISKS=()
-  __LMLINE_CANDIDATE_REASONS=()
-  __LMLINE_CANDIDATE_FLAGS=()
+  __lmline_clear_candidates
   for i in "${!kept[@]}"; do
     __LMLINE_CANDIDATES+=("${kept[$i]}")
     __LMLINE_CANDIDATE_RISKS+=("${kept_risks[$i]}")
@@ -529,9 +526,7 @@ __lmline_history_search_widget() {
     __lmline_hint final "${LMLINE_PS0}history search could not build the request; nothing sent"
     return 0
   }
-  __LMLINE_LAST_ORIGINAL=$query
-  __LMLINE_LAST_MODE=history-search
-  __LMLINE_INDEX=0
+  __lmline_begin_request "history-search" "$query"
   engine_output=$(__lmline_history_search_call_engine "$request_line" "${#request_line}" "$trimmed") || engine_status=$?
   if (( engine_status != 0 )); then
     __LMLINE_ENGINE_STATUS=$engine_status
@@ -541,12 +536,7 @@ __lmline_history_search_widget() {
   fi
   __LMLINE_ENGINE_OUTPUT=$engine_output
   __lmline_parse_candidates <<<"$__LMLINE_ENGINE_OUTPUT"
-  __lmline_history_search_filter_candidates "$trimmed" || {
-    __LMLINE_CANDIDATES=()
-    __LMLINE_CANDIDATE_RISKS=()
-    __LMLINE_CANDIDATE_REASONS=()
-    __LMLINE_CANDIDATE_FLAGS=()
-  }
+  __lmline_history_search_filter_candidates "$trimmed" || __lmline_clear_candidates
   if ((${#__LMLINE_CANDIDATES[@]} == 0)); then
     __lmline_hint final "${LMLINE_PS0}history search found no matching entry; nothing inserted"
     return 0

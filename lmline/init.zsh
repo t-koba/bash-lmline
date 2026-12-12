@@ -493,6 +493,24 @@ __lmline_zsh_decode_candidate() {
   builtin printf -v REPLY '%b' "$enc"
 }
 
+__lmline_zsh_clear_candidates() {
+  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
+  __LMLINE_ZSH_CANDIDATES=()
+  __LMLINE_ZSH_RISKS=()
+  __LMLINE_ZSH_REASONS=()
+  __LMLINE_ZSH_FLAGS=()
+  __LMLINE_ZSH_INDEX=1
+  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+  unset __LMLINE_ZSH_PREVIEW_OFFSET
+}
+
+# Never cycle a previous result under a new recording mode, even while pending.
+__lmline_zsh_begin_request() {
+  __lmline_zsh_clear_candidates
+  __LMLINE_ZSH_LAST_MODE=$1
+  __LMLINE_ZSH_LAST_ORIGINAL=$2
+}
+
 # Parses "lmline-candidate:" protocol lines into the candidate arrays. The
 # engine owns validation and risk classification. Multi-line candidates arrive
 # as one physical line with backslash-escaped newlines and a `multiline` flag;
@@ -502,11 +520,7 @@ __lmline_zsh_set_candidates() {
   # Zsh needs byte matching as well as the C locale; restore options on return.
   setopt localoptions nomultibyte
   local LC_ALL=C
-  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
-  __LMLINE_ZSH_CANDIDATES=()
-  __LMLINE_ZSH_RISKS=()
-  __LMLINE_ZSH_REASONS=()
-  __LMLINE_ZSH_FLAGS=()
+  __lmline_zsh_clear_candidates
   for payload in "${(@f)output}"; do
     [[ "$payload" == 'lmline-candidate: '* ]] || continue
     payload=${payload#lmline-candidate: }
@@ -1554,14 +1568,7 @@ __lmline_zsh_preview_message() {
 
 __lmline_zsh_preview_drop_candidates() {
   [[ ${__LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES-} == 1 ]] || return 0
-  unset __LMLINE_ZSH_PREVIEW_OWNS_CANDIDATES
-  __LMLINE_ZSH_CANDIDATES=()
-  __LMLINE_ZSH_RISKS=()
-  __LMLINE_ZSH_REASONS=()
-  __LMLINE_ZSH_FLAGS=()
-  __LMLINE_ZSH_INDEX=1
-  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
-  unset __LMLINE_ZSH_PREVIEW_OFFSET
+  __lmline_zsh_clear_candidates
 }
 
 __lmline_zsh_preview_cancel() {
@@ -1725,9 +1732,7 @@ lmline-zsh-generate-widget() {
   line=$BUFFER
   point=$CURSOR
   mode=$(__lmline_zsh_mode "$line")
-  __LMLINE_ZSH_LAST_ORIGINAL=$line
-  __LMLINE_ZSH_LAST_MODE=$mode
-  __LMLINE_ZSH_INDEX=1
+  __lmline_zsh_begin_request "$mode" "$line"
   if [[ "$LMLINE_ASYNC" == 1 ]]; then
     __lmline_zsh_generate_async "$line" "$mode" "$point"
     return 0
@@ -1744,9 +1749,7 @@ lmline-zsh-rewrite-widget() {
     return 0
   fi
   __lmline_zsh_reload_settings_if_changed
-  __LMLINE_ZSH_LAST_ORIGINAL=$line
-  __LMLINE_ZSH_LAST_MODE=rewrite
-  __LMLINE_ZSH_INDEX=1
+  __lmline_zsh_begin_request "rewrite" "$line"
   __lmline_zsh_bridge_candidates "[rewrite]" generate rewrite "$line" "$point"
 }
 
@@ -1812,9 +1815,7 @@ lmline-zsh-fix-widget() {
     return 0
   fi
   __lmline_zsh_reload_settings_if_changed
-  __LMLINE_ZSH_LAST_ORIGINAL=$line
-  __LMLINE_ZSH_LAST_MODE=fix
-  __LMLINE_ZSH_INDEX=1
+  __lmline_zsh_begin_request "fix" "$line"
   __lmline_zsh_bridge_candidates "[fix]" fix fix "$line" "$point"
 }
 
@@ -2117,9 +2118,7 @@ lmline-zsh-history-search-widget() {
     return 0
   }
   local request_point=${#request_line}
-  __LMLINE_ZSH_LAST_ORIGINAL=$query
-  __LMLINE_ZSH_LAST_MODE=history-search
-  __LMLINE_ZSH_INDEX=1
+  __lmline_zsh_begin_request "history-search" "$query"
   local history_file bridge_status=1
   {
     # The history action uses the otherwise unused mode slot for the path.

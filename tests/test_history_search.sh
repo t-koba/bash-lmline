@@ -106,6 +106,22 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   set +ax
   [[ $BASHOPTS == "$parent_shopts" && ${trimmed-42} == 42 && ${redacted-ORIGINAL} == ORIGINAL ]] || exit 1
   [[ "$READLINE_LINE" == "echo deploy alpha" && $READLINE_POINT == ${#READLINE_LINE} ]] || exit 1
+  # Cycling live recall is private; a failed fix or pending generation retires it.
+  READLINE_LINE=fresh
+  __lmline_next_widget
+  [[ $READLINE_LINE == "echo deploy alpha" ]] || exit 1
+  READLINE_LINE=fresh READLINE_POINT=5
+  (
+    __lmline_run_internal_job() { echo failed >"$2"; return 1; }
+    __lmline_fix_widget
+    __lmline_next_widget
+    [[ $READLINE_LINE == fresh ]]
+  ) || exit 1
+  LMLINE_ASYNC=1
+  __lmline_generate_async_widget() { :; }
+  __lmline_generate_widget
+  __lmline_prev_widget
+  [[ $READLINE_LINE == fresh ]] || exit 1
 ' _ "$repo_dir" || fail "bash history search delivery failed"
 [[ ! -e "$hs_tmp/history-in-env" ]] || fail "bash history reached engine environment"
 ! grep -Eq 'fake-synthetic-token-abcdef123456|echo deploy beta|GH_TOKEN=' "$hs_tmp/err.txt" || fail "bash history reached shell trace"
@@ -534,6 +550,21 @@ if command -v zsh >/dev/null 2>&1; then
     CURSOR=${#BUFFER}
     lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zerr.txt" <<<"y"
     [[ "$BUFFER" == "echo zsh deploy alpha" ]] || exit 1
+    BUFFER=fresh
+    lmline-zsh-prev-widget
+    [[ $BUFFER == "echo zsh deploy alpha" ]] || exit 1
+    BUFFER=fresh CURSOR=5
+    (
+      __lmline_zsh_run_bridge() { __LMLINE_ZSH_BRIDGE_OUTPUT=failed; return 1; }
+      lmline-zsh-fix-widget || :
+      lmline-zsh-prev-widget
+      [[ $BUFFER == fresh ]]
+    ) || exit 1
+    LMLINE_ASYNC=1
+    __lmline_zsh_generate_async() { :; }
+    lmline-zsh-generate-widget
+    lmline-zsh-next-widget
+    [[ $BUFFER == fresh ]] || exit 1
   ' _ "$repo_dir" || fail "zsh history search delivery failed"
   [[ ! -e "$hs_tmp/zsugg/suggestions.log" ]] || fail "history recall was recorded"
   grep -q -- "--history-search" "$hs_tmp/argv.log" || fail "missing history privacy flag"
