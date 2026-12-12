@@ -40,8 +40,17 @@ bind -m emacs '"\C-xy": beginning-of-line'
 LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='\C-x:'
 source lmline/init.bash
 [[ $(lmline-bindings) == *'"\C-x:" __lmline_generate_widget'* ]] || exit 1
+LMLINE_HISTORY_SEARCH=1
+source lmline/init.bash
+bind '"\C-xz": "macro-sample"'
+LMLINE_HISTORY_SEARCH=0
+set -x
+source lmline/init.bash || exit 1
+[[ $- == *x* ]] || exit 1
+set +x
 BASH
-)" || fail 'live Readline bindings'
+)" 2>"$tmp/reload" || fail 'live Readline bindings'
+[[ $(<"$tmp/reload") != *macro-sample* ]] || fail 'Readline macro traced on reload'
 
 if command -v zsh >/dev/null; then
   zsh -fic "$(cat <<'ZSH'
@@ -66,7 +75,16 @@ source lmline/init.zsh
 for map in emacs viins; do
   [[ $(bindkey -M "$map" -- '-:') == *' lmline-zsh-generate-widget' ]] || exit 1
 done
+LMLINE_HISTORY_SEARCH=1
+source lmline/init.zsh
+bindkey -M emacs -s '^X^H' macro-sample
+LMLINE_HISTORY_SEARCH=0
+set -x
+source lmline/init.zsh || exit 1
+[[ $- == *x* ]] || exit 1
+set +x
 ZSH
-)" || fail 'live ZLE bindings'
+)" 2>"$tmp/reload" || fail 'live ZLE bindings'
+  [[ $(<"$tmp/reload") != *macro-sample* ]] || fail 'ZLE macro traced on reload'
 fi
 ok 'live widget bindings and external guidance'

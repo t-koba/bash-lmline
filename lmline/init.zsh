@@ -1832,6 +1832,8 @@ __lmline_zsh_history_search_enabled() {
 # Refuse to bind when the configured history key collides with another lmline
 # key so the new widget can never steal an existing binding.
 __lmline_zsh_history_search_key_ok() {
+  emulate -L zsh
+  unsetopt xtrace allexport
   local key=${LMLINE_KEY_HISTORY_SEARCH-} other binding
   [[ -n "$key" ]] || {
     print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH is empty; history search key not bound'
@@ -2162,6 +2164,7 @@ compdef _lmline lmline 2>/dev/null || true
 
 __lmline_zsh_unbind_history_search() {
   emulate -L zsh
+  unsetopt xtrace allexport
   local map binding
   local -a words
   for map in emacs viins; do
