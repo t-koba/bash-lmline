@@ -1712,8 +1712,10 @@ case "$cmd" in
     else
       printf 'model=%s\n' "$( __lmline_display_catalog_model "${LMLINE_MODEL:-auto-discover}" )"
     fi
-    endpoint_count=0
-    [[ -f "$endpoints_file" ]] && endpoint_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$endpoints_file")
+    show_setup=0
+    if (( ! doctor_raw )) && [[ -z ${LMLINE_BASE_URL:-} ]]; then
+      show_setup=1
+    fi
     if [[ -n "${LMLINE_API_KEY_FILE:-}" ]]; then
       printf 'auth=configured\n'
       if [[ ! -f "$LMLINE_API_KEY_FILE" || ! -r "$LMLINE_API_KEY_FILE" ]]; then
@@ -1721,12 +1723,7 @@ case "$cmd" in
       fi
     else
       printf 'auth=not-configured\n'
-      if (( ! doctor_raw && endpoint_count == 0 )) && [[ -z ${LMLINE_BASE_URL:-} ]]; then
-        printf '%s\n' '  Set up a local or hosted model offline (replace NAME, BASE_URL and MODEL):' \
-          '  -> lmline endpoint add NAME BASE_URL' \
-          '  -> lmline model add NAME MODEL' \
-          '  -> lmline use NAME MODEL'
-      else
+      if (( ! show_setup )); then
         printf '  -> lmline endpoint set-secret ENDPOINT\n'
       fi
     fi
@@ -1752,6 +1749,8 @@ case "$cmd" in
       printf '  WARNING: curl %s is older than 7.55; "-H @file" auth headers require 7.55+\n' "$curl_version"
     fi
     printf '\nprofiles\n'
+    endpoint_count=0
+    [[ -f "$endpoints_file" ]] && endpoint_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$endpoints_file")
     model_count=0
     [[ -f "$models_file" ]] && model_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$models_file")
     printf 'endpoints=%s\nmodels=%s\n' "$endpoint_count" "$model_count"
@@ -1759,6 +1758,19 @@ case "$cmd" in
       profile_current --raw | sed 's/^/active_/'
     else
       profile_current | sed 's/^/active_/'
+      if (( show_setup )); then
+        if (( endpoint_count )); then
+          printf '%s\n' '  Choose an endpoint and model (replace NAME and MODEL):' \
+            '  -> lmline endpoint list' '  -> lmline model list NAME'
+        else
+          printf '%s\n' '  Set up a local or hosted model offline (replace NAME, BASE_URL and MODEL):' \
+            '  -> lmline endpoint add NAME BASE_URL'
+        fi
+        if (( ! endpoint_count || ! model_count )); then
+          printf '  -> lmline model add NAME MODEL\n'
+        fi
+        printf '  -> lmline use NAME MODEL\n'
+      fi
     fi
     printf '\ncopilot\n'
     if [[ -d "$config_dir/copilot/node_modules/@github/copilot-language-server" ]]; then

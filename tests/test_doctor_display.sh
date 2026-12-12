@@ -71,6 +71,28 @@ if grep -Fq 'endpoint set-secret' "$work/first-run"; then
   fail 'doctor suggested a secret before registering an endpoint'
 fi
 
+printf 'inactive-provider\thttps://example.invalid\n' >"$work/config/endpoints.tsv"
+key_file=
+for stage in endpoint model; do
+  base_url= model_id= LMLINE_API_KEY_FILE="$key_file" doctor_cli >"$work/inactive"
+  for step in 'endpoint list' 'model list NAME' 'use NAME MODEL'; do
+    grep -Fq "lmline $step" "$work/inactive" || fail "missing inactive profile step: $step"
+  done
+  if grep -Eq 'endpoint (add|set-secret)|inactive-provider|inactive-model' "$work/inactive"; then
+    fail 'unexpected inactive profile guidance'
+  fi
+  if [[ $stage == endpoint ]]; then
+    grep -Fq 'lmline model add NAME MODEL' "$work/inactive" || fail 'missing model registration step'
+    key_file=$work/missing
+    printf 'inactive-provider\tinactive-model\n' >"$work/config/models.tsv"
+  elif ! grep -Fq "API key file is missing" "$work/inactive"; then
+    fail "missing file diagnostic lost during setup"
+  elif grep -Fq 'lmline model add' "$work/inactive"; then
+    fail 'doctor suggested registering an existing model'
+  fi
+done
+rm "$work/config/"{endpoints,models}.tsv
+
 doctor_cli >"$work/safe" 2>"$work/safe-err"
 assert_safe "$work/safe" 'doctor stdout'
 assert_safe "$work/safe-err" 'doctor stderr'

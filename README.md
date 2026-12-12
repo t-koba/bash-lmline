@@ -37,7 +37,8 @@ The installer copies files under `~/.config/lmline/` by default and links
 commands below resolve.
 
 Run `lmline doctor` to check dependencies and see [first-run setup](#provider-setup)
-without contacting a provider. Only add `--check-api` when you want to test
+without contacting a provider. If you already registered profiles but haven’t
+selected one, doctor shows how to list and select them. Only add `--check-api` when you want to test
 connectivity.
 
 Temporary Bash session:
