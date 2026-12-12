@@ -210,14 +210,14 @@ printf '%s\n' 'Authorization: Bearer=\"SYNTHESESDQ3\"'
 printf '%s\n' 'Authorization: Bearer=\"SYNTHUNTERMDPQ1'
 printf "%s\n" "Authorization: Bearer=\\'SYNTHUNTERMSQ1"
 # An escaped opening quote at EOL may be followed by an even or odd number of backslashes.
-printf '%s\n' 'Authorization: Bearer=\"SYNTHTRAILDDQ0'
-printf '%s\n' 'Authorization: Bearer=\"SYNTHTRAILDDQ1\'
-printf '%s\n' 'Authorization: Bearer=\"SYNTHTRAILDDQ2\\'
-printf '%s\n' 'Authorization: Bearer=\"SYNTHTRAILDDQ3\\\'
-printf "%s\n" "Authorization: Bearer=\\'SYNTHTRAILSQ0"
-printf "%s\n" "Authorization: Bearer=\\'SYNTHTRAILSQ1\\"
-printf "%s\n" "Authorization: Bearer=\\'SYNTHTRAILSQ2\\\\"
-printf "%s\n" "Authorization: Bearer=\\'SYNTHTRAILSQ3\\\\\\"
+printf '%s\n' 'KEEPTRAILDDQ0 Authorization: Bearer=\"SYNTHTRAILDDQ0'
+printf '%s\n' 'KEEPTRAILDDQ1 Authorization: Bearer=\"SYNTHTRAILDDQ1\'
+printf '%s\n' 'KEEPTRAILDDQ2 Authorization: Bearer=\"SYNTHTRAILDDQ2\\'
+printf '%s\n' 'KEEPTRAILDDQ3 Authorization: Bearer=\"SYNTHTRAILDDQ3\\\'
+printf "%s\n" "KEEPTRAILSQ0 Authorization: Bearer=\\'SYNTHTRAILSQ0"
+printf "%s\n" "KEEPTRAILSQ1 Authorization: Bearer=\\'SYNTHTRAILSQ1\\"
+printf "%s\n" "KEEPTRAILSQ2 Authorization: Bearer=\\'SYNTHTRAILSQ2\\\\"
+printf "%s\n" "KEEPTRAILSQ3 Authorization: Bearer=\\'SYNTHTRAILSQ3\\\\\\"
 # URL query key values may be plain or backslash-escaped quotes.
 printf '%s\n' 'url=https://x/?token="SYNTHQURL1"&y=1; echo KEEPQURL1'
 printf "%s\n" "url=https://x/?secret='SYNTHQURL2'&y=2; echo KEEPQURL2"
@@ -1029,16 +1029,16 @@ assert_fixture 'case 122' absent -Fq 'SYNTHUNTERMDPQ1'
 assert_fixture 'case 123' present -Fxq -- 'Authorization: Bearer=\"***REDACTED***'
 assert_fixture 'case 124' absent -Fq 'SYNTHUNTERMSQ1'
 assert_fixture 'case 125' present -Fxq "Authorization: Bearer=\\'***REDACTED***"
-# Every trailing-backslash parity masks the credential and consumes the dangling slash;
-# all four parities share the exact output asserted above.
-assert_fixture 'case 126' absent -Fq 'SYNTHTRAILDDQ0'
-assert_fixture 'case 127' absent -Fq 'SYNTHTRAILDDQ1'
-assert_fixture 'case 128' absent -Fq 'SYNTHTRAILDDQ2'
-assert_fixture 'case 129' absent -Fq 'SYNTHTRAILDDQ3'
-assert_fixture 'case 130' absent -Fq 'SYNTHTRAILSQ0'
-assert_fixture 'case 131' absent -Fq 'SYNTHTRAILSQ1'
-assert_fixture 'case 132' absent -Fq 'SYNTHTRAILSQ2'
-assert_fixture 'case 133' absent -Fq 'SYNTHTRAILSQ3'
+# Each tagged line must consume every trailing backslash, even after an escaped quote.
+assert_fixture 'trailing credential leak' absent -Fq 'SYNTHTRAIL'
+assert_fixture 'case 126' present -Fxq -- 'KEEPTRAILDDQ0 Authorization: Bearer=\"***REDACTED***'
+assert_fixture 'case 127' present -Fxq -- 'KEEPTRAILDDQ1 Authorization: Bearer=\"***REDACTED***'
+assert_fixture 'case 128' present -Fxq -- 'KEEPTRAILDDQ2 Authorization: Bearer=\"***REDACTED***'
+assert_fixture 'case 129' present -Fxq -- 'KEEPTRAILDDQ3 Authorization: Bearer=\"***REDACTED***'
+assert_fixture 'case 130' present -Fxq "KEEPTRAILSQ0 Authorization: Bearer=\\'***REDACTED***"
+assert_fixture 'case 131' present -Fxq "KEEPTRAILSQ1 Authorization: Bearer=\\'***REDACTED***"
+assert_fixture 'case 132' present -Fxq "KEEPTRAILSQ2 Authorization: Bearer=\\'***REDACTED***"
+assert_fixture 'case 133' present -Fxq "KEEPTRAILSQ3 Authorization: Bearer=\\'***REDACTED***"
 assert_fixture 'case 134' absent -Fq 'SYNTHQURL1'
 assert_fixture 'case 135' present -Fxq -- 'url=https://x/?token="***REDACTED***"&y=1; echo KEEPQURL1'
 assert_fixture 'case 136' absent -Fq 'SYNTHQURL2'
