@@ -104,6 +104,14 @@ for controls in 0 1; do
 done
 unset -f awk
 
+# A reader startup failure must survive an empty, successful awk pass.
+(
+  set +o pipefail
+  status=0
+  BASH="$tmp/missing" __lmline_display_answer </dev/null 2>/dev/null || status=$?
+  [[ $status == 127 ]] || fail "answer reader failure preserved"
+)
+
 # A failed implementation probe is not fatal, but a failed renderer is.
 # This also exercises the non-mawk fallback with strict caller options.
 awk() { return 43; }

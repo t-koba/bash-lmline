@@ -1430,7 +1430,9 @@ __lmline_display_answer() {
     if (run) printf "%s", substr($0, run, len - run + 1)
     printf "\n"
     fflush()
-  }'
+  }' || return
+  # Without pipefail, successful awk can hide a failed reader.
+  return "${PIPESTATUS[0]}"
 }
 
 # Render one untrusted value as a single terminal-safe display field.
