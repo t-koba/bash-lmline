@@ -242,16 +242,6 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=
 ' _ "$repo_dir" || fail "bash byte-bound history search changed the line"
 [[ ! -e "$hs_tmp/argv.log" ]] || fail "bash byte-bound history search sent a request"
 check_byte_hint "$hs_tmp/berr.txt"
-LMLINE_CONFIG_DIR="$hs_tmp/cfg-badbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
-  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-d" LMLINE_HISTORY_SEARCH_ENTRIES=bogus bash --norc -e -i -c '
-  source "$1/lmline/init.bash"
-  builtin history -s "bogus bound entry"
-  READLINE_LINE="bogus query"
-  READLINE_POINT=${#READLINE_LINE}
-  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
-  [[ "$READLINE_LINE" == "bogus query" ]] || exit 1
-' _ "$repo_dir" || fail "bash invalid-bound history search changed the line"
-[[ ! -e "$hs_tmp/argv.log" ]] || fail "bash invalid-bound history search sent a request"
 ok "bash history search fails closed on bounds"
 
 # The 30-byte redacted export fits even when its raw value does not. A
@@ -289,7 +279,17 @@ y"
     LMLINE_HISTORY_SEARCH_BYTES=$LMLINE_HISTORY_SEARCH_ENTRIES
     "$widget" >/dev/null 2>"$HS_TMP/capped" <<<"n"
     [[ $BUFFER == find && $READLINE_LINE == find ]] || exit 1
+    LMLINE_HISTORY_SEARCH_ENTRIES=000bogus
+    LMLINE_HISTORY_SEARCH_BYTES=0000
+    "$widget" >/dev/null 2>"$HS_TMP/ENTRIES" <<<"y"
+    LMLINE_HISTORY_SEARCH_ENTRIES=005
+    "$widget" >/dev/null 2>"$HS_TMP/BYTES" <<<"y"
+    [[ $BUFFER == find && $READLINE_LINE == find ]] || exit 1
   ' _ "$repo_dir" "$shell" || fail "$shell candidate-limited recall changed the wrong line"
+  for setting in ENTRIES BYTES; do
+    grep -Fq "invalid LMLINE_HISTORY_SEARCH_$setting: expected a positive integer" "$hs_tmp/$setting" || fail "$shell wrong invalid bound hint"
+    grep -Eq '000bogus|0000|recent shell-history entries' "$hs_tmp/$setting" && fail "$shell disclosed invalid bounds or offered history"
+  done
   grep -Fq 'LMLINE_MAX_CANDIDATE_BYTES; nothing sent' "$hs_tmp/none" || fail "$shell missing candidate limit hint"
   [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "$shell sent unusable history"
   grep -Fxq 'history_entries=2' "$hs_tmp/context.txt" || fail "$shell wrong recall count"

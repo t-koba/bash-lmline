@@ -1896,15 +1896,13 @@ __lmline_zsh_history_search_decimal_gt() {
 # Sets __LMLINE_ZSH_HISTORY_N and __LMLINE_ZSH_HISTORY_MAXB on success.
 __lmline_zsh_history_search_bounds() {
   emulate -L zsh
-  setopt localoptions nomultibyte
+  setopt extendedglob nomultibyte
   local LC_ALL=C
   local entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50} max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
-  case $entries in ''|*[!0-9]*) return 1;; esac
-  case $max_bytes in ''|*[!0-9]*) return 1;; esac
-  while [[ "$entries" == 0* && "$entries" != "0" ]]; do entries=${entries#0}; done
-  while [[ "$max_bytes" == 0* && "$max_bytes" != "0" ]]; do max_bytes=${max_bytes#0}; done
-  [[ "$entries" == "0" ]] && return 1
-  [[ "$max_bytes" == "0" ]] && return 1
+  entries=${entries##0#}
+  max_bytes=${max_bytes##0#}
+  [[ $entries == [0-9]## ]] || return 1
+  [[ $max_bytes == [0-9]## ]] || return 2
   if __lmline_zsh_history_search_decimal_gt "$entries" "200"; then entries=200; fi
   if __lmline_zsh_history_search_decimal_gt "$max_bytes" "65536"; then max_bytes=65536; fi
   typeset -g __LMLINE_ZSH_HISTORY_N=$entries __LMLINE_ZSH_HISTORY_MAXB=$max_bytes
@@ -2084,11 +2082,13 @@ lmline-zsh-history-search-widget() {
     zle redisplay 2>/dev/null || true
     return 0
   fi
-  if ! __lmline_zsh_history_search_bounds; then
-    __lmline_zsh_hint "${LMLINE_PS0}history search bounds are invalid; not sending history"
+  __lmline_zsh_history_search_bounds || {
+    local rc=$? setting=ENTRIES
+    (( rc == 2 )) && setting=BYTES
+    __lmline_zsh_hint "${LMLINE_PS0}invalid LMLINE_HISTORY_SEARCH_${setting}: expected a positive integer"
     zle redisplay 2>/dev/null || true
     return 0
-  fi
+  }
   local entries=$__LMLINE_ZSH_HISTORY_N max_bytes=$__LMLINE_ZSH_HISTORY_MAXB
   local preview=0 disclosure="lmline: history search sends up to ${entries} recent shell-history entries (max ${max_bytes} bytes after redaction; detection is imperfect) plus your query and enabled generation context to the configured provider for this request only. History is never executed."
   if ! __lmline_zsh_history_search_confirm "$disclosure"; then
