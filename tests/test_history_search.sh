@@ -593,8 +593,15 @@ print("queued=%d" % queued)
     if {![catch {exec ps -p [exp_pid] -o pgid=,tpgid=,state=} shell]} {
       puts -nonewline "; shell pgid/foreground/state: [join $shell]"
       set fg [lindex $shell 1]
-      if {$fg > 0 && ![catch {exec ps -p $fg -o state=,sigmask=,sigignore=,sigcatch=} leader]} {
-        puts -nonewline "; foreground leader state/blocked/ignored/caught: [join $leader]"
+      # macOS ps lacks the Linux signal columns; report the leader and every
+      # member of the foreground group with portable keywords instead.
+      if {$fg > 0 && ![catch {exec ps -p $fg -o pid=,stat=,comm=} leader]} {
+        puts -nonewline "; foreground leader pid/state/command: [join $leader]"
+      } elseif {$fg > 0} {
+        puts -nonewline "; foreground leader $fg is gone"
+      }
+      if {$fg > 0 && ![catch {exec sh -c {ps -ax -o pid=,pgid=,stat=,comm= | awk -v g="$1" '$2==g {printf "%s %s %s;", $1, $3, $4}'} _ $fg} members]} {
+        puts -nonewline "; foreground group members pid/state/command: $members"
       }
     }
   }
