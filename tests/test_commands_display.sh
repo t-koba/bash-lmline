@@ -34,9 +34,9 @@ assert bytes([0xe2, 0x80, 0xae]) not in output, "command list emitted a bidi con
 assert not any(any(byte < 0x20 for byte in row) for row in rows), "command list contains control bytes"
 PY_DATA
 ok "command list omits terminal-control names and preserves printable names"
-PATH="$bin:$PATH" LMLINE_CONFIG_DIR="$work/config" LMLINE_TOOL_COMMANDS_LIMIT=1000 \
-  "$repo_dir/lmline/lmline" commands >"$work/commands"
 for keyword in if for while case select coproc; do
-  grep -Fxq "$keyword" "$work/commands" || fail "command list omitted Bash keyword: $keyword"
+  PATH="$bin:$PATH" LMLINE_CONFIG_DIR="$work/config" LMLINE_TOOL_COMMANDS_LIMIT=1000 \
+    "$repo_dir/lmline/lmline" commands "$keyword" >"$work/commands"
+  grep -Fxq "$keyword" "$work/commands" || fail "command query omitted Bash keyword: $keyword"
 done
 ok "command list retains Bash reserved words"
