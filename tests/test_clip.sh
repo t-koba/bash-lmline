@@ -780,6 +780,12 @@ printf '%s\n' 'echo \"https://x/?q=hello;cat=1;//user:LEAKQUERY02@host\"'
 printf '%s\n' 'echo \"https://x/?q=hello,cmd=1;//user:LEAKQUERY04@host\"'
 # Path matrix segments are not exempt: separators before ? remain shell separators.
 printf '%s\n' 'echo \"https://x/path;v=1;b=2;//user:PATHREDACT03@host\"'
+# Balanced quoted URL paths keep `;`-separated matrix data byte-for-byte, while
+# escaped quotes and explicit nested schemes still mask their userinfo.
+printf '%s\n' 'echo "https://x/path;v=1;b=2;//user:PATHKEEPDQ01@host"'
+printf '%s\n' "echo 'https://x/path;v=1;b=2;//user:PATHKEEPSQ02@host'"
+printf '%s\n' 'echo \"https://x/path;v=1;b=2;//user:PATHESCMASK03@host\"'
+printf '%s\n' 'echo "https://x/path;https://user:PATHNESTMASK04@host"'
 # Escaped single-character and empty assignments are shell separators;
 # credentials after them must be masked even though the key is short.
 printf '%s\n' 'echo \"https://x/?q=hello;a=1;//user:LEAKONE641@host\"'
@@ -2306,6 +2312,12 @@ assert_fixture 'case 1376' present -Fxq 'curl -H "Authorization: Bearer ***REDAC
 assert_fixture 'case 1377' absent -Fq 'SYNTHGLUE104'
 assert_fixture 'case 1378' present -Fxq 'curl -H "Authorization: Bearer ***REDACTED***"; echo KEEPGLUE105'
 assert_fixture 'case 1379' absent -Fq 'SYNTHGLUE105'
+assert_fixture 'case 1380' present -Fxq 'echo "https://x/path;v=1;b=2;//user:PATHKEEPDQ01@host"'
+assert_fixture 'case 1381' present -Fxq "echo 'https://x/path;v=1;b=2;//user:PATHKEEPSQ02@host'"
+assert_fixture 'case 1382' present -Fxq 'echo \"https://x/path;v=1;b=2;//user:***REDACTED***@host\"'
+assert_fixture 'case 1383' absent -Fq 'PATHESCMASK03'
+assert_fixture 'case 1384' present -Fxq 'echo "https://x/path;https://user:***REDACTED***@host"'
+assert_fixture 'case 1385' absent -Fq 'PATHNESTMASK04'
 printf 'clip answer\n'
 EOF
 chmod +x "$clip_test_dir/engine"

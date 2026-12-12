@@ -1370,6 +1370,18 @@ function auth_url_query_context(s, pos, shell_in_s, shell_in_d,   token) {
 function auth_url_relative_context(s, pos, shell_in_s, shell_in_d) {
   return auth_url_context_text(s, pos, shell_in_s, shell_in_d, 1) != ""
 }
+# A balanced quoted URL path holds literal `;` and `,` matrix parameters, so a
+# `//` after them stays path data rather than starting a nested authority.
+# Balanced means a real shell quote is open at pos and closes later; escaped
+# or unterminated quotes keep the existing masking rules.
+function auth_url_balanced_path(s, pos, shell_in_s, shell_in_d,   token, scheme_at, rest) {
+  token = auth_url_context_text(s, pos, shell_in_s, shell_in_d, 0)
+  if (token == "") return 0
+  scheme_at = index(token, "://")
+  if (scheme_at == 0) return 0
+  rest = substr(token, scheme_at + 3)
+  return index(rest, "/") > 0
+}
 function auth_url_encoded_value_end(s, p, shell_in_s, shell_in_d, strict_quote_end,   quote, end, c, next_char) {
   quote = shell_in_s ? sq : (shell_in_d ? "\"" : "")
   for (end = p; end <= view_size[s]; end++) {
@@ -2200,6 +2212,10 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
            scan_slice(s, pos - 1, 1) == "?" || scan_slice(s, pos - 1, 1) == "#" ||
            (scan_slice(s, pos - 1, 1) == ";" && auth_url_query_context(s, pos, shell_in_s, shell_in_d)))) ||
          (scan_slice(s, pos - 1, 1) == "=" && auth_url_query_context(s, pos, shell_in_s, shell_in_d)))) return 0
+    if ((shell_in_s || shell_in_d) && quote_closed &&
+        (scan_slice(s, pos - 1, 1) == ";" || scan_slice(s, pos - 1, 1) == ",") &&
+        !auth_url_query_context(s, pos, shell_in_s, shell_in_d) &&
+        auth_url_balanced_path(s, pos, shell_in_s, shell_in_d)) return 0
     if (pos > 1) {
       prev = scan_slice(s, pos - 1, 1)
       if (prev == "\"" || prev == sq) {
