@@ -1405,7 +1405,7 @@ include:
 
 ```text
 VAR_TOKEN/SECRET/PASSWORD/KEY=value and key: value assignments (spaces around =/: allowed)
-Adjacent keyed assignments preserve `;`, `,`, `&` and `|` only when the next field is a recognized credential key; an opaque tail is masked with its separator (fail closed)
+Between unquoted credential assignments, `;`, `,`, `&` and `|` are preserved and both values are masked. Text after a separator can remain visible: `token=one;next` becomes `token=***REDACTED***;next`.
 Authorization: <scheme> <value> headers, custom token schemes excluding `*` and quote delimiters, or bare values (case-insensitive)
 Authorization: <scheme><sep> <value> headers, custom token schemes excluding `*` and quote delimiters with `:` or `=` before spaces, quoted or unquoted (case-insensitive; shell separators after the closing quote are kept)
 Unquoted Authorization values with backslash-escaped spaces are masked whole, keeping the following shell command; a known scheme and its separator are kept, while a custom scheme with a plain whitespace separator is canonicalized to `Authorization: ***REDACTED***`
