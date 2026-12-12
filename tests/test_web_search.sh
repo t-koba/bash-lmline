@@ -13,6 +13,7 @@ trap 'rm -rf "$ws_tmp"' EXIT
 fake_bin="$ws_tmp/fake-bin"
 bodies_dir="$ws_tmp/bodies"
 count_file="$ws_tmp/curl-count"
+config_dir="$ws_tmp/config"
 mkdir -p "$fake_bin" "$bodies_dir"
 
 # The fake provider records every request body. Modes select a buffered
@@ -147,18 +148,20 @@ reset_fake() {
 }
 
 # Runs the engine against the fake provider with caller-specific retry
-# overrides cleared. Arguments are environment assignments for the engine;
+# overrides cleared. After an optional history flag, arguments are env assignments;
 # they come last, so a case can opt in explicitly.
 run_engine() {
+  local history_flag=''
+  if [[ ${1:-} == --history-search ]]; then history_flag=$1; shift; fi
   env -u LMLINE_HTTP_RETRIES PATH="$fake_bin:$PATH" \
     LMLINE_FAKE_CURL_COUNT="$count_file" \
     LMLINE_FAKE_CURL_BODIES="$bodies_dir" \
-    LMLINE_CONFIG_DIR="$ws_tmp/config" \
+    LMLINE_CONFIG_DIR="$config_dir" \
     LMLINE_BASE_URL=https://api.test.invalid/v1 \
     LMLINE_MODEL=test-model \
     "$@" \
     "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
-      --line-file "$ws_tmp/line" --context-file "$ws_tmp/context" --n 1
+      --line-file "$ws_tmp/line" --context-file "$ws_tmp/context" --n 1 ${history_flag:+"$history_flag"}
 }
 
 assert_explicit_native_search_retry() {
@@ -576,5 +579,28 @@ plain_effective=$(env -u LMLINE_HTTP_RETRIES -u LMLINE_WEB_SEARCH \
 grep -q $'^LMLINE_HTTP_RETRIES\t1\t' <<<"$plain_effective" \
   || fail "plain effective retries"
 ok "the effective report shows the native-search retry default"
+
+# Exercise the bundled engine without the widget's redundant privacy overrides.
+reset_fake
+unset LMLINE_CACHE_TTL LMLINE_TRACE_DIR LMLINE_WEB_SEARCH LMLINE_STORE LMLINE_API_FORMAT
+config_dir="$ws_tmp/history-config"
+mkdir -m 700 "$config_dir"
+mkdir -m 700 "$ws_tmp/trace"
+cat >"$config_dir/settings.bash" <<SETTINGS
+export LMLINE_API_FORMAT=responses
+export LMLINE_CACHE_TTL=300
+export LMLINE_TRACE_DIR="$ws_tmp/trace"
+export LMLINE_WEB_SEARCH=1
+export LMLINE_STORE=1
+SETTINGS
+printf '## shell_history\necho history-marker\n' >"$ws_tmp/context"
+run_engine --history-search >"$ws_tmp/history.out" 2>"$ws_tmp/history.err" \
+  || fail "history search: $(head -1 "$ws_tmp/history.err")"
+[[ $(candidates_of <"$ws_tmp/history.out") == 'echo hello' && $(cat "$count_file") == 1 ]] \
+  || fail "history search provider round trip"
+jq -e '.store == false and (.tools | length == 0) and (.input | tostring | contains("echo history-marker"))' \
+  "$bodies_dir/body-1.json" >/dev/null || fail "history search request privacy"
+[[ ! -e "$config_dir/cache" && -z $(ls -A "$ws_tmp/trace") ]] || fail "history search wrote cache or trace"
+ok "history search overrides persisted storage, tracing and search settings"
 
 ok "web search"
