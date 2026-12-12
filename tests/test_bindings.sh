@@ -42,7 +42,7 @@ bind -m vi-insert -x '"zz": __lmline_history_search_widget' || failed 'bind vi h
 [[ $(lmline-bindings) == *'"\C-xz" __lmline_generate_widget'* ]] || {
   # Distinguish changes in bind -X formatting from filtering by -p/-s.
   case $(bind -m emacs-standard -X) in
-    *'"\C-xz": "__lmline_generate_widget"'*) ;;
+    *'"\C-xz" "__lmline_generate_widget"'*|*'"\C-xz": "__lmline_generate_widget"'*) ;;
     *__lmline_generate_widget*) failed 'unexpected bind -X format or key' ;;
     *) failed 'generate absent from emacs-standard bind -X' ;;
   esac

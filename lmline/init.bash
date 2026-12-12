@@ -1135,7 +1135,8 @@ if ! builtin alias lmline-bindings &>/dev/null && ! builtin type -t lmline-bindi
     set +ax
     builtin shopt -u localvar_inherit 2>/dev/null || :
     local LC_ALL=C map other line key found=0
-    local pattern='^("([^"\\]|\\.)+"): "(__lmline_(generate|rewrite|next|prev|explain|fix|clip|history_search)_widget)"$'
+    # Bash 5.3 dropped the colon from bind -X, not from -p or -s.
+    local pattern='^("([^"\\]|\\.)+"):? "(__lmline_(generate|rewrite|next|prev|explain|fix|clip|history_search)_widget)"$'
     builtin shopt -u nocasematch
     for map in emacs-standard vi-insert vi-command; do
       if ! builtin bind -m "$map" -X &>/dev/null; then
