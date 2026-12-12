@@ -344,6 +344,18 @@ __lmline_history_search_confirm() (
       (( i == 49 )) || { command sleep 0.01 2>/dev/null || command sleep 0.1 2>/dev/null || break; }
     done
   fi
+  # Read raw bytes so Ctrl-C cancels by value even where SIGINT cannot reach
+  # this subshell (observed under macOS Bash 3.2). The INT trap still covers
+  # the pre-raw window and non-terminal input; the mode is restored by the
+  # EXIT trap, including on INT-exit.
+  __lmline_confirm_mode=
+  if [[ -t 0 ]]; then
+    __lmline_confirm_mode=$(command stty -g 2>/dev/null) || __lmline_confirm_mode=
+    if [[ -n $__lmline_confirm_mode ]]; then
+      trap 'command stty "$__lmline_confirm_mode" 2>/dev/null' EXIT || return 1
+      command stty -icanon -echo -isig 2>/dev/null || { command stty "$__lmline_confirm_mode" 2>/dev/null; __lmline_confirm_mode=; }
+    fi
+  fi
   builtin printf 'Proceed? [y/N] ' >&2 || return 1
   # Readline may leave CR untranslated. Consume the whole reply, including
   # Enter (CR or LF), so it cannot submit the returned command or query.
