@@ -1695,7 +1695,11 @@ case "$cmd" in
       printf 'engine=NOT FOUND\n'
     fi
     printf 'base_url=%s\n' "${LMLINE_BASE_URL:-not-configured}"
-    printf 'model=%s\n' "$( __lmline_display_catalog_model "${LMLINE_MODEL:-auto-discover}" )"
+    if (( doctor_raw )); then
+      printf 'model=%s\n' "${LMLINE_MODEL:-auto-discover}"
+    else
+      printf 'model=%s\n' "$( __lmline_display_catalog_model "${LMLINE_MODEL:-auto-discover}" )"
+    fi
     if [[ -n "${LMLINE_API_KEY_FILE:-}" ]]; then
       printf 'auth=configured\n'
       if [[ ! -f "$LMLINE_API_KEY_FILE" || ! -r "$LMLINE_API_KEY_FILE" ]]; then
@@ -1732,7 +1736,11 @@ case "$cmd" in
     [[ -f "$endpoints_file" ]] && endpoint_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$endpoints_file")
     [[ -f "$models_file" ]] && model_count=$(awk -F '\t' 'NF && $1 !~ /^#/ { c++ } END { print c+0 }' <"$models_file")
     printf 'endpoints=%s\nmodels=%s\n' "$endpoint_count" "$model_count"
-    profile_current | sed 's/^/active_/'
+    if (( doctor_raw )); then
+      profile_current --raw | sed 's/^/active_/'
+    else
+      profile_current | sed 's/^/active_/'
+    fi
     printf '\ncopilot\n'
     if [[ -d "$config_dir/copilot/node_modules/@github/copilot-language-server" ]]; then
       printf 'package=installed\n'
@@ -1770,7 +1778,11 @@ case "$cmd" in
     fi
     if [[ -f "$endpoints_file" && -f "$models_file" ]]; then
       while IFS= read -r check_line; do
-        printf '  WARNING: model references unknown endpoint: %s\n' "$( __lmline_display_catalog_model "$check_line" )"
+        if (( doctor_raw )); then
+          printf '  WARNING: model references unknown endpoint: %s\n' "$check_line"
+        else
+          printf '  WARNING: model references unknown endpoint: %s\n' "$( __lmline_display_catalog_model "$check_line" )"
+        fi
         profile_issues=$((profile_issues + 1))
       done < <(
         {

@@ -1597,8 +1597,10 @@ profile_use() {
 }
 
 profile_current() {
+  local raw=0
+  [[ ${1-} == --raw ]] && raw=1
   local line endpoint model status=unmatched base model_line e display_model=${LMLINE_MODEL:-}
-  if [[ -n "$display_model" ]]; then
+  if [[ -n "$display_model" ]] && (( ! raw )); then
     __lmline_load_display_support || return 1
     display_model=$(__lmline_display_catalog_model "$display_model")
   fi

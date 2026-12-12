@@ -40,13 +40,15 @@ chmod 700 "$bin/curl" "$bin/jq" "$bin/node"
 export PATH="$bin:/usr/bin:/bin"
 base_url="https://example.invalid/${esc}[35m${c1}35m${bidi}done"
 safe_base_url="https://example.invalid/done"
+model_id="sample-${esc}[31m-id"
+safe_model_id=sample--id
 curl_version="curl 8.10.0 ${sgr}red${c1_csi}${bidi}done"
 jq_version="jq-1.7 ${esc}[32mgreen${c1}32m${bidi}done"
 node_version="v22.10.0 ${esc}[34mblue${c1}34m${bidi}done"
 
 doctor_cli() {
   PATH="${LMLINE_TEST_PATH:-$bin:/usr/bin:/bin}" HOME="$work/home" LMLINE_CONFIG_DIR="$work/config" \
-    LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" \
+    LMLINE_PROJECT_CONFIG=0 LMLINE_BASE_URL="$base_url" LMLINE_MODEL="$model_id" \
     LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE="${LMLINE_TEST_REQUIRED_FILE:-$work/required}" \
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
     LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" LMLINE_TEST_REAL_AWK="$real_awk" \
@@ -65,6 +67,8 @@ doctor_cli >"$work/safe" 2>"$work/safe-err"
 assert_safe "$work/safe" 'doctor stdout'
 assert_safe "$work/safe-err" 'doctor stderr'
 grep -Fq "base_url=$safe_base_url" "$work/safe" || fail 'safe endpoint display'
+grep -Fq "model=$safe_model_id" "$work/safe" || fail 'safe model display'
+grep -Fq "active_model=$safe_model_id" "$work/safe" || fail 'safe active-model display'
 grep -Fq "ok command=curl path=$work/bin/curl" "$work/safe" || fail 'safe command path display'
 grep -Fq 'curl: curl 8.10.0 reddone' "$work/safe" || fail 'safe curl version display'
 grep -Fq 'jq: jq-1.7 greendone' "$work/safe" || fail 'safe jq version display'
@@ -74,6 +78,8 @@ grep -Fq 'clipboard' "$work/safe" || fail 'doctor output was truncated before cl
 
 doctor_cli --raw >"$work/raw" 2>"$work/raw-err"
 grep -Fq -- "base_url=$base_url" "$work/raw" || fail 'raw endpoint changed'
+grep -Fq -- "model=$model_id" "$work/raw" || fail 'raw model ID changed'
+grep -Fq -- "active_model=$model_id" "$work/raw" || fail 'raw active-model ID changed'
 grep -Fq -- "ok command=curl path=$bin/curl" "$work/raw" || fail 'raw command path changed'
 grep -Fq -- "$curl_version" "$work/raw" || fail 'raw curl version changed'
 grep -Fq -- "$jq_version" "$work/raw" || fail 'raw jq version changed'
@@ -239,4 +245,13 @@ if command -v zsh >/dev/null 2>&1; then
   ' zsh-doctor-completion "$repo_dir/lmline" || fail 'Zsh doctor completion omits --raw'
 fi
 
-ok 'doctor renders synthetic paths, endpoint metadata, and versions terminal-safe by default with exact raw output'
+# Raw orphan-model warnings preserve model bytes; safe doctor output sanitizes them.
+: >"$work/config/endpoints.tsv"
+printf 'sample-endpoint\t%s\t\t\t\tchat\n' "$model_id" >"$work/config/models.tsv"
+doctor_cli >"$work/model-warning-safe" 2>"$work/model-warning-safe-err"
+assert_safe "$work/model-warning-safe" 'safe model warning'
+grep -Fq 'model references unknown endpoint: sample-endpoint/sample--id' "$work/model-warning-safe" || fail 'safe model warning is readable'
+doctor_cli --raw >"$work/model-warning-raw" 2>"$work/model-warning-raw-err"
+grep -Fq -- "model references unknown endpoint: sample-endpoint/$model_id" "$work/model-warning-raw" || fail 'raw model warning changed the exact ID'
+
+ok 'doctor renders terminal-safe identifiers by default and preserves exact identifiers in raw output'
