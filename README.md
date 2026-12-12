@@ -820,7 +820,9 @@ Each row shows the map, key sequence and widget. Bash checks `emacs-standard`,
 `vi-insert` and `vi-command`; zsh checks all named maps (so `main` can repeat
 another map). The helper leaves an existing command, alias or function of
 that name alone. Bash 4.2 lacks `bind -X`; use Bash 4.3+ for live inspection.
-`lmline keys` shows configured shortcuts instead. Printable notation such as
+`lmline keys` shows configured shortcuts instead and reports history search
+and automatic binding separately. After changes, restart your shell or source
+its init script again, then check `lmline-bindings`. Printable notation such as
 `\C-g` stays intact, but controls may be removed or replaced. For exact values,
 pipe `lmline config describe --raw KEY` to a program, not the terminal.
 `lmline debug bindings` prints
@@ -831,8 +833,9 @@ instructions because an external process cannot read its parent shell's maps.
 `LMLINE_HISTORY_SEARCH` enables a natural-language search over the current
 interactive shell history. It is `0` (off) by default: with it off, lmline
 never reads shell history, never adds history to any request, and never binds
-the history-search key. Set it to `1` and type a natural-language query on the
-current line, then press the history-search key (`Ctrl-x Ctrl-h` by default,
+the history-search key. Only exactly `1` enables search. Automatic binding
+also requires `LMLINE_BIND_KEYS=1` (the default). Once you verify the binding,
+type a natural-language query on the current line and press the history-search key (`Ctrl-x Ctrl-h` by default,
 configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
 is left untouched. The search shortcut cannot equal, extend or be a prefix
 of `Ctrl-r` or another lmline shortcut. Bash also refuses a shortcut that

@@ -1141,9 +1141,9 @@ EOF
     keys:) cat <<'EOF'
 usage: lmline keys
 
-Print key binding settings and an example override. Controls may be removed
-or replaced. For exact values, pipe lmline config describe --raw KEY to a
-program rather than printing it to the terminal.
+Print configured shortcuts, not live bindings, and an example override.
+Controls may be removed or replaced. For exact values, pipe
+lmline config describe --raw KEY to a program, not the terminal.
 EOF
       ;;
     explain:) cat <<'EOF'
@@ -2416,14 +2416,26 @@ case "$cmd" in
       fi
       printf '%s=%s\n' "$key" "$value"
     done < <(__lmline_setting_catalog)
+    printf '\nThese are configured keys, not live bindings.\n'
+    if [[ ${LMLINE_HISTORY_SEARCH:-0} == 1 ]]; then
+      printf '%s\n' 'History search is enabled in this configuration.'
+    else
+      printf '%s\n' 'History search is off. To opt in: lmline config set LMLINE_HISTORY_SEARCH 1'
+    fi
+    if [[ ${LMLINE_BIND_KEYS:-1} == 1 ]]; then
+      printf '%s\n' 'Automatic binding is enabled, but conflicting history shortcuts are skipped.'
+    else
+      printf '%s\n' 'Automatic binding is off. Bind manually or run: lmline config set LMLINE_BIND_KEYS 1'
+    fi
     cat <<'EOF'
+The history shortcut must not equal, extend or be a prefix of Ctrl-R or
+another lmline shortcut. Bash also protects existing Readline prefixes.
 
-These are configured keys. Run lmline-bindings in your shell to check live bindings.
-History search requires LMLINE_HISTORY_SEARCH=1.
-
-Example:
+Example (Bash):
   lmline config set LMLINE_KEY_GENERATE '\C-g'
-  source ~/.config/lmline/init.bash
+
+After changes, restart your shell or source init.bash (Bash) or init.zsh (zsh)
+again. Run lmline-bindings in that shell to check live bindings.
 EOF
     ;;
   explain)
