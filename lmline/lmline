@@ -395,7 +395,7 @@ LMLINE_KEY_EXPLAIN	\C-x\C-e	explain key binding
 LMLINE_KEY_FIX	\C-x\C-f	fix key binding
 LMLINE_KEY_CLIP	\C-x\C-v	clipboard key binding
 LMLINE_KEY_PREVIEW_WORD	\C-x\C-w	Zsh preview word key binding
-LMLINE_HISTORY_SEARCH	0	opt-in natural-language shell-history search (only exact 1 enables; default leaves shell history unread and the key unbound)
+LMLINE_HISTORY_SEARCH	0	opt-in natural-language shell-history search (only exact 1 enables; confirm before sending recent commands to the provider; redaction is best effort)
 LMLINE_KEY_HISTORY_SEARCH	\C-x\C-h	history-search key binding
 LMLINE_HISTORY_SEARCH_ENTRIES	50	recent history entries per history search (positive integer, capped at 200; invalid values fail the request)
 LMLINE_HISTORY_SEARCH_BYTES	12000	redacted history byte limit per history search (positive integer, capped at 65536 bytes; invalid values fail the request)
@@ -1048,6 +1048,11 @@ usage: lmline history show [--all]
 
 Show recorded suggestions, summarize their modes, or remove one entry or all
 entries. Use `history show --all` to find any retained ID.
+
+This log is separate from shell history. To search recent shell commands,
+run `lmline config set LMLINE_HISTORY_SEARCH 1` and restart your shell.
+Type a description and press Ctrl-X Ctrl-H (default). Preview before you
+confirm sending commands to your provider: redaction can miss secrets.
 EOF
       ;;
     history:show) cat <<'EOF'
@@ -2352,7 +2357,7 @@ case "$cmd" in
   keys)
     [[ "${2-}" == -h || "${2-}" == --help ]] && { print_cli_help keys; exit 0; }
     while IFS=$'\t' read -r key default _; do
-      [[ $key == LMLINE_BIND_KEYS || $key == LMLINE_KEY_* ]] || continue
+      [[ $key == LMLINE_BIND_KEYS || $key == LMLINE_HISTORY_SEARCH || $key == LMLINE_KEY_* ]] || continue
       value=${!key:-$default}
       if [[ $value != "$default" ]]; then
         __lmline_load_display_support || exit 1
@@ -2361,6 +2366,9 @@ case "$cmd" in
       printf '%s=%s\n' "$key" "$value"
     done < <(__lmline_setting_catalog)
     cat <<'EOF'
+
+These are configured keys. Run lmline-bindings in your shell to check live bindings.
+History search requires LMLINE_HISTORY_SEARCH=1.
 
 Example:
   lmline config set LMLINE_KEY_GENERATE '\C-g'

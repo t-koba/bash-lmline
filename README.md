@@ -2040,7 +2040,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_KEY_FIX` | `\C-x\C-f` | fix key binding |
 | `LMLINE_KEY_CLIP` | `\C-x\C-v` | clipboard key binding |
 | `LMLINE_KEY_PREVIEW_WORD` | `\C-x\C-w` | Zsh preview word key binding |
-| `LMLINE_HISTORY_SEARCH` | `0` | opt-in natural-language shell-history search (only exact `1` enables; default leaves shell history unread and the key unbound) |
+| `LMLINE_HISTORY_SEARCH` | `0` | opt-in natural-language shell-history search (only exact `1` enables; confirm before sending recent commands to the provider; redaction is best effort) |
 | `LMLINE_KEY_HISTORY_SEARCH` | `\C-x\C-h` | history-search key binding |
 | `LMLINE_HISTORY_SEARCH_ENTRIES` | `50` | recent history entries per history search (positive integer, capped at `200`; invalid values fail the request) |
 | `LMLINE_HISTORY_SEARCH_BYTES` | `12000` | redacted history byte limit per history search (positive integer, capped at `65536` bytes; invalid values fail the request) |
