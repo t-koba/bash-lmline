@@ -318,10 +318,10 @@ if [[ "$mode" == fix ]]; then
   IFS= read -r original_line <"$line_file" || original_line=$line
 fi
 
-[[ -n "$LMLINE_BASE_URL" ]] || {
+if [[ -z "$LMLINE_BASE_URL" && ( "$dry_run_payload" != 1 || "$LMLINE_AUTH_MODE" != api-key ) ]]; then
   printf 'lmline-engine: LMLINE_BASE_URL is unset; run lmline use ENDPOINT MODEL or set LMLINE_BASE_URL\n' >&2
   exit 1
-}
+fi
 
 base=${LMLINE_BASE_URL%/}
 if [[ "$LMLINE_AUTH_MODE" == api-key ]] &&

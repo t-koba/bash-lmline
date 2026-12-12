@@ -1213,7 +1213,18 @@ lmline enable
 lmline disable
 ```
 
-`payload` prints the chat request JSON and does not contact the provider.
+Preview the request JSON before configuring an endpoint or model:
+
+```bash
+lmline payload generate '# list files'
+```
+
+The bundled engine's default API-key route makes no network requests for
+`payload`. If no model is set, it prints `<auto-discover>` instead of querying
+a catalog. Live generation still requires an endpoint. Review the JSON before
+sharing it: it includes your input and can include local context such as the
+working directory.
+
 `doctor --check-api` calls the configured endpoint's model catalog. Doctor
 output is terminal-safe by default; use `--raw` for exact machine output.
 `sandbox run` requires the microsandbox CLI and never falls back to host

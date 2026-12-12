@@ -42,6 +42,20 @@ printf '200'
 CURL
 chmod +x bin/curl
 
+# Use the bundled defaults, not the configured route above or caller settings.
+fresh() {
+  env -i HOME="$work" PATH="$PATH" LMLINE_FAKE_GENERATE="$work" "$cli" "$@"
+}
+fresh payload generate '# list files' >preview
+jq -e '.model == "<auto-discover>" and
+  any(.messages[]; .role == "user" and (.content | contains("# list files")))' preview >/dev/null ||
+  fail 'fresh payload missing model placeholder or input'
+if fresh generate 'list files' >actual.out 2>err; then
+  fail 'live generation without an endpoint succeeded'
+fi
+[[ ! -s actual.out && ! -e calls ]] || fail 'fresh commands produced candidates or contacted curl'
+grep -q 'LMLINE_BASE_URL is unset' err || fail 'missing endpoint diagnostic'
+
 request='List examples $(touch ran-request)'
 candidate='printf "%s\n" "$(touch ran-candidate)"'
 printf 'if then\n%s\n' "$candidate" >reply.1

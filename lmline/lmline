@@ -707,17 +707,16 @@ the request. Do not pass secrets; input checks do not sanitize the data.
 The byte limit is LMLINE_STDIN_CONTEXT_MAX_BYTES (default 65536).
 EOF
       ;;
-    payload:) cat <<'EOF'
-usage: lmline payload generate|rewrite|explain|fix|clip [LINE...]
+    payload:|payload:generate|payload:rewrite|payload:explain|payload:fix|payload:clip)
+      local modes='generate|rewrite|explain|fix|clip'
+      [[ -z $sub ]] || modes=MODE
+      printf 'usage: lmline payload %s [LINE...]\n' "$modes"
+      cat <<'EOF'
 
-Print the OpenAI-compatible request payload without sending it.
-EOF
-      ;;
-    payload:generate|payload:rewrite|payload:explain|payload:fix|payload:clip) cat <<'EOF'
-usage: lmline payload MODE [LINE...]
-
-Print the OpenAI-compatible request payload for one mode without sending it.
-MODE is generate, rewrite, explain, fix, or clip.
+Print request JSON without sending it. MODE is generate, rewrite, explain, fix or clip.
+Try before configuring an endpoint or model (bundled API-key route):
+  lmline payload generate '# list files'
+Review before sharing: the JSON includes your input and may include local context.
 EOF
       ;;
     sandbox:) cat <<'EOF'
