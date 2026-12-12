@@ -498,11 +498,12 @@ if command -v zsh >/dev/null 2>&1; then
   ok "zsh history search skips multiline entries as whole commands"
 
   # Zsh keys: binding, collision refusal, and native Ctrl-R preservation.
-  for key in '^X^G' '\C-X\C-G' '^R' '\C-R'; do
+  for key in '^X^G' '\C-X\C-G' '^R' '\C-R' '\C-rh' '^X' '\C-x\C-gh' '^X^Wh' 'a "b'; do
     LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
-      LMLINE_KEY_HISTORY_SEARCH="$key" zsh -f -e -i -c '
+      LMLINE_KEY_FIX='a "bc' LMLINE_KEY_HISTORY_SEARCH="$key" zsh -f -e -i -c '
       source "$1/lmline/init.zsh" 2>"$HS_TMP/zcollide.err"
       for map in emacs viins; do
+        [[ $(bindkey -M "$map" -- "$LMLINE_KEY_HISTORY_SEARCH") != *history-search-widget* ]] || exit 1
         [[ $(bindkey -M "$map" "^R") != *history-search-widget* ]] || exit 1
         [[ $(bindkey -M "$map" "^X^G") == *generate* ]] || exit 1
       done

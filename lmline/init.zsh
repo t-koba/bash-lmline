@@ -1839,15 +1839,31 @@ __lmline_zsh_history_search_key_ok() {
     print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH is empty; history search key not bound'
     return 1
   }
-  # Compare canonical sequences, including the temporarily bound preview key.
-  binding=$(builtin bindkey -M emacs -- "$key") || return 1
-  for other in '^R' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
-      "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP" \
-      "$LMLINE_KEY_PREVIEW_WORD"; do
-    [[ -n "$other" && "$binding" == "$(builtin bindkey -M emacs -- "$other")" ]] || continue
+  # Let bindkey compare decoded sequences, not their quoted display text.
+  # In a subshell-only map, -p lists strict extensions in either direction;
+  # the final lookup checks equality (only a free key ends in undefined-key).
+  local -a reserved=('^R' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT"
+    "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"
+    "$LMLINE_KEY_PREVIEW_WORD")
+  binding=$(
+    builtin bindkey -N lmline-probe || exit 1
+    builtin bindkey -M lmline-probe -- "$key" probe || exit 1
+    for other in "${reserved[@]}"; do
+      [[ -n $other ]] || continue
+      builtin bindkey -M lmline-probe -p -- "$other" || exit 1
+    done
+    builtin bindkey -N lmline-probe || exit 1
+    for other in "${reserved[@]}"; do
+      [[ -n $other ]] || continue
+      builtin bindkey -M lmline-probe -- "$other" probe || exit 1
+    done
+    builtin bindkey -M lmline-probe -p -- "$key" || exit 1
+    builtin bindkey -M lmline-probe -- "$key"
+  ) || return 1
+  if [[ $binding == *$'\n'* || $binding != *' undefined-key' ]]; then
     print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key or Ctrl-R; history search key not bound'
     return 1
-  done
+  fi
   return 0
 }
 
