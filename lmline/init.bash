@@ -1095,12 +1095,12 @@ __lmline_default_completion() {
   COMPREPLY=( $(compgen -A command -- "$cur") )
 }
 
-if [[ -n ${__LMLINE_HISTORY_BOUND_KEY-} ]]; then
-  if __lmline_history_search_owns_key "$__LMLINE_HISTORY_BOUND_KEY"; then
-    builtin bind -r "$__LMLINE_HISTORY_BOUND_KEY"
-  fi
-  unset __LMLINE_HISTORY_BOUND_KEY
+declare -gA __LMLINE_HISTORY_BOUND_KEYS
+__LMLINE_HISTORY_MAP=
+if [[ $LMLINE_BIND_KEYS == 1 ]] && __lmline_history_search_enabled; then
+  __LMLINE_HISTORY_MAP=$(__lmline_history_search_map) || __LMLINE_HISTORY_MAP=
 fi
+__lmline_history_search_cleanup "$__LMLINE_HISTORY_MAP"
 if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   for pair in \
     "${LMLINE_KEY_GENERATE}:__lmline_generate_widget" "${LMLINE_KEY_REWRITE}:__lmline_rewrite_widget" \
@@ -1111,11 +1111,12 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   done
   # History search stays unbound unless explicitly enabled, and never
   # steals another lmline key: a collision keeps the existing binding.
-  if __lmline_history_search_enabled && __lmline_history_search_key_ok; then
+  if [[ -n $__LMLINE_HISTORY_MAP ]] && __lmline_history_search_key_ok; then
     builtin bind -x "\"${LMLINE_KEY_HISTORY_SEARCH}\": __lmline_history_search_widget" &&
-      declare -g __LMLINE_HISTORY_BOUND_KEY=$LMLINE_KEY_HISTORY_SEARCH
+      __LMLINE_HISTORY_BOUND_KEYS[$__LMLINE_HISTORY_MAP]=$LMLINE_KEY_HISTORY_SEARCH
   fi
 fi
+unset __LMLINE_HISTORY_MAP
 
 if [[ "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:-0}" == 1 ]]; then
   complete -D -F __lmline_default_completion -o bashdefault -o default 2>/dev/null || true

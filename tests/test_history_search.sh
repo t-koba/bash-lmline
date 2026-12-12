@@ -322,7 +322,7 @@ for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u'
     bind "\"\C-vz\": \"long\""
     bind "\"\C-rz\": forward-char"
     source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
-    [[ -z ${__LMLINE_HISTORY_BOUND_KEY-} ]] || exit 1
+    (( ${#__LMLINE_HISTORY_BOUND_KEYS[@]} == 0 )) || exit 1
     bind -q reverse-search-history | grep -Fq "\C-r" || exit 1
     if bindings=$(bind -X 2>/dev/null); then
       [[ $bindings != *history_search_widget* && $bindings == *__lmline_generate_widget* ]] || exit 1
@@ -332,7 +332,7 @@ for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u'
 done
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash" 2>/dev/null
-  [[ ${__LMLINE_HISTORY_BOUND_KEY-} == "\C-x\C-h" ]] || exit 1
+  (( ${#__LMLINE_HISTORY_BOUND_KEYS[@]} == 1 )) || exit 1
   # A literal backslash followed by 000 is not a Readline fallback.
   LMLINE_KEY_HISTORY_SEARCH="\C-x\\\\000" __lmline_history_search_key_ok || exit 1
   if bindings=$(bind -X 2>/dev/null); then
@@ -356,6 +356,32 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
   bind -p | grep -q "\"\\\\C-r\": reverse-search-history" || exit 1
 ' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
 ok "bash history key collides safely and preserves native Ctrl-R"
+
+# Select maps directly: some Bash versions crash on set -o vi in bash -ic.
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
+  bind -X &>/dev/null || exit 0
+  init=$1/lmline/init.bash
+  bind "set keymap emacs-standard"
+  source "$init"
+  bind "set keymap vi-insert"
+  source "$init"
+  for map in emacs-standard vi-insert; do
+    [[ $(bind -m "$map" -X) == *history_search_widget* ]] || exit 1
+  done
+  bind -m vi-insert -x "\"$LMLINE_KEY_HISTORY_SEARCH\": user_widget"
+  LMLINE_KEY_HISTORY_SEARCH="\C-xz"
+  source "$init"
+  [[ $(bind -m emacs-standard -X) != *history_search_widget* ]] || exit 1
+  bindings=$(bind -X)
+  [[ $bindings == *user_widget* && $bindings == *"\C-xz"*history_search_widget* ]] || exit 1
+  bind "set keymap emacs-standard"
+  LMLINE_HISTORY_SEARCH=0
+  source "$init"
+  bind "set keymap vi-insert"
+  source "$init"
+  [[ $(bind -X) != *history_search_widget* ]] || exit 1
+' _ "$repo_dir" || fail "bash history shortcut ownership lost across Readline maps"
+ok "bash history key changes and disable clean installed maps without removing user commands"
 
 # Inert insertion in Bash: candidates never execute, risk still gates display.
 mkdir -p "$hs_tmp/precious"

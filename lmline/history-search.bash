@@ -18,17 +18,45 @@ __lmline_history_search_enabled() {
   [[ "${LMLINE_HISTORY_SEARCH:-0}" == 1 ]]
 }
 
+# Readline can select a keymap independently of the shell editing mode.
+__lmline_history_search_map() (
+  set +ax
+  local line
+  while IFS= read -r line; do
+    case $line in
+      'set keymap '*) printf '%s\n' "${line#set keymap }"; return ;;
+    esac
+  done < <(builtin bind -v)
+  return 1
+)
+
 # Reinstalling our command must be a no-op in a disposable keymap.
 # Check functions and macros too: bind -X alone can retain stale commands.
 __lmline_history_search_owns_key() (
   set +ax
   builtin shopt -u localvar_inherit 2>/dev/null || :
   local before after
-  before=$(builtin bind -X 2>/dev/null && builtin bind -p && builtin bind -s) || return 1
-  builtin bind -x "\"$1\": __lmline_history_search_widget" || return 1
-  after=$(builtin bind -X && builtin bind -p && builtin bind -s) || return 1
+  before=$(builtin bind -m "$1" -X 2>/dev/null && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
+  builtin bind -m "$1" -x "\"$2\": __lmline_history_search_widget" || return 1
+  after=$(builtin bind -m "$1" -X && builtin bind -m "$1" -p && builtin bind -m "$1" -s) || return 1
   builtin test "$before" = "$after"
 )
+
+# Keep the same shortcut in other maps until it changes or is disabled.
+# Refresh the current map before installing any potentially overlapping keys.
+__lmline_history_search_cleanup() {
+  local map key
+  for map in "${!__LMLINE_HISTORY_BOUND_KEYS[@]}"; do
+    key=${__LMLINE_HISTORY_BOUND_KEYS[$map]}
+    if [[ -n $1 && $map != "$1" ]] && builtin test "$key" = "$LMLINE_KEY_HISTORY_SEARCH"; then
+      continue
+    fi
+    if __lmline_history_search_owns_key "$map" "$key"; then
+      builtin bind -m "$map" -r "$key"
+    fi
+    unset '__LMLINE_HISTORY_BOUND_KEYS[$map]'
+  done
+}
 
 # Resolve alternate spellings in a subshell. Use macro markers because
 # Bash 4.2 supports bind -s but cannot list shell bindings with bind -X.

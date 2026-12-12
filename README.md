@@ -845,9 +845,11 @@ intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
 `\C-xz` can share the `Ctrl-x` prefix (`^Xz` in zsh).
 
 Source the init script again after enabling search, changing its key or
-turning it off. On change or disable, lmline removes the old shortcut only
-if it still points to the search widget (current Bash keymap; zsh `emacs`
-and `viins` separately). It does not restore a binding overwritten at setup.
+turning it off. Bash installs the shortcut in the current Readline keymap;
+source again in another map to use it there too. Changing the key or disabling
+search or automatic bindings removes the old shortcut in each map where
+lmline installed it (zsh: `emacs` and `viins`), only if it still points to
+the search widget. This does not restore a binding overwritten at setup.
 Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
 fresh shell to clear it. The disabled widget cannot search history.
 
