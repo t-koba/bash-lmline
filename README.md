@@ -841,9 +841,9 @@ configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
 is left untouched. The search shortcut cannot equal, extend or be a prefix
 of `Ctrl-r` or another lmline shortcut. In zsh, the exact shortcut must be
 free in both `emacs` and `viins`. If either map has a widget or string macro
-there, lmline warns and skips both maps. Bash also refuses a shortcut that
-is a prefix of an existing Readline sequence. For example, `\C-rh` would
-intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
+there, lmline warns and skips both maps. Bash warns and skips a shortcut
+that matches or prefixes a Readline function, macro or listed shell command.
+For example, `\C-rh` would intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
 `\C-xz` can share the `Ctrl-x` prefix (`^Xz` in zsh).
 
 Source the init script again after enabling search, changing its key or
@@ -851,9 +851,10 @@ turning it off. Bash installs the shortcut in the current Readline keymap;
 source again in another map to use it there too. Changing the key or disabling
 search or automatic bindings removes the old shortcut in each map where
 lmline installed it (zsh: `emacs` and `viins`), only if it still points to
-the search widget. Bash does not restore a binding overwritten at setup.
-Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
-fresh shell to clear it. The disabled widget cannot search history.
+the search widget. Bash 4.2 lacks `bind -X`, so it cannot check for existing
+shell commands on the exact key or remove the old shortcut. Choose an unused
+key and start a fresh shell to clear an old binding. The disabled widget
+cannot search history.
 
 If you use project settings, run `lmline config effective` in the target
 directory to check `LMLINE_HISTORY_SEARCH`, its limits and `LMLINE_ENGINE`.

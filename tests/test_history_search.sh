@@ -357,9 +357,30 @@ for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u'
 done
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash" 2>/dev/null
+  source "$1/lmline/init.bash"
   (( ${#__LMLINE_HISTORY_BOUND_KEYS[@]} == 1 )) || exit 1
   # A literal backslash followed by 000 is not a Readline fallback.
   LMLINE_KEY_HISTORY_SEARCH="\C-x\\\\000" __lmline_history_search_key_ok || exit 1
+  # Re-sourcing with an equivalent spelling must preserve user replacements.
+  for replacement in "\"mine\"" forward-char user_widget; do (
+    binding="\"\C-x\C-h\": $replacement"
+    if [[ $replacement == user_widget ]]; then
+      bind -X &>/dev/null || exit 0
+      bind -x "$binding"
+    else
+      bind "$binding"
+    fi
+    LMLINE_KEY_HISTORY_SEARCH="\C-X\C-H"
+    source "$1/lmline/init.bash"
+    (( ${#__LMLINE_HISTORY_BOUND_KEYS[@]} == 0 )) || exit 1
+    LMLINE_HISTORY_SEARCH=0
+    source "$1/lmline/init.bash"
+    if [[ $replacement == user_widget ]]; then
+      [[ $(bind -X) == *user_widget* ]] || exit 1
+    else
+      [[ $(bind -s; bind -p) == *"$binding"* ]] || exit 1
+    fi
+  ) || exit 1; done
   if bindings=$(bind -X 2>/dev/null); then
     [[ $bindings == *history_search_widget* ]] || exit 1
     LMLINE_KEY_HISTORY_SEARCH="\C-xz"
@@ -370,14 +391,6 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
     source "$1/lmline/init.bash"
     [[ $(bind -X) != *history_search_widget* ]] || exit 1
   fi
-  for replacement in "\"mine\"" forward-char; do
-    LMLINE_HISTORY_SEARCH=1
-    source "$1/lmline/init.bash"
-    bind "\"$LMLINE_KEY_HISTORY_SEARCH\": $replacement"
-    LMLINE_HISTORY_SEARCH=0
-    source "$1/lmline/init.bash"
-    [[ $(bind -s; bind -p) == *"\"$LMLINE_KEY_HISTORY_SEARCH\": $replacement"* ]] || exit 1
-  done
   bind -p | grep -q "\"\\\\C-r\": reverse-search-history" || exit 1
 ' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
 ok "bash history key collides safely and preserves native Ctrl-R"

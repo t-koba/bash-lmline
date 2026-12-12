@@ -74,6 +74,12 @@ __lmline_history_search_key_ok() (
   local search_key=${LMLINE_KEY_HISTORY_SEARCH-} key_other key_macros key_bindings key_line key_candidate='' key_reserved
   local key_probe="__lmline_probe_$BASHPID" key_marker="__lmline_reserved_$BASHPID"
   [[ -n "$search_key" ]] || return 1
+  # Snapshot before the probe replaces an exact binding. Match only the
+  # canonical key prefix, independent of the separator used by bind -X.
+  key_bindings=$(builtin bind -p && builtin bind -s) || return 1
+  if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 3 )); then
+    key_bindings+=$'\n'$(builtin bind -X) || return 1
+  fi
   builtin bind "\"$search_key\": \"$key_probe\"" || return 1
   for key_other in '\C-r' "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
     "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"; do
@@ -96,17 +102,12 @@ __lmline_history_search_key_ok() (
   done < <(builtin printf '%s\n' "$key_macros")
   if [[ -n $key_candidate && ! $key_candidate =~ $key_fallback ]] && (( ${#key_prefixes[@]} )); then
     for key_reserved in "${key_prefixes[@]}"; do
-      if [[ $key_candidate == "$key_reserved"* ]]; then
+      if [[ $key_candidate == "$key_reserved"* || $key_reserved == "$key_candidate"* ]]; then
         key_candidate=
         break
       fi
     done
-    # candidate includes the opening quote only. A non-quote after it
-    # on a binding line means a longer sequence uses this prefix.
-    key_bindings=$(builtin bind -p) || return 1
-    if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 3 )); then
-      key_bindings+=$'\n'$(builtin bind -X) || return 1
-    else
+    if (( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] == 2 )); then
       # Bash 4.2 bind -x can hide a continuation only under a single
       # key. Its bind -u clears top-level functions but not fallbacks.
       case ${key_candidate#\"} in
@@ -118,12 +119,11 @@ __lmline_history_search_key_ok() (
           ;;
       esac
     fi
-    key_bindings+=$'\n'$key_macros
-    if [[ -n $key_candidate && $'\n'$key_bindings != *$'\n'"$key_candidate"[!\"]* ]]; then
+    if [[ -n $key_candidate && $'\n'$key_bindings != *$'\n'"$key_candidate"* ]]; then
       return 0
     fi
   fi
-  printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key, Ctrl-R or a Readline prefix; history search key not bound\n' >&2
+  printf 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key, Ctrl-R or an existing Readline binding; history search key not bound\n' >&2
   return 1
 )
 
