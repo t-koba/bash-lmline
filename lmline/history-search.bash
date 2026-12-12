@@ -323,6 +323,27 @@ __lmline_history_search_disclosure() {
 # reader its own trap before inviting input; leave the shell's traps alone.
 __lmline_history_search_confirm() (
   trap 'exit 1' INT || return 1
+  # A Ctrl-C typed as soon as the prompt appears can be lost: the terminal
+  # may still belong to the previous foreground group, so the keystroke goes
+  # there instead of this subshell's INT trap. Wait briefly until this
+  # subshell's process group owns the terminal before inviting input.
+  local self_pgid fg_pgid i || return 1
+  self_pgid=$(command ps -o pgid= -p "${BASHPID:-$$}" 2>/dev/null) || self_pgid=
+  self_pgid=${self_pgid//[[:space:]]/}
+  if [[ -n $self_pgid ]]; then
+    for (( i = 0; i < 50; i++ )); do
+      fg_pgid=$(command ps -o tpgid= -p "${BASHPID:-$$}" 2>/dev/null) || break
+      fg_pgid=${fg_pgid//[[:space:]]/}
+      [[ -n $fg_pgid ]] || break
+      [[ $fg_pgid == "$self_pgid" ]] && break
+      # No foreground (for example -1 when stdin is not a terminal):
+      # there is no handoff to wait for.
+      case $fg_pgid in
+        -*|0) break ;;
+      esac
+      (( i == 49 )) || { command sleep 0.01 2>/dev/null || command sleep 0.1 2>/dev/null || break; }
+    done
+  fi
   builtin printf 'Proceed? [y/N] ' >&2 || return 1
   # Readline may leave CR untranslated. Consume the whole reply, including
   # Enter (CR or LF), so it cannot submit the returned command or query.

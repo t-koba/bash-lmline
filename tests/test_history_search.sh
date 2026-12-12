@@ -340,6 +340,81 @@ check_preview "$hs_tmp/preview"
 grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellation hides its state"
 ok "bash history search cancellation sends nothing and keeps the line"
 
+# The confirmation prompt waits for the terminal handoff before inviting
+# input, so an immediate Ctrl-C reaches the subshell trap instead of a
+# previous foreground group. A fake ps reports a stale foreground group for
+# N calls and then the subshell's own group: the prompt must appear only
+# after the loop observes ownership (N sleeps, N+1 foreground queries).
+mkdir -p "$hs_tmp/fakebin"
+cat >"$hs_tmp/fakebin/ps" <<'FAKEPS'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$HS_TMP/ps-args.log"
+case "$*" in
+  *tpgid=*)
+    if [[ ${HS_FAKE_PS_MODE-} == fail ]]; then
+      exit 1
+    fi
+    n=$(cat "$HS_TMP/ps-tpgid-count" 2>/dev/null || printf 0)
+    n=$((n + 1))
+    printf '%s' "$n" >"$HS_TMP/ps-tpgid-count"
+    stale=${HS_FAKE_STALE:-3}
+    if (( n <= stale )); then
+      printf '  99999\n'
+    else
+      printf '  4242\n'
+    fi
+    ;;
+  *pgid=*)
+    printf '  4242\n'
+    ;;
+  *)
+    command -p ps "$@"
+    ;;
+esac
+FAKEPS
+chmod +x "$hs_tmp/fakebin/ps"
+cat >"$hs_tmp/fakebin/sleep" <<'FAKESLEEP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$HS_TMP/sleep-args.log"
+exit 0
+FAKESLEEP
+chmod +x "$hs_tmp/fakebin/sleep"
+rm -f "$hs_tmp/ps-args.log" "$hs_tmp/ps-tpgid-count" "$hs_tmp/sleep-args.log"
+printf '%s' 0 >"$hs_tmp/ps-tpgid-count"
+HS_FAKE_STALE=3 HS_FAKE_PS_MODE=stale PATH="$hs_tmp/fakebin:$PATH" \
+  LMLINE_CONFIG_DIR="$hs_tmp/cfg-confirm-handoff" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
+  bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  self_pgid=outer fg_pgid=outer
+  __lmline_history_search_confirm offer >"$HS_TMP/confirm-out.txt" 2>"$HS_TMP/confirm-err.txt" <<<"y"
+  [[ $self_pgid == outer && $fg_pgid == outer ]] || exit 1
+' _ "$repo_dir" || fail "history confirm did not wait for the terminal handoff"
+grep -Fq 'Proceed? [y/N] ' "$hs_tmp/confirm-err.txt" || fail "history confirm hid its prompt"
+[[ $(cat "$hs_tmp/ps-tpgid-count") == 4 ]] || fail "history confirm prompted before the terminal handoff"
+[[ $(grep -c '' "$hs_tmp/sleep-args.log") == 3 ]] || fail "history confirm skipped its handoff wait"
+# A terminal that never hands over must not hang the prompt: the wait is bounded.
+rm -f "$hs_tmp/ps-args.log" "$hs_tmp/sleep-args.log"
+printf '%s' 0 >"$hs_tmp/ps-tpgid-count"
+HS_FAKE_STALE=100 HS_FAKE_PS_MODE=stale PATH="$hs_tmp/fakebin:$PATH" \
+  LMLINE_CONFIG_DIR="$hs_tmp/cfg-confirm-handoff" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
+  bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_history_search_confirm offer >"$HS_TMP/confirm-out.txt" 2>"$HS_TMP/confirm-err.txt" <<<"y"
+' _ "$repo_dir" || fail "history confirm hung without a terminal handoff"
+[[ $(cat "$hs_tmp/ps-tpgid-count") == 50 ]] || fail "history confirm wait was not bounded"
+grep -Fq 'Proceed? [y/N] ' "$hs_tmp/confirm-err.txt" || fail "bounded history confirm hid its prompt"
+# A failing ps must not hang the prompt either.
+rm -f "$hs_tmp/ps-args.log" "$hs_tmp/sleep-args.log"
+printf '%s' 0 >"$hs_tmp/ps-tpgid-count"
+HS_FAKE_PS_MODE=fail PATH="$hs_tmp/fakebin:$PATH" \
+  LMLINE_CONFIG_DIR="$hs_tmp/cfg-confirm-handoff" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
+  bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_history_search_confirm offer >"$HS_TMP/confirm-out.txt" 2>"$HS_TMP/confirm-err.txt" <<<"y"
+' _ "$repo_dir" || fail "history confirm hung when ps failed"
+grep -Fq 'Proceed? [y/N] ' "$hs_tmp/confirm-err.txt" || fail "history confirm hid its prompt when ps failed"
+ok "bash history confirm waits for the terminal handoff without hanging"
+
 # Key collisions and native Ctrl-R preservation in Bash.
 for key in '\C-x\C-g' '\C-X\C-G' '\C-r' '\C-X' '\C-rh' '\C-x\C-gh' '\C-t' '\C-u' '\C-v' '\C-az'; do
   LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
