@@ -6,6 +6,14 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp LMLINE_CONFIG_DIR=$tmp LMLINE_BIND_KEYS=0 INPUTRC=/dev/null
 
+out=$(LMLINE_KEY_GENERATE='\C-g' LMLINE_KEY_NEXT='' lmline/lmline keys)
+[[ $out == *'LMLINE_BIND_KEYS=0
+LMLINE_KEY_GENERATE=\C-g
+'* && $out == *'LMLINE_KEY_NEXT=\C-x\C-n'* &&
+   $out == *"lmline config set LMLINE_KEY_GENERATE '\C-g'"* ]] || fail 'key notation and defaults'
+out=$(LMLINE_KEY_HISTORY_SEARCH=$'a\e[31mb\nforged' lmline/lmline keys)
+[[ $out != *$'\e'* && $out == *'LMLINE_KEY_HISTORY_SEARCH=ab forged'* ]] || fail 'unsafe key display'
+
 if out=$(lmline/lmline debug bindings 2>&1); then fail 'external binding inspection claimed success'; fi
 [[ $out == *lmline-bindings* && $out == *'parent shell'* ]] || fail 'missing binding instructions'
 

@@ -1128,7 +1128,9 @@ EOF
     keys:) cat <<'EOF'
 usage: lmline keys
 
-Print key binding settings and an example override.
+Print key binding settings and an example override. Controls may be removed
+or replaced. For exact values, pipe lmline config describe --raw KEY to a
+program rather than printing it to the terminal.
 EOF
       ;;
     explain:) cat <<'EOF'
@@ -2349,20 +2351,19 @@ case "$cmd" in
     ;;
   keys)
     [[ "${2-}" == -h || "${2-}" == --help ]] && { print_cli_help keys; exit 0; }
-    cat <<EOF
-LMLINE_BIND_KEYS=${LMLINE_BIND_KEYS:-1}
-LMLINE_KEY_GENERATE=${LMLINE_KEY_GENERATE:-\\C-x\\C-g}
-LMLINE_KEY_REWRITE=${LMLINE_KEY_REWRITE:-\\C-x\\C-r}
-LMLINE_KEY_NEXT=${LMLINE_KEY_NEXT:-\\C-x\\C-n}
-LMLINE_KEY_PREV=${LMLINE_KEY_PREV:-\\C-x\\C-p}
-LMLINE_KEY_EXPLAIN=${LMLINE_KEY_EXPLAIN:-\\C-x\\C-e}
-LMLINE_KEY_FIX=${LMLINE_KEY_FIX:-\\C-x\\C-f}
-LMLINE_KEY_CLIP=${LMLINE_KEY_CLIP:-\\C-x\\C-v}
-LMLINE_KEY_PREVIEW_WORD=${LMLINE_KEY_PREVIEW_WORD:-\\C-x\\C-w}
-LMLINE_KEY_HISTORY_SEARCH=${LMLINE_KEY_HISTORY_SEARCH:-\\C-x\\C-h}
+    while IFS=$'\t' read -r key default _; do
+      [[ $key == LMLINE_BIND_KEYS || $key == LMLINE_KEY_* ]] || continue
+      value=${!key:-$default}
+      if [[ $value != "$default" ]]; then
+        __lmline_load_display_support || exit 1
+        value=$(__lmline_display_field "$value") || exit 1
+      fi
+      printf '%s=%s\n' "$key" "$value"
+    done < <(__lmline_setting_catalog)
+    cat <<'EOF'
 
 Example:
-  lmline config set LMLINE_KEY_GENERATE '\\C-g'
+  lmline config set LMLINE_KEY_GENERATE '\C-g'
   source ~/.config/lmline/init.bash
 EOF
     ;;

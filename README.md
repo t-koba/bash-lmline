@@ -800,7 +800,10 @@ Each row shows the map, key sequence and widget. Bash checks `emacs-standard`,
 `vi-insert` and `vi-command`; zsh checks all named maps (so `main` can repeat
 another map). The helper leaves an existing command, alias or function of
 that name alone. Bash 4.2 lacks `bind -X`; use Bash 4.3+ for live inspection.
-`lmline keys` shows configuration instead. `lmline debug bindings` prints
+`lmline keys` shows configured shortcuts instead. Printable notation such as
+`\C-g` stays intact, but controls may be removed or replaced. For exact values,
+pipe `lmline config describe --raw KEY` to a program, not the terminal.
+`lmline debug bindings` prints
 instructions because an external process cannot read its parent shell's maps.
 
 ### Shell-history search (opt-in)
