@@ -808,7 +808,13 @@ bind time and the existing binding is kept.
 After enabling the setting, source the init script again to bind the key.
 The widget asks before reading history. Type `y` and press Enter to send
 recent commands and your query to the configured generation provider.
-Anything else cancels without changing the line. **Redaction is best-effort:**
+Anything else cancels without changing the line. Wait for the editor to
+return before typing more. The widget consumes a paired LF already queued
+with Enter (CRLF); a delayed LF or another Enter can still submit the line.
+Bash cannot put a byte back into Readline, so if the next queued byte is
+not LF, Bash discards that byte and cancels the search.
+
+**Redaction is best-effort:**
 secrets missed by the clipboard redactor will reach the provider.
 
 Bash 4.4 and newer temporarily disable automatic export (`set -a`) and

@@ -310,10 +310,10 @@ source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
 spawn -noecho env HOME=$env(HS_TMP)/home INPUTRC=/dev/null LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-rl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 {LMLINE_TEST_HS_CANDIDATE=mark result} bash --noprofile --rcfile $env(HS_TMP)/bashrc -i
 expect_required -exact READY:
-foreach {answer result} {y result n query} {
+foreach {answer result} [list y\r result n\r query y\r\n result n\r\n query] {
   send "mark query\030\010"
   expect_required -exact {Proceed? [y/N] }
-  send "$answer\r"
+  send $answer
   expect_required -exact READY:
   send "\030p"
   expect_required -exact "BUFFER:1:<mark $result>"
@@ -332,7 +332,7 @@ send "exit\r"
 expect eof {} timeout {puts stderr {Bash did not exit}; exit 1}
 READLINETEST
   [[ ! -e "$hs_tmp/executed" ]] || fail "Readline executed the query or history result"
-  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 1 ]] || fail "expected one Readline history request"
+  [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log") == 2 ]] || fail "expected two Readline history requests"
   ok "Readline history confirmation and cancellation leave the line unsubmitted"
 else
   ok "interactive Readline history confirmation/cancellation (expect unavailable; skipped)"
@@ -434,21 +434,22 @@ source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
 spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
 expect_required -exact READY:
-send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'}
+send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
 send "\r"
 expect_required -exact READY:
-foreach {query answer result} {lookup y {echo zle candidate} cancel n cancel} {
-  send "$query\030\010"
+foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query] {
+  send "query\030\010"
   expect_required -exact {history search sends up to 50 recent shell-history entries}
   expect_required -exact {Proceed? [y/N] }
-  send "$answer\r"
+  send $answer
   expect_required -exact "READY:$result"
-  send "\025"
+  send "\030p"
+  expect_required -exact "BUFFER:1:<$result>"
 }
 send "exit\r"
 expect eof {} timeout {exit 1}
 ZLETEST
-    [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log" 2>/dev/null || true) == 1 ]] || fail "ZLE cancellation sent an extra provider request"
+    [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log" 2>/dev/null || true) == 2 ]] || fail "expected two ZLE history requests"
     ok "ZLE history confirmation and cancellation preserve the buffer"
   else
     ok "interactive ZLE history confirmation/cancellation (expect unavailable; skipped)"

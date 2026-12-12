@@ -1959,7 +1959,16 @@ __lmline_zsh_history_search_confirm() {
   print -ru2 -- "$disclosure" || return 1
   print -rn -u2 -- 'Proceed? [y/N] ' || return 1
   if (( ${+WIDGET} )); then
-    IFS= read -r reply </dev/tty || reply=
+    local extra
+    unsetopt multibyte  # Never wait for a partial character during the probe.
+    # The tty can translate CRLF to two newlines. Return unrelated
+    # typeahead to ZLE instead of flushing the input queue.
+    {
+      IFS= read -r reply || reply=
+      if IFS= read -r -t -k 1 -u 0 extra && [[ $extra != $'\n' ]]; then
+        zle -U "$extra" || reply=
+      fi
+    } </dev/tty || reply=
     zle redisplay 2>/dev/null || true
   else
     IFS= read -r reply || reply=
