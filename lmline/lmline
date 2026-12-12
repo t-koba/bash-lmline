@@ -713,8 +713,8 @@ EOF
     payload:|payload:generate|payload:rewrite|payload:explain|payload:fix|payload:clip)
       local modes='generate|rewrite|explain|fix|clip'
       [[ -z $sub ]] || modes=MODE
-      printf 'usage: lmline payload %s [LINE...]\n' "$modes"
-      cat <<'EOF'
+      cat <<EOF
+usage: lmline payload $modes [LINE...]
        lmline payload generate --stdin-context [--] [REQUEST...]
 
 Print request JSON without sending it. MODE is generate, rewrite, explain, fix or clip.
