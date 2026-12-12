@@ -1303,16 +1303,16 @@ __lmline_display_answer() {
     awk_command+=(-W interactive)
   fi
   {
-    # A caller's builtin function can fake EOF or an endless read. When
-    # both dispatchers are shadowed, give unset special-builtin precedence
-    # only in this pipeline subprocess. A readonly wrapper may remain.
-    if \declare -F builtin >/dev/null && \declare -F command >/dev/null; then
-      [[ -o posix ]] || \set -o posix 2>/dev/null || :
-      \unset -f builtin command 2>/dev/null || :
-    fi
-    if ! \declare -F builtin >/dev/null; then
+    # In this pipeline child, give unset special-builtin precedence without
+    # calling a possibly shadowed set. A readonly, unset POSIXLY_CORRECT
+    # leaves ordinary lookup in effect; prefer command over builtin then.
+    [[ -o posix ]] || \local POSIXLY_CORRECT=1 2>/dev/null || :
+    if [[ ! -o posix ]]; then
+      \unset -f command 2>/dev/null || :
+      __lmline_answer_lines command
+    elif \unset -f builtin 2>/dev/null; then
       __lmline_answer_lines builtin
-    elif ! \declare -F command >/dev/null; then
+    elif \unset -f command 2>/dev/null; then
       __lmline_answer_lines command
     else
       return 1

@@ -44,12 +44,21 @@ out=$(printf 'a\e]unfinished\nb\e[\nc\n' | __lmline_display_answer)
 [[ "$out" == $'a\nb\nc' ]] || fail "unfinished sequences cannot hide later lines"
 
 # Caller functions must neither swallow answers nor fake an endless read.
-for shadow in unset both readonly; do (
+for shadow in unset declare declare-failure both readonly readonly-unset; do (
   case $shadow in
     unset) unset() { return 1; } ;;
-    both)
-      unset() { :; }
-      command() { return 1; }
+    declare) declare() { :; } ;;
+    declare-failure|both|readonly-unset)
+      if [[ $shadow == both ]]; then
+        set() { :; }
+        unset() { :; }
+        command() { return 1; }
+      elif [[ $shadow == readonly-unset ]]; then
+        unset POSIXLY_CORRECT
+        readonly POSIXLY_CORRECT
+        unset() { :; }
+      fi
+      declare() { return 1; }
       # Bound the false-success regression even on a broken reader.
       calls=0
       builtin() { (( ++calls <= 2 )); }
