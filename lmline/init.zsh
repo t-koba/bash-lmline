@@ -2101,8 +2101,6 @@ lmline-zsh-history-search-widget() {
     __lmline_zsh_history_search_error "$?" "found no usable single-line history"
     return 0
   }
-  __LMLINE_ZSH_HISTORY_SEQ=$(( ${__LMLINE_ZSH_HISTORY_SEQ:-0} + 1 ))
-  local shield="@@LMLINE_REALM_SHIELD_$$_${__LMLINE_ZSH_HISTORY_SEQ}_"
   local -a redact_env=("LMLINE_DIR=$LMLINE_DIR")
   [[ -n "${LMLINE_DEFAULTS_DIR-}" ]] && redact_env+=("LMLINE_DEFAULTS_DIR=$LMLINE_DEFAULTS_DIR")
   [[ -n "${LMLINE_CREDENTIAL_ARGUMENTS_FILE-}" ]] && redact_env+=("LMLINE_CREDENTIAL_ARGUMENTS_FILE=$LMLINE_CREDENTIAL_ARGUMENTS_FILE")
@@ -2112,9 +2110,9 @@ lmline-zsh-history-search-widget() {
     source "${LMLINE_DIR:?}/config.bash" || exit 1
     source "$LMLINE_DIR/actions.bash" || exit 1
     source "$LMLINE_DIR/history-search.bash" || exit 1
-    LMLINE_MAX_CANDIDATE_BYTES=$3
-    __lmline_history_search_redact "$1" "$2"
-  ' _ "$shield" "$max_bytes" "${LMLINE_MAX_CANDIDATE_BYTES-}") || {
+    LMLINE_MAX_CANDIDATE_BYTES=$2
+    __lmline_history_search_redact "$1"
+  ' _ "$max_bytes" "${LMLINE_MAX_CANDIDATE_BYTES-}") || {
     __lmline_zsh_history_search_error "$?" "redaction failed"
     return 0
   }

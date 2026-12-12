@@ -292,22 +292,9 @@ __lmline_clipboard_read() {
   __LMLINE_CLIPBOARD_COMMAND_USED=${fields[1]}
 }
 
-# Generate the realm shield nonce in the calling shell: RANDOM repeats in
-# zsh command substitutions and can be unset, while a counter advanced in
-# the parent shell is unique for every clip invocation in both shells.
-__lmline_next_realm_shield_prefix() {
-  __LMLINE_REALM_SHIELD_SEQ=$(( ${__LMLINE_REALM_SHIELD_SEQ:-0} + 1 ))
-  __LMLINE_REALM_SHIELD_PREFIX="@@LMLINE_REALM_SHIELD_$$_${__LMLINE_REALM_SHIELD_SEQ}_"
-}
-
-# The @ in the temporary marker is deliberate: later scheme-less rules
-# exclude @ so they cannot re-redact a value whose scheme was preserved.
-# @-specific rules restore coverage for real credentials beginning with @.
 __lmline_redact_clip_text() {
-  local realm_shield_prefix=${1-}
   local credential_arguments_file credential_arguments_spec display_path
   local userinfo_min=${LMLINE_CLIP_USERINFO_MIN-8}
-  [[ -n $realm_shield_prefix ]] || return 1
   if [[ -n ${LMLINE_CREDENTIAL_ARGUMENTS_FILE:-} ]]; then
     credential_arguments_file=$LMLINE_CREDENTIAL_ARGUMENTS_FILE
   else
@@ -5017,10 +5004,10 @@ LMLINE_CLIP_CLASSIFIER_EOF
 }
 __lmline_prepare_clip_input() {
   local question=$1 clipboard=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
-  local raw_bytes redacted input_bytes truncated=0 patterns_file realm_shield_prefix=${4-}
+  local raw_bytes redacted input_bytes truncated=0 patterns_file
   [[ "$max_input" =~ ^[1-9][0-9]*$ ]] || max_input=65536
   raw_bytes=$(LC_ALL=C printf '%s' "$clipboard" | wc -c | tr -d ' ')
-  redacted=$(printf '%s' "$clipboard" | __lmline_redact_clip_text "$realm_shield_prefix") || return 1
+  redacted=$(printf '%s' "$clipboard" | __lmline_redact_clip_text) || return 1
   input_bytes=$(LC_ALL=C printf '%s' "$redacted" | wc -c | tr -d ' ')
   if (( input_bytes > max_input )); then
     patterns_file=$(__lmline_condense_patterns_file) || return 1
@@ -5045,7 +5032,6 @@ EOF
 __lmline_print_clip() {
   local engine=$1 shell_name=$2 question=$3 prefix=$4
   local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_provider display_status raw_bytes nul_free_bytes
-  __lmline_next_realm_shield_prefix
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
   __lmline_clipboard_read "$tmp/clipboard" || {
     rm -rf "$tmp"
@@ -5071,7 +5057,7 @@ __lmline_print_clip() {
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider"
     return 1
   }
-  clip_input=$(__lmline_prepare_clip_input "$question" "$clipboard" "$provider" "$__LMLINE_REALM_SHIELD_PREFIX") || {
+  clip_input=$(__lmline_prepare_clip_input "$question" "$clipboard" "$provider") || {
     rm -rf "$tmp"
     return 1
   }
@@ -5256,7 +5242,6 @@ __lmline_fix_run_clipboard() {
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
     return 3
   fi
-  __lmline_next_realm_shield_prefix
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix-clip.XXXXXX") || return 1
   if ! __lmline_clipboard_read "$tmp/clipboard"; then
     rm -rf "$tmp"
@@ -5277,7 +5262,7 @@ __lmline_fix_run_clipboard() {
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider" >&2
     return 3
   }
-  if ! __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX" \
+  if ! __lmline_redact_clip_text \
     <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
     rm -rf "$tmp"
     return 1

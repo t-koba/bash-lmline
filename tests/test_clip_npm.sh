@@ -9,9 +9,8 @@ LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
 
 redact() {
   local prompt
-  __lmline_next_realm_shield_prefix
   prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 __lmline_prepare_clip_input \
-    'Check fixture' "$1" synthetic "$__LMLINE_REALM_SHIELD_PREFIX") || return 1
+    'Check fixture' "$1" synthetic) || return 1
   printf '%s\n' "${prompt#*$'Pasted terminal or clipboard text:\n'}"
 }
 

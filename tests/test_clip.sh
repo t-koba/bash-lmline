@@ -2353,7 +2353,7 @@ grep -Fq 'clip answer' <<<"$clip_mismatch_out" 2>/dev/null || status=$?
 redact_clip_line() {
   local terminator=$'\n'
   [[ ${2:-} == raw ]] && terminator=''
-  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s%s" "$2" "$3" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
+  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s%s" "$2" "$3" | __lmline_redact_clip_text' _ \
     "$repo_dir/lmline/actions.bash" "$1" "$terminator"
 }
 # Compiling and running the production classifier must not emit AWK warnings.
@@ -2510,8 +2510,7 @@ expect_clip_auth_quotes() {
   local label=$1 fixture=$2 secret=$3 expected=$4 prompt body
   prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 bash -c '
     source "$1"
-    __lmline_next_realm_shield_prefix
-    __lmline_prepare_clip_input "Check fixture" "$2" synthetic "$__LMLINE_REALM_SHIELD_PREFIX"
+    __lmline_prepare_clip_input "Check fixture" "$2" synthetic
   ' _ "$repo_dir/lmline/actions.bash" "$fixture") || fail "$label: prompt preparation failed"
   expect_absent "$label" "$secret" <<<"$prompt"
   body=${prompt#*$'Pasted terminal or clipboard text:\n'}
@@ -3793,10 +3792,10 @@ strict_out=$(LMLINE_CLIP_USERINFO_MIN=1 LMLINE_CONFIG_DIR="$strict_dir/config" L
 grep -q 'strict answer' <<<"$strict_out" || fail "strict userinfo minimum answer"
 
 userinfo_token_255=$(printf '%255s' '' | tr ' ' a)
-threshold_255=$(LMLINE_CLIP_USERINFO_MIN=255 bash -c 'source "$1"; __lmline_next_realm_shield_prefix; printf "https://%s@example.test/x\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ "$repo_dir/lmline/actions.bash" "$userinfo_token_255") || fail "userinfo threshold 255 redaction"
+threshold_255=$(LMLINE_CLIP_USERINFO_MIN=255 bash -c 'source "$1"; printf "https://%s@example.test/x\n" "$2" | __lmline_redact_clip_text' _ "$repo_dir/lmline/actions.bash" "$userinfo_token_255") || fail "userinfo threshold 255 redaction"
 grep -Fxq 'https://***REDACTED***@example.test/x' <<<"$threshold_255" || fail "userinfo threshold 255 output"
 for invalid_userinfo_min in 256 32768 100000 invalid; do
-  fallback_userinfo=$(LMLINE_CLIP_USERINFO_MIN="$invalid_userinfo_min" bash -c 'source "$1"; __lmline_next_realm_shield_prefix; printf "https://abcdefghijkl@example.test/x\n" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ "$repo_dir/lmline/actions.bash") || fail "invalid userinfo threshold $invalid_userinfo_min broke redaction"
+  fallback_userinfo=$(LMLINE_CLIP_USERINFO_MIN="$invalid_userinfo_min" bash -c 'source "$1"; printf "https://abcdefghijkl@example.test/x\n" | __lmline_redact_clip_text' _ "$repo_dir/lmline/actions.bash") || fail "invalid userinfo threshold $invalid_userinfo_min broke redaction"
   grep -Fxq 'https://***REDACTED***@example.test/x' <<<"$fallback_userinfo" || fail "invalid userinfo threshold $invalid_userinfo_min did not fall back"
 done
 
@@ -3815,7 +3814,7 @@ quoted_tail_fixtures=(
   'curl -H "Authorization: Bearer abc""pa\\\"inside space""pb TAILAUDIT07"&& :'
 )
 for quoted_tail_fixture in "${quoted_tail_fixtures[@]}"; do
-  quoted_tail_redacted=$(bash -c 'source "$1"; __lmline_next_realm_shield_prefix; printf "%s\n" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ "$repo_dir/lmline/actions.bash" "$quoted_tail_fixture") || fail "quoted tail redaction"
+  quoted_tail_redacted=$(bash -c 'source "$1"; printf "%s\n" "$2" | __lmline_redact_clip_text' _ "$repo_dir/lmline/actions.bash" "$quoted_tail_fixture") || fail "quoted tail redaction"
   printf '%s\n' "$quoted_tail_redacted" | bash -n 2>/dev/null || fail "quoted tail redaction is not valid shell text"
 done
 
@@ -4702,7 +4701,7 @@ done
 # Quoted or escaped-quote custom-scheme headers must mask every credential
 # piece while keeping the following word, second header and command tail.
 redact_clip_exact() {
-  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; printf "%s" "$2" | __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
+  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s" "$2" | __lmline_redact_clip_text' _ \
     "$repo_dir/lmline/actions.bash" "$1"
 }
 custom_scheme_tail_fixtures=(
@@ -5253,14 +5252,8 @@ for case_index in "${!grouped_negative_fixtures[@]}"; do
   printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "grouped non-credential $case_index is not valid shell"
 done
 
-# A shell continuation can split a credential across physical lines. The
-# redactor shields each continuation outside single quotes with a per-call
-# alphanumeric token, runs the line rules, then restores the token to
-# backslash-newline. Inside single quotes the backslash is literal, so those
-# lines stay as they are unless they hold a complete header prefix (a value
-# split); an even number of trailing backslashes is an escaped backslash.
-# The --user= whitespace rule still covers shielded splits such as
-# --user=SHIELD alice:SECRET.
+# Scan across shell continuations, including whitespace after --user=.
+# Single-quoted and escaped backslashes are literal.
 split_continuation_fixtures=(
   $'curl --user=ali\\\nce:SECRETJOIN1; echo MARKJ1'
   $'curl -u \\\nalice:SECRETJOIN2; echo MARKJ2'
@@ -5313,12 +5306,12 @@ for case_index in "${!split_continuation_fixtures[@]}"; do
 done
 
 # CRLF continuations keep their CR bytes. A masked credential consumes the
-# shield; non-credential text and literal single-quoted backslashes survive
+# continuation; non-credential text and literal single-quoted backslashes survive
 # byte-for-byte, including on a second pass.
 crlf_dir="$cfg_tmp/crlf"
 mkdir -p "$crlf_dir"
 crlf_redact_file() { # input output
-  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
+  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_redact_clip_text' _ \
     "$repo_dir/lmline/actions.bash" <"$1" >"$2"
 }
 crlf_case() {
@@ -5357,20 +5350,20 @@ crlf_case 'CRLF single-quoted split credential' "$crlf_dir/single-split.in" "$cr
 # backslash is literal inside single quotes, not a continuation. The printf
 # format string and an unquoted non-credential continuation are the same
 # controls: no masking, second pass identical, valid shell.
-shield_preservation_fixtures=(
+continuation_preservation_fixtures=(
   $'echo \'abc\\\ndef\'; echo TAILSQ'
   $'printf \'%s\\\nEND\''
   $'echo foo\\\nbar; echo TAILNC'
 )
-for case_index in "${!shield_preservation_fixtures[@]}"; do
-  fixture=${shield_preservation_fixtures[$case_index]}
-  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "shield preservation $case_index is not valid shell"
-  expect_exact "shield preservation $case_index" "$fixture" "$fixture"
-  expect_exact "shield preservation second pass $case_index" "$fixture" "$fixture"
-  preserved=$(redact_clip_line "$fixture") || fail "shield preservation $case_index redaction failed"
-  [[ $preserved == "$fixture" ]] || fail "shield preservation $case_index changed bytes"
-  printf '%s\n' "$preserved" | bash -n 2>/dev/null || fail "shield preservation $case_index output is not valid shell"
-  [[ $preserved != *'***REDACTED***'* ]] || fail "shield preservation $case_index over-masked"
+for case_index in "${!continuation_preservation_fixtures[@]}"; do
+  fixture=${continuation_preservation_fixtures[$case_index]}
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "continuation preservation $case_index is not valid shell"
+  expect_exact "continuation preservation $case_index" "$fixture" "$fixture"
+  expect_exact "continuation preservation second pass $case_index" "$fixture" "$fixture"
+  preserved=$(redact_clip_line "$fixture") || fail "continuation preservation $case_index redaction failed"
+  [[ $preserved == "$fixture" ]] || fail "continuation preservation $case_index changed bytes"
+  printf '%s\n' "$preserved" | bash -n 2>/dev/null || fail "continuation preservation $case_index output is not valid shell"
+  [[ $preserved != *'***REDACTED***'* ]] || fail "continuation preservation $case_index over-masked"
 done
 
 # Open-quote continuations keep the logical line joined: a buffered prefix
@@ -5433,20 +5426,12 @@ for case_index in "${!noncred_fixtures[@]}"; do
   [[ $preserved != *'***REDACTED***'* ]] || fail "non-credential control $case_index over-masked"
 done
 
-# Pasted continuation tokens survive byte-identical via protection tokens.
-deterministic_prefix='@@LMLINE_REALM_SHIELD_99_99_'
-deterministic_raw="LMLINECONT${deterministic_prefix//[^A-Za-z0-9]/}"
+# Pasted continuation marker spellings are ordinary text.
 for suffix in LF CR P ""; do
-  token="${deterministic_raw}${suffix}"
-  fixture="echo ${token} tail; echo KEEPTOK"
-  actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$deterministic_prefix" "$fixture") || fail "token collision $suffix redaction failed"
-  [[ $actual == "$fixture" ]] || fail "token collision $suffix changed bytes"
-  printf '%s\n' "$actual" | bash -n 2>/dev/null || fail "token collision $suffix output is not valid shell"
-  second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$deterministic_prefix" "$actual") || fail "token collision $suffix second pass failed"
-  [[ $second == "$actual" ]] || fail "token collision $suffix second pass changed bytes"
+  fixture="echo LMLINECONTLMLINEREALMSHIELD9999${suffix} tail; echo KEEPTOK"
+  expect_stable_redaction "literal continuation marker $suffix" "$fixture" "$fixture"
+  printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "invalid marker fixture $suffix"
 done
-ok "token collision protection"
-
 
 # Exact marker spellings and case variants explicitly quoted as shell text
 # are user-owned bytes; real credentials on the same line still mask.
@@ -5528,25 +5513,18 @@ expect_stable_redaction 'pasted realm shield cannot hide a comma Authorization s
 expect_stable_redaction 'pasted realm shield cannot hide a spaced Authorization suffix' \
   'Authorization: @@LMLINE_REALM_SHIELD_FOO@@ SYNTHMARKERSPACE42; echo KEEPMARKERSPACE' \
   'Authorization: ***REDACTED***; echo KEEPMARKERSPACE'
-expect_exact 'pasted realm shield with different prefix' \
+expect_exact 'pasted realm marker in URL' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD' \
   'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" ; echo KEEPPASTEDSHIELD'
 # The marker closes the Authorization value before the independent shell argument.
 expect_exact 'pasted realm shield with separate shell tail' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED' \
   'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED'
-same_prefix='@@LMLINE_REALM_SHIELD_99_99_'
-same_prefix_fixture="curl \"https://x/?Authorization:${same_prefix}FOO@@\" ; echo KEEPSAMEPREFIX"
-same_prefix_actual=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_fixture") || fail "same-prefix shield redaction failed"
-[[ $same_prefix_actual == "$same_prefix_fixture" ]] || fail "same-prefix shield changed bytes"
-printf '%s\n' "$same_prefix_actual" | bash -n 2>/dev/null || fail "same-prefix shield output is not valid shell"
-same_prefix_second=$(bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s\n" "$3" | __lmline_redact_clip_text "$2"' _ "$repo_dir/lmline/actions.bash" "$same_prefix" "$same_prefix_actual") || fail "same-prefix shield second pass failed"
-[[ $same_prefix_second == "$same_prefix_fixture" ]] || fail "same-prefix shield second pass changed bytes"
-ok "pasted realm shield with current prefix"
+marker_fixture='curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_99_99_FOO@@" ; echo KEEPSAMEPREFIX'
+expect_stable_redaction 'literal numbered realm marker' "$marker_fixture" "$marker_fixture"
+printf '%s\n' "$marker_fixture" | bash -n 2>/dev/null || fail "invalid numbered marker fixture"
 
-# A realm control on the same line never shields a later Authorization
-# credential. The realm value is shielded only at its own match, so the
-# unchanged redaction rules still mask the second credential on the line.
+# A realm control must not hide a later credential on the same line.
 # The triple-equals, quadruple-equals and quoted-scheme forms cover the
 # reported leaks; all three fail on a line-wide guard or a partial rewrite.
 expect_exact 'realm control with triple-equals credential' \
@@ -5571,13 +5549,11 @@ expect_masked 'realm control tchar scheme masked' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Auth#="dXNlcjpwYXNz=="; echo KEEP' \
   dXNlcjpwYXNz== 'echo KEEP'
 
-# The shield nonce must be unique per clip call even in zsh command substitution.
 if command -v zsh >/dev/null 2>&1; then
-  zsh_marker_out=$(zsh -c 'unset RANDOM; source "$1"; __lmline_next_realm_shield_prefix; first=$__LMLINE_REALM_SHIELD_PREFIX; __lmline_next_realm_shield_prefix; second=$__LMLINE_REALM_SHIELD_PREFIX; [[ $first != $second ]] || exit 11; fixture="curl \"https://x/?Authorization=${first}FOO@@\" ; echo KEEPZSHCLIP"; printf "%s\n" "$fixture" | __lmline_redact_clip_text "$second"' _ "$repo_dir/lmline/actions.bash") || fail "zsh realm shield nonce is not per-invocation"
-  grep -Fq 'echo KEEPZSHCLIP' <<<"$zsh_marker_out" || fail "zsh pasted shield marker lost its command tail"
-  grep -Fq '@@LMLINE_REALM_SHIELD_' <<<"$zsh_marker_out" || fail "zsh pasted shield marker was rewritten"
-  expect_absent 'zsh pasted shield marker' '***REDACTED***' <<<"$zsh_marker_out"
-  ok "zsh realm shield nonce is per-invocation"
+  zsh_marker_out=$(zsh -c 'unset RANDOM; source "$1"; __lmline_redact_clip_text' _ "$repo_dir/lmline/actions.bash" \
+    <<<"${marker_fixture/Authorization:/Authorization=}") || fail "zsh marker redaction failed"
+  [[ $zsh_marker_out == "$marker_fixture" ]] || fail "zsh changed pasted marker or command tail"
+  ok "zsh preserves literal realm marker"
 fi
 
 # Long backslash continuations complete in linear time. A quadratic
@@ -5588,7 +5564,7 @@ long_cont_tmp="$cfg_tmp/long_cont.in"
 long_cont_out="$cfg_tmp/long_cont.out"
 { for _ in $(seq 1 400); do printf 'echo \\\n'; done; printf 'done\n'; } >"$long_cont_tmp"
 long_cont_start=$SECONDS
-bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_next_realm_shield_prefix; __lmline_redact_clip_text "$__LMLINE_REALM_SHIELD_PREFIX"' _ \
+bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; __lmline_redact_clip_text' _ \
   "$repo_dir/lmline/actions.bash" <"$long_cont_tmp" >"$long_cont_out" || fail "long continuation redaction failed"
 long_cont_elapsed=$(( SECONDS - long_cont_start ))
 (( long_cont_elapsed <= 3 )) || fail "long continuation took ${long_cont_elapsed}s, expected <=3s"

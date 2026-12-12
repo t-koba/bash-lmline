@@ -469,15 +469,15 @@ __lmline_history_search_prepare() {
   local raw || return 1
   export -n raw || return 1
   raw=$(__lmline_history_search_collect "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB") || return $?
-  printf '%s' "$raw" | __lmline_history_search_redact "$__LMLINE_REALM_SHIELD_PREFIX" "$__LMLINE_HISTORY_SEARCH_MAXB"
+  printf '%s' "$raw" | __lmline_history_search_redact "$__LMLINE_HISTORY_SEARCH_MAXB"
 }
 
 # Shared with the Zsh redaction bridge so both shells use engine validation.
 __lmline_history_search_redact() {
   local redacted || return 3
   export -n redacted || return 3
-  redacted=$(__lmline_redact_clip_text "$1") || return 3
-  __lmline_history_search_trim "$redacted" "$2" redacted
+  redacted=$(__lmline_redact_clip_text) || return 3
+  __lmline_history_search_trim "$redacted" "$1" redacted
 }
 
 __lmline_history_search_widget() {
@@ -522,7 +522,6 @@ __lmline_history_search_widget() {
     return 0
   fi
   engine_status=0
-  __lmline_next_realm_shield_prefix
   trimmed=$(__lmline_history_search_prepare) || {
     case $? in
       2) __lmline_hint final "${LMLINE_PS0}history search entries exceed LMLINE_HISTORY_SEARCH_BYTES; nothing sent" ;;

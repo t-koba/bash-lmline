@@ -10,7 +10,7 @@ source "$repo_dir/lmline/actions.bash"
 check_path_error() {
   local path=$1 diagnostic=$2 status=0 output control
   if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$path" \
-    __lmline_redact_clip_text 'test-marker' <<< 'synthetic text' >"$work/out" 2>"$work/err"; then
+    __lmline_redact_clip_text <<< 'synthetic text' >"$work/out" 2>"$work/err"; then
     fail 'invalid credential arguments file unexpectedly succeeded'
   else
     status=$?
@@ -39,7 +39,7 @@ printf '#!/bin/sh\nexit 127\n' >"$work/no-awk/awk"
 chmod +x "$work/no-awk/awk"
 status=0
 if PATH="$work/no-awk:$PATH" LMLINE_CREDENTIAL_ARGUMENTS_FILE="$missing_path" \
-  __lmline_redact_clip_text 'test-marker' <<< 'synthetic text' >"$work/out" 2>"$work/err"; then
+  __lmline_redact_clip_text <<< 'synthetic text' >"$work/out" 2>"$work/err"; then
   fail 'unreadable credential file unexpectedly succeeded without awk'
 else
   status=$?
