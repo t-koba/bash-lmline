@@ -328,6 +328,10 @@ typeset -g LMLINE_KEY_PREV=${LMLINE_KEY_PREV:-'^X^P'}
 typeset -g LMLINE_KEY_EXPLAIN=${LMLINE_KEY_EXPLAIN:-'^X^E'}
 typeset -g LMLINE_KEY_FIX=${LMLINE_KEY_FIX:-'^X^F'}
 typeset -g LMLINE_KEY_CLIP=${LMLINE_KEY_CLIP:-'^X^V'}
+typeset -g LMLINE_HISTORY_SEARCH=${LMLINE_HISTORY_SEARCH:-0}
+typeset -g LMLINE_KEY_HISTORY_SEARCH=${LMLINE_KEY_HISTORY_SEARCH:-'^X^H'}
+typeset -g LMLINE_HISTORY_SEARCH_ENTRIES=${LMLINE_HISTORY_SEARCH_ENTRIES:-50}
+typeset -g LMLINE_HISTORY_SEARCH_BYTES=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
 typeset -g LMLINE_KEY_PREVIEW_WORD=${LMLINE_KEY_PREVIEW_WORD:-'^X^W'}
 typeset -g LMLINE_FIX_TIMEOUT=${LMLINE_FIX_TIMEOUT:-12}
 typeset -g LMLINE_FIX_MAX_OUTPUT=${LMLINE_FIX_MAX_OUTPUT:-12000}
@@ -780,6 +784,14 @@ __lmline_zsh_bridge() {
           point=$4
           __lmline_fix_run "$line" zsh "$point" "$LMLINE_ENGINE" "$LMLINE_CANDIDATE_COUNT" "$LMLINE_PS0"
           ;;
+        history-search)
+          source "$LMLINE_DIR/history-search.bash" || exit 1
+          local history_text
+          history_text=$(<"$2") || exit 1
+          [[ -n "$history_text" ]] || exit 1
+          __lmline_history_search_call_engine "$3" "$4" "$history_text" zsh | grep "^lmline-candidate: "
+          exit "${PIPESTATUS[0]}"
+          ;;
       esac
     }
     # Zsh cannot enable job control without a terminal. This Bash supervisor
@@ -1226,6 +1238,7 @@ __lmline_zsh_history_log_ready() {
 }
 
 __lmline_zsh_record_suggestion() {
+  [[ $1 == history-search ]] && return 0
   # Only an exact 0 disables recording; empty and other values keep it on.
   [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
   # zsh's $$ stays the main shell PID in a subshell; load sysparams only there.
@@ -1629,7 +1642,8 @@ __lmline_zsh_preview_start() {
         word_key=
       else
         reserved_keys=("$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
-          "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP")
+          "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP" \
+          "$LMLINE_KEY_HISTORY_SEARCH")
         for reserved_key in "${reserved_keys[@]}"; do
           [[ -n "$reserved_key" ]] || continue
           reserved_binding=$(builtin bindkey -M "$map" "$reserved_key" 2>/dev/null) || continue
@@ -1799,6 +1813,287 @@ zle -N lmline-zsh-prev-widget
 zle -N lmline-zsh-explain-widget
 zle -N lmline-zsh-clip-widget
 zle -N lmline-zsh-fix-widget
+__lmline_zsh_history_search_enabled() {
+  [[ "${LMLINE_HISTORY_SEARCH:-0}" == 1 ]]
+}
+
+# Refuse to bind when the configured history key collides with another lmline
+# key so the new widget can never steal an existing binding.
+__lmline_zsh_history_search_key_ok() {
+  local key=${LMLINE_KEY_HISTORY_SEARCH-} other
+  [[ -n "$key" ]] || {
+    print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH is empty; history search key not bound'
+    return 1
+  }
+  for other in "$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
+      "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP" \
+      "$LMLINE_KEY_PREVIEW_WORD"; do
+    [[ -n "$other" && "$key" == "$other" ]] || continue
+    print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key; history search key not bound'
+    return 1
+  done
+  return 0
+}
+
+# Compare two canonical decimal strings without shell arithmetic so hostile
+# numeric settings with hundreds of digits cannot wrap.
+__lmline_zsh_history_search_decimal_gt() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local left=$1 right=$2
+  (( ${#left} > ${#right} )) && return 0
+  (( ${#left} < ${#right} )) && return 1
+  [[ "$left" > "$right" ]]
+}
+
+# Validate and clamp history-search bounds without arithmetic overflow.
+# Sets __LMLINE_ZSH_HISTORY_N and __LMLINE_ZSH_HISTORY_MAXB on success.
+__lmline_zsh_history_search_bounds() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local entries=${LMLINE_HISTORY_SEARCH_ENTRIES:-50} max_bytes=${LMLINE_HISTORY_SEARCH_BYTES:-12000}
+  case $entries in ''|*[!0-9]*) return 1;; esac
+  case $max_bytes in ''|*[!0-9]*) return 1;; esac
+  while [[ "$entries" == 0* && "$entries" != "0" ]]; do entries=${entries#0}; done
+  while [[ "$max_bytes" == 0* && "$max_bytes" != "0" ]]; do max_bytes=${max_bytes#0}; done
+  [[ "$entries" == "0" ]] && return 1
+  [[ "$max_bytes" == "0" ]] && return 1
+  if __lmline_zsh_history_search_decimal_gt "$entries" "200"; then entries=200; fi
+  if __lmline_zsh_history_search_decimal_gt "$max_bytes" "65536"; then max_bytes=65536; fi
+  typeset -g __LMLINE_ZSH_HISTORY_N=$entries __LMLINE_ZSH_HISTORY_MAXB=$max_bytes
+  return 0
+}
+
+# Collect up to $1 recent entries through the in-memory history only with work
+# bounded to the requested count. Each entry is read individually by number
+# through the history parameter, so the whole history is never formatted or
+# walked. Multiline entries (containing newline or carriage return) are
+# excluded entirely so no partial command is ever sent. Prints whole
+# single-line entries, oldest first, dropping whole oldest entries until the
+# byte budget ($2) fits. Fails closed when history is unavailable, has no
+# usable entry, or when not even one entry fits.
+__lmline_zsh_history_search_collect() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local entries=$1 max_bytes=$2 histcmd=${HISTCMD-}
+  case $entries in ''|*[!0-9]*) return 1;; esac
+  case $max_bytes in ''|*[!0-9]*) return 1;; esac
+  case $histcmd in ''|*[!0-9]*) return 1;; esac
+  (( ${#histcmd} <= 18 )) || return 1
+  while [[ "$histcmd" == 0* && "$histcmd" != "0" ]]; do histcmd=${histcmd#0}; done
+  (( 10#$histcmd >= 1 )) || return 1
+  local current=$((10#$histcmd)) first=$((10#$histcmd - 10#$entries + 1))
+  (( first < 1 )) && first=1
+  local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
+  local -a clean=()
+  # Walk newest first, reserving a newline before each older entry.
+  for ((i = current; i >= first; i--)); do
+    entry_bytes=${#history[$i]}
+    (( entry_bytes > 0 && entry_bytes <= maxb )) || continue
+    entry=${history[$i]-}
+    [[ $entry == *[![:space:]]* && $entry != *$'\n'* && $entry != *$'\r'* ]] || continue
+    (( entry_bytes <= remaining )) || break
+    clean+=("$entry")
+    remaining=$((remaining - entry_bytes - 1))
+  done
+  (( ${#clean[@]} > 0 )) || return 1
+  printf '%s\n' "${(@Oa)clean}"
+}
+
+# Trim redacted entries (newline-separated, one entry per line) to the byte
+# budget actually sent. Redaction can expand entries, so the raw fit does not
+# guarantee the redacted fit. Drops whole oldest entries until the redacted
+# bytes fit; fails when not even one entry fits.
+__lmline_zsh_history_search_trim_redacted() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local redacted=$1 max_bytes=$2
+  [[ $redacted == *[![:space:]]* ]] || return 1
+  local -a lines
+  lines=("${(@f)redacted}")
+  local bytes=${#redacted} start=1
+  while (( bytes > 10#$max_bytes )); do
+    bytes=$((bytes - ${#lines[start]} - 1))
+    start=$((start + 1))
+    (( start <= ${#lines} )) || return 1
+  done
+  print -r -- "${(F)lines[start,-1]}"
+}
+
+# Build the explicit request line sent as the generate line. The plain query
+# would be treated by generate.txt as a command prefix to preserve; prefixing
+# with "# " marks it as a comment request for a new command. Newlines
+# collapse to spaces so the line file stays one comment.
+__lmline_zsh_history_search_request_line() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local query=$1 single
+  single=${query//$'\n'/ }
+  single=${single//$'\r'/ }
+  print -r -- "# history search request: $single"
+}
+
+# Consume the full confirmation line so Enter cannot accept the result.
+__lmline_zsh_history_search_confirm() {
+  emulate -L zsh
+  local disclosure=$1 reply
+  if (( ${+WIDGET} )); then zle -I 2>/dev/null || true; fi
+  print -ru2 -- "$disclosure" || return 1
+  print -rn -u2 -- 'Proceed? [y/N] ' || return 1
+  if (( ${+WIDGET} )); then
+    IFS= read -r reply </dev/tty || reply=
+    zle redisplay 2>/dev/null || true
+  else
+    IFS= read -r reply || reply=
+  fi
+  [[ "$reply" == [yY] ]]
+}
+
+# Keep only candidates that exactly match a redacted history entry. The model
+# must retrieve, not invent: any invented or altered command is dropped
+# locally. $1 is the redacted entries actually sent (newline-separated).
+__lmline_zsh_history_search_filter_candidates() {
+  emulate -L zsh
+  setopt localoptions nomultibyte
+  local LC_ALL=C
+  local redacted=$1
+  local -a redacted_entries
+  redacted_entries=("${(@f)redacted}")
+  local -a kept=() kept_risks=() kept_reasons=() kept_flags=()
+  local i candidate entry found
+  for ((i = 1; i <= ${#__LMLINE_ZSH_CANDIDATES[@]}; i++)); do
+    candidate=${__LMLINE_ZSH_CANDIDATES[$i]}
+    found=0
+    for entry in "${redacted_entries[@]}"; do
+      if [[ "$candidate" == "$entry" ]]; then
+        found=1
+        break
+      fi
+    done
+    (( found == 1 )) || continue
+    kept+=("$candidate")
+    kept_risks+=("${__LMLINE_ZSH_RISKS[$i]}")
+    kept_reasons+=("${__LMLINE_ZSH_REASONS[$i]}")
+    kept_flags+=("${__LMLINE_ZSH_FLAGS[$i]}")
+  done
+  __LMLINE_ZSH_CANDIDATES=("${kept[@]}")
+  __LMLINE_ZSH_RISKS=("${kept_risks[@]}")
+  __LMLINE_ZSH_REASONS=("${kept_reasons[@]}")
+  __LMLINE_ZSH_FLAGS=("${kept_flags[@]}")
+}
+
+# Opt-in natural-language shell-history search. The query is the current line;
+# history is read entry-by-entry through the history parameter only, redacted
+# with the shared clip redaction, and sent only for this explicit request with
+# local tools disabled. The candidate is only inserted into the line buffer,
+# never run.
+lmline-zsh-history-search-widget() {
+  setopt localoptions noxtrace noallexport
+  __lmline_zsh_preview_clear
+  __lmline_zsh_reload_settings_if_changed
+  if ! __lmline_zsh_history_search_enabled; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  local query=$BUFFER point=$CURSOR
+  if [[ -z "${query//[[:space:]]/}" ]]; then
+    __lmline_zsh_hint "${LMLINE_PS0}type a search query first"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  if [[ "${LMLINE_GENERATE_BACKEND:-engine}" != engine ]]; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search needs LMLINE_GENERATE_BACKEND=engine; not sending history without its context"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  if ! __lmline_zsh_history_search_bounds; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search bounds are invalid; not sending history"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  local entries=$__LMLINE_ZSH_HISTORY_N max_bytes=$__LMLINE_ZSH_HISTORY_MAXB
+  local disclosure="lmline: history search sends up to ${entries} recent shell-history entries (redacted on a best-effort basis; detection is imperfect) plus your query to the configured generation provider for this request only. History is never executed."
+  if ! __lmline_zsh_history_search_confirm "$disclosure"; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search cancelled; line unchanged"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  local raw
+  raw=$(__lmline_zsh_history_search_collect "$entries" "$max_bytes") || {
+    __lmline_zsh_hint "${LMLINE_PS0}history search found no usable history; nothing sent"
+    zle redisplay 2>/dev/null || true
+    return 0
+  }
+  __LMLINE_ZSH_HISTORY_SEQ=$(( ${__LMLINE_ZSH_HISTORY_SEQ:-0} + 1 ))
+  local shield="@@LMLINE_REALM_SHIELD_$$_${__LMLINE_ZSH_HISTORY_SEQ}_"
+  local -a redact_env=("LMLINE_DIR=$LMLINE_DIR")
+  [[ -n "${LMLINE_DEFAULTS_DIR-}" ]] && redact_env+=("LMLINE_DEFAULTS_DIR=$LMLINE_DEFAULTS_DIR")
+  [[ -n "${LMLINE_CREDENTIAL_ARGUMENTS_FILE-}" ]] && redact_env+=("LMLINE_CREDENTIAL_ARGUMENTS_FILE=$LMLINE_CREDENTIAL_ARGUMENTS_FILE")
+  [[ -n "${LMLINE_CLIP_USERINFO_MIN-}" ]] && redact_env+=("LMLINE_CLIP_USERINFO_MIN=$LMLINE_CLIP_USERINFO_MIN")
+  local redacted
+  redacted=$(print -r -- "$raw" | command env "${redact_env[@]}" bash -p -c '
+    source "${LMLINE_DIR:?}/actions.bash" || exit 1
+    __lmline_redact_clip_text "$1" || exit 1
+  ' _ "$shield") || redacted=
+  if [[ -z "${redacted//[[:space:]]/}" ]]; then
+    __lmline_zsh_hint "${LMLINE_PS0}history search redaction failed; nothing sent"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  local trimmed
+  trimmed=$(__lmline_zsh_history_search_trim_redacted "$redacted" "$max_bytes") || {
+    __lmline_zsh_hint "${LMLINE_PS0}history search entries exceed the byte budget; nothing sent"
+    zle redisplay 2>/dev/null || true
+    return 0
+  }
+  local request_line
+  request_line=$(__lmline_zsh_history_search_request_line "$query") || {
+    __lmline_zsh_hint "${LMLINE_PS0}history search could not build the request; nothing sent"
+    zle redisplay 2>/dev/null || true
+    return 0
+  }
+  local request_point=${#request_line}
+  __LMLINE_ZSH_LAST_ORIGINAL=$query
+  __LMLINE_ZSH_LAST_MODE=history-search
+  __LMLINE_ZSH_INDEX=1
+  local history_file bridge_status=1
+  {
+    # The history action uses the otherwise unused mode slot for the path.
+    if history_file=$(mktemp "$(__lmline_zsh_tmp_root)/lmline-history.XXXXXX") &&
+       print -rn -- "$trimmed" >|"$history_file"; then
+      bridge_status=0
+      __lmline_zsh_run_bridge "[history-search]" history-search "$history_file" "$request_line" "$request_point" || bridge_status=$?
+    fi
+  } always {
+    [[ -z "$history_file" ]] || command rm -f -- "$history_file"
+  }
+  if (( bridge_status != 0 )); then
+    if (( bridge_status == 3 )); then
+      __lmline_zsh_hint "${__LMLINE_ZSH_BRIDGE_OUTPUT%%$'\n'*}"
+    else
+      __lmline_zsh_hint "$(__lmline_zsh_engine_hint "$__LMLINE_ZSH_BRIDGE_OUTPUT")"
+    fi
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  __lmline_zsh_set_candidates "$__LMLINE_ZSH_BRIDGE_OUTPUT"
+  __lmline_zsh_history_search_filter_candidates "$trimmed"
+  if (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )); then
+    __lmline_zsh_hint "${LMLINE_PS0}history search found no matching entry; nothing inserted"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
+  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=1
+  __lmline_zsh_offer_index 1
+  zle redisplay 2>/dev/null || true
+}
+
+zle -N lmline-zsh-history-search-widget
 
 # If the integration is sourced before compinit, let a later compinit discover
 # the completion; otherwise register it directly without changing fpath.
@@ -1823,6 +2118,12 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
     bindkey -M emacs "${pair%%:*}" "${pair#*:}"
     bindkey -M viins "${pair%%:*}" "${pair#*:}"
   done
+  # History search stays unbound unless explicitly enabled, and never steals
+  # another lmline key: a collision keeps the existing binding.
+  if __lmline_zsh_history_search_enabled && __lmline_zsh_history_search_key_ok; then
+    bindkey -M emacs "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
+    bindkey -M viins "${LMLINE_KEY_HISTORY_SEARCH}" lmline-zsh-history-search-widget
+  fi
 fi
 
 __lmline_zsh_sync_async_notify_hook

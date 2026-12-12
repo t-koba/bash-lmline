@@ -10,7 +10,7 @@ same interface.
 ```text
 engine --mode MODE --shell SHELL --cwd DIR --point N \
        --line-file FILE --context-file FILE --n COUNT \
-       [--format annotated|plain] [--no-local-tools] [--dry-run-payload]
+       [--format annotated|plain] [--no-local-tools] [--history-search] [--dry-run-payload]
 ```
 
 | Argument | Meaning |
@@ -23,6 +23,7 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--context-file` | file containing untrusted context, such as the output of `lmline context` or the framed input from `lmline generate --stdin-context` |
 | `--n` | requested candidate count (the engine clamps to 1..10) |
 | `--format` | `annotated` (default) or `plain` (bare single-line candidates; each multi-line candidate as one fenced ```sh block; no risk annotations) |
+| `--history-search` | opt-in history recall in generate mode; disable local tools, web search, cache, traces and storage requests regardless of settings |
 | `--no-local-tools` | disable local model tools regardless of configured tool mode; used by the `lmline generate` CLI |
 | `--dry-run-payload` | print the provider request JSON to stdout and exit 0 without contacting the provider |
 

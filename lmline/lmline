@@ -395,6 +395,10 @@ LMLINE_KEY_EXPLAIN	\C-x\C-e	explain key binding
 LMLINE_KEY_FIX	\C-x\C-f	fix key binding
 LMLINE_KEY_CLIP	\C-x\C-v	clipboard key binding
 LMLINE_KEY_PREVIEW_WORD	\C-x\C-w	Zsh preview word key binding
+LMLINE_HISTORY_SEARCH	0	opt-in natural-language shell-history search (only exact 1 enables; default leaves shell history unread and the key unbound)
+LMLINE_KEY_HISTORY_SEARCH	\C-x\C-h	history-search key binding
+LMLINE_HISTORY_SEARCH_ENTRIES	50	recent history entries per history search (positive integer, capped at 200; invalid values fail the request)
+LMLINE_HISTORY_SEARCH_BYTES	12000	redacted history byte limit per history search (positive integer, capped at 65536 bytes; invalid values fail the request)
 LMLINE_CLIPBOARD_PROVIDER	auto	clipboard provider name
 LMLINE_CLIPBOARD_PROVIDERS_FILE	installed defaults	provider TSV path
 LMLINE_CREDENTIAL_ARGUMENTS_FILE	installed defaults	command credential-argument TSV path
@@ -2353,6 +2357,7 @@ LMLINE_KEY_EXPLAIN=${LMLINE_KEY_EXPLAIN:-\\C-x\\C-e}
 LMLINE_KEY_FIX=${LMLINE_KEY_FIX:-\\C-x\\C-f}
 LMLINE_KEY_CLIP=${LMLINE_KEY_CLIP:-\\C-x\\C-v}
 LMLINE_KEY_PREVIEW_WORD=${LMLINE_KEY_PREVIEW_WORD:-\\C-x\\C-w}
+LMLINE_KEY_HISTORY_SEARCH=${LMLINE_KEY_HISTORY_SEARCH:-\\C-x\\C-h}
 
 Example:
   lmline config set LMLINE_KEY_GENERATE '\\C-g'

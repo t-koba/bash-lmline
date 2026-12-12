@@ -756,6 +756,7 @@ and a project file cannot enable it by itself.
 | `Ctrl-x Ctrl-e` | Explain the current line |
 | `Ctrl-x Ctrl-f` | Execute the current line once and ask for a fix |
 | `Ctrl-x Ctrl-v` | Ask about current clipboard text |
+| `Ctrl-x Ctrl-h` | Search shell history with a natural-language query (opt-in; off by default) |
 
 `Ctrl-x Ctrl-g` always calls `generate`. Empty input and lines starting with
 `#` generate a new command from the request text. If the line already has a
@@ -774,6 +775,7 @@ LMLINE_KEY_EXPLAIN=\C-x\C-e
 LMLINE_KEY_FIX=\C-x\C-f
 LMLINE_KEY_CLIP=\C-x\C-v
 LMLINE_KEY_PREVIEW_WORD=\C-x\C-w
+LMLINE_KEY_HISTORY_SEARCH=\C-x\C-h
 ```
 
 `LMLINE_KEY_PREVIEW_WORD` is used only by the opt-in Zsh preview; other shells
@@ -791,6 +793,35 @@ lmline config set LMLINE_BIND_KEYS 0
 source ~/.config/lmline/init.bash
 bind -x '"\C-g": __lmline_generate_widget'
 ```
+
+### Shell-history search (opt-in)
+
+`LMLINE_HISTORY_SEARCH` enables a natural-language search over the current
+interactive shell history. It is `0` (off) by default: with it off, lmline
+never reads shell history, never adds history to any request, and never binds
+the history-search key. Set it to `1` and type a natural-language query on the
+current line, then press the history-search key (`Ctrl-x Ctrl-h` by default,
+configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
+is left untouched. A key that collides with another lmline key is refused at
+bind time and the existing binding is kept.
+
+After enabling the setting, source the init script again to bind the key.
+The widget asks before reading history. Type `y` and press Enter to send
+recent commands and your query to the configured generation provider.
+Anything else cancels without changing the line. **Redaction is best-effort:**
+secrets missed by the clipboard redactor will reach the provider.
+
+lmline reads in-memory history (which may include earlier sessions) without
+opening `$HISTFILE`. It skips multiline entries and sends whole entries only,
+within `LMLINE_HISTORY_SEARCH_ENTRIES` (default `50`, maximum `200`) and
+`LMLINE_HISTORY_SEARCH_BYTES` (default `12000`, maximum `65536`). Invalid
+bounds, unreadable history or failed redaction stop the request. Copilot
+cannot carry this context and is refused.
+
+The bundled engine disables local tools, web search, caching and traces and
+requests no provider storage. Provider retention policies still apply. Only
+validated exact matches from the redacted entries can be inserted, never
+executed. Recall does not write to lmline’s suggestion history.
 
 ## Candidate Handling
 
@@ -1504,7 +1535,11 @@ tool descriptions     LMLINE_TOOL_MODE=auto and enabled LMLINE_TOOL_* flags
 
 Default context collection does not read file contents, shell history, lmline
 debug history, the full command inventory, current-directory file names, or the
-clipboard. Tools can expose extra local facts only when enabled and only when
+clipboard. The only path that reads shell history is the explicit opt-in
+history search (`LMLINE_HISTORY_SEARCH=1` with `Ctrl-x Ctrl-h`): it sends the
+recent entries redacted, only for that request, after an on-screen disclosure
+with a chance to cancel, and redaction remains best-effort (see Shell-history
+search above). Tools can expose extra local facts only when enabled and only when
 the model calls them. `command_info` is disabled by default because it may run
 a bounded `--version` probe for an allowlisted model-named external program on
 `PATH` and return its output to the model; a fixed list of macOS commands is
@@ -1965,6 +2000,10 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_KEY_FIX` | `\C-x\C-f` | fix key binding |
 | `LMLINE_KEY_CLIP` | `\C-x\C-v` | clipboard key binding |
 | `LMLINE_KEY_PREVIEW_WORD` | `\C-x\C-w` | Zsh preview word key binding |
+| `LMLINE_HISTORY_SEARCH` | `0` | opt-in natural-language shell-history search (only exact `1` enables; default leaves shell history unread and the key unbound) |
+| `LMLINE_KEY_HISTORY_SEARCH` | `\C-x\C-h` | history-search key binding |
+| `LMLINE_HISTORY_SEARCH_ENTRIES` | `50` | recent history entries per history search (positive integer, capped at `200`; invalid values fail the request) |
+| `LMLINE_HISTORY_SEARCH_BYTES` | `12000` | redacted history byte limit per history search (positive integer, capped at `65536` bytes; invalid values fail the request) |
 | `LMLINE_CLIPBOARD_PROVIDER` | `auto` | clipboard provider name |
 | `LMLINE_CLIPBOARD_PROVIDERS_FILE` | installed defaults | provider TSV path |
 | `LMLINE_CREDENTIAL_ARGUMENTS_FILE` | installed defaults | command credential-argument TSV path |

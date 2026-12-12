@@ -11,7 +11,7 @@ bin_dir=$(CDPATH='' cd -- "$bin_dir" && pwd)
 config_file=$config_dir/settings.bash
 
 for path in \
-  init.bash init.zsh config.bash context.bash policy.bash policy-parse.bash \
+  init.bash init.zsh history-search.bash config.bash context.bash policy.bash policy-parse.bash \
   validation-boundary.bash validate sandbox.bash actions.bash http.bash profiles.bash \
   chat.bash responses.bash websearch.bash chatgpt.bash engine lmline \
   copilot-client.js chatgpt-client.js terminal-text.js; do

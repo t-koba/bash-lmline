@@ -94,6 +94,22 @@ Selecting a model never enables search. The search setting is explicit
 | multi-line scripts as fenced ```sh blocks (one block is one candidate; unclosed fences fall back to single lines) | supported — whole-script target-shell syntax validation, control-character defense, dedup, truncation/size limits, and highest-risk-across-lines classification apply; framing is lossless and bounded with no evaluation or execution; insertion stays inert until Enter (offline fake-provider and frontend tests, no live provider needed) |
 | empty/fence-only blocks, control characters, duplicates, oversize, or syntax-invalid scripts | unsupported — rejected before emission/insertion; an unclosed fence is treated as single-line input (not a multiline candidate); truncated multiline scripts that no longer validate are dropped rather than emitted as partially live comments |
 
+## Opt-in shell-history search
+
+| History search | Result |
+| --- | --- |
+| off (default, `LMLINE_HISTORY_SEARCH=0`) | supported — shell history is never read, never added to any request, and the history-search key stays unbound |
+| on (`LMLINE_HISTORY_SEARCH=1`) with the engine backend | supported — the explicit `Ctrl-x Ctrl-h` request (`LMLINE_KEY_HISTORY_SEARCH`) sends the query with up to `LMLINE_HISTORY_SEARCH_ENTRIES` recent history entries within `LMLINE_HISTORY_SEARCH_BYTES`, redacted on a best-effort basis, after an on-screen disclosure with a chance to cancel; local tools are disabled for the request, raw history is never persisted or logged, the bundled engine disables cache, traces and web search and requests no provider storage, multiline entries are skipped, and only exact redacted-history matches pass through the usual validation pipeline for inert insertion (offline fake-provider and frontend tests, no live provider needed) |
+| on with a Copilot backend (`LMLINE_GENERATE_BACKEND=copilot`) | unsupported — refused before any history is read or sent, with no silent fallback to a history-free request; set `LMLINE_GENERATE_BACKEND=engine` |
+| invalid bounds, unreadable history, or redaction failure | unsupported — the request is refused before anything is sent rather than sending truncated history |
+
+In-memory history may include previous sessions; `$HISTFILE`
+is never opened. Redaction reuses the clipboard redaction pipeline and stays
+best-effort: values it misses are sent to the configured generation provider.
+Only exact matches of redacted single-line entries are returned; multiline
+entries are skipped rather than split.
+Native `Ctrl-r` reverse search is never bound by lmline.
+
 ## Request budget on a paid route
 
 A repeated provider request can incur another API charge, spend plan usage,

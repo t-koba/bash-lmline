@@ -146,6 +146,11 @@ while (($#)); do
     --cwd) cwd=${2-}; shift 2 ;;
     --point) point=${2-}; shift 2 ;;
     --format) output_format=${2-}; shift 2 ;;
+    # Internal widget request: persisted settings must not undo privacy controls.
+    --history-search)
+      no_local_tools=1
+      LMLINE_CACHE_TTL=0 LMLINE_TRACE_DIR='' LMLINE_STORE=0 LMLINE_STORE_FALLBACK=0 LMLINE_WEB_SEARCH=0
+      shift ;;
     --no-local-tools) no_local_tools=1; shift ;;
     --dry-run-payload) dry_run_payload=1; shift ;;
     *) shift ;;

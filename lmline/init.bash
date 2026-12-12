@@ -121,6 +121,10 @@ __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
 : "${LMLINE_KEY_EXPLAIN:=\C-x\C-e}"
 : "${LMLINE_KEY_FIX:=\C-x\C-f}"
 : "${LMLINE_KEY_CLIP:=\C-x\C-v}"
+: "${LMLINE_HISTORY_SEARCH:=0}"
+: "${LMLINE_KEY_HISTORY_SEARCH:=\C-x\C-h}"
+: "${LMLINE_HISTORY_SEARCH_ENTRIES:=50}"
+: "${LMLINE_HISTORY_SEARCH_BYTES:=12000}"
 : "${LMLINE_FIX_TIMEOUT:=12}"
 : "${LMLINE_FIX_MAX_OUTPUT:=12000}"
 : "${LMLINE_FIX_ALLOW_MEDIUM:=0}"
@@ -133,6 +137,8 @@ source "$__LMLINE_DIR/context.bash"
 source "$__LMLINE_DIR/policy.bash"
 # shellcheck source=lmline/actions.bash
 source "$__LMLINE_DIR/actions.bash"
+# shellcheck source=lmline/history-search.bash
+source "$__LMLINE_DIR/history-search.bash"
 
 declare -ga __LMLINE_CANDIDATES=()
 declare -ga __LMLINE_CANDIDATE_RISKS=()
@@ -745,6 +751,7 @@ __lmline_history_log_ready() {
 }
 
 __lmline_record_suggestion() {
+  [[ $1 == history-search ]] && return 0
   # Only an exact 0 disables recording; empty and other values keep it on.
   [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
   # BASHPID tracks the actual process; $$ stays the parent shell PID in subshells.
@@ -1096,6 +1103,11 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
     "${LMLINE_KEY_CLIP}:__lmline_clip_widget"; do
     bind -x "\"${pair%%:*}\": ${pair#*:}"
   done
+  # History search stays unbound unless explicitly enabled, and never
+  # steals another lmline key: a collision keeps the existing binding.
+  if __lmline_history_search_enabled && __lmline_history_search_key_ok; then
+    bind -x "\"${LMLINE_KEY_HISTORY_SEARCH}\": __lmline_history_search_widget"
+  fi
 fi
 
 if [[ "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:-0}" == 1 ]]; then

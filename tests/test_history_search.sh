@@ -1,0 +1,393 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# Risk: the opt-in history search must stay off by default, send redacted
+# history only for the explicit request, and only insert candidates.
+
+hs_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-history-search-test.XXXXXX")
+trap 'rm -rf -- "$hs_tmp"' EXIT
+export HS_TMP=$hs_tmp
+mkdir -p "$hs_tmp/home"
+
+cat >"$hs_tmp/engine" <<'ENGINE'
+#!/usr/bin/env bash
+printf 'ARGS: %s\n' "$*" >>"$HS_TMP/argv.log"
+printf 'CACHE_TTL=%s TRACE=[%s] STORE=%s FALLBACK=%s\n' "${LMLINE_CACHE_TTL-}" "${LMLINE_TRACE_DIR-}" "${LMLINE_STORE-}" "${LMLINE_STORE_FALLBACK-}" >>"$HS_TMP/argv.log"
+prev=
+for a in "$@"; do
+  if [[ "$prev" == --context-file ]]; then cp "$a" "$HS_TMP/context.txt"; fi
+  if [[ "$prev" == --line-file ]]; then cp "$a" "$HS_TMP/line.txt"; fi
+  prev=$a
+done
+printf 'lmline-candidate: low\tno matching risk rule\t-\t%s\n' "${LMLINE_TEST_HS_CANDIDATE:-echo history-candidate}"
+ENGINE
+chmod +x "$hs_tmp/engine"
+printf 'HS_CANARY_UNREADABLE_MARKER_9f8e7d\n' >"$hs_tmp/sentinel"
+
+# Static: the history-search code paths never name $HISTFILE.
+! grep -rq HISTFILE "$repo_dir/lmline/history-search.bash" || fail "bash history search references HISTFILE"
+sed -n '/^lmline-zsh-history-search-widget()/,/^}/p' "$repo_dir/lmline/init.zsh" | grep -q HISTFILE && fail "zsh history widget references HISTFILE"
+sed -n '/^        history-search)/,/^          ;;/p' "$repo_dir/lmline/init.zsh" | grep -q HISTFILE && fail "zsh history bridge references HISTFILE"
+ok "history-search code never names HISTFILE"
+
+# Default off in Bash: nothing bound, no history builtin access, no history in requests.
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-off" HOME="$hs_tmp/home" LMLINE_ENGINE="$hs_tmp/engine" LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-off" bash --norc -e -i -c '
+  fc() { printf "FC-CALLED\n" >>"$HS_TMP/probe"; return 1; }
+  history() { printf "HISTORY-CALLED\n" >>"$HS_TMP/probe"; return 1; }
+  source "$1/lmline/init.bash"
+  bind -X | grep -q history_search_widget && exit 1
+  bind -X | grep -q __lmline_generate_widget || exit 1
+  builtin history -s "off entry one"
+  READLINE_LINE="# off query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_generate_widget >/dev/null 2>/dev/null
+  [[ "$READLINE_LINE" == "echo history-candidate" ]] || exit 1
+' _ "$repo_dir" || fail "default-off bash binds history search or misses normal candidates"
+[[ ! -e "$hs_tmp/probe" ]] || fail "default-off bash touched shell history"
+grep -q "shell_history" "$hs_tmp/context.txt" && fail "default-off bash sent history"
+ok "bash history search is fully off by default"
+
+# Default off in Zsh: key unbound and the widget refuses without sending.
+if command -v zsh >/dev/null 2>&1; then
+  rm -f "$hs_tmp/argv.log" "$hs_tmp/context.txt"
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-off" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 LMLINE_ENGINE="$hs_tmp/engine" zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    [[ $(bindkey -M emacs "^X^H") == *"undefined-key"* ]] || exit 1
+    print -s "off entry one"
+    BUFFER="# off query"; CURSOR=${#BUFFER}
+    lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zoff.err" <<<"y"
+    [[ "$BUFFER" == "# off query" ]] || exit 1
+  ' _ "$repo_dir" || fail "default-off zsh binds history search or changes the line"
+  [[ ! -e "$hs_tmp/argv.log" ]] || fail "default-off zsh sent a request"
+  grep -q "history search is off" "$hs_tmp/zoff.err" || fail "default-off zsh hides its state"
+  ok "zsh history search is fully off by default"
+else
+  ok "zsh history search off by default (zsh unavailable; skipped)"
+fi
+
+# Bash delivery: redacted context, separate query, no local tools, no persist, no HISTFILE read.
+rm -f "$hs_tmp/argv.log"
+LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg" bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "echo deploy alpha"
+  builtin history -s "echo deploy beta"
+  builtin history -s "export GH_TOKEN=fake-synthetic-token-abcdef123456"
+  HISTFILE="$HS_TMP/sentinel"
+  READLINE_LINE="find my recent deploys"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >"$HS_TMP/out.txt" 2>"$HS_TMP/err.txt" <<<"y"
+  [[ "$READLINE_LINE" == "echo deploy alpha" ]] || exit 1
+' _ "$repo_dir" || fail "bash history search delivery failed"
+[[ ! -e "$hs_tmp/sugg/suggestions.log" ]] || fail "history recall was recorded"
+grep -q -- "--history-search" "$hs_tmp/argv.log" || fail "missing history privacy flag"
+grep -q "## shell_history" "$hs_tmp/context.txt" || fail "bash history context section missing"
+grep -q "echo deploy alpha" "$hs_tmp/context.txt" || fail "bash history entry missing from context"
+grep -q "echo deploy beta" "$hs_tmp/context.txt" || fail "bash history entry missing from context"
+grep -q "GH_TOKEN=\*\*\*REDACTED\*\*\*" "$hs_tmp/context.txt" || fail "bash history secret not redacted"
+grep -q "fake-synthetic-token-abcdef123456" "$hs_tmp/context.txt" && fail "bash history raw secret reached the context"
+grep -q "HS_CANARY_UNREADABLE_MARKER_9f8e7d" "$hs_tmp/context.txt" && fail "bash history search read HISTFILE"
+grep -q "# history search request: find my recent deploys" "$hs_tmp/line.txt" || fail "bash history query was not sent as an explicit request"
+grep -q -- "--no-local-tools" "$hs_tmp/argv.log" || fail "bash history search kept local tools"
+grep -q "CACHE_TTL=0 TRACE=\[\] STORE=0 FALLBACK=0" "$hs_tmp/argv.log" || fail "bash history search left cache, storage or trace enabled"
+grep -q "detection is imperfect" "$hs_tmp/err.txt" || fail "bash history disclosure missing"
+ok "bash history search sends redacted history only for the explicit request"
+rm -f "$hs_tmp/argv.log"
+LMLINE_TEST_HS_CANDIDATE='echo invented candidate' LMLINE_CONFIG_DIR="$hs_tmp/cfg-invented" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-invented" bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "echo actual history entry"
+  READLINE_LINE="find the old command"; READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>"$HS_TMP/invented.err" <<<"y"
+  [[ "$READLINE_LINE" == "find the old command" ]] || exit 1
+' _ "$repo_dir" || fail "invented history candidate changed the Bash line"
+grep -q "no matching entry" "$hs_tmp/invented.err" || fail "invented history candidate was not rejected clearly"
+ok "Bash history search rejects commands not present in redacted history"
+rm -f "$hs_tmp/argv.log"
+LMLINE_TEST_HS_CANDIDATE='echo bash safe' LMLINE_CONFIG_DIR="$hs_tmp/cfg-multiline" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-multiline" bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "echo bash safe"
+  builtin history -s $'"'"'multi first line\nmulti second line'"'"'
+  READLINE_LINE="find the safe command"; READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+  [[ "$READLINE_LINE" == "echo bash safe" ]] || exit 1
+' _ "$repo_dir" || fail "Bash multiline history changed the result"
+grep -q "echo bash safe" "$hs_tmp/context.txt" || fail "Bash single-line entry was lost"
+! grep -q "multi first line\\|multi second line" "$hs_tmp/context.txt" || fail "Bash multiline history was fragmented"
+ok "Bash history search skips multiline entries as whole commands"
+
+# Collector boundaries: a capped prefix ending in newlines and a final
+# continuation numbered like the next record must never become commands.
+bash -e -s -- "$repo_dir" <<'BASH' || fail "Bash collector accepted partial history"
+source "$1/lmline/history-search.bash"
+builtin history -s $'first\n    2  continuation'
+if __lmline_history_search_collect 2 100 2>/dev/null; then exit 1; fi
+printf -v padding '%40s' ''
+builtin history -s "ok${padding// /$'\n'}tail"
+if __lmline_history_search_collect 1 4 2>/dev/null; then exit 1; fi
+builtin history -s safe
+builtin history -s $'bad\rentry'
+[[ $(__lmline_history_search_collect 2 100) == safe ]]
+BASH
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collector" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    print -s older
+    print -s newer
+    [[ $(__lmline_zsh_history_search_collect 2 5) == newer ]]
+  ' _ "$repo_dir" || fail "zsh collector dropped the newest entry on overflow"
+fi
+ok "history collectors respect whole-entry boundaries"
+
+# Entry and byte bounds in Bash.
+rm -f "$hs_tmp/argv.log"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-bounds" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-b" LMLINE_HISTORY_SEARCH_ENTRIES=2 bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "bound entry one"
+  builtin history -s "bound entry two"
+  builtin history -s "bound entry three"
+  builtin history -s "bound entry four"
+  READLINE_LINE="bound query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+' _ "$repo_dir" || fail "bash bounded history search failed"
+grep -q "bound entry three" "$hs_tmp/context.txt" || fail "bash entry bound dropped a recent entry"
+grep -q "bound entry four" "$hs_tmp/context.txt" || fail "bash entry bound dropped a recent entry"
+grep -q "bound entry one" "$hs_tmp/context.txt" && fail "bash entry bound sent too many entries"
+grep -q "bound entry two" "$hs_tmp/context.txt" && fail "bash entry bound sent too many entries"
+ok "bash history search honors the entry bound"
+rm -f "$hs_tmp/argv.log"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-redact-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-redact-bytes" LMLINE_HISTORY_SEARCH_BYTES=45 bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "docker login --username a --password=x"
+  READLINE_LINE="find docker login"; READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>"$HS_TMP/redact-bytes.err" <<<"y"
+  [[ "$READLINE_LINE" == "find docker login" ]] || exit 1
+' _ "$repo_dir" || fail "redaction expansion exceeded the byte budget but changed the line"
+[[ ! -e "$hs_tmp/argv.log" ]] || fail "history search sent redaction-expanded history over its byte limit"
+ok "history search enforces the byte bound after redaction"
+rm -f "$hs_tmp/argv.log"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-c" LMLINE_HISTORY_SEARCH_BYTES=10 bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "a much longer history entry that cannot fit in ten bytes"
+  READLINE_LINE="byte query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >"$HS_TMP/bout.txt" 2>"$HS_TMP/berr.txt" <<<"y"
+  [[ "$READLINE_LINE" == "byte query" ]] || exit 1
+' _ "$repo_dir" || fail "bash byte-bound history search changed the line"
+[[ ! -e "$hs_tmp/argv.log" ]] || fail "bash byte-bound history search sent a request"
+grep -q "HISTORY_SEARCH_BYTES" "$hs_tmp/berr.txt" || fail "bash byte-bound history search hides the reason"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-badbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-d" LMLINE_HISTORY_SEARCH_ENTRIES=bogus bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "bogus bound entry"
+  READLINE_LINE="bogus query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+  [[ "$READLINE_LINE" == "bogus query" ]] || exit 1
+' _ "$repo_dir" || fail "bash invalid-bound history search changed the line"
+[[ ! -e "$hs_tmp/argv.log" ]] || fail "bash invalid-bound history search sent a request"
+ok "bash history search fails closed on bounds"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-longbound" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999 LMLINE_HISTORY_SEARCH_BYTES=999999999999999999999999999999 bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_history_search_bounds
+  [[ "$__LMLINE_HISTORY_SEARCH_N" == 200 && "$__LMLINE_HISTORY_SEARCH_MAXB" == 65536 ]]
+' _ "$repo_dir" || fail "bash huge history bounds overflowed instead of clamping"
+ok "bash history-search bounds clamp huge decimals without overflow"
+
+# Cancellation leaves the line unchanged and sends nothing.
+rm -f "$hs_tmp/argv.log"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-cancel" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-e" bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "cancel entry"
+  READLINE_LINE="cancel query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>"$HS_TMP/cerr.txt" <<<"n"
+  [[ "$READLINE_LINE" == "cancel query" ]] || exit 1
+' _ "$repo_dir" || fail "bash history cancellation changed the line"
+[[ ! -e "$hs_tmp/argv.log" ]] || fail "bash cancelled history search sent a request"
+grep -q "cancelled; line unchanged" "$hs_tmp/cerr.txt" || fail "bash cancellation hides its state"
+ok "bash history search cancellation sends nothing and keeps the line"
+
+# Key collisions and native Ctrl-R preservation in Bash.
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 \
+  LMLINE_KEY_HISTORY_SEARCH='\C-x\C-g' bash --norc -e -i -c '
+  source "$1/lmline/init.bash" 2>"$HS_TMP/collide.err"
+  bind -X | grep -q history_search_widget && exit 1
+  bind -X | grep -q __lmline_generate_widget || exit 1
+' _ "$repo_dir" || fail "bash history key collision stole the generate key"
+grep -q "collides with another lmline key" "$hs_tmp/collide.err" || fail "bash key collision is silent"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
+  source "$1/lmline/init.bash" 2>/dev/null
+  bind -X | grep -q history_search_widget || exit 1
+  bind -p | grep -q "\"\\\\C-r\": reverse-search-history" || exit 1
+' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
+ok "bash history key collides safely and preserves native Ctrl-R"
+
+# Inert insertion in Bash: candidates never execute, risk still gates display.
+mkdir -p "$hs_tmp/precious"
+rm -f "$hs_tmp/argv.log"
+LMLINE_TEST_HS_CANDIDATE='touch "$HS_TMP/should-not-exist"' LMLINE_CONFIG_DIR="$hs_tmp/cfg-noexec" HOME="$hs_tmp/home" \
+  LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-f" \
+  bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "touch \"\$HS_TMP/should-not-exist\""
+  READLINE_LINE="noexec query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+  [[ "$READLINE_LINE" == "touch \"\$HS_TMP/should-not-exist\"" ]] || exit 1
+' _ "$repo_dir" || fail "bash history candidate not inserted"
+[[ ! -e "$hs_tmp/should-not-exist" ]] || fail "bash history candidate executed"
+cat >"$hs_tmp/engine-risk" <<'ENGINE'
+#!/usr/bin/env bash
+printf 'lmline-candidate: high\trisky test reason\t-\trm -rf "$HS_TMP/precious"\n'
+ENGINE
+chmod +x "$hs_tmp/engine-risk"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-risk" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine-risk" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-g" bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "rm -rf \"\$HS_TMP/precious\""
+  READLINE_LINE="risk query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >/dev/null 2>/dev/null <<<"y"
+  [[ "$READLINE_LINE" == "# REVIEW REQUIRED: "* ]] || exit 1
+' _ "$repo_dir" || fail "bash high-risk history candidate not gated"
+[[ -d "$hs_tmp/precious" ]] || fail "bash high-risk history candidate executed"
+ok "bash history candidates insert inertly with risk gating"
+
+# A backend that cannot carry history is refused without a silent fallback.
+rm -f "$hs_tmp/argv.log"
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-copilot" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+  LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/sugg-h" LMLINE_GENERATE_BACKEND=copilot bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  builtin history -s "copilot entry"
+  READLINE_LINE="copilot query"
+  READLINE_POINT=${#READLINE_LINE}
+  __lmline_history_search_widget >"$HS_TMP/copilot.out" 2>"$HS_TMP/copilot.err" <<<"y"
+  [[ "$READLINE_LINE" == "copilot query" ]] || exit 1
+' _ "$repo_dir" || fail "bash copilot history search changed the line"
+[[ ! -e "$hs_tmp/argv.log" ]] || fail "bash copilot history search sent a history-free request"
+grep -q "needs LMLINE_GENERATE_BACKEND=engine" "$hs_tmp/copilot.err" "$hs_tmp/copilot.out" || fail "bash copilot refusal hides the reason"
+ok "bash history search refuses backends without history context"
+
+if command -v zsh >/dev/null 2>&1; then
+  # Zsh delivery mirrors Bash: redacted context, no local tools, inert insert.
+  rm -f "$hs_tmp/argv.log"
+  LMLINE_TEST_HS_CANDIDATE="echo zsh deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/zcfg-on" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+    LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/zsugg" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    print -s "echo zsh deploy alpha"
+    print -s "export GH_TOKEN=fake-synthetic-token-zsh789"
+    HISTFILE="$HS_TMP/sentinel"
+    BUFFER="find my zsh deploys"
+    CURSOR=${#BUFFER}
+    lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zerr.txt" <<<"y"
+    [[ "$BUFFER" == "echo zsh deploy alpha" ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history search delivery failed"
+  [[ ! -e "$hs_tmp/zsugg/suggestions.log" ]] || fail "history recall was recorded"
+  grep -q -- "--history-search" "$hs_tmp/argv.log" || fail "missing history privacy flag"
+  grep -q "## shell_history" "$hs_tmp/context.txt" || fail "zsh history context section missing"
+  grep -q "echo zsh deploy alpha" "$hs_tmp/context.txt" || fail "zsh history entry missing from context"
+  grep -q "GH_TOKEN=\*\*\*REDACTED\*\*\*" "$hs_tmp/context.txt" || fail "zsh history secret not redacted"
+  grep -q "fake-synthetic-token-zsh789" "$hs_tmp/context.txt" && fail "zsh history raw secret reached the context"
+  grep -q "HS_CANARY_UNREADABLE_MARKER_9f8e7d" "$hs_tmp/context.txt" && fail "zsh history search read HISTFILE"
+  grep -q -- "--no-local-tools" "$hs_tmp/argv.log" || fail "zsh history search kept local tools"
+  grep -q "CACHE_TTL=0 TRACE=\[\] STORE=0 FALLBACK=0" "$hs_tmp/argv.log" || fail "zsh history search left cache, storage or trace enabled"
+  grep -q "detection is imperfect" "$hs_tmp/zerr.txt" || fail "zsh history disclosure missing"
+  ok "zsh history search sends redacted history only for the explicit request"
+
+  # Zsh cancellation and byte bound.
+  rm -f "$hs_tmp/argv.log"
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-cancel" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+    LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/zsugg-b" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    print -s "zsh cancel entry"
+    BUFFER="zsh cancel query"; CURSOR=${#BUFFER}
+    lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zcerr.txt" <<<"n"
+    [[ "$BUFFER" == "zsh cancel query" ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history cancellation changed the line"
+  [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh cancelled history search sent a request"
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-bytes" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+    LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/zsugg-c" LMLINE_PROJECT_CONFIG=0 LMLINE_HISTORY_SEARCH_BYTES=10 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    print -s "a much longer zsh history entry that cannot fit in ten bytes"
+    BUFFER="zsh byte query"; CURSOR=${#BUFFER}
+    lmline-zsh-history-search-widget >/dev/null 2>/dev/null <<<"y"
+    [[ "$BUFFER" == "zsh byte query" ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh byte-bound history search changed the line"
+  [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh byte-bound history search sent a request"
+  ok "zsh history search cancellation and byte bound fail closed"
+  rm -f "$hs_tmp/argv.log"
+  LMLINE_TEST_HS_CANDIDATE='echo zsh safe' LMLINE_CONFIG_DIR="$hs_tmp/zcfg-multiline" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE="$hs_tmp/engine" \
+    LMLINE_CANDIDATE_COUNT=1 LMLINE_HISTORY_DIR="$hs_tmp/zsugg-multiline" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    print -s "echo zsh safe"
+    print -s $'"'"'multi first line\nmulti second line'"'"'
+    BUFFER="find the safe command"; CURSOR=${#BUFFER}
+    lmline-zsh-history-search-widget >/dev/null 2>/dev/null <<<"y"
+    [[ "$BUFFER" == "echo zsh safe" ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh multiline history changed the result"
+  grep -q "echo zsh safe" "$hs_tmp/context.txt" || fail "zsh single-line entry was lost"
+  ! grep -q "multi first line\\|multi second line" "$hs_tmp/context.txt" || fail "zsh multiline history was fragmented"
+  ok "zsh history search skips multiline entries as whole commands"
+
+  # Zsh keys: binding, collision refusal, and native Ctrl-R preservation.
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-collide" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    LMLINE_KEY_HISTORY_SEARCH='^X^G' zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>"$HS_TMP/zcollide.err"
+    [[ $(bindkey -M emacs "^X^H") == *"undefined-key"* ]] || exit 1
+    [[ $(bindkey -M emacs "^X^G") == *generate* ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history key collision stole the generate key"
+  grep -q "collides with another lmline key" "$hs_tmp/zcollide.err" || fail "zsh key collision is silent"
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>/dev/null
+    [[ $(bindkey -M emacs "^X^H") == *history-search* ]] || exit 1
+    [[ $(bindkey "^R") == *history-incremental-search-backward* ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history key binding or native Ctrl-R broken"
+  ok "zsh history key collides safely and preserves native Ctrl-R"
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-longbound" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999 LMLINE_HISTORY_SEARCH_BYTES=999999999999999999999999999999 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    __lmline_zsh_history_search_bounds
+    [[ "$__LMLINE_ZSH_HISTORY_N" == 200 && "$__LMLINE_ZSH_HISTORY_MAXB" == 65536 ]]
+  ' _ "$repo_dir" || fail "zsh huge history bounds overflowed instead of clamping"
+  ok "zsh history-search bounds clamp huge decimals without overflow"
+  if command -v expect >/dev/null 2>&1; then
+    rm -f "$hs_tmp/argv.log"
+    export HS_REPO="$repo_dir" HS_TEST_CANDIDATE='echo zle candidate'
+    expect <<'ZLETEST' || fail "interactive ZLE history confirmation/cancellation failed"
+set timeout 12
+source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
+log_user 0
+spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
+expect_required -exact READY:
+send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'}
+send "\r"
+expect_required -exact READY:
+foreach {query answer result} {lookup y {echo zle candidate} cancel n cancel} {
+  send "$query\030\010"
+  expect_required -exact {history search sends up to 50 recent shell-history entries}
+  expect_required -exact {Proceed? [y/N] }
+  send "$answer\r"
+  expect_required -exact "READY:$result"
+  send "\025"
+}
+send "exit\r"
+expect eof {} timeout {exit 1}
+ZLETEST
+    [[ $(grep -c '^ARGS:' "$hs_tmp/argv.log" 2>/dev/null || true) == 1 ]] || fail "ZLE cancellation sent an extra provider request"
+    ok "ZLE history confirmation and cancellation preserve the buffer"
+  else
+    ok "interactive ZLE history confirmation/cancellation (expect unavailable; skipped)"
+  fi
+else
+  ok "zsh history search delivery (zsh unavailable; skipped)"
+  ok "zsh history search cancellation and byte bound (zsh unavailable; skipped)"
+  ok "zsh history key handling (zsh unavailable; skipped)"
+fi
