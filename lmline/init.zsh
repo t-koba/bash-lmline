@@ -1830,8 +1830,13 @@ __lmline_zsh_history_search_enabled() {
   [[ "${LMLINE_HISTORY_SEARCH:-0}" == 1 ]]
 }
 
-# Refuse to bind when the configured history key collides with another lmline
-# key so the new widget can never steal an existing binding.
+# bindkey -L quotes widget names and marks string macros with -s.
+__lmline_zsh_history_binding_is() {
+  local binding
+  binding=$(builtin bindkey -L -M "$1" -- "$2" 2>/dev/null) || return 1
+  [[ $binding == "bindkey -M $1 "*" $3" ]]
+}
+
 __lmline_zsh_history_search_key_ok() {
   emulate -L zsh
   unsetopt xtrace allexport
@@ -1865,6 +1870,13 @@ __lmline_zsh_history_search_key_ok() {
     print -ru2 -- 'lmline: LMLINE_KEY_HISTORY_SEARCH collides with another lmline key or Ctrl-R; history search key not bound'
     return 1
   fi
+  local map
+  for map in emacs viins; do
+    if ! __lmline_zsh_history_binding_is "$map" "$key" undefined-key; then
+      print -ru2 -- "lmline: LMLINE_KEY_HISTORY_SEARCH must be free in $map; history search key not bound"
+      return 1
+    fi
+  done
   return 0
 }
 
@@ -2170,12 +2182,9 @@ compdef _lmline lmline 2>/dev/null || true
 __lmline_zsh_unbind_history_search() {
   emulate -L zsh
   unsetopt xtrace allexport
-  local map binding
-  local -a words
+  local map
   for map in emacs viins; do
-    binding=$(builtin bindkey -L -M "$map" -- "$1") || continue
-    words=("${(@z)binding}")
-    if [[ ${words[-1]} == lmline-zsh-history-search-widget ]]; then
+    if __lmline_zsh_history_binding_is "$map" "$1" lmline-zsh-history-search-widget; then
       builtin bindkey -r -M "$map" -- "$1"
     fi
   done

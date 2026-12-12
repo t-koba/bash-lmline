@@ -644,12 +644,24 @@ if command -v zsh >/dev/null 2>&1; then
       [[ $(bindkey -M "$map" "^Xz") == *history-search-widget ]] || exit 1
     done
     bindkey -M viins "^Xz" forward-char
+    source "$1/lmline/init.zsh" 2>"$HS_TMP/zbusy.err"
+    [[ $(bindkey -M emacs "^Xz") == *undefined-key ]] || exit 1
+    [[ $(bindkey -M viins "^Xz") == *forward-char ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    bindkey -sM emacs "^X^H" "private macro"
+    source "$1/lmline/init.zsh" 2>>"$HS_TMP/zbusy.err"
+    [[ $(bindkey -M viins "^X^H") == *undefined-key ]] || exit 1
     LMLINE_HISTORY_SEARCH=0
     source "$1/lmline/init.zsh"
     [[ $(bindkey -M emacs "^Xz") == *undefined-key ]] || exit 1
     [[ $(bindkey -M viins "^Xz") == *forward-char ]] || exit 1
+    [[ $(bindkey -M emacs "^X^H") == *"private macro"* ]] || exit 1
     [[ $(bindkey "^R") == *history-incremental-search-backward* ]] || exit 1
   ' _ "$repo_dir" || fail "zsh history key binding or native Ctrl-R broken"
+  for map in viins emacs; do
+    grep -q "must be free in $map" "$hs_tmp/zbusy.err" || fail "silent zsh $map collision"
+  done
+  ! grep -q "private macro" "$hs_tmp/zbusy.err" || fail "zsh diagnostic exposed macro"
   ok "zsh history key collides safely and preserves native Ctrl-R"
   LMLINE_CONFIG_DIR="$hs_tmp/zcfg-longbound" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 LMLINE_HISTORY_SEARCH_ENTRIES=999999999999999999999999999999 LMLINE_HISTORY_SEARCH_BYTES=999999999999999999999999999999 zsh -f -e -i -c '
     source "$1/lmline/init.zsh"

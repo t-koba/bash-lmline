@@ -839,7 +839,9 @@ also requires `LMLINE_BIND_KEYS=1` (the default). Once you verify the binding,
 type a natural-language query on the current line and press the history-search key (`Ctrl-x Ctrl-h` by default,
 configurable with `LMLINE_KEY_HISTORY_SEARCH`); native `Ctrl-r` reverse search
 is left untouched. The search shortcut cannot equal, extend or be a prefix
-of `Ctrl-r` or another lmline shortcut. Bash also refuses a shortcut that
+of `Ctrl-r` or another lmline shortcut. In zsh, the exact shortcut must be
+free in both `emacs` and `viins`. If either map has a widget or string macro
+there, lmline warns and skips both maps. Bash also refuses a shortcut that
 is a prefix of an existing Readline sequence. For example, `\C-rh` would
 intercept `Ctrl-r` then `h`, and `\C-x` would overlap `\C-x\C-g`;
 `\C-xz` can share the `Ctrl-x` prefix (`^Xz` in zsh).
@@ -849,7 +851,7 @@ turning it off. Bash installs the shortcut in the current Readline keymap;
 source again in another map to use it there too. Changing the key or disabling
 search or automatic bindings removes the old shortcut in each map where
 lmline installed it (zsh: `emacs` and `viins`), only if it still points to
-the search widget. This does not restore a binding overwritten at setup.
+the search widget. Bash does not restore a binding overwritten at setup.
 Bash 4.2 lacks `bind -X`, so it leaves the old shortcut in place; start a
 fresh shell to clear it. The disabled widget cannot search history.
 
