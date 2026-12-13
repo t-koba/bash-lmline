@@ -1393,66 +1393,103 @@ function auth_url_stop_at(s, at, shell_in_s, shell_in_d, respect_quotes,   c, sl
 # words stay as fast as before. The identity is the view's (source, first)
 # pair, not the frame id, which sibling spans reuse for different texts;
 # appends never move existing positions, so a cached range stays valid.
-function auth_url_context_text(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, c, token, slashes, i, quote_boundary, key, j) {
+# First "://" and first "?" or "#" positions in [from, pos), or 0.
+function auth_url_scan_facts(s, from, pos,   seg, i, j) {
+  seg = scan_slice(s, from, pos - from)
+  i = index(seg, "://")
+  url_fact_scheme = i > 0 ? from + i - 1 : 0
+  i = index(seg, "?")
+  j = index(seg, "#")
+  if (i > 0 && (j == 0 || i < j)) url_fact_query = from + i - 1
+  else if (j > 0) url_fact_query = from + j - 1
+  else url_fact_query = 0
+}
+# Returns the start of the word containing pos and sets url_facts_scheme /
+# url_facts_query to the first "://" (fully inside the word prefix) and
+# first "?" or "#" positions in it, or 0. Callers used to materialize the
+# whole token and search it on every query, which stays quadratic on one
+# giant token even with the word start cached; the facts are maintained
+# incrementally over the same cached range instead.
+function auth_url_word_facts(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, c, slashes, i, quote_boundary, key, j, from) {
   key = (((shell_in_s + 0) * 2 + (shell_in_d + 0)) * 2 + (respect_quotes + 0))
   start = 0
   if (key == url_word_key && view_source[s] == url_word_source && view_first[s] == url_word_first) {
-    if (pos >= url_word_start && pos <= url_word_pos) start = url_word_start
-    else if (pos > url_word_pos && pos - url_word_pos <= url_word_pos - url_word_start) {
+    if (pos >= url_word_start && pos <= url_word_pos) {
+      url_facts_scheme = (url_word_scheme && url_word_scheme < pos - 2) ? url_word_scheme : 0
+      url_facts_query = (url_word_query && url_word_query < pos) ? url_word_query : 0
+      return url_word_start
+    }
+    if (pos > url_word_pos && pos - url_word_pos <= url_word_pos - url_word_start) {
       start = url_word_start
       for (j = url_word_pos; j < pos; j++)
         if (auth_url_stop_at(s, j, shell_in_s, shell_in_d, respect_quotes)) start = j + 1
+      if (start == url_word_start) {
+        from = url_word_pos - 2
+        if (from < start) from = start
+        auth_url_scan_facts(s, from, pos)
+        if (!url_word_scheme || (url_fact_scheme && url_fact_scheme < url_word_scheme)) url_word_scheme = url_fact_scheme
+        if (!url_word_query || (url_fact_query && url_fact_query < url_word_query)) url_word_query = url_fact_query
+      } else {
+        auth_url_scan_facts(s, start, pos)
+        url_word_scheme = url_fact_scheme
+        url_word_query = url_fact_query
+      }
       url_word_start = start
       url_word_pos = pos
+      url_facts_scheme = (url_word_scheme && url_word_scheme < pos - 2) ? url_word_scheme : 0
+      url_facts_query = (url_word_query && url_word_query < pos) ? url_word_query : 0
+      return start
     }
   }
-  if (!start) {
-    start = pos
-    while (start > 1) {
-      c = scan_slice(s, start - 1, 1)
-      if (c == " " || c == "\t" || c == "\n" || c == "\r") break
-      if (respect_quotes && (c == "\"" || c == sq)) {
-        slashes = 0
-        for (i = start - 2; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
-        quote_boundary = 0
-        if (shell_in_s) quote_boundary = (c == sq)
-        else if (shell_in_d) quote_boundary = (c == "\"" && slashes % 2 == 0)
-        else quote_boundary = 1
-        if (quote_boundary) break
-      }
-      if (!shell_in_s && !shell_in_d &&
-          (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) break
-      start--
+  start = pos
+  while (start > 1) {
+    c = scan_slice(s, start - 1, 1)
+    if (c == " " || c == "\t" || c == "\n" || c == "\r") break
+    if (respect_quotes && (c == "\"" || c == sq)) {
+      slashes = 0
+      for (i = start - 2; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
+      quote_boundary = 0
+      if (shell_in_s) quote_boundary = (c == sq)
+      else if (shell_in_d) quote_boundary = (c == "\"" && slashes % 2 == 0)
+      else quote_boundary = 1
+      if (quote_boundary) break
     }
-    url_word_key = key
-    url_word_source = view_source[s]
-    url_word_first = view_first[s]
-    url_word_start = start
-    url_word_pos = pos
+    if (!shell_in_s && !shell_in_d &&
+        (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) break
+    start--
   }
-  token = scan_slice(s, start, pos - start)
-  return index(token, "://") > 0 ? token : ""
+  auth_url_scan_facts(s, start, pos)
+  url_word_key = key
+  url_word_source = view_source[s]
+  url_word_first = view_first[s]
+  url_word_start = start
+  url_word_pos = pos
+  url_word_scheme = url_fact_scheme
+  url_word_query = url_fact_query
+  url_facts_scheme = url_fact_scheme
+  url_facts_query = url_fact_query
+  return start
 }
 function auth_url_context(s, pos, shell_in_s, shell_in_d) {
-  return auth_url_context_text(s, pos, shell_in_s, shell_in_d, 0) != ""
+  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 0)
+  return url_facts_scheme > 0
 }
-function auth_url_query_context(s, pos, shell_in_s, shell_in_d,   token) {
-  token = auth_url_context_text(s, pos, shell_in_s, shell_in_d, 0)
-  return token != "" && (index(token, "?") > 0 || index(token, "#") > 0)
+function auth_url_query_context(s, pos, shell_in_s, shell_in_d) {
+  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 0)
+  return url_facts_scheme > 0 && url_facts_query > 0
 }
 function auth_url_relative_context(s, pos, shell_in_s, shell_in_d) {
-  return auth_url_context_text(s, pos, shell_in_s, shell_in_d, 1) != ""
+  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 1)
+  return url_facts_scheme > 0
 }
 # A balanced quoted URL path holds literal `;` and `,` matrix parameters, so a
 # `//` after them stays path data rather than starting a nested authority.
 # Balanced means a real shell quote is open at pos and closes later; escaped
 # or unterminated quotes keep the existing masking rules.
-function auth_url_balanced_path(s, pos, shell_in_s, shell_in_d,   token, scheme_at, rest) {
-  token = auth_url_context_text(s, pos, shell_in_s, shell_in_d, 0)
-  if (token == "") return 0
-  scheme_at = index(token, "://")
-  if (scheme_at == 0) return 0
-  rest = substr(token, scheme_at + 3)
+function auth_url_balanced_path(s, pos, shell_in_s, shell_in_d,   rest) {
+  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 0)
+  if (!url_facts_scheme) return 0
+  rest = scan_slice(s, url_facts_scheme + 3, pos - url_facts_scheme - 3)
   return index(rest, "/") > 0
 }
 function auth_url_encoded_value_end(s, p, shell_in_s, shell_in_d, strict_quote_end,   quote, end, c, next_char) {
