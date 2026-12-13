@@ -875,6 +875,49 @@ if command -v zsh >/dev/null 2>&1; then
   grep -q "extends a binding in emacs" "$hs_tmp/zprefix.err" || fail "zsh prefix extension refusal is silent"
   grep -q "must be free in emacs" "$hs_tmp/zprefix.err" || fail "zsh exact occupancy refusal is silent"
   ok "zsh history shortcut refuses extensions of directly bound keys"
+
+  # A shortcut must not be a prefix of a live binding: typing ^Xz and pausing
+  # past KEYTIMEOUT would fire history consent instead of waiting for the
+  # longer ^Xzz binding. Siblings stay usable and the default ^X^H has no
+  # live extension.
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-reverse" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>/dev/null
+    [[ $(bindkey -M emacs "^X^H") == *history-search-widget* ]] || exit 1
+    [[ $(bindkey -M viins "^X^H") == *history-search-widget* ]] || exit 1
+    __lmline_zsh_unbind_history_search "^X^H"
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    __lmline_zsh_history_search_key_ok || exit 1
+    __lmline_zsh_history_live_extends emacs "^X^H" && exit 1
+    __lmline_zsh_history_live_extends viins "^X^H" && exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^X"
+    __lmline_zsh_history_search_key_ok 2>"$HS_TMP/zreverse.err" && exit 1
+    __lmline_zsh_history_live_extends emacs "^X" || exit 1
+    bindkey -M emacs -- "^Xzz" beginning-of-line
+    bindkey -M viins -- "^Xzz" beginning-of-line
+    LMLINE_KEY_HISTORY_SEARCH="^Xz"
+    __lmline_zsh_history_search_key_ok 2>>"$HS_TMP/zreverse.err" && exit 1
+    __lmline_zsh_history_live_extends emacs "^Xz" || exit 1
+    __lmline_zsh_history_live_extends viins "^Xz" || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xq"
+    __lmline_zsh_history_search_key_ok || exit 1
+    __lmline_zsh_history_live_extends emacs "^Xq" && exit 1
+    __lmline_zsh_history_live_extends viins "^Xq" && exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    __lmline_zsh_history_search_key_ok || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xz"
+    source "$1/lmline/init.zsh" 2>>"$HS_TMP/zreverse.err"
+    for map in emacs viins; do
+      [[ $(bindkey -M "$map" -- "^Xz") != *history-search-widget* ]] || exit 1
+      [[ $(bindkey -M "$map" -- "^X^H") == *undefined-key* ]] || exit 1
+    done
+    bindkey -M emacs -- "^X^Hz" beginning-of-line
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    __lmline_zsh_history_search_key_ok 2>>"$HS_TMP/zreverse.err" && exit 1
+    __lmline_zsh_history_live_extends emacs "^X^H" || exit 1
+  ' _ "$repo_dir" || fail "zsh history shortcut is a prefix of a live binding"
+  grep -q "is a prefix of a binding in emacs" "$hs_tmp/zreverse.err" || fail "zsh reverse-overlap refusal is silent"
+  ok "zsh history shortcut refuses prefixes of live bindings"
   if command -v expect >/dev/null 2>&1; then
     rm -f "$hs_tmp/argv.log"
     export HS_REPO="$repo_dir" HS_TEST_CANDIDATE='echo zle candidate'
