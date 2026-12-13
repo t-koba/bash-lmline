@@ -4497,32 +4497,8 @@ function try_literal(s, pos, in_s, in_d,   tmp, low) {
     hit_end = pos + 18
     return 1
   }
-  if (tolow(scan_slice(s, pos, 19)) == "@@lmline_redacted@@") {
-    hit_text = "***REDACTED***"
-    hit_end = pos + 19
-    return 1
-  }
-  if (tolow(scan_slice(s, pos, 21)) == "==lmline_auth_value==" &&
-      scan_slice(s, pos, 21) != "==LMLINE_AUTH_VALUE==") {
-    hit_text = "***REDACTED***"
-    hit_end = pos + 21
-    return 1
-  }
-  if (tolow(scan_slice(s, pos, 18)) == "@lmline_chain_key@") {
-    hit_text = "***REDACTED***"
-    hit_end = pos + 18
-    return 1
-  }
-  if (tolow(scan_slice(s, pos, 12)) == "@lmline_sep@") {
-    hit_text = "***REDACTED***"
-    hit_end = pos + 12
-    return 1
-  }
-  if (tolow(scan_slice(s, pos, 24)) == "@@lmline_url_redacted@@") {
-    hit_text = "***REDACTED***"
-    hit_end = pos + 24
-    return 1
-  }
+  # Unquoted marker-shaped tokens are literal text; only the exact
+  # spellings above are preserved. Credential-owned spans mask elsewhere.
   return 0
 }
 function try_already(s, pos,   tmp) {

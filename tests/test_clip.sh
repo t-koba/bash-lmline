@@ -145,7 +145,7 @@ printf '%s\n' 'Authorization: Bearer SYNTHCASEMARK1;token=SYNTHCASEMARK2;@lmline
 # A pasted internal URL marker must not survive into the prompt.
 printf '%s\n' 'url=https://u:@@LMLINE_URL_REDACTED@@@host/path; echo KEEPPASTEDURLMARK'
 printf '%s\n' 'url=https://u:@@LmLiNe_Url_ReDaCtEd@@@host/path; echo KEEPPASTEDURLMARKCASE'
-# Unquoted case variants of reserved markers are masked.
+# Unquoted case variants of marker-shaped tokens are literal text.
 printf '%s\n' 'echo KEEPPASTEDREDMARK @@LmLINE_Redacted@@ KEEPPASTEDREDTAIL'
 printf '%s\n' 'echo KEEPPASTEDCHAINMARK @LmLINE_ChAiN_kEy@ KEEPPASTEDCHAINTAIL'
 printf '%s\n' 'echo KEEPPASTEDSEPMARK @LmLINE_SeP@ KEEPPASTEDSEPTAIL'
@@ -991,12 +991,12 @@ assert_fixture 'case 78' present -Fxq 'url=https://u:***REDACTED***@host/path; e
 assert_fixture 'case 79' absent -Fq '@@LMLINE_URL_REDACTED@@'
 assert_fixture 'case 80' present -Fxq 'url=https://u:***REDACTED***@host/path; echo KEEPPASTEDURLMARKCASE'
 assert_fixture 'case 81' absent -Fqi '@@LMLINE_URL_REDACTED@@'
-assert_fixture 'case 82' present -Fxq 'echo KEEPPASTEDREDMARK ***REDACTED*** KEEPPASTEDREDTAIL'
-assert_fixture 'case 83' absent -Fq '@@LmLINE_Redacted@@'
-assert_fixture 'case 84' present -Fxq 'echo KEEPPASTEDCHAINMARK ***REDACTED*** KEEPPASTEDCHAINTAIL'
-assert_fixture 'case 85' absent -Fq '@LmLINE_ChAiN_kEy@'
-assert_fixture 'case 86' present -Fxq 'echo KEEPPASTEDSEPMARK ***REDACTED*** KEEPPASTEDSEPTAIL'
-assert_fixture 'case 87' absent -Fq '@LmLINE_SeP@'
+assert_fixture 'case 82' present -Fxq 'echo KEEPPASTEDREDMARK @@LmLINE_Redacted@@ KEEPPASTEDREDTAIL'
+assert_fixture 'case 83' absent -Fxq 'echo KEEPPASTEDREDMARK ***REDACTED*** KEEPPASTEDREDTAIL'
+assert_fixture 'case 84' present -Fxq 'echo KEEPPASTEDCHAINMARK @LmLINE_ChAiN_kEy@ KEEPPASTEDCHAINTAIL'
+assert_fixture 'case 85' absent -Fxq 'echo KEEPPASTEDCHAINMARK ***REDACTED*** KEEPPASTEDCHAINTAIL'
+assert_fixture 'case 86' present -Fxq 'echo KEEPPASTEDSEPMARK @LmLINE_SeP@ KEEPPASTEDSEPTAIL'
+assert_fixture 'case 87' absent -Fxq 'echo KEEPPASTEDSEPMARK ***REDACTED*** KEEPPASTEDSEPTAIL'
 assert_fixture 'case 88' present -Fxq 'Authorization: Bearer="***REDACTED***"; echo KEEPEQSDQ1'
 assert_fixture 'case 89' absent -Fq 'SYNTHEQSDQ1'
 assert_fixture 'case 90' present -Fxq "Authorization: Bearer='***REDACTED***'; echo KEEPEQSQ1"
@@ -5521,9 +5521,15 @@ expect_exact 'embedded redact marker in user credential is masked' \
 expect_exact 'embedded auth marker in user credential is masked' \
   'curl -u user:prefix==LMLINE_AUTH_VALUE==suffix https://x' \
   'curl -u user:***REDACTED*** https://x'
-expect_exact 'unquoted case-variant marker stays reserved' \
+expect_stable_redaction 'unquoted case-variant markers are literal text' \
   'echo @@lmline_redacted@@ ==lmline_auth_value==' \
-  'echo ***REDACTED*** ***REDACTED***'
+  'echo @@lmline_redacted@@ ==lmline_auth_value=='
+expect_stable_redaction 'unquoted separator marker is literal text' \
+  'echo BEFORE @LMLINE_SEP@ AFTER' \
+  'echo BEFORE @LMLINE_SEP@ AFTER'
+expect_stable_redaction 'unquoted mixed-case url marker is literal text' \
+  'echo @@LmLiNe_UrL_ReDaCtEd@@' \
+  'echo @@LmLiNe_UrL_ReDaCtEd@@'
 for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
   marker_fixture="echo LITERAL ${preserved_marker}; curl -u user:***REDACTED*** https://x"
   marker_second=$(redact_clip_line "$marker_fixture") || fail "literal marker second pass failed"
