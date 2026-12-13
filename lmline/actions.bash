@@ -3930,7 +3930,12 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     if (c == " " || c == "\t") { out_seg = out_seg c; i++; continue }
     if (!shell_in_s && !shell_in_d) {
       nested_rule = credential_command_rule(s, i, 0, 0, nested_double)
-      if (nested_rule && !(nested_rule == cur_rule && rule_word[cur_rule, 1] == "helm")) {
+      # A same-rule match is this frame's own rule seeing its command name
+      # again as an operand: the outer frame already applies the identical
+      # rule to the rest of the segment, so splicing would only rescan the
+      # tail at every operand (quadratic on long lines). Genuine nested
+      # commands use a different rule and still splice below.
+      if (nested_rule && nested_rule != cur_rule) {
         nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
         if (credential_segment_has_flag(s, credential_prefix_start ? credential_prefix_start : credential_match_end, nested_end, nested_rule, nested_double)) {
           redact_push(d, i, nested_end - i, nested_double)

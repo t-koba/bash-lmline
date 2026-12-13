@@ -3146,6 +3146,20 @@ for depth in 128 256; do
   expect_exact "depth $depth second pass" "$actual" "$actual"
 done
 ok 'deep depth-128/256 substitutions stay within runtime bounds with exact masks and tails'
+# A long line repeating a command name as an operand must stay linear:
+# the same-rule operand must not trigger a tail rescan per occurrence.
+long_line=''
+for ((level = 0; level < 400; level++)); do long_line+='redis-cli word '; done
+long_line+='-a LONGLINESECRET; echo TAIL'
+long_start=$SECONDS
+long_actual=$(redact_clip_line "$long_line") || fail "long operand line redaction failed"
+long_elapsed=$((SECONDS - long_start))
+# Portable Bash seconds with a generous bound to avoid timing flakiness;
+# the quadratic form took about 5s here, the linear form well under 1s.
+(( long_elapsed < 5 )) || fail "long operand line took ${long_elapsed}s, exceeds 5s bound"
+[[ $long_actual == *'-a ***REDACTED***; echo TAIL' ]] || fail "long operand line mask or tail changed"
+[[ $long_actual != *'LONGLINESECRET'* ]] || fail "long operand line leaked its credential"
+ok 'long operand line redacts in linear time with exact tail mask'
 # Nested substitutions in quoted arguments must preserve every quote and tail.
 depth=128
 fixture='kubectl --token SYNTHQUOTE0 get pods'
