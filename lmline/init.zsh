@@ -1857,10 +1857,20 @@ __lmline_zsh_history_prefix_bound() {
   while (( i <= ${#canon} )); do
     step=1
     if [[ ${canon[i]} == '^' ]]; then
-      step=2
+      if [[ ${canon[i+1]} == '\' ]]; then
+        step=3
+      else
+        step=2
+      fi
     elif [[ ${canon[i]} == '\' ]]; then
       if [[ ${canon[i+1]} == 'M' && ${canon[i+2]} == '-' ]]; then
-        if [[ ${canon[i+3]} == '^' || ${canon[i+3]} == '\' ]]; then
+        if [[ ${canon[i+3]} == '^' ]]; then
+          if [[ ${canon[i+4]} == '\' ]]; then
+            step=6
+          else
+            step=5
+          fi
+        elif [[ ${canon[i+3]} == '\' ]]; then
           step=5
         else
           step=4

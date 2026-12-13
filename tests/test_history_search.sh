@@ -1023,6 +1023,48 @@ if command -v zsh >/dev/null 2>&1; then
   grep -q "must be free in emacs" "$hs_tmp/zprefix.err" || fail "zsh exact occupancy refusal is silent"
   ok "zsh history shortcut refuses extensions of directly bound keys"
 
+  # Escaped control forms cut at real key boundaries: ^X^^ is Ctrl-X Ctrl-^
+  # (display ^X^\^). Extending that direct binding must be refused, while
+  # siblings under the pure ^X prefix stay usable.
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-prefix-caret" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>/dev/null
+    __lmline_zsh_unbind_history_search "^X^H"
+    bindkey -M emacs -- "^X^^" beginning-of-line
+    bindkey -M viins -- "^X^^" beginning-of-line
+    LMLINE_KEY_HISTORY_SEARCH="^X^^z"
+    __lmline_zsh_history_search_key_ok 2>"$HS_TMP/zprefix-caret.err" && exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^Xq"
+    __lmline_zsh_history_search_key_ok || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^X^H"
+    __lmline_zsh_history_search_key_ok || exit 1
+    bindkey -r -M emacs -- "^X^^"
+    bindkey -r -M viins -- "^X^^"
+    [[ $(bindkey -M emacs -- "^X^^") == *undefined-key* ]] || exit 1
+    [[ $(bindkey -M viins -- "^X^^") == *undefined-key* ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="^X^^z"
+    __lmline_zsh_history_search_key_ok || exit 1
+  ' _ "$repo_dir" || fail "zsh history shortcut extended an escaped control binding"
+  grep -q "extends a binding in emacs" "$hs_tmp/zprefix-caret.err" || fail "zsh escaped-control refusal is silent"
+  ok "zsh history shortcut refuses extensions of escaped control keys"
+
+  # Meta escaped control: \M-^^ is Meta Ctrl-^ (display \M-^\^).
+  # Extending that direct emacs binding with a plain char must be refused.
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-prefix-meta" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 LMLINE_PROJECT_CONFIG=0 \
+    zsh -f -e -i -c '
+    source "$1/lmline/init.zsh" 2>/dev/null
+    __lmline_zsh_unbind_history_search "^X^H"
+    bindkey -M emacs -- "\\M-^^" beginning-of-line
+    [[ $(bindkey -M emacs -- "\\M-^^") == *beginning-of-line* ]] || exit 1
+    LMLINE_KEY_HISTORY_SEARCH="\\M-^^z"
+    __lmline_zsh_history_search_key_ok 2>"$HS_TMP/zprefix-meta-caret.err" && exit 1
+    bindkey -r -M emacs -- "\\M-^^"
+    bindkey -M emacs -- "\\M-^^" self-insert
+    [[ $(bindkey -M emacs -- "\\M-^^") == *self-insert* ]] || exit 1
+  ' _ "$repo_dir" || fail "zsh history shortcut extended a meta escaped control binding"
+  grep -q "extends a binding in emacs" "$hs_tmp/zprefix-meta-caret.err" || fail "zsh meta escaped-control refusal is silent"
+  ok "zsh history shortcut refuses extensions of meta escaped control keys"
+
   # A shortcut must not be a prefix of a live binding: typing ^Xz and pausing
   # past KEYTIMEOUT would fire history consent instead of waiting for the
   # longer ^Xzz binding. Siblings stay usable and the default ^X^H has no
