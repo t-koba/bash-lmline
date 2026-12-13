@@ -3247,16 +3247,6 @@ function credential_segment_end(s, pos, first, shell_in_s, shell_in_d,   i, c, q
   }
   return view_size[s] + 1
 }
-function ansi_quote_end(s, pos,   i, c) {
-  if (scan_slice(s, pos, 2) != "$'") return 0
-  for (i = pos + 2; i <= view_size[s]; i++) {
-    c = scan_slice(s, i, 1)
-    if (c == "\\") { i++; continue }
-    if (c == "\n" || c == "\r") return view_size[s] + 1
-    if (c == "'") return i + 1
-  }
-  return view_size[s] + 1
-}
 function adjacent_quote_type(s, pos,   c) {
   c = scan_slice(s, pos, 1)
   if (c == "\"" || c == sq) return c
@@ -3820,7 +3810,11 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         if (eq) {
           val_start = e + 1
           if (has_cred_flag(cur_rule, flagname)) {
-            ve = ansi_quote_end(s, val_start)
+            ve = 0
+            if (scan_slice(s, val_start, 2) == "$'") {
+              ve = auth_shell_quote_end(s, val_start + 2, sq, 0, 0, 1)
+              ve = auth_shell_quote_closed ? ve + 1 : view_size[s] + 1
+            }
             if (ve) {
               out_seg = out_seg scan_slice(s, i, val_start - i) "$'***REDACTED***'"
               if (ve > n) { text_append(result, out_seg); hit_end = orig_end; return 1 }
@@ -3997,7 +3991,11 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
           }
 
           if (i <= n && scan_slice(s, i, 1) != "-" && scan_slice(s, i, 1) != ";" && scan_slice(s, i, 1) != "&" && scan_slice(s, i, 1) != "|" && scan_slice(s, i, 1) != "\n") {
-            ve = ansi_quote_end(s, i)
+            ve = 0
+            if (scan_slice(s, i, 2) == "$'") {
+              ve = auth_shell_quote_end(s, i + 2, sq, 0, 0, 1)
+              ve = auth_shell_quote_closed ? ve + 1 : view_size[s] + 1
+            }
             if (ve) {
               out_seg = out_seg "$'***REDACTED***'"
               if (ve > n) { text_append(result, out_seg); hit_end = orig_end; return 1 }
