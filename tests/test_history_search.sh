@@ -674,20 +674,6 @@ fi
 
 if command -v expect >/dev/null 2>&1 && command -v zsh >/dev/null 2>&1; then
   rm -f "$hs_tmp/argv.log" "$hs_tmp/executed"
-  cat >"$hs_tmp/.zshrc" <<'RC'
-source "$HS_REPO/lmline/init.zsh"
-print -s -- 'echo deploy alpha'
-print -s -- 'echo deploy beta'
-probe() { print -r -- "BUFFER:<$BUFFER>"; BUFFER=; CURSOR=0; }
-zle -N probe
-bindkey '^Xp' probe
-# A global prompt theme (e.g. Ubuntu's adam1) reassigns PS1 from a precmd
-# hook before every prompt; the fixture prompt must win deterministically.
-precmd_functions=()
-PS1='READY:'
-PROMPT='READY:'
-mark() { touch "$HS_TMP/executed"; }
-RC
   if ! diagnostic=$(HS_REPO="$repo_dir" expect 2>&1 <<'ZSHCTRLC'
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
@@ -697,7 +683,27 @@ proc stage_expect {label pattern} {
   puts stderr "STAGE $label"
   expect_required -exact $pattern
 }
-spawn -noecho env HOME=$env(HS_TMP)/home ZDOTDIR=$env(HS_TMP) LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-zrl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 zsh -i
+proc stage_expect_re {label pattern} {
+  puts stderr "STAGE $label"
+  expect_required $pattern
+}
+# -f skips every rc file, global and user: the fixture must not depend on
+# the host /etc/zsh/zshrc (Ubuntu's adam1 prompt theme reassigns PS1 from a
+# precmd hook there, and compinit audits can prompt), so it reaches the
+# same state by typing the setup at the prompt instead. The precmd appended
+# last pins the fixture prompt regardless of hooks init.zsh registers.
+spawn -noecho env HOME=$env(HS_TMP)/home HS_REPO=$env(HS_REPO) LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-zrl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 zsh -f -i
+stage_expect_re setup-prompt {[#%] }
+send "source \$HS_REPO/lmline/init.zsh\r"
+send "print -s -- 'echo deploy alpha'\r"
+send "print -s -- 'echo deploy beta'\r"
+send "probe() { print -r -- \"BUFFER:<\$BUFFER>\"; BUFFER=; CURSOR=0; }\r"
+send "zle -N probe\r"
+send "bindkey '^Xp' probe\r"
+send "mark() { touch \$HS_TMP/executed; }\r"
+send "__hs_ready_precmd() { PS1='READY:'; PROMPT='READY:'; }\r"
+send "precmd_functions+=(__hs_ready_precmd)\r"
+send "PS1='READY:'; PROMPT='READY:'\r"
 stage_expect first-prompt READY:
 send "mark query"
 send "\030\010"
