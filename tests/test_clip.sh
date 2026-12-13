@@ -2644,6 +2644,21 @@ expect_exact 'quoted generic key leaves url query redaction intact' \
 expect_exact 'quoted generic key leaves url separator redaction intact' \
   "curl 'https://example.test/a;token=abc?x=1'" \
   "curl 'https://example.test/a;token=***REDACTED***?x=1'"
+# A literal ? inside a keyed value is value data, not the start of a new
+# parameter: only a following ?name= tail is preserved (above). These two
+# fixtures fail if ? re-enters the value terminator class.
+expect_exact 'literal question mark inside a url query value is masked' \
+  'curl "https://x/?token=abc?def&y=2"' \
+  'curl "https://x/?token=***REDACTED***&y=2"'
+expect_exact 'literal question mark inside a shell token value is masked' \
+  'echo x;token=abc?def' \
+  'echo x;token=***REDACTED***'
+# Bare-userinfo normalization must stay escape-aware when the quoted URL
+# argument is glued to a preceding flag: the quoted span is one shell word,
+# so ;//BARE... inside it is data and the line is preserved byte-for-byte.
+expect_exact 'glued quoted bare userinfo url is preserved' \
+  'curl --data=x"https://x/?q=\"a;//BAREesc987654@example.test\""' \
+  'curl --data=x"https://x/?q=\"a;//BAREesc987654@example.test\""'
 expect_exact 'quoted generic key keeps a numeric user' \
   'curl --user=1000; echo KEEPNEGUSER1' \
   'curl --user=1000; echo KEEPNEGUSER1'
