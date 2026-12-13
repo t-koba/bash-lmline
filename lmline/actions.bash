@@ -1262,6 +1262,30 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   break_char = scan_slice(s, val_end, 1)
   if (break_char == ";" || break_char == "&" || break_char == "|" ||
       break_char == "<" || break_char == ">" || break_char == ")" || break_char == "}") break_text = ""
+  # A bare value ending in an escaped quote closes an enclosing escaped
+  # span: end the span before it so the closing quote survives as text.
+  if (!shell_in_s && !shell_in_d && val_end - p >= 2) {
+    break_char = scan_slice(s, val_end - 1, 1)
+    if ((break_char == "\"" || break_char == sq) && scan_slice(s, val_end - 2, 1) == "\\") {
+      i = 0
+      for (escaped_open = val_end - 2; escaped_open >= p && scan_slice(s, escaped_open, 1) == "\\"; escaped_open--) i++
+      if (i % 2 == 1) {
+        # Only a lone trailing escaped quote is the span close; a pair
+        # quotes value data and stays inside the mask.
+        escaped_end = 0
+        for (escaped_open = p; escaped_open < val_end - 2;) {
+          if (scan_slice(s, escaped_open, 1) == "\\") {
+            i = 0
+            while (escaped_open < val_end && scan_slice(s, escaped_open, 1) == "\\") { i++; escaped_open++ }
+            if (i % 2 == 1 && scan_slice(s, escaped_open, 1) == break_char) escaped_end++
+            continue
+          }
+          escaped_open++
+        }
+        if (!escaped_end) val_end -= 2
+      }
+    }
+  }
   hit_text = base "***REDACTED***" break_text
   hit_end = val_end
   return 1
