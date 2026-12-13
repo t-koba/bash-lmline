@@ -1933,7 +1933,9 @@ function auth_shell_quote_end(s, p, q, multiline,   e, c) {
   }
   return view_size[s] + 1
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, qe) {
+# At the BSD awk 50-argument limit once parameters are counted: reuse an
+# existing local instead of adding slots here (macOS CI enforces this).
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -1995,8 +1997,8 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   if (outer_quote != "" && !strict_json && !fail_closed_tail &&
-      (qe = auth_shell_quote_end(s, val_start, outer_quote, 0)) == qe &&
-      !(!auth_shell_quote_closed && qe <= view_size[s])) {
+      (e = auth_shell_quote_end(s, val_start, outer_quote, 0)) == e &&
+      !(!auth_shell_quote_closed && e <= view_size[s])) {
     word_end = auth_shell_word_end(s, val_start, outer_quote)
     first_word = scan_slice(s, val_start, word_end - val_start)
     if (is_known_scheme(first_word)) {
