@@ -681,6 +681,9 @@ print -s -- 'echo deploy beta'
 probe() { print -r -- "BUFFER:<$BUFFER>"; BUFFER=; CURSOR=0; }
 zle -N probe
 bindkey '^Xp' probe
+# A global prompt theme (e.g. Ubuntu's adam1) reassigns PS1 from a precmd
+# hook before every prompt; the fixture prompt must win deterministically.
+precmd_functions=()
 PS1='READY:'
 PROMPT='READY:'
 mark() { touch "$HS_TMP/executed"; }
@@ -689,31 +692,36 @@ RC
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
+log_file -noappend "$env(HS_TMP)/zctrlc.log"
+proc stage_expect {label pattern} {
+  puts stderr "STAGE $label"
+  expect_required -exact $pattern
+}
 spawn -noecho env HOME=$env(HS_TMP)/home ZDOTDIR=$env(HS_TMP) LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-zrl LMLINE_HISTORY_SEARCH=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 zsh -i
-expect_required -exact READY:
+stage_expect first-prompt READY:
 send "mark query"
 send "\030\010"
-expect_required -exact {Proceed? [y/N] }
+stage_expect proceed {Proceed? [y/N] }
 send "\003"
 # A ZLE abort redraws the interrupted line, then a fresh prompt follows.
 # Wait for both before probing: typeahead sent during the interrupt can
 # be flushed, and the fresh prompt proves ZLE is accepting keys again.
-expect_required -exact READY:
-expect_required -exact READY:
+stage_expect redraw READY:
+stage_expect fresh-prompt READY:
 send "\030p"
 # Ctrl-C cancels either by value (query kept) or by aborting the ZLE line
 # (buffer cleared); either way the probe prefix proves nothing was submitted.
-expect_required -exact {BUFFER:<}
+stage_expect probe {BUFFER:<}
 # The arithmetic output appears only if the shell runs the command: the
 # typed line itself never contains it.
 send "echo alive-\$((6*7))\r"
-expect_required -exact alive-42
-expect_required -exact READY:
+stage_expect alive alive-42
+stage_expect final-prompt READY:
 send "exit\r"
 expect eof {} timeout {expect_required_failure timeout EOF}
 ZSHCTRLC
   ); then
-    fail "interactive ZLE history Ctrl-C cancellation failed: ${diagnostic:-Expect error}"
+    fail "interactive ZLE history Ctrl-C cancellation failed: ${diagnostic:-Expect error}; transcript tail: $(tail -c 1500 "$hs_tmp/zctrlc.log" 2>/dev/null | tr '\n' '|')"
   fi
   [[ ! -e "$hs_tmp/argv.log" ]] || fail "zsh Ctrl-C history search sent a request"
   [[ ! -e "$hs_tmp/executed" ]] || fail "zsh Ctrl-C history search executed a command"
