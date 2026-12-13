@@ -2408,6 +2408,15 @@ expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
 expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+expect_stable_redaction 'auth unterminated single-quoted enclosing quote stops at line end' \
+  $'curl -H \'Authorization: Bearer fixture-a\nplain second line TOKEN=fixture-b' \
+  $'curl -H \'Authorization: Bearer ***REDACTED***\nplain second line TOKEN=***REDACTED***'
+expect_stable_redaction 'auth unterminated double-quoted enclosing quote stops at line end' \
+  $'curl -H "Authorization: Bearer fixture-a\nTOKEN=fixture-c' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\nTOKEN=***REDACTED***'
+expect_stable_redaction 'auth balanced multiline single-quoted value still masks whole' \
+  $'curl -H \'Authorization: Bearer fixture-a\ndef\'\nTOKEN=fixture-d' \
+  $'curl -H \'Authorization: Bearer ***REDACTED***\'\nTOKEN=***REDACTED***'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \

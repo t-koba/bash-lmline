@@ -728,11 +728,38 @@ function auth_star_value_end(s, p,   e, ch, qend, step) {
   }
   return e
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
+  # An unterminated enclosing quote bounds the value at the line end, not
+  # at end of input: pasted lines after it are independent text and must
+  # survive (still redacted on their own). Balanced multiline values are
+  # unaffected because the walk below returns at the closing quote first.
+  limit = view_size[s] + 1
+  if (shell_in_s || shell_in_d) {
+    oq = shell_in_s ? sq : "\""
+    qfound = 0
+    for (ls = p; ls <= view_size[s]; ls++) {
+      lc = scan_slice(s, ls, 1)
+      if (shell_in_d && lc == "\\") { ls++; continue }
+      if (lc == oq) { qfound = 1; break }
+    }
+    if (!qfound) {
+      for (ls = p; ls <= view_size[s]; ls++) {
+        if (scan_slice(s, ls, 1) != "\n") continue
+        if (shell_in_d) {
+          bs = 0
+          for (qend_search = ls - 1; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs++
+          if (bs % 2 == 1) continue
+        }
+        limit = ls
+        break
+      }
+    }
+  }
   e = p
   while (e <= view_size[s]) {
+    if (e >= limit) return e
     ch = scan_slice(s, e, 1)
     if (ch == ";") {
       if (!shell_in_s && !shell_in_d) return e
