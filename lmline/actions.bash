@@ -380,18 +380,6 @@ function pem_footer_at(s, at, quote,   e, p, c) {
   }
   return 1
 }
-function tick_end(s, p,   i, c) {
-  for (i = p + 1; i <= view_size[s]; i++) {
-    c = scan_slice(s, i, 1)
-    if (c == "\\") {
-      if (scan_slice(s, i + 1, 1) == "\r" && scan_slice(s, i + 2, 1) == "\n") i += 2
-      else i++
-      continue
-    }
-    if (c == "`") return i
-  }
-  return 0
-}
 function subst_end(s, p,   i, c, n, e, q, level, opens) {
   opens[level = 1] = scan_slice(s, p, 1)
   for (i = p + 1; i <= view_size[s]; i++) {
@@ -407,7 +395,8 @@ function subst_end(s, p,   i, c, n, e, q, level, opens) {
     }
     if (c == "\"" || c == sq) { q = c; continue }
     if (c == "`") {
-      e = tick_end(s, i)
+      e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
+      if (!auth_shell_quote_closed) e = 0
       if (!e) return 0
       i = e
       continue
@@ -432,7 +421,8 @@ function glued_end(s, p, url_context, url_query, keep_commas,   c, n, q, d, e, a
     if (c == " " || c == "\t" || c == "\n" || c == "\r" || index(";&|<>(){}", c) || (!keep_commas && c == ",") || (url_context && (c == "#" || (!url_query && c == "?")))) break
     if (c == "`") {
       glued_pieces++
-      e = tick_end(s, p)
+      e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
+      if (!auth_shell_quote_closed) e = 0
       if (!e) return 0
       p = e + 1
       continue
@@ -759,7 +749,8 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       return view_size[s] + 1
     }
     if (ch == "`") {
-      nested_end = tick_end(s, e)
+      nested_end = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
+      if (!auth_shell_quote_closed) nested_end = 0
       if (nested_end) { e = nested_end + 1; continue }
       return view_size[s] + 1
     }
@@ -1906,12 +1897,12 @@ function auth_embedded_quote_end(s, p, q, outer_quote,   e, c, escaped) {
   }
   return view_size[s] + 1
 }
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all,   e, c) {
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
     if (!multiline && (c == "\n" || c == "\r")) return e
-    if (q == "\"" && c == "\\") { e++; continue }
+    if (c == "\\" && (escape_all || q == "\"")) { e++; continue }
     if (c == q || (stop_blanks && (c == " " || c == "\t"))) {
       if (c == q) auth_shell_quote_closed = 1
       return e
@@ -1926,7 +1917,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
   if (outer_quote == "\"" && !strict_json && !fail_closed_tail && auth_escaped_quote_open(s, val_start)) {
-    val_end = auth_shell_quote_end(s, val_start, outer_quote, 0, 1)
+    val_end = auth_shell_quote_end(s, val_start, outer_quote, 0, 1, 0)
     if (val_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
     hit_end = val_end
@@ -1983,12 +1974,12 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   if (outer_quote != "" && !strict_json && !fail_closed_tail &&
-      (e = auth_shell_quote_end(s, val_start, outer_quote, 0, 0)) == e &&
+      (e = auth_shell_quote_end(s, val_start, outer_quote, 0, 0, 0)) == e &&
       !(!auth_shell_quote_closed && e <= view_size[s])) {
-    word_end = auth_shell_quote_end(s, val_start, outer_quote, 0, 1)
+    word_end = auth_shell_quote_end(s, val_start, outer_quote, 0, 1, 0)
     first_word = scan_slice(s, val_start, word_end - val_start)
     if (is_known_scheme(first_word)) {
-      val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0)
+      val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
       hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
       hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
       hit_reset_quote = 1
@@ -2000,7 +1991,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   if (outer_quote != "") {
-    val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0)
+    val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
     hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
     hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
     hit_reset_quote = 1
@@ -2130,7 +2121,7 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
     if (is_cred_key_word(key) && sep_len == 1 && scan_slice(s, key_end, 1) == "=") {
       val_start = skip_spaces(s, key_end + sep_len)
       if (val_start <= view_size[s] && scan_slice(s, val_start, 1) != q) {
-        quote_end = auth_shell_quote_end(s, pos + 1, q, 1, 0)
+        quote_end = auth_shell_quote_end(s, pos + 1, q, 1, 0, 0)
         prefix = scan_slice(s, pos, val_start - pos)
         hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? q : "")
         hit_end = auth_shell_quote_closed ? quote_end + 1 : quote_end
@@ -2226,7 +2217,7 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     quote_closed = 0
     if (shell_in_s || shell_in_d) {
       quote_delim = shell_in_s ? sq : "\""
-      auth_shell_quote_end(s, pos, quote_delim, 0, 0)
+      auth_shell_quote_end(s, pos, quote_delim, 0, 0, 0)
       quote_closed = auth_shell_quote_closed
     }
     if ((shell_in_s || shell_in_d) && !auth_url_relative_context(s, pos, shell_in_s, shell_in_d) &&
@@ -2969,7 +2960,10 @@ function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, ou
     } else if (q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
       wild = ".*"
       if (c == "`" || nextc == "(" || nextc == "{") {
-        e = c == "`" ? tick_end(s, p) : subst_end(s, p + 1)
+        if (c == "`") {
+          e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
+          if (!auth_shell_quote_closed) e = 0
+        } else e = subst_end(s, p + 1)
         p = e && e < limit ? e : limit - 1
       } else {
         p++
@@ -3229,7 +3223,8 @@ function credential_segment_end(s, pos, first, shell_in_s, shell_in_d,   i, c, q
           continue
         }
       }
-      e = tick_end(s, i)
+      e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
+      if (!auth_shell_quote_closed) e = 0
       if (e) { i = e; continue }
       return i
     }
@@ -3719,7 +3714,10 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               e_global = G_tick[R]
               if (!e_global) { credential_invalid = 1; return 1 }
               e = e_global - view_first[d] + 1
-            } else e = tick_end(s, i)
+            } else {
+              e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
+              if (!auth_shell_quote_closed) e = 0
+            }
           } else {
             if (R in G_match) {
               e_global = G_match[R]
@@ -3727,7 +3725,10 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               e = e_global - view_first[d] + 1
             } else e = subst_end(s, i + open_len - 1)
           }
-        } else e = c == "`" ? tick_end(s, i) : subst_end(s, i + open_len - 1)
+        } else if (c == "`") {
+          e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
+          if (!auth_shell_quote_closed) e = 0
+        } else e = subst_end(s, i + open_len - 1)
         if (!e) { credential_invalid = 1; return 1 }
         frame[d, "blen"] = text_size[result] + length(out_seg)
         redact_push(d, i + open_len, e - i - open_len, nested_double)
@@ -4603,7 +4604,11 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
                         (rule_last_arg[rule] || credential_prefix_start || rule_word[rule, 1] == "helm" || rule_scoped_pos[rule])
     if ((!esc && c == "`") || quoted_command) {
       start = pos + (quoted_command ? 2 : 1)
-      e = quoted_command ? subst_end(s, pos + 1) : tick_end(s, pos)
+      if (quoted_command) e = subst_end(s, pos + 1)
+      else {
+        e = auth_shell_quote_end(s, pos + 1, "`", 1, 0, 1)
+        if (!auth_shell_quote_closed) e = 0
+      }
       if (!e) {
         if (quoted_command || contains_credential_command(s, pos, n + 1, frame[d, "double"])) { credential_invalid = 1; return 1 }
         pos++
