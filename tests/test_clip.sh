@@ -2888,6 +2888,18 @@ expect_stable_redaction 'unterminated multiline quoted value stops at line end' 
 def' \
   'token="***REDACTED***"
 def'
+expect_stable_redaction 'quoted authorization owns glued comma tail' \
+  'Authorization="Bearer abc",-SYNTH' \
+  'Authorization="Bearer ***REDACTED***",***REDACTED***'
+expect_stable_redaction 'bare authorization owns glued comma tail' \
+  'Authorization: Bearer abc,-SYNTH' \
+  'Authorization: Bearer ***REDACTED***,***REDACTED***'
+expect_stable_redaction 'authorization comma space keeps next scheme' \
+  'Authorization: Bearer abc, Basic def' \
+  'Authorization: Bearer ***REDACTED***, Basic def'
+expect_stable_redaction 'in-quote authorization glued tail stays in quote scope' \
+  'curl -H "Authorization: Bearer abc,-SYNTH"' \
+  'curl -H "Authorization: Bearer ***REDACTED***,-SYNTH"'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

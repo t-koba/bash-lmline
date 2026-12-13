@@ -858,6 +858,7 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
   }
   hit_text = prefix scan_slice(s, p, value_start ? value_start - p : 1) "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
   hit_end = e
+  if (closed && outer_quote == "" && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 1)
   if (auth_quote_open) hit_reset_quote = 1
   return 1
 }
@@ -1296,6 +1297,7 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   }
   hit_text = base "***REDACTED***" break_text
   hit_end = val_end
+  if (is_bare && !join_commas && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 1)
   return 1
 }
 function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_in_s, shell_in_d,   val_end, qend, q, scheme_prefix, value_start) {
@@ -2073,6 +2075,70 @@ function auth_escaped_value_close(s, p, end, q,   i, run, j) {
   }
   return 0
 }
+# Extend hit_text/hit_end over the rest of a shell word glued to the
+# masked value: comma pieces, adjacent quoted segments (quotes kept),
+# and bare or substitution continuations via glued_end, stopping at
+# blanks and shell operators. Mirrors the bare value path's opaque
+# tail; brace depth threads across comma pieces.
+function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth) {
+  op = hit_end
+  depth = 0
+  while (op <= view_size[s]) {
+    ch = scan_slice(s, op, 1)
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break
+    if (ch == ",") {
+      if (op + 1 > view_size[s]) break
+      if (stop_at_key && scan_slice(s, op + 1, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+      oe = glued_end(s, op + 1, 0, 0, "", depth)
+      depth = glued_depth_out
+      if (!oe) {
+        hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
+        hit_end = view_size[s] + 1
+        break
+      }
+      if (oe == op + 1) { op++; continue }
+      hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
+      hit_end = oe
+      op = oe
+      continue
+    }
+    if (ch == "\"" || ch == sq) {
+      oq = ch
+      oe = op + 1
+      while (oe <= view_size[s]) {
+        onc = scan_slice(s, oe, 1)
+        if (onc == "\\") {
+          if (scan_slice(s, oe + 1, 1) == "\n" || scan_slice(s, oe + 1, 1) == "\r") break
+          oe += 2
+          continue
+        }
+        if (onc == "\n" || onc == "\r") break
+        if (onc == oq) break
+        oe++
+      }
+      hit_text = hit_text scan_slice(s, hit_end, op - hit_end) oq "***REDACTED***" oq
+      if (oe > view_size[s] || scan_slice(s, oe, 1) == "\n" || scan_slice(s, oe, 1) == "\r") {
+        hit_end = (oe <= view_size[s] ? oe : view_size[s] + 1)
+        break
+      }
+      hit_end = oe + 1
+      op = hit_end
+      continue
+    }
+    if (stop_at_key && scan_slice(s, op, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+    oe = glued_end(s, op, 0, 0, "", depth)
+    depth = glued_depth_out
+    if (!oe) {
+      hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
+      hit_end = view_size[s] + 1
+      break
+    }
+    if (oe <= op) break
+    hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
+    hit_end = oe
+    op = oe
+  }
+}
 # At the BSD awk 50-argument limit once parameters are counted: reuse an
 # existing local instead of adding slots here (macOS CI enforces this).
 function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
@@ -2163,61 +2229,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       # bare or substitution continuations) exactly as the bare value
       # path's opaque tail does, stopping at blanks and shell operators
       # so the next word and structured-data contexts stay intact.
-      op = hit_end
-      oi = 0
-      while (op <= view_size[s]) {
-        ch = scan_slice(s, op, 1)
-        if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break
-        if (ch == ",") {
-          if (op + 1 > view_size[s]) break
-          oe = glued_end(s, op + 1, 0, 0, "", oi)
-          oi = glued_depth_out
-          if (!oe) {
-            hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
-            hit_end = view_size[s] + 1
-            break
-          }
-          if (oe == op + 1) { op++; continue }
-          hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
-          hit_end = oe
-          op = oe
-          continue
-        }
-        if (ch == "\"" || ch == sq) {
-          oq = ch
-          oe = op + 1
-          while (oe <= view_size[s]) {
-            onc = scan_slice(s, oe, 1)
-            if (onc == "\\") {
-              if (scan_slice(s, oe + 1, 1) == "\n" || scan_slice(s, oe + 1, 1) == "\r") break
-              oe += 2
-              continue
-            }
-            if (onc == "\n" || onc == "\r") break
-            if (onc == oq) break
-            oe++
-          }
-          hit_text = hit_text scan_slice(s, hit_end, op - hit_end) oq "***REDACTED***" oq
-          if (oe > view_size[s] || scan_slice(s, oe, 1) == "\n" || scan_slice(s, oe, 1) == "\r") {
-            hit_end = (oe <= view_size[s] ? oe : view_size[s] + 1)
-            break
-          }
-          hit_end = oe + 1
-          op = hit_end
-          continue
-        }
-        oe = glued_end(s, op, 0, 0, "", oi)
-        oi = glued_depth_out
-        if (!oe) {
-          hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
-          hit_end = view_size[s] + 1
-          break
-        }
-        if (oe <= op) break
-        hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
-        hit_end = oe
-        op = oe
-      }
+      auth_extend_glued_tail(s, 0)
     }
     return 1
   }
