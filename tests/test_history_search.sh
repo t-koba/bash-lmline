@@ -192,6 +192,28 @@ if command -v zsh >/dev/null 2>&1; then
   ' _ "$repo_dir" || fail "zsh collector dropped the newest entry on overflow"
 fi
 ok "history collectors respect whole-entry boundaries"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-ignore-space" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    setopt HIST_IGNORE_SPACE
+    print -s hs-ignore-keep-alpha
+    print -s " hs-ignore-hidden-alpha"
+    [[ $(__lmline_zsh_history_search_collect 2 100) == hs-ignore-keep-alpha ]]
+    unsetopt HIST_IGNORE_SPACE
+  ' _ "$repo_dir" || fail "zsh collector sent a HIST_IGNORE_SPACE entry"
+fi
+ok "zsh collector skips leading-space entries while HIST_IGNORE_SPACE is on"
+if command -v zsh >/dev/null 2>&1; then
+  LMLINE_CONFIG_DIR="$hs_tmp/zcfg-keep-space" HOME="$hs_tmp/home" LMLINE_PROJECT_CONFIG=0 zsh -f -e -i -c '
+    source "$1/lmline/init.zsh"
+    unsetopt HIST_IGNORE_SPACE
+    print -s hs-ignore-keep-beta
+    print -s " hs-ignore-hidden-beta"
+    [[ $(__lmline_zsh_history_search_collect 2 100) == $'"'"'hs-ignore-keep-beta\n hs-ignore-hidden-beta'"'"' ]]
+    unsetopt HIST_IGNORE_SPACE
+  ' _ "$repo_dir" || fail "zsh collector dropped a leading-space entry while HIST_IGNORE_SPACE is off"
+fi
+ok "zsh collector keeps leading-space entries while HIST_IGNORE_SPACE is off"
 
 # Entry and byte bounds in Bash.
 rm -f "$hs_tmp/argv.log"

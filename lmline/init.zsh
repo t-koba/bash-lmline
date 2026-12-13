@@ -1990,10 +1990,15 @@ __lmline_zsh_history_search_error() {
 # bounded to the requested count. Each entry is read individually by number
 # through the history parameter, so the whole history is never formatted or
 # walked. Multiline entries (containing newline or carriage return) are
-# excluded entirely so no partial command is ever sent. Prints whole
-# single-line entries, oldest first, dropping whole oldest entries until the
-# byte budget ($2) fits. Fails closed when history is unavailable, has no
-# usable entry, or when not even one entry fits.
+# excluded entirely so no partial command is ever sent. When HIST_IGNORE_SPACE
+# is on, entries starting with a space are also skipped, mirroring zsh's
+# discard rule (space only, not tab): zsh removes such an entry only when the
+# next command is accepted, so a widget can still read it meanwhile, and
+# file-loaded leading-space entries are likewise skipped while the option is
+# on, which errs toward privacy. Prints whole single-line entries, oldest
+# first, dropping whole oldest entries until the byte budget ($2) fits. Fails
+# closed when history is unavailable, has no usable entry, or when not even
+# one entry fits.
 __lmline_zsh_history_search_collect() {
   emulate -L zsh
   setopt localoptions nomultibyte
@@ -2013,9 +2018,15 @@ __lmline_zsh_history_search_collect() {
   (( first < 1 )) && first=1
   local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
   local empty_status=1
+  local ignore_space=0
+  [[ -o hist_ignore_space ]] && ignore_space=1
   local -a clean=()
   # Walk newest first, reserving a newline before each older entry.
   for ((i = current; i >= first; i--)); do
+    if (( ignore_space )); then
+      entry=${history[$i]-}
+      [[ $entry == ' '* ]] && continue
+    fi
     entry_bytes=${#history[$i]}
     if (( entry_bytes > maxb )); then
       empty_status=2
