@@ -475,6 +475,17 @@ LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1
 ' _ "$repo_dir" || fail "bash history key binding or native Ctrl-R broken"
 ok "bash history key collides safely and preserves native Ctrl-R"
 
+# Reverse overlap (parity with zsh): a candidate that is a proper prefix
+# of a longer live binding must be refused; a free sibling is accepted.
+LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -i -c '
+  bind -X &>/dev/null || exit 0
+  source "$1/lmline/history-search.bash"
+  bind "\"\\M-zab\": beginning-of-line" || exit 1
+  LMLINE_KEY_HISTORY_SEARCH="\M-za" __lmline_history_search_key_ok 2>/dev/null && exit 1
+  LMLINE_KEY_HISTORY_SEARCH="\M-zq" __lmline_history_search_key_ok || exit 1
+' _ "$repo_dir" || fail "bash history shortcut is a prefix of a live binding"
+ok "bash history shortcut refuses prefixes of live bindings"
+
 # Select maps directly: some Bash versions crash on set -o vi in bash -ic.
 LMLINE_CONFIG_DIR="$hs_tmp/cfg-keys" HOME="$hs_tmp/home" LMLINE_HISTORY_SEARCH=1 bash --norc -e -i -c '
   bind -X &>/dev/null || exit 0
