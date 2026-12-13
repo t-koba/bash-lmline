@@ -2842,6 +2842,15 @@ expect_stable_redaction 'comma dash tail stays in the same word' \
 expect_stable_redaction 'comma space ends the credential word' \
   'token=abc, public7' \
   'token=***REDACTED***, public7'
+expect_stable_redaction 'blank before comma ends the credential word' \
+  'token=abc ,public_arg' \
+  'token=***REDACTED*** ,public_arg'
+expect_stable_redaction 'embedded braces stay inside the credential word' \
+  'token=abc,foo{SYNTH}tail' \
+  'token=***REDACTED***,***REDACTED***'
+expect_stable_redaction 'quoted fragment owns brace-glued tail' \
+  'token="abc"{secret,tail} next' \
+  'token="***REDACTED***"***REDACTED***,***REDACTED*** next'
 expect_stable_redaction 'comma quoted non-key tail stays in the same word' \
   'token=abc,"COMMAK7":COMMAV7,tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'

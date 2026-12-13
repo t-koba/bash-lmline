@@ -414,11 +414,20 @@ function subst_end(s, p,   i, c, n, e, q, level, opens) {
   }
   return 0
 }
-function glued_end(s, p, url_context, url_query, keep_commas,   c, n, q, d, e, ansi, fallback, closed) {
+function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, q, d, e, ansi, fallback, closed, depth) {
   glued_pieces = 0
+  depth = depth_in + 0
   while (p <= view_size[s]) {
     c = scan_slice(s, p, 1)
-    if (c == " " || c == "\t" || c == "\n" || c == "\r" || index(";&|<>(){}", c) || (!keep_commas && c == ",") || (url_context && (c == "#" || (!url_query && c == "?")))) break
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || index(";&|<>()", c) || (!keep_commas && c == ",") || (url_context && (c == "#" || (!url_query && c == "?")))) break
+    # Embedded braces are word characters (a brace expansion stays in the
+    # same word); only an unmatched closing brace ends the word, as it
+    # closes surrounding structured text rather than this value.
+    if (c == "{") { depth++; p++; continue }
+    if (c == "}") {
+      if (!depth) break
+      depth--; p++; continue
+    }
     if (c == "`") {
       glued_pieces++
       e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
@@ -461,11 +470,12 @@ function glued_end(s, p, url_context, url_query, keep_commas,   c, n, q, d, e, a
         if (d == q) { p++; closed = 1; break }
         p++
       }
-      if (!closed) return fallback ? fallback : p
+      if (!closed) { glued_depth_out = depth; return fallback ? fallback : p }
       continue
     }
     p++
   }
+  glued_depth_out = depth
   return p
 }
 function credential_glued_end(s, p, shell_in_s, shell_in_d,   i, c, q, outer) {
@@ -2131,12 +2141,14 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       # path's opaque tail does, stopping at blanks and shell operators
       # so the next word and structured-data contexts stay intact.
       op = hit_end
+      oi = 0
       while (op <= view_size[s]) {
         ch = scan_slice(s, op, 1)
-        if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "{" || ch == "}") break
+        if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break
         if (ch == ",") {
           if (op + 1 > view_size[s]) break
-          oe = glued_end(s, op + 1, 0, 0)
+          oe = glued_end(s, op + 1, 0, 0, "", oi)
+          oi = glued_depth_out
           if (!oe) {
             hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
             hit_end = view_size[s] + 1
@@ -2171,7 +2183,8 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
           op = hit_end
           continue
         }
-        oe = glued_end(s, op, 0, 0)
+        oe = glued_end(s, op, 0, 0, "", oi)
+        oi = glued_depth_out
         if (!oe) {
           hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
           hit_end = view_size[s] + 1
@@ -2228,6 +2241,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   } else hit_text = prefix "***REDACTED***" quote_output
   hit_end = val_end
   if (!encoded_value && outer_quote == "" && !url_context && !url_query && quote_output == "") {
+    slash_end = 0
     op = val_end
     while (1) {
       osp = op
@@ -2240,6 +2254,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ",") { has_comma = 1; break }
       has_real_op = 0
       for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ";" || scan_slice(s, oi, 1) == "&" || scan_slice(s, oi, 1) == "|") { has_real_op = 1; break }
+      if (has_comma && !has_real_op && osp > op) break
       if (has_comma && !has_real_op) {
         if (osep > view_size[s]) break
         oc2 = scan_slice(s, osep, 1)
@@ -2260,7 +2275,8 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
             if (orr <= view_size[s] && (scan_slice(s, orr, 1) == "=" || scan_slice(s, orr, 1) == ":") && is_cred_key_word(scan_slice(s, osep + 1, e - osep - 1))) break
           }
         }
-        ofe = glued_end(s, osep, url_context, url_query)
+        ofe = glued_end(s, osep, url_context, url_query, "", slash_end)
+        slash_end = glued_depth_out
         if (!ofe) {
           hit_text = hit_text scan_slice(s, hit_end, osep - hit_end) "***REDACTED***"
           hit_end = view_size[s] + 1
@@ -2288,7 +2304,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ",") { has_comma = 1; break }
       has_real_op = 0
       for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ";" || scan_slice(s, oi, 1) == "&" || scan_slice(s, oi, 1) == "|") { has_real_op = 1; break }
-      if (has_comma && (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":")) {
+      if (has_comma && oq == osep && (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":")) {
         ov = skip_spaces(s, oe + 1)
         if (ov > view_size[s] || scan_slice(s, ov, 1) == "\n" || scan_slice(s, ov, 1) == "\r") {
           hit_text = hit_text scan_slice(s, hit_end, oq - hit_end) "***REDACTED***"
