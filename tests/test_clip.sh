@@ -3173,6 +3173,18 @@ long_elapsed=$((SECONDS - long_start))
 # the quadratic form took about 5s here, the linear form well under 1s.
 (( long_elapsed < 5 )) || fail "long operand line took ${long_elapsed}s, exceeds 5s bound"
 [[ $long_actual == *'-a ***REDACTED***; echo TAIL' ]] || fail "long operand line mask or tail changed"
+ok 'long operand line stays linear with exact mask and tail'
+# One giant unquoted token must stay linear too: the URL-context backward
+# scan caches its word start instead of rescanning per position.
+giant_token=''
+for ((level = 0; level < 2000; level++)); do giant_token+='a'; done
+giant_token+='://x?Authorization=Bearer GIANTSECRET; echo TAIL'
+giant_start=$SECONDS
+giant_actual=$(redact_clip_line "$giant_token") || fail "giant token redaction failed"
+giant_elapsed=$((SECONDS - giant_start))
+(( giant_elapsed < 5 )) || fail "giant token took ${giant_elapsed}s, exceeds 5s bound"
+[[ $giant_actual == *'Authorization:***REDACTED***; echo TAIL' ]] || fail "giant token mask or tail changed"
+ok 'giant token stays linear with exact mask and tail'
 [[ $long_actual != *'LONGLINESECRET'* ]] || fail "long operand line leaked its credential"
 ok 'long operand line redacts in linear time with exact tail mask'
 # Nested substitutions in quoted arguments must preserve every quote and tail.

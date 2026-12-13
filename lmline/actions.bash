@@ -1368,23 +1368,67 @@ function auth_json_context(s, pos, shell_in_d,   start, c) {
   }
   return 0
 }
-function auth_url_context_text(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, c, token, slashes, i, quote_boundary) {
-  start = pos
-  while (start > 1) {
-    c = scan_slice(s, start - 1, 1)
-    if (c == " " || c == "\t" || c == "\n" || c == "\r") break
-    if (respect_quotes && (c == "\"" || c == sq)) {
-      slashes = 0
-      for (i = start - 2; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
-      quote_boundary = 0
-      if (shell_in_s) quote_boundary = (c == sq)
-      else if (shell_in_d) quote_boundary = (c == "\"" && slashes % 2 == 0)
-      else quote_boundary = 1
-      if (quote_boundary) break
+function auth_url_stop_at(s, at, shell_in_s, shell_in_d, respect_quotes,   c, slashes, i) {
+  c = scan_slice(s, at, 1)
+  if (c == " " || c == "\t" || c == "\n" || c == "\r") return 1
+  if (respect_quotes && (c == "\"" || c == sq)) {
+    slashes = 0
+    for (i = at - 1; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
+    if (shell_in_s) return c == sq
+    if (shell_in_d) return c == "\"" && slashes % 2 == 0
+    return 1
+  }
+  if (!shell_in_s && !shell_in_d &&
+      (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) return 1
+  return 0
+}
+# Classifiers ask for the word containing pos at nearly every position, and
+# positions advance monotonically within a view, so rescanning the whole
+# word each time is quadratic on one giant token. Cache the last proven
+# stop-free range in scalars keyed by (view source/first, shell state,
+# respect_quotes) and extend it by scanning only the new gap, but only
+# while the gap is no larger than the word already proven: extending past
+# a long skip would cost more than the backward scan it replaces. A miss
+# costs the original backward scan plus a few scalar stores, so short
+# words stay as fast as before. The identity is the view's (source, first)
+# pair, not the frame id, which sibling spans reuse for different texts;
+# appends never move existing positions, so a cached range stays valid.
+function auth_url_context_text(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, c, token, slashes, i, quote_boundary, key, j) {
+  key = (((shell_in_s + 0) * 2 + (shell_in_d + 0)) * 2 + (respect_quotes + 0))
+  start = 0
+  if (key == url_word_key && view_source[s] == url_word_source && view_first[s] == url_word_first) {
+    if (pos >= url_word_start && pos <= url_word_pos) start = url_word_start
+    else if (pos > url_word_pos && pos - url_word_pos <= url_word_pos - url_word_start) {
+      start = url_word_start
+      for (j = url_word_pos; j < pos; j++)
+        if (auth_url_stop_at(s, j, shell_in_s, shell_in_d, respect_quotes)) start = j + 1
+      url_word_start = start
+      url_word_pos = pos
     }
-    if (!shell_in_s && !shell_in_d &&
-        (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) break
-    start--
+  }
+  if (!start) {
+    start = pos
+    while (start > 1) {
+      c = scan_slice(s, start - 1, 1)
+      if (c == " " || c == "\t" || c == "\n" || c == "\r") break
+      if (respect_quotes && (c == "\"" || c == sq)) {
+        slashes = 0
+        for (i = start - 2; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
+        quote_boundary = 0
+        if (shell_in_s) quote_boundary = (c == sq)
+        else if (shell_in_d) quote_boundary = (c == "\"" && slashes % 2 == 0)
+        else quote_boundary = 1
+        if (quote_boundary) break
+      }
+      if (!shell_in_s && !shell_in_d &&
+          (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) break
+      start--
+    }
+    url_word_key = key
+    url_word_source = view_source[s]
+    url_word_first = view_first[s]
+    url_word_start = start
+    url_word_pos = pos
   }
   token = scan_slice(s, start, pos - start)
   return index(token, "://") > 0 ? token : ""
