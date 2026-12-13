@@ -2027,13 +2027,14 @@ __lmline_zsh_history_search_collect() {
   # outside the editor it can already name the latest stored entry.
   local current=$((10#$histcmd))
   if (( ${+WIDGET} )); then current=$((current - 1)); fi
-  local first=$((current - 10#$entries + 1))
-  (( first < 1 )) && first=1
   # A widget runs before the next acceptance, while zsh may still discard
   # the newest event; withhold it so transient entries are never sent.
   # Non-widget callers (direct calls, print -s-driven checks) are unchanged.
   local top=$current
   if (( ${+WIDGET} )); then top=$((current - 1)); fi
+  # Window is relative to the eligible top so ENTRIES=1 still yields the most recent eligible entry in widget context.
+  local first=$((top - 10#$entries + 1))
+  (( first < 1 )) && first=1
   local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
   local empty_status=1
   local ignore_space=0

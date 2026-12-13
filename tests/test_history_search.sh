@@ -1114,7 +1114,7 @@ if command -v zsh >/dev/null 2>&1; then
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
-spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_HISTORY_SEARCH_ENTRIES=2 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
+spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_HISTORY_SEARCH_ENTRIES=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
 expect_required -exact READY:
 # The newest history event is withheld in widgets (zsh may still discard it
 # at the next acceptance), so a filler occupies the newest slot and the
@@ -1127,7 +1127,7 @@ fconfigure $spawn_id -encoding binary
 foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query \
     y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   send "query\030\010"
-  expect_required -exact {history search sends up to 2 recent shell-history entries}
+  expect_required -exact {history search sends up to 1 recent shell-history entries}
   expect_required -exact {your query and enabled generation context}
   expect_required -exact {Proceed? [y/N] }
   if {[string index $answer 0] eq "p"} {
