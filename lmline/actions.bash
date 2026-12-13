@@ -1958,7 +1958,7 @@ function auth_shell_multiline_quote_end(s, p, q,   e, c) {
   }
   return view_size[s] + 1
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2059,6 +2059,43 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       if (scan_slice(s, osp, 1) != ";" && scan_slice(s, osp, 1) != "," && scan_slice(s, osp, 1) != "&" && scan_slice(s, osp, 1) != "|") break
       osep = osp
       while (osep <= view_size[s] && (scan_slice(s, osep, 1) == ";" || scan_slice(s, osep, 1) == "," || scan_slice(s, osep, 1) == "&" || scan_slice(s, osep, 1) == "|")) osep++
+      has_comma = 0
+      for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ",") { has_comma = 1; break }
+      has_real_op = 0
+      for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ";" || scan_slice(s, oi, 1) == "&" || scan_slice(s, oi, 1) == "|") { has_real_op = 1; break }
+      if (has_comma && !has_real_op) {
+        if (osep > view_size[s]) break
+        oc2 = scan_slice(s, osep, 1)
+        if (oc2 == " " || oc2 == "\t" || oc2 == "\n" || oc2 == "\r") break
+        if (oc2 == "\"" || oc2 == sq) {
+          q = oc2
+          e = osep + 1
+          while (e <= view_size[s]) {
+            onc = scan_slice(s, e, 1)
+            if (q == "\"" && onc == "\\") { e += 2; continue }
+            if (onc == "\n" || onc == "\r") break
+            if (onc == q) break
+            e++
+          }
+          if (e <= view_size[s] && scan_slice(s, e, 1) == q) {
+            orr = e + 1
+            while (orr <= view_size[s] && (scan_slice(s, orr, 1) == " " || scan_slice(s, orr, 1) == "\t")) orr++
+            if (orr <= view_size[s] && (scan_slice(s, orr, 1) == "=" || scan_slice(s, orr, 1) == ":") && is_cred_key_word(scan_slice(s, osep + 1, e - osep - 1))) break
+          }
+        }
+        ofe = glued_end(s, osep, url_context, url_query)
+        if (!ofe) {
+          hit_text = hit_text scan_slice(s, hit_end, osep - hit_end) "***REDACTED***"
+          hit_end = view_size[s] + 1
+          op = hit_end
+          continue
+        }
+        if (ofe <= osep) break
+        hit_text = hit_text scan_slice(s, hit_end, osep - hit_end) "***REDACTED***"
+        hit_end = ofe
+        op = ofe
+        continue
+      }
       oq = osep
       while (oq <= view_size[s] && (scan_slice(s, oq, 1) == " " || scan_slice(s, oq, 1) == "\t")) oq++
       if (oq > view_size[s] || scan_slice(s, oq, 1) == "\n" || scan_slice(s, oq, 1) == "\r") break
@@ -2072,6 +2109,8 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       }
       has_comma = 0
       for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ",") { has_comma = 1; break }
+      has_real_op = 0
+      for (oi = osp; oi < osep; oi++) if (scan_slice(s, oi, 1) == ";" || scan_slice(s, oi, 1) == "&" || scan_slice(s, oi, 1) == "|") { has_real_op = 1; break }
       if (has_comma && (scan_slice(s, oe, 1) == "=" || scan_slice(s, oe, 1) == ":")) {
         ov = skip_spaces(s, oe + 1)
         if (ov > view_size[s] || scan_slice(s, ov, 1) == "\n" || scan_slice(s, ov, 1) == "\r") {

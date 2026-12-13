@@ -2728,6 +2728,21 @@ expect_stable_redaction 'comma credential chain is masked' \
 expect_stable_redaction 'semicolon credential chain stays visible' \
   'DATABASE_PASSWORD=SYNTHCMC1;API_TOKEN=SYNTHCMC2; echo KEEPCMCTRL' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEPCMCTRL'
+expect_stable_redaction 'comma quoted tail stays in the same word' \
+  'token=abc,"COMMAQ7 QUOTED",tail7' \
+  'token=***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'comma escaped-space tail stays in the same word' \
+  'token=abc,def\ COMMAE7,tail7' \
+  'token=***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'comma dash tail stays in the same word' \
+  'token=abc,-COMMAD7,tail7' \
+  'token=***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'comma space ends the credential word' \
+  'token=abc, public7' \
+  'token=***REDACTED***, public7'
+expect_stable_redaction 'comma quoted non-key tail stays in the same word' \
+  'token=abc,"COMMAK7":COMMAV7,tail7' \
+  'token=***REDACTED***,***REDACTED***,***REDACTED***'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.
