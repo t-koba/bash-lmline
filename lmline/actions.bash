@@ -1976,29 +1976,17 @@ function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_
   }
   return 0
 }
-function auth_embedded_quote_end(s, p, q, outer_quote,   e, c, escaped) {
-  auth_embedded_quote_closed = 0
-  escaped = 0
-  for (e = p + 1; e <= view_size[s]; e++) {
-    c = scan_slice(s, e, 1)
-    if (outer_quote == "\"" && escaped) { escaped = 0; continue }
-    if (outer_quote == "\"" && c == "\\") { escaped = 1; continue }
-    if (c == outer_quote) return e
-    if (q == "\"" && c == "\\") { e++; continue }
-    if (c == q) { auth_embedded_quote_closed = 1; return e }
-  }
-  return view_size[s] + 1
-}
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer,   e, c) {
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
     if (!multiline && (c == "\n" || c == "\r")) return e
     if (c == "\\" && (escape_all || q == "\"")) { e++; continue }
-    if (c == q || (stop_blanks && (c == " " || c == "\t"))) {
+    if (c == q || (outer != "" && c == outer)) {
       if (c == q) auth_shell_quote_closed = 1
       return e
     }
+    if (stop_blanks && (c == " " || c == "\t")) return e
   }
   return view_size[s] + 1
 }
@@ -2050,9 +2038,9 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   if (ch == "\"" || ch == sq) {
     q = ch
     if (outer_quote != "" && q != outer_quote) {
-      e = auth_embedded_quote_end(s, val_start, q, outer_quote)
+      e = auth_shell_quote_end(s, val_start + 1, q, 1, 0, outer_quote == "\"", outer_quote)
       hit_text = prefix "***REDACTED***"
-      hit_end = auth_embedded_quote_closed ? e + 1 : e
+      hit_end = auth_shell_quote_closed ? e + 1 : e
       return 1
     }
     quote_output = q
