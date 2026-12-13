@@ -646,8 +646,11 @@ profile_extract_model_candidates() {
     # Cache rendered paths because generic and structured signals both emit them.
     def __lmline_scalar_entries:
       [paths(scalars) as \$p | [\$p, getpath(\$p), (\$p | map(tostring) | join(\".\"))]];
+    # The slug stays in the generic signal as modality evidence even when
+    # another field supplies the ID; it never feeds format inference, which
+    # reads only the explicit api_format field and endpoint hints.
     def __lmline_signal_from(\$entries):
-      ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\" and .[0][0] != \"slug\") | (.[2] + \"=\" + (.[1] | tostring))] | join(\" \"));
+      ([\$entries[] | select(.[0][0] != \"id\" and .[0][0] != \"model\" and .[0][0] != \"name\") | (.[2] + \"=\" + (.[1] | tostring))] | join(\" \"));
     def __lmline_modality_key: ascii_downcase | gsub(\"[-_ ]\"; \"\");
     def __lmline_output_modality_base(\$n):
       if ((\$n | length) > 1) and (\$n[0] == \"architecture\" or \$n[0] == \"capabilities\" or \$n[0] == \"capability\" or \$n[0] == \"metadata\")

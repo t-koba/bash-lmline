@@ -18,6 +18,15 @@ grep -Fxq 'explicit' <<<"$fallback_ids" || fail 'object id fallback missed expli
 grep -Fxq 'fallback-model' <<<"$fallback_ids" || fail 'object id fallback missed .model'
 grep -Fxq 'fallback-name' <<<"$fallback_ids" || fail 'object id fallback missed .name'
 grep -Fxq 'fallback-slug' <<<"$fallback_ids" || fail 'object id fallback missed .slug'
+
+# The slug is modality evidence even when another field supplies the ID:
+# slug-only, slug+name, slug+id objects and the bare string form of a
+# non-language model are all filtered, while a language slug imports.
+slug_json='{"data":[{"slug":"image-generation-v1"},{"slug":"image-generation-v1","name":"Image Gen"},{"slug":"image-generation-v1","id":"img-1"},"image-generation-v1",{"slug":"gpt-5"}]}'
+slug_records=$(printf '%s\n' "$slug_json" | profile_extract_model_records '.data[]') || fail 'slug modality record extraction failed'
+[[ "$slug_records" == $'gpt-5\t' ]] || fail "slug modality filtering kept non-language models: [$slug_records]"
+grep -Fq $'gpt-5\t' <<<"$slug_records" || fail 'language slug model was filtered out'
+ok 'slug modality evidence filters non-language models in every entry form'
 grep -Fxq '123' <<<"$fallback_ids" || fail 'object numeric id was not stringified'
 grep -Fxq 'null-falls-through' <<<"$fallback_ids" || fail 'null id did not fall through to .model'
 grep -Fxq 'false-falls-through' <<<"$fallback_ids" || fail 'false id did not fall through to .name'
