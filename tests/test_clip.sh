@@ -2420,6 +2420,15 @@ expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
 expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+expect_stable_redaction 'user flag escaped password with space masks whole' \
+  'curl -u \"user:pass word\" https://x; echo KEEP' \
+  'curl -u \"user:***REDACTED***\" https://x; echo KEEP'
+expect_stable_redaction 'user flag glued equals escaped password with space masks whole' \
+  'curl -u=user:\"alice secret\"; echo KEEP' \
+  'curl -u=user:\"***REDACTED***\"; echo KEEP'
+expect_stable_redaction 'db password escaped quoted value preserves redirect' \
+  'mysql -p\"secret\">out' \
+  'mysql -p\"***REDACTED***\">out'
 expect_stable_redaction 'key escaped closing quote survives and tail remains' \
   'echo \"TOKEN=fixture-a\" https://x' \
   'echo \"TOKEN=***REDACTED***\" https://x'

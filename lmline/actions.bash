@@ -2813,6 +2813,13 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
     q = scan_slice(line, start, 1)
     if (emit_continued_user_option(line, start, prefix)) return 1
     if (emit_escaped_user_value(line, start, prefix)) return 1
+    attached_colon = 0
+    for (attached_pos = start; attached_pos <= view_size[line]; attached_pos++) {
+      attached_char = scan_slice(line, attached_pos, 1)
+      if (attached_char == ":") { attached_colon = attached_pos; break }
+      if (attached_char ~ /[[:space:]"';,&|<>]/ || attached_char == sq || attached_char == "\\") break
+    }
+    if (attached_colon && emit_escaped_user_value(line, attached_colon + 1, prefix scan_slice(line, start, attached_colon + 1 - start))) return 1
     if (is_curl_command(line, i) && complex_user_quoted_value(line, start)) {
       if (glued_password(line, start, prefix, 0)) { hit_text = mask_out; hit_end = mask_end; return 1 }
       if (emit_option_value(line, start, prefix)) return 1
@@ -2827,6 +2834,7 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
   }
   if (c ~ /[[:space:]]/) {
     for (start = p; scan_slice(line, start, 1) ~ /[[:space:]]/; start++) {}
+    if (emit_escaped_user_value(line, start, scan_slice(line, i, start - i))) return 1
     if (emit_masked(line, start, scan_slice(line, start, 1), scan_slice(line, i, start - i))) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
   }
@@ -2834,6 +2842,7 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
     if (emit_masked(line, p, c, scan_slice(line, i, flag))) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
   }
+  if (emit_escaped_user_value(line, p, scan_slice(line, i, flag))) return 1
   if (emit_masked(line, p, c, scan_slice(line, i, flag), 1)) { hit_text = mask_out; hit_end = mask_end; return 1 }
   return 0
 }
@@ -4577,6 +4586,15 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
       c = scan_slice(s, j, 1)
       if (c == "\"" || c == sq || c == "\\") {
         if (c == "\\") {
+          k = auth_escaped_quote_open(s, j)
+          if (k) {
+            auth_escaped_quote_end(s, j, auth_escaped_quote, k, 0)
+            if (auth_escaped_closed) {
+              hit_text = "-p" scan_slice(s, j, k) "***REDACTED***" scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
+              hit_end = auth_escaped_close_start + auth_escaped_close_len
+              return 1
+            }
+          }
           e = j + 2
           while (e <= view_size[s]) {
             ch = scan_slice(s, e, 1)
