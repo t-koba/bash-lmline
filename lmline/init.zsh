@@ -1992,13 +1992,16 @@ __lmline_zsh_history_search_error() {
 # walked. Multiline entries (containing newline or carriage return) are
 # excluded entirely so no partial command is ever sent. When HIST_IGNORE_SPACE
 # is on, entries starting with a space are also skipped, mirroring zsh's
-# discard rule (space only, not tab): zsh removes such an entry only when the
-# next command is accepted, so a widget can still read it meanwhile, and
-# file-loaded leading-space entries are likewise skipped while the option is
-# on, which errs toward privacy. Prints whole single-line entries, oldest
-# first, dropping whole oldest entries until the byte budget ($2) fits. Fails
-# closed when history is unavailable, has no usable entry, or when not even
-# one entry fits.
+# discard rule (space only, not tab), and file-loaded leading-space entries
+# are likewise skipped while the option is on, which errs toward privacy. In
+# widget context the newest event is withheld entirely: zsh may still discard
+# it when the next command is accepted (leading space including via alias
+# expansion, no-store, no-functions, or a zshaddhistory hook rejection) and
+# exposes no signal for which entries are affected, so the event becomes
+# collectable only after another command is accepted (a one-command delay).
+# Prints whole single-line entries, oldest first, dropping whole oldest
+# entries until the byte budget ($2) fits. Fails closed when history is
+# unavailable, has no usable entry, or when not even one entry fits.
 __lmline_zsh_history_search_collect() {
   emulate -L zsh
   setopt localoptions nomultibyte
@@ -2016,13 +2019,18 @@ __lmline_zsh_history_search_collect() {
   if (( ${+WIDGET} )); then current=$((current - 1)); fi
   local first=$((current - 10#$entries + 1))
   (( first < 1 )) && first=1
+  # A widget runs before the next acceptance, while zsh may still discard
+  # the newest event; withhold it so transient entries are never sent.
+  # Non-widget callers (direct calls, print -s-driven checks) are unchanged.
+  local top=$current
+  if (( ${+WIDGET} )); then top=$((current - 1)); fi
   local maxb=$((10#$max_bytes)) remaining=$((10#$max_bytes)) i entry entry_bytes
   local empty_status=1
   local ignore_space=0
   [[ -o hist_ignore_space ]] && ignore_space=1
   local -a clean=()
   # Walk newest first, reserving a newline before each older entry.
-  for ((i = current; i >= first; i--)); do
+  for ((i = top; i >= first; i--)); do
     if (( ignore_space )); then
       entry=${history[$i]-}
       [[ $entry == ' '* ]] && continue

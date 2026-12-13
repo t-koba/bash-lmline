@@ -902,9 +902,10 @@ cannot be recalled exactly. Within that window, lmline keeps only the newest
 occurrence of each byte-identical redacted command, in chronological order.
 This omits repeat counts without fetching older history. It drops whole
 oldest entries as needed to fit the redacted byte budget. If no entries fit,
-nothing is sent. With HIST_NO_FUNCTIONS or HIST_NO_STORE, zsh likewise
-removes entries only when the next command is accepted, so such entries may
-still be collected until then (multiline entries are already excluded entirely).
+nothing is sent. In ZLE the newest history event is not collected because zsh
+may still discard it when the next command is accepted (leading space,
+no-store/no-functions entries, history hooks); it becomes available once
+another command is accepted (multiline entries are already excluded entirely).
 Invalid history bounds, unreadable history or failed redaction
 stop the request. Copilot cannot carry this context and is refused.
 

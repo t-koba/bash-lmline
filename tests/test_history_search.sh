@@ -758,6 +758,106 @@ else
   ok "zsh history confirmation Ctrl-C cancels without sending or executing (expect or zsh unavailable; skipped)"
 fi
 
+# The newest event is withheld in widgets: zsh may still discard it when the
+# next command is accepted, and exposes no eligibility signal. A probe widget
+# (distinct from the history-search widget) calls the collector with generous
+# bounds and prints its output into BUFFER, so the test asserts collector
+# output in widget context without any provider transmission.
+if command -v expect >/dev/null 2>&1 && command -v zsh >/dev/null 2>&1; then
+  rm -f "$hs_tmp/hsw.dump"
+  if ! diagnostic=$(HS_REPO="$repo_dir" expect 2>&1 <<'ZSHWITHHOLD'
+set timeout 12
+source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
+log_user 0
+log_file -noappend "$env(HS_TMP)/zwithhold.log"
+proc stage_expect {label pattern} {
+  puts stderr "STAGE $label"
+  expect_required -exact $pattern
+}
+proc stage_expect_re {label pattern} {
+  puts stderr "STAGE $label"
+  expect_required $pattern
+}
+# -f skips every rc file, global and user: the fixture must not depend on
+# the host /etc/zsh/zshrc, so it reaches the same state by typing the setup
+# at the prompt instead. Typed setup lines would pollute history, so a
+# zshaddhistory hook rejects every line carrying the HSNOSAVE marker (print
+# -s seeds bypass the hook) and the setup is then pushed aside with fc -p,
+# leaving a deterministic history. The precmd appended last pins the fixture
+# prompt regardless of hooks init.zsh registers.
+spawn -noecho env HOME=$env(HS_TMP)/home HS_TMP=$env(HS_TMP) HS_REPO=$env(HS_REPO) LMLINE_CONFIG_DIR=$env(HS_TMP)/cfg-withhold LMLINE_PROJECT_CONFIG=0 zsh -f -i
+stage_expect_re setup-prompt {[#%] }
+send {source $HS_REPO/lmline/init.zsh}
+send "\r"
+stage_expect_re sourced {[#%] }
+send {unsetopt HIST_IGNORE_SPACE HIST_NO_STORE HIST_NO_FUNCTIONS}
+send "\r"
+stage_expect_re options-off {[#%] }
+send {zshaddhistory() { case $1 in *HSWTRANSIENT1*|*HSNOSAVE*) return 1;; *) return 0;; esac; }}
+send "\r"
+stage_expect_re hook {[#%] }
+send {hswprobe() { __lmline_zsh_history_search_collect 50 100000 >$HS_TMP/hsw.dump || true; local joined; joined=$(<$HS_TMP/hsw.dump); joined=${joined//$'\n'/|}; BUFFER="BUFFER:<$joined>"; CURSOR=${#BUFFER}; print -r -- "$BUFFER"; BUFFER=; CURSOR=0; }}
+send "\r"
+stage_expect_re probe-defined {[#%] }
+send {zle -N hswprobe; bindkey '^Xw' hswprobe}
+send "\r"
+stage_expect_re probe-bound {[#%] }
+send {__hsw_ready_precmd() { PS1='READY:'; PROMPT='READY:'; }; precmd_functions+=(__hsw_ready_precmd)}
+send "\r"
+stage_expect_re ready-hooked {[#%] }
+send {fc -p # HSNOSAVE}
+send "\r"
+stage_expect_re history-pushed {[#%] }
+send {PS1='READY:'; PROMPT='READY:' # HSNOSAVE}
+send "\r"
+stage_expect first-prompt READY:
+# (a) A hook-rejected line is stored transiently: seed a control entry, then
+# accept the rejected marker command so it becomes the newest event. Probing
+# before anything else is accepted must show the control entry and withhold
+# the transient one.
+send {print -s -- 'HSWCTRL1' # HSNOSAVE}
+send "\r"
+stage_expect seeded READY:
+send {echo HSWTRANSIENT1 # HSNOSAVE}
+send "\r"
+stage_expect transient-accepted READY:
+send "\030w"
+stage_expect probe-rejected {BUFFER:<HSWCTRL1>}
+# (b) Accepting a normal command removes the rejected entry for good while
+# the delayed control entry is still collected.
+send {echo hs-after1}
+send "\r"
+stage_expect after-accepted READY:
+send "\030w"
+stage_expect probe-after {BUFFER:<HSWCTRL1>}
+# (c) HIST_IGNORE_SPACE also discards an entry whose alias expansion starts
+# with a space (stored unexpanded, so no leading-space skip can catch it);
+# it is withheld while newest, then the option is restored.
+send {setopt HIST_IGNORE_SPACE # HSNOSAVE}
+send "\r"
+stage_expect ignore-on READY:
+send {alias hsx=' echo HSWALIAS1' # HSNOSAVE}
+send "\r"
+stage_expect aliased READY:
+send {hsx HSWALMARK1}
+send "\r"
+stage_expect alias-accepted READY:
+send "\030w"
+stage_expect probe-alias {BUFFER:<HSWCTRL1|echo hs-after1>}
+send {unsetopt HIST_IGNORE_SPACE # HSNOSAVE}
+send "\r"
+stage_expect ignore-off READY:
+send "exit\r"
+expect eof {} timeout {expect_required_failure timeout EOF}
+ZSHWITHHOLD
+  ); then
+    fail "zsh widget history withholds the newest event: ${diagnostic:-Expect error}; transcript tail: $(tail -c 1500 "$hs_tmp/zwithhold.log" 2>/dev/null | tr '\n' '|')"
+  fi
+  ok "zsh widget history withholds the newest transient event"
+else
+  ok "zsh widget history withholds the newest transient event (expect or zsh unavailable; skipped)"
+fi
+
 if command -v zsh >/dev/null 2>&1; then
   # Zsh delivery mirrors Bash: redacted context, no local tools, inert insert.
   rm -f "$hs_tmp/argv.log"
@@ -972,9 +1072,12 @@ if command -v zsh >/dev/null 2>&1; then
 set timeout 12
 source "$env(HS_REPO)/tests/pty-expect-helpers.exp"
 log_user 0
-spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_HISTORY_SEARCH_ENTRIES=1 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
+spawn -noecho env PROMPT=READY: HOME=$env(HS_TMP)/home LMLINE_CONFIG_DIR=$env(HS_TMP)/zcfg-zle LMLINE_HISTORY_SEARCH=1 LMLINE_HISTORY_SEARCH_ENTRIES=2 LMLINE_ENGINE=$env(HS_TMP)/engine LMLINE_CANDIDATE_COUNT=1 LMLINE_PROJECT_CONFIG=0 LMLINE_TEST_HS_CANDIDATE=$env(HS_TEST_CANDIDATE) zsh -f -i
 expect_required -exact READY:
-send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
+# The newest history event is withheld in widgets (zsh may still discard it
+# at the next acceptance), so a filler occupies the newest slot and the
+# candidate is collected from one slot down.
+send {source "$HS_REPO/lmline/init.zsh"; print -s -- 'echo zle candidate'; print -s -- 'echo zle filler-newest'; prompts=0; precmd() { ((++prompts)); }; probe() { print -r -- "BUFFER:$prompts:<$BUFFER>"; BUFFER=; }; zle -N probe; bindkey '^Xp' probe}
 send "\r"
 expect_required -exact READY:
 # Send the incomplete UTF-8 lead byte literally, without transcoding.
@@ -982,7 +1085,7 @@ fconfigure $spawn_id -encoding binary
 foreach {answer result} [list y\r {echo zle candidate} n\r query y\r\n {echo zle candidate} n\r\n query pY\r\n {echo zle candidate} pn\r query \
     y\rX\r query y\r\n\r query py\rX\r query y\r\xc3 query] {
   send "query\030\010"
-  expect_required -exact {history search sends up to 1 recent shell-history entries}
+  expect_required -exact {history search sends up to 2 recent shell-history entries}
   expect_required -exact {your query and enabled generation context}
   expect_required -exact {Proceed? [y/N] }
   if {[string index $answer 0] eq "p"} {
