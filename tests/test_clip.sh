@@ -2900,6 +2900,15 @@ expect_stable_redaction 'authorization comma space keeps next scheme' \
 expect_stable_redaction 'in-quote authorization glued tail stays in quote scope' \
   'curl -H "Authorization: Bearer abc,-SYNTH"' \
   'curl -H "Authorization: Bearer ***REDACTED***,-SYNTH"'
+expect_stable_redaction 'escaped-quoted key value owns glued comma tail' \
+  'token=\"abc\",-SYNTH' \
+  'token="***REDACTED***",***REDACTED***'
+expect_stable_redaction 'escaped-quoted authorization owns glued comma tail' \
+  'Authorization: \"Bearer abc\",-SYNTH' \
+  'Authorization: \"Bearer ***REDACTED***\",***REDACTED***'
+expect_stable_redaction 'escaped-quoted value in JSON braces keeps following piece' \
+  '{"token":\"abc\",-SYNTH}' \
+  '{"token":"***REDACTED***",-SYNTH}'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

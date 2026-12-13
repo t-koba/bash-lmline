@@ -973,6 +973,7 @@ function emit_escaped_auth_value(s, prefix, p, strict_json,   q, open_len, e, op
     hit_text = hit_text closing
     hit_end = auth_escaped_close_start + auth_escaped_close_len
   } else hit_end = e
+  if (auth_escaped_closed && !strict_json && auth_same_line(s, p, hit_end)) auth_extend_glued_tail(s, 1)
   return 1
 }
 function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_len, scheme_start, scheme_end, scheme, e, p, c, ch, opening, closing) {
@@ -1006,6 +1007,7 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
     hit_text = hit_text closing
     hit_end = auth_escaped_close_start + auth_escaped_close_len
   } else hit_end = e
+  if (auth_escaped_closed && !strict_json && auth_same_line(s, quote_pos, hit_end)) auth_extend_glued_tail(s, 1)
   return 1
 }
 function try_pem(s, pos, quote,   rest, epos) {
@@ -2080,6 +2082,17 @@ function auth_escaped_value_close(s, p, end, q,   i, run, j) {
 # and bare or substitution continuations via glued_end, stopping at
 # blanks and shell operators. Mirrors the bare value path's opaque
 # tail; brace depth threads across comma pieces.
+function auth_same_line(s, a, b,   i, n, chunk) {
+  i = b
+  while (i > a) {
+    n = i - a
+    if (n > 1024) n = 1024
+    chunk = scan_slice(s, i - n, n)
+    if (index(chunk, "\n") || index(chunk, "\r")) return 0
+    i -= n
+  }
+  return 1
+}
 function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth) {
   op = hit_end
   depth = 0
@@ -2155,7 +2168,16 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   slash_end = val_start
   while (scan_slice(s, slash_end, 1) == "\\") slash_end++
   slash_end = auth_escaped_quote_open(s, val_start)
-  if (slash_end && !keep_escaped) return emit_escaped_key_segments(s, val_start, prefix, strict_json)
+  if (slash_end && !keep_escaped) {
+    if (!emit_escaped_key_segments(s, val_start, prefix, strict_json)) return 0
+    if (auth_same_line(s, val_start, hit_end)) {
+      if (fail_closed_tail)
+        while (hit_end <= view_size[s] && scan_slice(s, hit_end, 1) != "\n" && scan_slice(s, hit_end, 1) != "\r") hit_end++
+      else if (outer_quote == "" && !strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1))
+        auth_extend_glued_tail(s, 0)
+    }
+    return 1
+  }
   if (slash_end) {
     q = auth_escaped_quote
     e = auth_escaped_quote_end(s, val_start, q, slash_end, strict_json)
@@ -2164,6 +2186,10 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       hit_text = hit_text scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
       hit_end = auth_escaped_close_start + auth_escaped_close_len
     } else hit_end = e
+    if (auth_escaped_closed && fail_closed_tail && auth_same_line(s, val_start, hit_end))
+      while (hit_end <= view_size[s] && scan_slice(s, hit_end, 1) != "\n" && scan_slice(s, hit_end, 1) != "\r") hit_end++
+    else if (auth_escaped_closed && outer_quote == "" && !strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1) && auth_same_line(s, val_start, hit_end))
+      auth_extend_glued_tail(s, 0)
     return 1
   }
   slash_end = val_start
