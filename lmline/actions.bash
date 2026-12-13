@@ -1294,27 +1294,6 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   hit_end = val_end
   return 1
 }
-function auth_same_shell_quote_end(s, p, q,   e, ch) {
-  auth_same_quote_closed = 0
-  auth_quote_open = 0
-  e = p + 1
-  while (e <= view_size[s]) {
-    ch = scan_slice(s, e, 1)
-    if (ch == "\\") {
-      if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-      e += 2
-      continue
-    }
-    if (ch == q) {
-      auth_same_quote_closed = 1
-      return e + 1
-    }
-    if (ch ~ /[[:space:];,&|<>()]/) break
-    e++
-  }
-  auth_quote_open = 1
-  return e
-}
 function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_in_s, shell_in_d,   val_end, qend, q, scheme_prefix, value_start) {
   value_start = p
   while (scan_slice(s, value_start, 1) == ":" || scan_slice(s, value_start, 1) == "=")
@@ -1336,11 +1315,12 @@ function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_i
   }
   q = scan_slice(s, p, 1)
   if ((q == "\"" && shell_in_d) || (q == sq && shell_in_s)) {
-    qend = auth_same_shell_quote_end(s, p, q)
-    if (qend > p + 1 || auth_same_quote_closed) {
+    qend = auth_shell_quote_end(s, p + 1, q, 1, 0, 1, "", "\t\n\r\v\f ;,&|<>()", 1)
+    if (qend > p + 1 || auth_shell_quote_closed) {
+      auth_quote_open = !auth_shell_quote_closed
       if (auth_quote_open) hit_reset_quote = 1
       hit_text = prefix "***REDACTED*** ***REDACTED***"
-      hit_end = qend
+      hit_end = auth_shell_quote_closed ? qend + 1 : qend
       return 1
     }
   }
@@ -1976,16 +1956,20 @@ function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_
   }
   return 0
 }
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break,   e, c) {
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
     if (!multiline && (c == "\n" || c == "\r")) return e
-    if (c == "\\" && (escape_all || q == "\"")) { e++; continue }
+    if (c == "\\") {
+      if (escape_lf_break && (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) return e
+      if (escape_all || q == "\"") { e++; continue }
+    }
     if (c == q || (outer != "" && c == outer)) {
       if (c == q) auth_shell_quote_closed = 1
       return e
     }
+    if (stop_chars != "" && index(stop_chars, c)) return e
     if (stop_blanks && (c == " " || c == "\t")) return e
   }
   return view_size[s] + 1
