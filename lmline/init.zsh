@@ -1877,75 +1877,20 @@ __lmline_zsh_history_prefix_bound() {
   done
   return 1
 }
-# True when the candidate is a proper token-prefix of a live binding in the map.
-# Typing the candidate and pausing past KEYTIMEOUT would then fire history
-# consent instead of waiting for the longer user binding (e.g. ^Xz with ^Xzz
+# True when the candidate is a proper prefix of a live binding in the map.
+# Typing the candidate past KEYTIMEOUT would fire the shorter binding
+# instead of waiting for the longer user binding (e.g. ^Xz with ^Xzz
 # bound), so the candidate is refused. Siblings (e.g. ^Xq with ^Xzz bound)
-# stay usable. The candidate is canonicalized through bindkey itself and
-# compared against live (widget or macro, never undefined-key) bindings only
-# at token boundaries (^X pairs, backslash escapes, meta), mirroring
-# __lmline_zsh_history_prefix_bound, so spellings like \C-x match ^X.
+# stay usable. ZLE's own `bindkey -p` answers the prefix question (live
+# proper extensions only; exact occupancy and extension-of-direct are
+# handled by sibling checks), so lmline does not reimplement ZLE
+# serialization.
 __lmline_zsh_history_live_extends() {
   emulate -L zsh
   unsetopt xtrace allexport
-  local map=$1 key=$2 line canon
-  local i=1 step
-  line=$(builtin bindkey -M "$map" -- "$key" 2>/dev/null) || return 0
-  [[ $line == *$'\n'* ]] && return 0
-  [[ $line == '"'* ]] || return 0
-  canon=${line#\"}
-  canon=${canon%\" *}
-  [[ -n $canon ]] || return 0
-  local listing
-  listing=$(builtin bindkey -M "$map" 2>/dev/null) || return 0
-  [[ -n $listing ]] || return 0
-  local live rest pos len llen=${#canon}
-  for line in "${(@f)listing}"; do
-    [[ $line == '"'* ]] || return 0
-    pos=2
-    len=${#line}
-    while (( pos <= len )); do
-      if [[ ${line[pos]} == '\' ]]; then
-        (( pos += 2 ))
-      elif [[ ${line[pos]} == '"' ]]; then
-        break
-      else
-        (( pos += 1 ))
-      fi
-    done
-    (( pos <= len )) || return 0
-    live=${line[2,pos-1]}
-    rest=${line[pos+1,-1]}
-    [[ -n $live ]] || return 0
-    if [[ $rest == '-'* ]]; then
-      continue
-    fi
-    [[ $rest == ' '* ]] || return 0
-    [[ $rest == ' undefined-key' ]] && continue
-    [[ $live == "$canon"* ]] || continue
-    [[ $live != "$canon" ]] || continue
-    i=1
-    while (( i <= ${#live} )); do
-      if (( i == llen + 1 )); then
-        return 0
-      fi
-      step=1
-      if [[ ${live[i]} == '^' ]]; then
-        step=2
-      elif [[ ${live[i]} == '\' ]]; then
-        if [[ ${live[i+1]} == 'M' && ${live[i+2]} == '-' ]]; then
-          if [[ ${live[i+3]} == '^' || ${live[i+3]} == '\' ]]; then
-            step=5
-          else
-            step=4
-          fi
-        else
-          step=2
-        fi
-      fi
-      (( i += step ))
-    done
-  done
+  local map=$1 key=$2 output
+  output=$(builtin bindkey -M "$map" -p -- "$key" 2>/dev/null) || return 0
+  [[ -n $output ]] && return 0
   return 1
 }
 
