@@ -2420,6 +2420,12 @@ expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
 expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+expect_stable_redaction 'key escaped closing quote survives and tail remains' \
+  'echo \"TOKEN=fixture-a\" https://x' \
+  'echo \"TOKEN=***REDACTED***\" https://x'
+expect_stable_redaction 'key escaped closing quote survives before separator' \
+  'echo \"TOKEN=fixture-a\"; echo keep' \
+  'echo \"TOKEN=***REDACTED***\"; echo keep'
 expect_stable_redaction 'auth escaped closing quote survives scheme value' \
   'curl -H \"Authorization: Bearer fixture-a\" https://x' \
   'curl -H \"Authorization: Bearer ***REDACTED***\" https://x'

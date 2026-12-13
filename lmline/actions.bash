@@ -1970,6 +1970,20 @@ function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all,   e, 
   }
   return view_size[s] + 1
 }
+# First escaped-quote close (odd slash run + q + boundary) in [p, end), or 0.
+# A value inside an escaped span ends there even though the plain-quote
+# walk skips the pair as an escape.
+function auth_escaped_value_close(s, p, end, q,   i, run, j) {
+  i = p
+  while (i < end && i <= view_size[s]) {
+    if (scan_slice(s, i, 1) != "\\") { i++; continue }
+    run = 0; j = i
+    while (j <= view_size[s] && scan_slice(s, j, 1) == "\\") { run++; j++ }
+    if (run % 2 == 1 && scan_slice(s, j, 1) == q && auth_word_boundary(scan_slice(s, j + 1, 1))) return i
+    i = j + 1
+  }
+  return 0
+}
 # At the BSD awk 50-argument limit once parameters are counted: reuse an
 # existing local instead of adding slots here (macOS CI enforces this).
 function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
@@ -2037,11 +2051,17 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       (e = auth_shell_quote_end(s, val_start, outer_quote, 0, 0, 0)) == e &&
       !(!auth_shell_quote_closed && e <= view_size[s])) {
     word_end = auth_shell_quote_end(s, val_start, outer_quote, 0, 1, 0)
+    oe = auth_escaped_value_close(s, val_start, word_end, outer_quote)
+    if (oe) word_end = oe
     first_word = scan_slice(s, val_start, word_end - val_start)
     if (is_known_scheme(first_word)) {
       val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
-      hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
-      hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
+      oe = auth_escaped_value_close(s, val_start, val_end, outer_quote)
+      if (oe) { hit_text = prefix "***REDACTED***"; hit_end = oe }
+      else {
+        hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
+        hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
+      }
       hit_reset_quote = 1
       return 1
     }
@@ -2052,8 +2072,12 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   }
   if (outer_quote != "") {
     val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
-    hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
-    hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
+    oe = auth_escaped_value_close(s, val_start, val_end, outer_quote)
+    if (oe) { hit_text = prefix "***REDACTED***"; hit_end = oe }
+    else {
+      hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
+      hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
+    }
     hit_reset_quote = 1
     return 1
   }
@@ -2182,10 +2206,17 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
       val_start = skip_spaces(s, key_end + sep_len)
       if (val_start <= view_size[s] && scan_slice(s, val_start, 1) != q) {
         quote_end = auth_shell_quote_end(s, pos + 1, q, 1, 0, 0)
+        result = auth_escaped_value_close(s, pos + 1, quote_end, q)
         prefix = scan_slice(s, pos, val_start - pos)
-        hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? q : "")
-        hit_end = auth_shell_quote_closed ? quote_end + 1 : quote_end
-        hit_reset_quote = auth_shell_quote_closed
+        if (result) {
+          hit_text = prefix "***REDACTED***"
+          hit_end = result
+          hit_reset_quote = 0
+        } else {
+          hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? q : "")
+          hit_end = auth_shell_quote_closed ? quote_end + 1 : quote_end
+          hit_reset_quote = auth_shell_quote_closed
+        }
         auth_sensitive_chain = 1
         return 1
       }
