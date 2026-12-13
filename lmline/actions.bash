@@ -478,14 +478,8 @@ function credential_glued_end(s, p, shell_in_s, shell_in_d,   i, c, q, outer) {
     if (c == "\\") { i += 2; continue }
     if (c == "\"" || c == sq) {
       q = c
-      i++
-      while (i <= view_size[s]) {
-        c = scan_slice(s, i, 1)
-        if (c == "\\" && q == "\"") { i += 2; continue }
-        if (c == "\n" || c == "\r") break
-        if (c == q) { i++; break }
-        i++
-      }
+      i = auth_shell_quote_end(s, i + 1, q, 0, 0, 0)
+      if (auth_shell_quote_closed) i++
       continue
     }
     i++
