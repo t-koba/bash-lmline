@@ -2296,6 +2296,23 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
     auth_sensitive_chain = 0
     return 0
   }
+  # In an established assignment chain (two or more separators already in
+  # this word, as in a connection string) a generic assignment-shaped
+  # field after a masked value ends the sensitive chain: ordinary
+  # scanning resumes, so the field survives verbatim unless it is itself
+  # a credential key. A lone masked field's continuation stays fail-closed.
+  if (!cred_key && chain_candidate) {
+    result = 0
+    p = chain_sep
+    while (p > 0 && scan_slice(s, p, 1) !~ /[ \t\n\r]/) {
+      if (scan_slice(s, p, 1) ~ /[;,|&]/) result++
+      p--
+    }
+    if (result >= 2) {
+      auth_sensitive_chain = 0
+      return 0
+    }
+  }
   if (escaped && open_len == 2 && (url_query || (!shell_in_s && !shell_in_d))) key_prefix = q key q
   else key_prefix = scan_slice(s, pos, after_key - pos)
   keep_escaped = partial_escaped || (escaped && (open_len > 2 || (!url_query && (shell_in_s || shell_in_d))))

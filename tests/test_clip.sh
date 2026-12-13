@@ -2788,6 +2788,12 @@ expect_stable_redaction 'opaque tail after pipe is masked' \
 expect_stable_redaction 'recognized chain after semicolon is preserved' \
   'DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP'
+expect_stable_redaction 'semicolon chain preserves non-secret field' \
+  'Server=db;Password=hunter2;Database=app' \
+  'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'semicolon chain opaque tail stays masked' \
+  'token=abc;def' \
+  'token=***REDACTED***;***REDACTED***'
 expect_stable_redaction 'shell tail after semicolon is preserved' \
   'token=abc; echo KEEP' \
   'token=***REDACTED***; echo KEEP'
