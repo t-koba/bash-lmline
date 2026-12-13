@@ -504,14 +504,18 @@ function auth_value_start(s, p) {
   while (p <= view_size[s] && (scan_slice(s, p, 1) == ":" || scan_slice(s, p, 1) == "=")) p++
   return skip_spaces(s, p)
 }
-function auth_escaped_word_end(s, p, q,   i, n, c, nextc) {
+function auth_escaped_word_end(s, p, q,   i, n, c, nextc, fallback) {
   n = view_size[s]
   auth_escaped_closed = 0
   auth_escaped_adjacent = 0
   auth_escaped_segments = 1
+  fallback = 0
   for (i = p + 2; i <= n;) {
     c = scan_slice(s, i, 1)
-    if (c == "\n" || c == "\r") return i
+    if (c == "\n" || c == "\r") {
+      if (fallback) return fallback
+      return i
+    }
     if (c == "\\") {
       nextc = scan_slice(s, i + 1, 1)
       if (nextc == q) {
@@ -530,9 +534,14 @@ function auth_escaped_word_end(s, p, q,   i, n, c, nextc) {
       i += 2
       continue
     }
-    if (c ~ /[[:space:];,&|<>()]/) return i
+    if (c ~ /[[:space:];,&|<>()]/) {
+      if (!fallback) fallback = i
+      i++
+      continue
+    }
     i++
   }
+  if (fallback) return fallback
   return n + 1
 }
 function emit_escaped_value(s, p, prefix, unescape,   q, e, opening, closing, segment, separator) {
