@@ -2875,6 +2875,19 @@ expect_stable_redaction 'quoted fragment in JSON keeps following fields' \
 expect_stable_redaction 'quoted fragment separate word stays visible' \
   'echo token="abc" def' \
   'echo token="***REDACTED***" def'
+expect_stable_redaction 'balanced multiline quoted value masks whole' \
+  'token="abc
+def",-SYNTH' \
+  'token="***REDACTED***",***REDACTED***'
+expect_stable_redaction 'balanced multiline single-quoted value masks whole' \
+  "token='abc
+def',-SYNTH" \
+  "token='***REDACTED***',***REDACTED***"
+expect_stable_redaction 'unterminated multiline quoted value stops at line end' \
+  'token="abc
+def' \
+  'token="***REDACTED***"
+def'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

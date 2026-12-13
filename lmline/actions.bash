@@ -2113,21 +2113,44 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       return 1
     }
     quote_output = q
-    e = val_start + 1
-    while (e <= view_size[s]) {
-      ch = scan_slice(s, e, 1)
-      if (ch == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
+    e = auth_shell_quote_end(s, val_start + 1, q, 1, 0, 1)
+    if (auth_shell_quote_closed) {
+      # A balanced multiline value is one credential only while its later
+      # lines continue it: a blank line or a line starting a new
+      # credential-shaped record ends the value at the first line feed
+      # (the closing quote then belongs to stray clipboard text).
+      oe = val_start + 1
+      while (oe < e) {
+        while (oe < e && scan_slice(s, oe, 1) != "\n") oe++
+        if (oe >= e) break
+        orr = oe - 1
+        oi = 0
+        while (orr >= val_start + 1 && scan_slice(s, orr, 1) == "\\") { oi++; orr-- }
+        if (oi % 2 == 0 && (scan_slice(s, oe + 1, 1) == "\n" || scan_slice(s, oe + 1, 128) ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/)) {
+          auth_shell_quote_closed = 0
+          break
+        }
+        oe++
       }
-      if (ch == "\n" || ch == "\r") break
-      if (ch == q) break
-      e++
     }
-    if (e > view_size[s] || scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") {
+    if (!auth_shell_quote_closed) {
+      # Unterminated quote: mask to the first line feed not preceded by
+      # an odd run of backslashes; later lines are independent text.
+      oe = val_start + 1
+      while (oe <= view_size[s]) {
+        while (oe <= view_size[s] && scan_slice(s, oe, 1) != "\n") oe++
+        if (oe > view_size[s]) break
+        orr = oe - 1
+        oi = 0
+        while (orr >= val_start + 1 && scan_slice(s, orr, 1) == "\\") { oi++; orr-- }
+        if (oi % 2 == 0) break
+        # A continued line still ends the value when the next line is
+        # blank or starts a new credential-shaped record.
+        if (scan_slice(s, oe + 1, 1) == "\n" || scan_slice(s, oe + 1, 128) ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) break
+        oe++
+      }
       hit_text = prefix quote_output "***REDACTED***" quote_output
-      hit_end = (e <= view_size[s] && (scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") ? e : view_size[s] + 1)
+      hit_end = (oe <= view_size[s] ? oe : view_size[s] + 1)
       return 1
     }
     hit_text = prefix quote_output "***REDACTED***" quote_output
