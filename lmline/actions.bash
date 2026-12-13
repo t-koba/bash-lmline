@@ -3776,6 +3776,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
   cur_rule = frame[d, "cred"]
   orig_end = frame[d, "orig_end"]
   if (!orig_end) {
+    frame[d, "past_cmd"] = 0
     clen = frame[d, "cmd_len"]
     if (frame[d, "leading_tail"]) {
       p = frame[d, "leading_tail"]
@@ -3925,6 +3926,13 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         }
       }
     }
+    if (!shell_in_s && !shell_in_d && rule_word[cur_rule, 1] == "sshpass" && !frame[d, "past_cmd"] &&
+        c ~ /[A-Za-z_.]/ && i > 1 && scan_slice(s, i - 1, 1) ~ /[ \t]/) {
+      # sshpass options end at the wrapped command word; flags after it
+      # belong to that command, not to sshpass. Keep scanning so quoted
+      # arguments still get the usual nested redaction.
+      frame[d, "past_cmd"] = 1
+    }
     if ((p = credential_pos_key_end(cur_rule, s, i, shell_in_s, shell_in_d, nested_double))) {
       delete frame[d, "scoped_value"]
       p = credential_arg_start(s, p)
@@ -3940,7 +3948,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       }
       continue
     }
-    if (credential_quoted_flag_value(s, i, cur_rule, shell_in_s, shell_in_d, nested_double)) {
+    if (!frame[d, "past_cmd"] && credential_quoted_flag_value(s, i, cur_rule, shell_in_s, shell_in_d, nested_double)) {
       out_seg = out_seg hit_text
       i = hit_end
       continue
@@ -3978,7 +3986,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       i++
       continue
     }
-    if (c == "-") {
+    if (c == "-" && !frame[d, "past_cmd"]) {
       if (scan_slice(s, i, 2) == "--") {
         e = i + 2
         while (e <= n && scan_slice(s, e, 1) ~ /[A-Za-z0-9_-]/) e++
@@ -4114,6 +4122,29 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         if (has_keep_flag(cur_rule, flagname)) {
           out_seg = out_seg scan_slice(s, i, e - i)
           i = e
+          # An escaped-quoted keep value is one argument: copy it verbatim
+          # so flag-shaped words inside it are not re-read as options.
+          p = i
+          while (p <= n && (scan_slice(s, p, 1) == " " || scan_slice(s, p, 1) == "\t")) p++
+          if (rule_word[cur_rule, 1] == "sshpass" && p <= n && (open_len = auth_escaped_quote_open(s, p))) {
+            auth_escaped_quote_end(s, p, auth_escaped_quote, open_len, 0)
+            if (auth_escaped_closed) {
+              out_seg = out_seg scan_slice(s, i, auth_escaped_close_start + auth_escaped_close_len - i)
+              i = auth_escaped_close_start + auth_escaped_close_len
+              continue
+            }
+          }
+          # A bare keep value is the flag's own argument, not the command
+          # word that ends a wrapper command's options.
+          if (rule_word[cur_rule, 1] == "sshpass" && p <= n && scan_slice(s, p, 1) !~ /[ \t;,&|()<>#\n\r-]/ &&
+              scan_slice(s, p, 1) != "\"" && scan_slice(s, p, 1) != sq && scan_slice(s, p, 1) != "\\") {
+            ve = credential_glued_end(s, p, shell_in_s, shell_in_d)
+            if (ve && ve > p) {
+              out_seg = out_seg scan_slice(s, i, ve - i)
+              i = ve
+              continue
+            }
+          }
           continue
         }
         # A keep flag owns the rest of an attached short word as its value,

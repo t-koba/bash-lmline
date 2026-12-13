@@ -2420,6 +2420,15 @@ expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
 expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+expect_stable_redaction 'sshpass ends at wrapped command word' \
+  'sshpass -p fixture-a ssh -p 2222 host' \
+  'sshpass -p ***REDACTED*** ssh -p 2222 host'
+expect_stable_redaction 'sshpass prompt keeps incidental dash p' \
+  'sshpass -P \"pass -p word\" -p fixture-a ssh host' \
+  'sshpass -P \"pass -p word\" -p ***REDACTED*** ssh host'
+expect_stable_redaction 'sshpass file option value is not the command word' \
+  'sshpass -f passfile -p fixture-a ssh -p 2222 host' \
+  'sshpass -f passfile -p ***REDACTED*** ssh -p 2222 host'
 expect_stable_redaction 'url query authorization scheme space credential masks bare' \
   'https://x/?a=1&Authorization=Bearer fixture-a' \
   'https://x/?a=1&Authorization:***REDACTED***'
@@ -2927,10 +2936,10 @@ sshpass_ansi="sshpass -p\$'${sp23}' ssh host; echo ${sk23}"
 sshpass_ansi_spaced="sshpass -p \$'${sp24}' ssh host; echo ${sk24}"
 sshpass_comma="sshpass -p SEC,${sp25} ssh host; echo ${sk25}"
 expect_masked 'sshpass password with later ssh port' "$sshpass_later_port" "$sp22" "$sk22"
-# A line-based scanner cannot tell a nested command's colliding flag from a
-# same-named credential, so fail closed and mask both values.
-expect_exact 'sshpass nested command flag is fail-closed redacted' "$sshpass_later_port" \
-  "sshpass -p***REDACTED*** ssh -p ***REDACTED*** host; echo ${sk22}"
+# sshpass options end at the wrapped command word, so the nested ssh
+# command keeps its own -p port while the sshpass password still masks.
+expect_exact 'sshpass nested command flag keeps later ssh port' "$sshpass_later_port" \
+  "sshpass -p***REDACTED*** ssh -p 2222 host; echo ${sk22}"
 openssl_late_key='openssl enc -k SECRET_A input.txt -K SECRET_B; echo KEEPLATE1'
 expect_masked 'openssl masks credential after filename operand' "$openssl_late_key" 'SECRET_A' 'KEEPLATE1'
 expect_masked 'openssl masks second key after filename operand' "$openssl_late_key" 'SECRET_B' 'KEEPLATE1'
