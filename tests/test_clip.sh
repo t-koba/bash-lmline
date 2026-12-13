@@ -2794,6 +2794,21 @@ expect_stable_redaction 'chain marker casing canonicalizes in chain' \
 expect_stable_redaction 'redacted marker casing canonicalizes in chain' \
   'token=fixture-a;@@lmline_redacted@@;token2=fixture-b' \
   'token=***REDACTED***;@@LMLINE_REDACTED@@;token2=***REDACTED***'
+expect_stable_redaction 'bare scheme leading star masks credential' \
+  'Authorization: *foo fixture-a' \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme all stars masks credential' \
+  'Authorization: ** fixture-a' \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme trailing apostrophe masks credential' \
+  "Authorization: foo' fixture-a" \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme doubled apostrophe masks credential' \
+  "Authorization: foo''bar fixture-a" \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'redacted marker is not a bare scheme' \
+  'Authorization: ***REDACTED*** fixture-a' \
+  'Authorization: ***REDACTED*** fixture-a'
 expect_stable_redaction 'marker casing preserved in plain text' \
   'echo @@lmline_redacted@@ ==lmline_auth_value==' \
   'echo @@lmline_redacted@@ ==lmline_auth_value=='

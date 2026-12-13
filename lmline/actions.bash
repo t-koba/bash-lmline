@@ -1651,10 +1651,16 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   }
   if (q == "" && !shell_in_s && !shell_in_d && scan_slice(s, val_start, 1) == "*") {
     val_end = auth_star_value_end(s, val_start)
+    # A leading-star scheme token (RFC 9110 tchar permits '*' anywhere)
+    # followed by a credential word masks that word too, unless the star
+    # token is the canonical redaction marker itself.
     if (index(scan_slice(s, val_start, val_end - val_start), ":") > 0 ||
-        index(scan_slice(s, val_start, val_end - val_start), "=") > 0) {
+        index(scan_slice(s, val_start, val_end - val_start), "=") > 0 ||
+        scan_slice(s, val_start, 14) != "***REDACTED***") {
       star_next = skip_spaces(s, val_end)
-      if (star_next > val_end) {
+      if (star_next > val_end && scan_slice(s, star_next, 1) != "\"" &&
+          scan_slice(s, star_next, 1) != sq && scan_slice(s, star_next, 1) != "\\" &&
+          scan_slice(s, star_next, 1) != "`") {
         star_end = auth_unquoted_value_end(s, star_next, 0, 0, 0)
         if (star_end > star_next) val_end = star_end
       }
@@ -1701,6 +1707,13 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       if (!query_auth && outer_quote == "" && is_known_scheme(scan_slice(s, scheme_start, e - scheme_start))) break
       nxt = scan_slice(s, e + 1, 1)
       if (auth_scheme_char(nxt, 1)) { e++; continue }
+      # Bare fields: a trailing or doubled apostrophe is still scheme
+      # token text (RFC 9110 tchar), so the credential word after the
+      # separating space belongs to the masked span.
+      if (!shell_in_s && !shell_in_d && outer_quote == "" && e > scheme_start) {
+        if (nxt == sq && auth_scheme_char(scan_slice(s, e + 2, 1), 1)) { e += 2; continue }
+        if (nxt == " " || nxt == "\t") { e++; continue }
+      }
       break
     }
     break
