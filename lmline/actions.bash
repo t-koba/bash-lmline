@@ -2243,13 +2243,71 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   else if (!result && chain_candidate) auth_sensitive_chain = 0
   return result
 }
-function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start) {
+function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start, esc_i, esc_q, esc_end, esc_prev, esc_protected, esc_j, gate_j, gate_k, gate_ok, gate_path, gate_frag) {
   if (scan_slice(s, pos, 3) == "://") {
     if (pos <= 1) return 0
     prev = scan_slice(s, pos - 1, 1)
     if (prev !~ /[A-Za-z0-9+.-]/) return 0
     start = pos + 3
   } else if (scan_slice(s, pos, 2) == "//") {
+    # An escaped-quote span beginning a shell word confers the same
+    # protection as a real quote: a ;// inside it is URL path/query data,
+    # not a fresh authority. The nearest word-start escaped opener
+    # governs; if its span ended before pos, fall through and mask.
+    esc_protected = 0
+    if (!shell_in_s && !shell_in_d) {
+      for (esc_i = pos - 1; esc_i >= 1; esc_i--) {
+        c = scan_slice(s, esc_i, 1)
+        if (c == "\n") break
+        if (c == "\\" && (scan_slice(s, esc_i + 1, 1) == "\"" || scan_slice(s, esc_i + 1, 1) == sq)) {
+          esc_prev = esc_i > 1 ? scan_slice(s, esc_i - 1, 1) : ""
+          if (esc_i == 1 || esc_prev ~ /[[:space:];,&|<>(){}[\]`=]/) {
+            esc_q = scan_slice(s, esc_i + 1, 1)
+            # Span end is the first following escaped quote of the same
+            # kind (simple pairing): a glued character after it, as in
+            # \"https://ok/x\"a;//, already ended the span.
+            esc_end = 0
+            for (esc_j = esc_i + 2; esc_j <= view_size[s]; esc_j++) {
+              if (scan_slice(s, esc_j, 1) == "\n") break
+              if (scan_slice(s, esc_j, 1) == "\\" && scan_slice(s, esc_j + 1, 1) == esc_q) { esc_end = esc_j; break }
+            }
+            if (esc_end > pos) {
+              # URL gate: the span must BE a scheme URL: scheme starts at
+              # the span content, and its text runs unbroken (no blank)
+              # from :// to pos, with a path, query or fragment marker
+              # after the authority. Spans that merely mention a URL
+              # later, bare words, degenerate x:// and blank-separated
+              # fragments keep the separator masking.
+              for (gate_j = esc_i + 2; gate_j + 2 < pos; gate_j++) {
+                if (scan_slice(s, gate_j, 3) != "://") continue
+                if (gate_j > esc_i + 2) {
+                  gate_ok = 1; gate_path = 0; gate_frag = 0
+                  for (gate_k = esc_i + 2; gate_k < pos; gate_k++) {
+                    c = scan_slice(s, gate_k, 1)
+                    if (c == " " || c == "\t" || c == "\n") { gate_ok = 0; break }
+                    if (gate_k < gate_j && c !~ /[A-Za-z0-9+.-]/) { gate_ok = 0; break }
+                    if (gate_k >= gate_j + 3 && (c == "/" || c == "?" || c == "#" || c == "=")) gate_frag = 1
+                    if (gate_k >= gate_j + 3 && (c == "/" || c == "?" || c == "#")) gate_path = 1
+                    if (gate_k >= gate_j + 3 && (c == ";" || c == ",")) {
+                      # A bare command word fragment (echo \"https://x;cat;//...)
+                      # must not shield the separator authority.
+                      if (gate_k > gate_j + 3 && !gate_frag) { gate_ok = 0; break }
+                      gate_frag = 0
+                    }
+                  }
+                  if (gate_ok && gate_path) esc_protected = 1
+                }
+                break
+              }
+            }
+            break
+          }
+        }
+      }
+      if (esc_protected && (scan_slice(s, pos - 1, 1) == ";" || scan_slice(s, pos - 1, 1) == "," ||
+          scan_slice(s, pos - 1, 1) == "&" || scan_slice(s, pos - 1, 1) == "?" ||
+          scan_slice(s, pos - 1, 1) == "#")) return 0
+    }
     quote_closed = 0
     if (shell_in_s || shell_in_d) {
       quote_delim = shell_in_s ? sq : "\""
