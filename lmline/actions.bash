@@ -2124,6 +2124,65 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     hit_end = e + 1
     if (fail_closed_tail)
       while (hit_end <= view_size[s] && scan_slice(s, hit_end, 1) != "\n" && scan_slice(s, hit_end, 1) != "\r") hit_end++
+    else if (outer_quote == "" && !strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1)) {
+      # A quoted first fragment owns the rest of this shell word too: mask
+      # directly glued pieces (comma-separated, adjacent quoted segments,
+      # bare or substitution continuations) exactly as the bare value
+      # path's opaque tail does, stopping at blanks and shell operators
+      # so the next word and structured-data contexts stay intact.
+      op = hit_end
+      while (op <= view_size[s]) {
+        ch = scan_slice(s, op, 1)
+        if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "{" || ch == "}") break
+        if (ch == ",") {
+          if (op + 1 > view_size[s]) break
+          oe = glued_end(s, op + 1, 0, 0)
+          if (!oe) {
+            hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
+            hit_end = view_size[s] + 1
+            break
+          }
+          if (oe == op + 1) { op++; continue }
+          hit_text = hit_text scan_slice(s, hit_end, op - hit_end + 1) "***REDACTED***"
+          hit_end = oe
+          op = oe
+          continue
+        }
+        if (ch == "\"" || ch == sq) {
+          oq = ch
+          oe = op + 1
+          while (oe <= view_size[s]) {
+            onc = scan_slice(s, oe, 1)
+            if (onc == "\\") {
+              if (scan_slice(s, oe + 1, 1) == "\n" || scan_slice(s, oe + 1, 1) == "\r") break
+              oe += 2
+              continue
+            }
+            if (onc == "\n" || onc == "\r") break
+            if (onc == oq) break
+            oe++
+          }
+          hit_text = hit_text scan_slice(s, hit_end, op - hit_end) oq "***REDACTED***" oq
+          if (oe > view_size[s] || scan_slice(s, oe, 1) == "\n" || scan_slice(s, oe, 1) == "\r") {
+            hit_end = (oe <= view_size[s] ? oe : view_size[s] + 1)
+            break
+          }
+          hit_end = oe + 1
+          op = hit_end
+          continue
+        }
+        oe = glued_end(s, op, 0, 0)
+        if (!oe) {
+          hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
+          hit_end = view_size[s] + 1
+          break
+        }
+        if (oe <= op) break
+        hit_text = hit_text scan_slice(s, hit_end, op - hit_end) "***REDACTED***"
+        hit_end = oe
+        op = oe
+      }
+    }
     return 1
   }
   if (outer_quote != "" && !strict_json && !fail_closed_tail &&

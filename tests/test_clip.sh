@@ -2845,6 +2845,27 @@ expect_stable_redaction 'comma space ends the credential word' \
 expect_stable_redaction 'comma quoted non-key tail stays in the same word' \
   'token=abc,"COMMAK7":COMMAV7,tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'quoted first fragment owns comma-glued tail' \
+  'token="abc",-SYNTH,tail' \
+  'token="***REDACTED***",***REDACTED***,***REDACTED***'
+expect_stable_redaction 'single-quoted first fragment owns comma-glued tail' \
+  "token='abc',-SYNTH,tail" \
+  "token='***REDACTED***',***REDACTED***,***REDACTED***"
+expect_stable_redaction 'quoted fragment owns adjacent glued pieces' \
+  'token="abc"XY,"def",$(echo SYNTHSUB)' \
+  'token="***REDACTED***"***REDACTED***,***REDACTED***,***REDACTED***'
+expect_stable_redaction 'quoted fragment trailing comma stays' \
+  'token="abc",' \
+  'token="***REDACTED***",'
+expect_stable_redaction 'quoted fragment owns tail before semicolon' \
+  'token="abc",x=1; echo KEEP' \
+  'token="***REDACTED***",***REDACTED***; echo KEEP'
+expect_stable_redaction 'quoted fragment in JSON keeps following fields' \
+  '{"token":"abc","user":"bob"}' \
+  '{"token":"***REDACTED***","user":"bob"}'
+expect_stable_redaction 'quoted fragment separate word stays visible' \
+  'echo token="abc" def' \
+  'echo token="***REDACTED***" def'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.
