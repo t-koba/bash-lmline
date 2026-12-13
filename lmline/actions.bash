@@ -1920,24 +1920,11 @@ function auth_embedded_quote_end(s, p, q, outer_quote,   e, c, escaped) {
   }
   return view_size[s] + 1
 }
-function auth_shell_quote_has_newline(s, p, q,   e, c) {
-  for (e = p; e <= view_size[s]; e++) {
-    c = scan_slice(s, e, 1)
-    if (q == "\"" && c == "\\") {
-      if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") { e++; continue }
-      e++
-      continue
-    }
-    if (c == q) return 0
-    if (c == "\n" || c == "\r") return 1
-  }
-  return 0
-}
-function auth_shell_quote_end(s, p, q,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline,   e, c) {
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
-    if (c == "\n" || c == "\r") return e
+    if (!multiline && (c == "\n" || c == "\r")) return e
     if (q == "\"" && c == "\\") { e++; continue }
     if (c == q) {
       auth_shell_quote_closed = 1
@@ -1946,19 +1933,7 @@ function auth_shell_quote_end(s, p, q,   e, c) {
   }
   return view_size[s] + 1
 }
-function auth_shell_multiline_quote_end(s, p, q,   e, c) {
-  auth_shell_quote_closed = 0
-  for (e = p; e <= view_size[s]; e++) {
-    c = scan_slice(s, e, 1)
-    if (q == "\"" && c == "\\") { e++; continue }
-    if (c == q) {
-      auth_shell_quote_closed = 1
-      return e
-    }
-  }
-  return view_size[s] + 1
-}
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, qe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2020,11 +1995,12 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   if (outer_quote != "" && !strict_json && !fail_closed_tail &&
-      !auth_shell_quote_has_newline(s, val_start, outer_quote)) {
+      (qe = auth_shell_quote_end(s, val_start, outer_quote, 0)) == qe &&
+      !(!auth_shell_quote_closed && qe <= view_size[s])) {
     word_end = auth_shell_word_end(s, val_start, outer_quote)
     first_word = scan_slice(s, val_start, word_end - val_start)
     if (is_known_scheme(first_word)) {
-      val_end = auth_shell_multiline_quote_end(s, val_start, outer_quote)
+      val_end = auth_shell_quote_end(s, val_start, outer_quote, 1)
       hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
       hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
       hit_reset_quote = 1
@@ -2036,7 +2012,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   if (outer_quote != "") {
-    val_end = auth_shell_multiline_quote_end(s, val_start, outer_quote)
+    val_end = auth_shell_quote_end(s, val_start, outer_quote, 1)
     hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
     hit_end = auth_shell_quote_closed ? val_end + 1 : val_end
     hit_reset_quote = 1
@@ -2166,7 +2142,7 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
     if (is_cred_key_word(key) && sep_len == 1 && scan_slice(s, key_end, 1) == "=") {
       val_start = skip_spaces(s, key_end + sep_len)
       if (val_start <= view_size[s] && scan_slice(s, val_start, 1) != q) {
-        quote_end = auth_shell_multiline_quote_end(s, pos + 1, q)
+        quote_end = auth_shell_quote_end(s, pos + 1, q, 1)
         prefix = scan_slice(s, pos, val_start - pos)
         hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? q : "")
         hit_end = auth_shell_quote_closed ? quote_end + 1 : quote_end
@@ -2262,7 +2238,7 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     quote_closed = 0
     if (shell_in_s || shell_in_d) {
       quote_delim = shell_in_s ? sq : "\""
-      auth_shell_quote_end(s, pos, quote_delim)
+      auth_shell_quote_end(s, pos, quote_delim, 0)
       quote_closed = auth_shell_quote_closed
     }
     if ((shell_in_s || shell_in_d) && !auth_url_relative_context(s, pos, shell_in_s, shell_in_d) &&
