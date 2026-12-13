@@ -2420,6 +2420,12 @@ expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
 expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+expect_stable_redaction 'url query authorization scheme space credential masks bare' \
+  'https://x/?a=1&Authorization=Bearer fixture-a' \
+  'https://x/?a=1&Authorization:***REDACTED***'
+expect_stable_redaction 'url query authorization scheme space credential masks escaped' \
+  'curl \"https://x/?a=1&Authorization=Bearer fixture-a&b=2\"' \
+  'curl \"https://x/?a=1&Authorization:***REDACTED***&b=2\"'
 expect_stable_redaction 'user flag escaped password with space masks whole' \
   'curl -u \"user:pass word\" https://x; echo KEEP' \
   'curl -u \"user:***REDACTED***\" https://x; echo KEEP'

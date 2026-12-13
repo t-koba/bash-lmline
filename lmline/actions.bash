@@ -1194,7 +1194,11 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
     }
     return emit_quoted_auth(s, base, auth_quote_pos, shell_in_s ? sq : (shell_in_d ? "\"" : ""))
   }
-  join_commas = (tolow(scheme) == "digest" && scan_slice(s, p, 1) != "@")
+  # In a URL query the credential after a scheme word runs to the next
+  # separator, spaces included; a bare walk would stop at the space and
+  # leak the credential word that follows it.
+  join_commas = ((tolow(scheme) == "digest" && scan_slice(s, p, 1) != "@") ||
+                 auth_url_query_context(s, p, shell_in_s, shell_in_d))
   val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas)
   if (auth_unquoted_reset_quote) hit_reset_quote = 1
   fd_tail = (trim_fd_tail(s, p, val_end) < val_end || auth_fd_tail_after_value(s, val_end))
@@ -1474,7 +1478,7 @@ function auth_url_encoded_mask(s, p, end, prefix, shell_in_s, shell_in_d,   resu
   return result
 }
 # Keep this declaration small for awk implementations with a 50-slot function limit.
-function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote) {
+function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote, fe) {
   hit_remove_prefix = 0
   if (tolow(scan_slice(s, pos, 13)) != "authorization") return 0
   if (pos > 1) {
@@ -1609,12 +1613,27 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     if (e > val_start && (ch == ":" || ch == "=" || ch == " " || ch == "\t")) query_scheme = 1
   }
   if (query_auth && q == "" && !query_scheme) {
+    # A known scheme word followed by a space joins the credential to the
+    # next separator; stopping at the space would leak the credential word.
+    nxt = 0
+    fe = val_start
+    while (fe <= view_size[s] && auth_scheme_char(scan_slice(s, fe, 1), 0)) fe++
+    if (fe > val_start && (scan_slice(s, fe, 1) == " " || scan_slice(s, fe, 1) == "\t") &&
+        is_known_scheme(scan_slice(s, val_start, fe - val_start))) nxt = 1
     e = val_start
     while (e <= view_size[s]) {
       ch = scan_slice(s, e, 1)
       if (ch == "\n" || ch == "\r") break
       if (outer_quote != "" && ch == outer_quote) break
-      if (outer_quote == "" && ch ~ /[[:space:]]/) break
+      if (outer_quote == "" && ch ~ /[[:space:]]/) {
+        if (!nxt) break
+        fe = e
+        while (fe <= view_size[s] && (scan_slice(s, fe, 1) == " " || scan_slice(s, fe, 1) == "\t")) fe++
+        ch = scan_slice(s, fe, 1)
+        if (ch == "" || ch ~ /[[:space:];,&|<>()){}\n\r]/ || ch == "\"" || ch == sq) break
+        e++
+        continue
+      }
       if (ch == ";" || ch == "," || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break
       if (ch == "\\") {
         if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
