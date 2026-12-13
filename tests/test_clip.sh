@@ -2788,6 +2788,15 @@ expect_stable_redaction 'opaque tail after pipe is masked' \
 expect_stable_redaction 'recognized chain after semicolon is preserved' \
   'DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP'
+expect_stable_redaction 'chain marker casing canonicalizes in chain' \
+  'token=fixture-a;@LMLINE_CHAIN_KEY@:token2=fixture-b' \
+  'token=***REDACTED***;@lmline_chain_key@:token2=***REDACTED***'
+expect_stable_redaction 'redacted marker casing canonicalizes in chain' \
+  'token=fixture-a;@@lmline_redacted@@;token2=fixture-b' \
+  'token=***REDACTED***;@@LMLINE_REDACTED@@;token2=***REDACTED***'
+expect_stable_redaction 'marker casing preserved in plain text' \
+  'echo @@lmline_redacted@@ ==lmline_auth_value==' \
+  'echo @@lmline_redacted@@ ==lmline_auth_value=='
 expect_stable_redaction 'semicolon chain preserves non-secret field' \
   'Server=db;Password=hunter2;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'

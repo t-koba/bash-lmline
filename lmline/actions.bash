@@ -4717,6 +4717,27 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
 }
 function try_literal(s, pos, in_s, in_d,   tmp, low) {
   if (in_s || in_d) return 0
+  # Inside a sensitive chain a marker-shaped span belongs to the chain
+  # machinery: recognize every casing and re-emit only the canonical
+  # spelling, never the pasted casing. Plain text keeps the exact-spelling
+  # preservation below.
+  if (auth_sensitive_chain) {
+    if (tolow(scan_slice(s, pos, 19)) == "@@lmline_redacted@@") {
+      hit_text = "@@LMLINE_REDACTED@@"; hit_end = pos + 19; return 1
+    }
+    if (tolow(scan_slice(s, pos, 20)) == "==lmline_auth_value==") {
+      hit_text = "==LMLINE_AUTH_VALUE=="; hit_end = pos + 20; return 1
+    }
+    if (tolow(scan_slice(s, pos, 18)) == "@lmline_chain_key@") {
+      hit_text = "@lmline_chain_key@"; hit_end = pos + 18; return 1
+    }
+    if (tolow(scan_slice(s, pos, 24)) == "***redacted private key***") {
+      hit_text = "***REDACTED PRIVATE KEY***"; hit_end = pos + 24; return 1
+    }
+    if (tolow(scan_slice(s, pos, 14)) == "***redacted***") {
+      hit_text = "***REDACTED***"; hit_end = pos + 14; return 1
+    }
+  }
   tmp = scan_slice(s, pos, 20)
   if (scan_slice(s, pos, 19) == "@@LMLINE_REDACTED@@") {
     hit_text = "@@LMLINE_REDACTED@@"
