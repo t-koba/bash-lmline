@@ -2981,6 +2981,47 @@ expect_stable_redaction 'escaped-quoted authorization owns glued comma tail' \
 expect_stable_redaction 'escaped-quoted value in JSON braces keeps following piece' \
   '{"token":\"abc\",-SYNTH}' \
   '{"token":"***REDACTED***",-SYNTH}'
+expect_stable_redaction 'glued adjacent fragments mask across line feed' \
+  'token="abc""first
+SYNTH" next; echo KEEP' \
+  'token="***REDACTED***""***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'glued authorization fragments mask across line feed' \
+  'Authorization="Bearer abc""first
+SYNTH" next; echo KEEP' \
+  'Authorization="Bearer ***REDACTED***""***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'balanced adjacent fragment masks across a blank line' \
+  $'token="abc""first\n\nSYNTH" next; echo KEEP' \
+  'token="***REDACTED***""***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'balanced adjacent fragment masks a key-shaped line' \
+  $'token="abc""first\nfoo=SYNTH" next; echo KEEP' \
+  'token="***REDACTED***""***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'glued mysql fragments mask across line feed' \
+  'mysql -p"abc""first
+SYNTH" next; echo KEEP' \
+  'mysql -p"***REDACTED***""***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'glued comma fragment masks across line feed' \
+  'token=abc,"first
+SYNTH" next; echo KEEP' \
+  'token=***REDACTED***,***REDACTED*** next; echo KEEP'
+expect_stable_redaction 'separately spaced word stays visible' \
+  'token="abc" next; echo KEEP' \
+  'token="***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'unterminated adjacent fragment stops at line feed' \
+  'token="abc""first
+def' \
+  'token="***REDACTED***""***REDACTED***"
+def'
+expect_stable_redaction 'escaped line continuation in adjacent fragment stops at line feed' \
+  'token="abc""def\
+ghi next; echo KEEP' \
+  'token="***REDACTED***""***REDACTED***"
+ghi next; echo KEEP'
+expect_stable_redaction 'depth-zero brace before continuation stays in credential word' \
+  'token=abc,foo}SYNTH next; echo KEEP' \
+  'token=***REDACTED***,***REDACTED*** next; echo KEEP'
+expect_stable_redaction 'depth-zero brace after quotes stays in credential word' \
+  'token="abc"}SYNTH next; echo KEEP' \
+  'token="***REDACTED***"***REDACTED*** next; echo KEEP'
 
 # sshpass passwords are command arguments, not generic credentials. Values
 # are assembled from parts so no secret-shaped literal enters the tree.

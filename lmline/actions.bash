@@ -414,7 +414,12 @@ function subst_end(s, p,   i, c, n, e, q, level, opens) {
   }
   return 0
 }
-function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, q, d, e, ansi, fallback, closed, depth) {
+# Embedded quotes can also run into escaped key endings in pasted JSON.
+function starts_record(s, pos) {
+  return scan_slice(s, pos, 1) == "\n" || scan_slice(s, pos, 128) ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_.-]*(\\+["\047]?)?[ \t]*[:=]/
+}
+function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, q, d, e, ansi, fallback, closed, depth, saved_closed, fragment) {
+  fragment = p
   glued_pieces = 0
   depth = depth_in + 0
   while (p <= view_size[s]) {
@@ -425,7 +430,11 @@ function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, 
     # closes surrounding structured text rather than this value.
     if (c == "{") { depth++; p++; continue }
     if (c == "}") {
-      if (!depth) break
+      if (!depth) {
+        n = scan_slice(s, p + 1, 1)
+        if (p + 1 > view_size[s] || n == "" || n == " " || n == "\t" || n == "\n" || n == "\r" || index(";&|<>()", n) || (!keep_commas && n == ",") || (url_context && (n == "#" || (!url_query && n == "?")))) break
+        p++; continue
+      }
       depth--; p++; continue
     }
     if (c == "`") {
@@ -455,6 +464,16 @@ function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, 
       glued_pieces++
       q = c
       ansi = (q == sq && p > 1 && scan_slice(s, p - 1, 1) == "$")
+      closed = 0
+      if (!url_context && !url_query) {
+        saved_closed = auth_shell_quote_closed
+        # Only a quote embedded in bare text can be stray punctuation
+        # from a pasted record. A new fragment owns its balanced span.
+        e = auth_shell_quote_end(s, p + 1, q, 1, 0, ansi, "", "", 0, p != fragment && scan_slice(s, p - 1, 1) != ",")
+        closed = auth_shell_quote_closed
+        auth_shell_quote_closed = saved_closed
+      }
+      if (closed) { fragment = p = e + 1; continue }
       fallback = 0
       closed = 0
       p++
@@ -2120,11 +2139,12 @@ function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_
   }
   return 0
 }
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break, guard_records,   e, c) {
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
     if (!multiline && (c == "\n" || c == "\r")) return e
+    if (guard_records && c == "\n" && starts_record(s, e + 1)) return e
     if (c == "\\") {
       if (escape_lf_break && (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) return e
       if (escape_all || q == "\"") { e++; continue }
@@ -2168,7 +2188,7 @@ function auth_same_line(s, a, b,   i, n, chunk) {
   }
   return 1
 }
-function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth) {
+function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth, saved_closed) {
   op = hit_end
   depth = 0
   while (op <= view_size[s]) {
@@ -2192,6 +2212,17 @@ function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth) {
     }
     if (ch == "\"" || ch == sq) {
       oq = ch
+      onc = (oq == sq && op > 1 && scan_slice(s, op - 1, 1) == "$")
+      saved_closed = auth_shell_quote_closed
+      oe = auth_shell_quote_end(s, op + 1, oq, 1, 0, onc)
+      ch = auth_shell_quote_closed
+      auth_shell_quote_closed = saved_closed
+      if (ch) {
+        hit_text = hit_text scan_slice(s, hit_end, op - hit_end) oq "***REDACTED***" oq
+        hit_end = oe + 1
+        op = hit_end
+        continue
+      }
       oe = op + 1
       while (oe <= view_size[s]) {
         onc = scan_slice(s, oe, 1)
