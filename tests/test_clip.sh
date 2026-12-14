@@ -849,6 +849,9 @@ printf '%s\n' 'bash -p; echo KEEPP943'
 printf '%s\n' 'ls -p /tmp; echo KEEPP944'
 printf '%s\n' 'mysql -p"SYNTHP945" https://x; echo KEEPP945'
 printf "%s\\n" "mysql -p'SYNTHP946' https://x; echo KEEPP946"
+printf '%s\n' 'mysql -p"SYNTHDBTAIL1",tail; echo KEEPDBTAIL1'
+printf "%s\n" "mysql -p'SYNTHDBTAIL2',tail; echo KEEPDBTAIL2"
+printf '%s\n' 'mysql -p\"SYNTHDBTAIL3\",tail; echo KEEPDBTAIL3'
 printf '%s\n' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1'
 printf '%s\n' 'mysql -p"SYNTHBKS1\tail"; echo KEEPBKS1'
 printf "%s\\n" "mysql -p'SYNTHBKS2\\tail'; echo KEEPBKS2"
@@ -2262,6 +2265,15 @@ assert_fixture 'case 1340' present -Fxq 'ls -p /tmp; echo KEEPP944'
 assert_fixture 'case 1341' present -Fxq 'mysql -p"***REDACTED***" https://x; echo KEEPP945'
 assert_fixture 'case 1342' absent -Fq 'SYNTHP945'
 assert_fixture 'case 1343' present -Fxq "mysql -p'***REDACTED***' https://x; echo KEEPP946"
+expect_exact 'mysql quoted password owns glued comma tail' \
+  'mysql -p"SYNTHDBTAIL1",tail; echo KEEPDBTAIL1' \
+  'mysql -p"***REDACTED***",***REDACTED***; echo KEEPDBTAIL1'
+expect_exact 'mysql single-quoted password owns glued comma tail' \
+  "mysql -p'SYNTHDBTAIL2',tail; echo KEEPDBTAIL2" \
+  "mysql -p'***REDACTED***',***REDACTED***; echo KEEPDBTAIL2"
+expect_exact 'mysql escaped-quoted password owns glued comma tail' \
+  'mysql -p\"SYNTHDBTAIL3\",tail; echo KEEPDBTAIL3' \
+  'mysql -p\"***REDACTED***\",***REDACTED***; echo KEEPDBTAIL3'
 assert_fixture 'case 1344' absent -Fq 'SYNTHP946'
 assert_fixture 'case 1345' present -Fxq 'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 assert_fixture 'case 1346' absent -Fq 'SYNTHQDB1'

@@ -4860,6 +4860,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
             if (auth_escaped_closed) {
               hit_text = "-p" scan_slice(s, j, k) "***REDACTED***" scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
               hit_end = auth_escaped_close_start + auth_escaped_close_len
+              if (auth_same_line(s, j, hit_end)) auth_extend_glued_tail(s, 0)
               return 1
             }
           }
@@ -4895,6 +4896,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
         hit_text = "-p\"" "***REDACTED***" "\""
         if (q == sq) hit_text = "-p" sq "***REDACTED***" sq
         hit_end = e + 1
+        auth_extend_glued_tail(s, 0)
         return 1
       }
       e = j
