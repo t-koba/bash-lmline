@@ -2656,6 +2656,9 @@ expect_stable_redaction 'auth adjacent fragment masks balanced short quoted cont
 expect_stable_redaction 'auth adjacent fragment masks balanced spaced quoted continuation' \
   $'curl -H "Authorization: Bearer abc""secret1245\nls x/y="LEAK1245"moresecret stuff"; echo TAIL1245' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1245'
+expect_stable_redaction 'auth adjacent fragment masks single-quoted quote fragment' \
+  $'curl -H "Authorization: Bearer abc""secret1247\nls x/y="LEAK1247\'"\'suffix"more-secret"; echo TAIL1247' \
+  $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1247'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \

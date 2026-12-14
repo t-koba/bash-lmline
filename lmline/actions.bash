@@ -647,7 +647,7 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok, tail_quotes, tail_open) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, tok, tail_quotes, tail_open, tail_single) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
@@ -658,7 +658,7 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
     # the last token before the equals is short and slash-bearing. Such
     # a candidate is following structure unless the remaining shell
     # word contains a balanced quoted continuation (ls x/y="LEAK"more-secret").
-    # This uses quote state, not the length of credential-shaped bytes.
+    # This uses both shell quote families, not credential byte lengths.
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
       if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
@@ -671,18 +671,24 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
           if (seg ~ /[ \t][^ \t]*\/[^ \t]/) {
             tail_quotes = 0
             tail_open = 0
-            q = scan_slice(s, e, 1)
+            tail_single = 0
             for (i = e + 1; i <= view_size[s]; i++) {
               c = scan_slice(s, i, 1)
-              if (q == "\"" && c == "\\") { i++; continue }
-              if (c == q) {
-                tail_open = !tail_open
-                tail_quotes++
+              if (tail_single) {
+                if (c == sq) { tail_single = 0; tail_quotes++ }
                 continue
               }
-              if (!tail_open && (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")" || c == " " || c == "\t")) break
+              if (tail_open) {
+                if (c == "\\") { i++; continue }
+                if (c == "\"") { tail_open = 0; tail_quotes++ }
+                continue
+              }
+              if (c == "\\") { i++; continue }
+              if (c == sq) { tail_single = 1; tail_quotes++; continue }
+              if (c == "\"") { tail_open = 1; tail_quotes++; continue }
+              if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")" || c == " " || c == "\t") break
             }
-            if (tail_quotes < 2 || tail_open) return 0
+            if (tail_quotes < 2 || tail_open || tail_single) return 0
           }
         }
       }
