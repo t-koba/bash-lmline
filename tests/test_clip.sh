@@ -2809,9 +2809,15 @@ expect_stable_redaction 'opaque tail after pipe is masked' \
 expect_stable_redaction 'recognized chain after semicolon is preserved' \
   'DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP'
-expect_stable_redaction 'chain marker casing canonicalizes in chain' \
+expect_stable_redaction 'chain marker casing preserved in chain' \
   'token=fixture-a;@LMLINE_CHAIN_KEY@:token2=fixture-b' \
-  'token=***REDACTED***;@lmline_chain_key@:token2=***REDACTED***'
+  'token=***REDACTED***;@LMLINE_CHAIN_KEY@:token2=***REDACTED***'
+expect_stable_redaction 'mixed-case chain marker preserved in chain' \
+  'token=fixture-a;@LmLINE_ChAiN_kEy@:token2=fixture-b' \
+  'token=***REDACTED***;@LmLINE_ChAiN_kEy@:token2=***REDACTED***'
+expect_stable_redaction 'ordinary marker-like text preserved in chain' \
+  'token=fixture-a;@ordinary_text@:token2=fixture-b' \
+  'token=***REDACTED***;@ordinary_text@:token2=***REDACTED***'
 expect_stable_redaction 'redacted marker casing canonicalizes in chain' \
   'token=fixture-a;@@lmline_redacted@@;token2=fixture-b' \
   'token=***REDACTED***;@@LMLINE_REDACTED@@;token2=***REDACTED***'
