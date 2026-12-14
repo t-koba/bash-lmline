@@ -2560,6 +2560,18 @@ expect_stable_redaction 'auth unterminated double-quoted enclosing quote stops a
 expect_stable_redaction 'auth balanced multiline single-quoted value still masks whole' \
   $'curl -H \'Authorization: Bearer fixture-a\ndef\'\nTOKEN=fixture-d' \
   $'curl -H \'Authorization: Bearer ***REDACTED***\'\nTOKEN=***REDACTED***'
+expect_stable_redaction 'auth adjacent double-quoted fragment masks across line feed' \
+  $'curl -H "Authorization: Bearer abc""first\nSYNTH1177A" next; echo KEEP1177A' \
+  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1177A'
+expect_stable_redaction 'auth adjacent single-quoted fragment masks across line feed' \
+  $'curl -H \'Authorization: Bearer abc\'\'first\nSYNTH1177B\' next; echo KEEP1177B' \
+  $'curl -H \'Authorization: Bearer ***REDACTED***\' next; echo KEEP1177B'
+expect_stable_redaction 'auth adjacent fragment masks across line feed for Basic scheme' \
+  $'curl -H "Authorization: Basic abc""first\nSYNTH1177C" next; echo KEEP1177C' \
+  'curl -H "Authorization: Basic ***REDACTED***" next; echo KEEP1177C'
+expect_stable_redaction 'bare auth adjacent fragment masks across line feed' \
+  $'Authorization: Basic abc"first\nSYNTH1177D" next; echo KEEP1177D' \
+  'Authorization: Basic ***REDACTED*** next; echo KEEP1177D'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \

@@ -642,6 +642,21 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
   }
   return e
 }
+# A candidate multiline closing quote preceded by a separator and
+# followed by a word character reads as the opening quote of the next
+# construct (a spaced argument, a JSON key), not as this fragment's
+# close: borrowing it would swallow the following text of an
+# unterminated fragment instead of recovering at the line feed.
+function auth_balanced_close_ok(s, e, lf,   prev, i, c) {
+  prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
+  if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
+      !auth_word_boundary(scan_slice(s, e + 1, 1))) return 0
+  for (i = lf + 1; i < e; i++) {
+    c = scan_slice(s, i, 1)
+    if (c == ";" || c == "|" || c == "&" || c == "<" || c == ">") return 0
+  }
+  return 1
+}
 function auth_word_boundary(ch) {
   return ch == "" || ch ~ /[[:space:];,&|<>(){}]/
 }
@@ -684,7 +699,17 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
       opener = e
       saved_breaks = auth_breaks
       e = auth_quote_end(s, e, ch, 1, 0, pasted)
-      if (auth_quote_open) break
+      if (auth_quote_open) {
+        # A quoted fragment of this same word may span lines: when a
+        # balanced closing quote exists, the fragment ends there rather
+        # than at the first line feed. An unterminated fragment still
+        # stops at the line feed so following lines stay independent.
+        if (scan_slice(s, e, 1) != "\n" && scan_slice(s, e, 1) != "\r") break
+        end = auth_shell_quote_end(s, opener + 1, ch, 1, 0, 0)
+        if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, end, e)) break
+        e = end
+        auth_quote_open = 0
+      }
       if (outer_quote != "" && ch != sq && e > opener + 1 && scan_slice(s, e - 1, 1) == "\\") uncertain = 1
       if (ch == outer_quote && opener > part_start && scan_slice(s, opener + 1, 1) ~ /[ \t]/ &&
           !auth_word_boundary(scan_slice(s, e + 1, 1))) {
@@ -724,9 +749,18 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
     return part_start
   return e
 }
-function auth_quoted_sequence_end(s, p, q,   e) {
+function auth_quoted_sequence_end(s, p, q,   e, line_end) {
   e = auth_quote_end(s, p, q, 0, 1)
-  return auth_quote_open ? e : e + 1
+  if (!auth_quote_open) return e + 1
+  if (scan_slice(s, e, 1) != "\n" && scan_slice(s, e, 1) != "\r") return e
+  # A quoted fragment of the same word may span lines: a balanced
+  # closing quote ends it there; an unterminated fragment still stops
+  # at the line feed so following lines stay independent text.
+  line_end = e
+  e = auth_shell_quote_end(s, p + 1, q, 1, 0, 1)
+  if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, e, line_end)) return line_end
+  auth_quote_open = 0
+  return e + 1
 }
 function auth_star_value_end(s, p,   e, ch, qend, step) {
   auth_breaks = ""
