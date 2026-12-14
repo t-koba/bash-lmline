@@ -2644,6 +2644,9 @@ expect_stable_redaction 'unterminated auth adjacent fragment recovers before bal
 expect_stable_redaction 'auth adjacent fragment with glued quoted segment masks whole' \
   $'curl -H "Authorization: Bearer abc""secret1234\nls x/y="LEAK1234"more-secret1234"; echo TAIL1234' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1234'
+expect_stable_redaction 'unterminated auth adjacent fragment recovers before short glued suffix' \
+  $'curl -H "Authorization: Bearer abc""unterminated1237\nls x/y="KEEP1237"suffix1237; echo TAIL1237' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1237"suffix1237; echo TAIL1237'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \

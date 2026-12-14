@@ -647,7 +647,7 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok, bal, nxt) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok, bal, nxt, suf, j) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
@@ -657,11 +657,11 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
     # (foo=, export foo=), or it begins with a known command name, the
     # last token before the equals is short and slash-bearing (echo
     # x/y=, ECHO x/y=, ls x/y=), and the quoted word at the candidate
-    # is short and ends the shell word (x/y="KEEP", balanced or not).
-    # A long quoted word, or glued continuation after its close, is
-    # one valid shell word with the fragment (ls x/y="SYNTHLEAK",
-    # x/y="LEAK"more-secret), as are long tokens and unknown openings
-    # (SYNTHSECRET/x=, hi x/y=).
+    # is short with at most a short glued suffix after it
+    # (x/y="KEEP", x/y="KEEP"suffix, balanced or not). A long quoted
+    # word or a long glued suffix is one valid shell word with the
+    # fragment (ls x/y="SYNTHLEAK", x/y="LEAK"more-secret), as are
+    # long tokens and unknown openings (SYNTHSECRET/x=, hi x/y=).
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
       if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
@@ -677,8 +677,13 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
             for (i = e + 1; i <= view_size[s]; i++) {
               c = scan_slice(s, i, 1)
               if (c == q) {
-                nxt = (i < view_size[s]) ? scan_slice(s, i + 1, 1) : ""
-                if (nxt != "" && nxt != "\n" && nxt != "\r" && nxt != ";" && nxt != "&" && nxt != "|" && nxt != "<" && nxt != ">" && nxt != "(" && nxt != ")" && nxt != " " && nxt != "\t") bal = 99
+                suf = 0
+                for (j = i + 1; j <= view_size[s]; j++) {
+                  nxt = scan_slice(s, j, 1)
+                  if (nxt == "\n" || nxt == "\r" || nxt == ";" || nxt == "&" || nxt == "|" || nxt == "<" || nxt == ">" || nxt == "(" || nxt == ")" || nxt == " " || nxt == "\t") break
+                  suf++
+                }
+                if (suf > 10) bal = 99
                 break
               }
               if (c == "\n" || c == "\r" || c == ";" || c == " " || c == "\t") break
