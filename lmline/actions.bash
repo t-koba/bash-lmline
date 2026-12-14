@@ -2429,6 +2429,22 @@ function auth_brace_value_end(s, p, limit,   i, c) {
   }
   return 0
 }
+# True when text segment [a, b) contains a field name followed by a
+# separator: the segment check of the preceding-field test, scanned
+# linearly (a regex over a long segment backtracks quadratically).
+function auth_field_segment(s, a, b,   i, c) {
+  i = a
+  while (i < b) {
+    c = scan_slice(s, i, 1)
+    if (c ~ /[A-Za-z_]/) {
+      i++
+      while (i < b && scan_slice(s, i, 1) ~ /[A-Za-z0-9_.-]/) i++
+      while (i < b && (scan_slice(s, i, 1) == " " || scan_slice(s, i, 1) == "\t")) i++
+      if (i < b && (scan_slice(s, i, 1) == ":" || scan_slice(s, i, 1) == "=")) return 1
+    } else i++
+  }
+  return 0
+}
 function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
@@ -2621,8 +2637,15 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     has_real_op = auth_sensitive_chain ? 1 : 0
     ofe = 0
     {
+      # A line suffix already scanned to its line feed without a brace
+      # close stays close-free for later openers on that line: without
+      # this per-view cache (as in auth_json_context) repeated unclosed
+      # records rewalk the shared suffix per record. has_comma is a
+      # reused chain-block local, re-initialised there.
+      has_comma = (view_source[s] == brace_nc_source && view_first[s] == brace_nc_first &&
+                   val_start >= brace_nc_from && val_start < brace_nc_end) ? 1 : 0
       ove = val_start
-      while (ove <= view_size[s]) {
+      while (!has_comma && ove <= view_size[s]) {
         oc = scan_slice(s, ove, 1)
         if (oc == "\\") {
           # One brace rule: a backslash before } is literal data, not
@@ -2649,7 +2672,14 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         }
         ove++
       }
-      oe = auth_brace_value_end(s, val_start, ove)
+      oe = has_comma ? 0 : auth_brace_value_end(s, val_start, ove)
+      if (!has_comma && !oe &&
+          (ove > view_size[s] || scan_slice(s, ove, 1) == "\n" || scan_slice(s, ove, 1) == "\r")) {
+        brace_nc_source = view_source[s]
+        brace_nc_first = view_first[s]
+        brace_nc_from = val_start
+        brace_nc_end = ove <= view_size[s] ? ove : view_size[s] + 1
+      }
       ofe = oe
       if (oe) {
         ov = oe
@@ -2671,9 +2701,56 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       }
     }
     if (!has_real_op) {
-      ov = val_start
-      while (ov > 1 && scan_slice(s, ov - 1, 1) != "\n" && scan_slice(s, ov - 1, 1) != "\r") ov--
-      if (scan_slice(s, ov, val_start - ov) ~ /[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=][^;\n]*;/) has_real_op = 1
+      # Monotonic per-view cache of the preceding-field test (as in
+      # auth_json_context): repeated records on one line must not
+      # rewalk or re-match the whole prefix per record. A witness
+      # field stays witnessed as the prefix grows; a new witness can
+      # only end at a semicolon in the gap since the last lookup, in
+      # the segment that semicolon terminates, so only those segments
+      # are rechecked. Temps reuse chain-block locals.
+      ov = 0
+      if (view_source[s] == brace_ls_source && view_first[s] == brace_ls_first && val_start >= brace_ls_from) {
+        ov = brace_ls_start
+        orr = brace_ls_semi + 1
+        ove = 0
+        for (oi = brace_ls_from; oi < val_start; oi++) {
+          oc = scan_slice(s, oi, 1)
+          if (oc == "\n" || oc == "\r") { ov = 0; break }
+          if (oc == ";") {
+            if (!brace_ls_hit && auth_field_segment(s, orr, oi)) brace_ls_hit = 1
+            orr = oi + 1
+            ove = oi
+          }
+        }
+        if (ov) {
+          if (brace_ls_hit) has_real_op = 1
+          if (ove) brace_ls_semi = ove
+          brace_ls_from = val_start
+        }
+      }
+      if (!ov) {
+        ov = val_start
+        while (ov > 1) {
+          oc = scan_slice(s, ov - 1, 1)
+          if (oc == "\n" || oc == "\r") break
+          ov--
+        }
+        brace_ls_hit = 0
+        orr = ov
+        for (oi = ov; oi < val_start; oi++) {
+          oc = scan_slice(s, oi, 1)
+          if (oc == ";") {
+            if (!brace_ls_hit && auth_field_segment(s, orr, oi)) brace_ls_hit = 1
+            orr = oi + 1
+          }
+        }
+        brace_ls_semi = orr - 1
+        if (brace_ls_hit) has_real_op = 1
+        brace_ls_source = view_source[s]
+        brace_ls_first = view_first[s]
+        brace_ls_start = ov
+        brace_ls_from = val_start
+      }
     }
     oc2 = (has_real_op && ofe) ? 1 : 0
     if (ofe && !oc2) {

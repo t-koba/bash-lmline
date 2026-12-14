@@ -3095,6 +3095,9 @@ expect_stable_redaction 'bare braced password with blank before semicolon masks 
 expect_stable_redaction 'bare braced password with blank before pipe masks whole' \
   'Password={first SYNTH1202 | THIRD1202}; echo KEEP1202' \
   'Password=***REDACTED***; echo KEEP1202'
+expect_stable_redaction 'many unclosed braced records on one line redact each fallback' \
+  'Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; ' \
+  'Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; '
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
