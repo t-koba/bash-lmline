@@ -2331,6 +2331,15 @@ expect_stable_redaction 'mysql escaped-first escaped dollar literal paren stays 
 expect_stable_redaction 'mysql escaped-first escaped dollar escaped paren stays in password word' \
   'mysql -p\a\$\(echo hi)SECRET1165D next; echo KEEP1165D' \
   'mysql -p***REDACTED*** next; echo KEEP1165D'
+expect_stable_redaction 'mysql escaped-first escaped parens are literal word data' \
+  'mysql -p\a\(example1179A\) next; echo KEEP1179A' \
+  'mysql -p***REDACTED*** next; echo KEEP1179A'
+expect_stable_redaction 'mysql escaped-first escaped dollar paren and space are literal word data' \
+  'mysql -p\a\$\(echo\ SYNTH1179B\) next; echo KEEP1179B' \
+  'mysql -p***REDACTED*** next; echo KEEP1179B'
+expect_stable_redaction 'mysql escaped-first literal parens keep following subshell tail' \
+  'mysql -p\a\(example1179C\) next; (echo KEEP1179C)' \
+  'mysql -p***REDACTED*** next; (echo KEEP1179C)'
 expect_stable_redaction 'mysql escaped-first password keeps real redirection boundary' \
   'mysql -p\a<public next; echo KEEPDBESC3' \
   'mysql -p***REDACTED***<public next; echo KEEPDBESC3'

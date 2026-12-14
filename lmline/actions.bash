@@ -5240,6 +5240,33 @@ function is_database_command(s, pos,   start, segment, words, n, i, command) {
   sub(/^.*\//, "", command)
   return command == "mysql" || command == "mysqldump" || command == "mariadb" || command == "mariadb-dump"
 }
+# True when the paren span opened at p is closed by an unescaped ')'
+# at the same nesting level. Escaped parens are literal word data, so a
+# span whose first same-level close is escaped (or which has none before
+# a nested span's close) is not a substitution-like span at all.
+function auth_unescaped_paren_close(s, p,   i, c, e, depth) {
+  depth = 0
+  for (i = p + 1; i <= view_size[s]; i++) {
+    c = scan_slice(s, i, 1)
+    if (c == "\\") {
+      if (scan_slice(s, i + 1, 1) == "\r" && scan_slice(s, i + 2, 1) == "\n") i += 2
+      else i++
+      continue
+    }
+    if (c == "\"" || c == sq || c == "`") {
+      e = auth_shell_quote_end(s, i + 1, c, 1, 0, c == "`")
+      if (!auth_shell_quote_closed) return 0
+      i = e
+      continue
+    }
+    if (c == "(") depth++
+    else if (c == ")") {
+      if (!depth) return 1
+      depth--
+    }
+  }
+  return 0
+}
 function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed) {
   if (tolow(scan_slice(s, pos, 5)) != "mysql" && tolow(scan_slice(s, pos, 7)) != "mysqldump" && tolow(scan_slice(s, pos, 11)) != "mariadb-dump" && tolow(scan_slice(s, pos, 7)) != "mariadb") {
     if (tolow(scan_slice(s, pos, 5)) != "mysql") {
@@ -5275,11 +5302,13 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
               continue
             }
             if (ch == "\\" && scan_slice(s, e + 1, 1) == "$" && scan_slice(s, e + 2, 1) == "(") {
+              if (!auth_unescaped_paren_close(s, e + 2)) { e += 3; continue }
               se = subst_end(s, e + 2)
               if (se) { e = se + 1; continue }
               break
             }
             if (ch == "\\" && scan_slice(s, e + 1, 1) == "(") {
+              if (!auth_unescaped_paren_close(s, e + 1)) { e += 2; continue }
               se = subst_end(s, e + 1)
               if (se) { e = se + 1; continue }
               break
