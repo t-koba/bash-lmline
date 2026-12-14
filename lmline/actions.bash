@@ -1206,6 +1206,10 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   # leak the credential word that follows it.
   join_commas = ((tolow(scheme) == "digest" && scan_slice(s, p, 1) != "@") ||
                  auth_url_query_context(s, p, shell_in_s, shell_in_d))
+  # Bare URL-query scheme words own one credential word: joining across
+  # blanks would swallow later shell argv (options, paths). Digest keeps
+  # its comma-joined form.
+  if (!shell_in_s && !shell_in_d && sep ~ /^[ \t]+$/ && is_known_scheme(scheme) && tolow(scheme) != "digest" && join_commas) join_commas = 0
   val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas)
   if (auth_unquoted_reset_quote) hit_reset_quote = 1
   fd_tail = (trim_fd_tail(s, p, val_end) < val_end || auth_fd_tail_after_value(s, val_end))
@@ -1700,7 +1704,10 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
         while (fe <= view_size[s] && (scan_slice(s, fe, 1) == " " || scan_slice(s, fe, 1) == "\t")) fe++
         ch = scan_slice(s, fe, 1)
         if (ch == "" || ch ~ /[[:space:];,&|<>()){}\n\r]/ || ch == "\"" || ch == sq) break
-        e++
+        # Join only the scheme gap: one credential word stays masked, later
+        # shell argv (options, paths, separate words) stays readable.
+        e = fe
+        nxt = 0
         continue
       }
       if (ch == ";" || ch == "," || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break

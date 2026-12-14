@@ -2447,6 +2447,15 @@ expect_stable_redaction 'url query authorization scheme space credential masks b
 expect_stable_redaction 'url query authorization scheme space credential masks escaped' \
   'curl \"https://x/?a=1&Authorization=Bearer fixture-a&b=2\"' \
   'curl \"https://x/?a=1&Authorization:***REDACTED***&b=2\"'
+expect_stable_redaction 'url query bare scheme space credential keeps shell argv' \
+  'curl https://x.invalid/?Authorization=Bearer DUMMY --output result.txt; echo KEEP' \
+  'curl https://x.invalid/?Authorization:***REDACTED*** --output result.txt; echo KEEP'
+expect_stable_redaction 'url query bare scheme repeated spaces keep shell argv' \
+  'curl https://x.invalid/?Authorization=Bearer   DUMMY --output result.txt; echo KEEP' \
+  'curl https://x.invalid/?Authorization:***REDACTED*** --output result.txt; echo KEEP'
+expect_stable_redaction 'url query bare scheme space credential keeps separate argv' \
+  'curl https://x.invalid/?Authorization=Bearer DUMMY extra; echo KEEP' \
+  'curl https://x.invalid/?Authorization:***REDACTED*** extra; echo KEEP'
 expect_stable_redaction 'user flag escaped password with space masks whole' \
   'curl -u \"user:pass word\" https://x; echo KEEP' \
   'curl -u \"user:***REDACTED***\" https://x; echo KEEP'
