@@ -647,23 +647,25 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
     # An equals byte before the candidate is an assignment opener when
     # the segment since the line feed ends in an assignment name
-    # (foo=, export foo=), or the segment begins with a lowercase
-    # command word and either a token before the equals carries a
-    # slash with token characters after it (echo x/y=, balanced or
-    # not) or the candidate quote opens a balanced quoted word on
-    # that line. A segment that does not read as a following command
-    # is fragment data, slash included (SYNTHSECRET/x=).
+    # (foo=, export foo=), or the last token before the equals is a
+    # short following-command token (echo x/y=, ECHO x/y=) and either
+    # it carries a slash with token characters after it or the
+    # candidate quote opens a balanced quoted word on that line. A
+    # long last token is credential data, slash included
+    # (SYNTHSECRET/x=, FIXTURE/=).
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
       if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
-      if (seg ~ /^[a-z_][a-z0-9_]*[ \t]/) {
+      tok = seg
+      sub(/^.*[ \t]/, "", tok)
+      if (length(tok) <= 4) {
         if (seg ~ /[ \t][^ \t]*\/[^ \t]/) return 0
         q = scan_slice(s, e, 1)
         for (i = e + 1; i <= view_size[s]; i++) {
