@@ -2460,7 +2460,12 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     }
     if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
-    hit_end = word_end
+    # The closed quote and any glued shell fragments still belong to this word.
+    if (auth_shell_quote_closed && scan_slice(s, word_end, 1) == outer_quote) {
+      hit_text = hit_text outer_quote
+      hit_end = word_end + 1
+      auth_extend_glued_tail(s, 0)
+    } else hit_end = word_end
     return 1
   }
   if (outer_quote != "") {

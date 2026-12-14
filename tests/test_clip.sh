@@ -3664,6 +3664,21 @@ for adjacent_case in "$adjacent_docker_glued" "$adjacent_docker_bare" "$adjacent
   adjacent_twice=$(redact_clip_line "$adjacent_out") || fail "adjacent quote second pass failed"
   [[ "$adjacent_twice" == "$adjacent_out" ]] || fail "adjacent quote second pass changed output"
 done
+# A credential field inside a shell-quoted HTTP argument owns adjacent
+# quoted fragments too; both are masked without changing the following argv.
+api_adj_head='APIMULTI'
+api_adj_first='FIRST'
+api_adj_second='SECOND'
+api_adj_secret_first="${api_adj_head}${api_adj_first}"
+api_adj_secret_second="${api_adj_head}${api_adj_second}"
+api_adj_input="curl -H 'X-Api-Key: ${api_adj_secret_first}''${api_adj_secret_second}' example.test; echo KEEPAPIADJ"
+api_adj_expected="curl -H 'X-Api-Key: ***REDACTED***''***REDACTED***' example.test; echo KEEPAPIADJ"
+expect_stable_redaction 'API key masks concatenated single-quoted fragments' \
+  "$api_adj_input" "$api_adj_expected"
+api_adj_output=$(redact_clip_line "$api_adj_input") || fail 'API key adjacent-quote redaction failed'
+printf '%s\n' "$api_adj_output" | bash -n 2>/dev/null || fail 'API key adjacent-quote output is not valid shell'
+[[ $api_adj_output != *"$api_adj_secret_first"* && $api_adj_output != *"$api_adj_secret_second"* ]] || fail 'API key adjacent-quote secret survived'
+
 # A mixed adjacent Authorization word can hold an escaped quote in its later
 # double-quoted piece. The whole value masks while the next header and URL stay
 # verbatim; secrets are assembled so no contiguous literal enters the tree.
