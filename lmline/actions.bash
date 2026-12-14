@@ -2668,6 +2668,23 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       if (scan_slice(s, ov, val_start - ov) ~ /[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=][^;\n]*;/) has_real_op = 1
     }
     oc2 = (has_real_op && ofe) ? 1 : 0
+    if (ofe && !oc2) {
+      # A standalone braced value needs no chain context when a blank
+      # inside the braces proves the brace form: blanks and separators
+      # before the close are data. A separator followed by a blank
+      # after an earlier blank reads as following shell commands
+      # instead, whose later } is not this value's close. Temps reuse
+      # chain-block locals re-initialised there.
+      has_comma = 0
+      onc = 0
+      for (ov = val_start; ov < ofe; ov++) {
+        oc = scan_slice(s, ov, 1)
+        if (oc == " " || oc == "\t") has_comma = 1
+        else if (has_comma && (oc == ";" || oc == "&" || oc == "|") &&
+                 (scan_slice(s, ov + 1, 1) == " " || scan_slice(s, ov + 1, 1) == "\t")) onc = 1
+      }
+      if (has_comma && !onc) oc2 = 1
+    }
     osp = val_start
     while (osp <= view_size[s]) {
       oc = scan_slice(s, osp, 1)

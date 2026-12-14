@@ -3068,6 +3068,18 @@ expect_stable_redaction 'repeated braced records on one line keep later fields' 
 expect_stable_redaction 'many backslash-braced records on one line redact each password' \
   'Server=db1;Password={fixture1190\};Database=app;Password={second1190\};Database=beta; echo KEEP1190' \
   'Server=db1;Password=***REDACTED***;Database=app;Password=***REDACTED***;Database=beta; echo KEEP1190'
+expect_stable_redaction 'bare braced password with internal blanks masks whole without chain' \
+  'Password={correct horse battery staple1196}; echo KEEP1196' \
+  'Password=***REDACTED***; echo KEEP1196'
+expect_stable_redaction 'bare braced password with blank masks whole alone' \
+  'Password={first SYNTH1196}' \
+  'Password=***REDACTED***'
+expect_stable_redaction 'exported bare braced password with blank masks whole' \
+  'export Password={first SYNTH1196}; echo KEEP1196' \
+  'export Password=***REDACTED***; echo KEEP1196'
+expect_stable_redaction 'bare braced password with semicolon and blank masks whole' \
+  'Password={aa;bb SYNTH1196}; echo KEEP1196' \
+  'Password=***REDACTED***; echo KEEP1196'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
