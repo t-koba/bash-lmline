@@ -2993,6 +2993,15 @@ expect_stable_redaction 'unterminated bare brace keeps shell commands after semi
 expect_stable_redaction 'unterminated bare brace keeps adjacent command after double ampersand' \
   'Password={secret1172C&&echo KEEP1172C' \
   'Password=***REDACTED***&&echo KEEP1172C'
+expect_stable_redaction 'bare braced record masks non-field segment when following field establishes record' \
+  'Password={first;echo SYNTH1175};Database=app' \
+  'Password=***REDACTED***;Database=***REDACTED***'
+expect_stable_redaction 'bare braced record in established chain keeps following Database field' \
+  'Server=db;Password={first;echo SYNTH1175C};Database=app' \
+  'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'bare braced record masks non-field segment in established chain' \
+  'Server=db;Password={first;echo SYNTH1175B}' \
+  'Server=db;Password=***REDACTED***'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
