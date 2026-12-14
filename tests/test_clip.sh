@@ -2310,6 +2310,18 @@ expect_exact 'mysql bare password keeps spaced tail after backtick' \
 expect_exact 'mysql bare password owns glued dollar-paren before operator' \
   'mysql -pabc$(echo SYNTHDBSUB5)&&echo KEEPDBSUB5' \
   'mysql -p***REDACTED***&&echo KEEPDBSUB5'
+expect_stable_redaction 'mysql bare password owns glued input process substitution' \
+  'mysql -pabc<(echo SYNTHDBPROC1)SYNTHDBPROC1 next; echo KEEPDBPROC1' \
+  'mysql -p***REDACTED*** next; echo KEEPDBPROC1'
+expect_stable_redaction 'mysql bare password owns glued output process substitution' \
+  'mysql -pabc>(echo SYNTHDBPROC2)SYNTHDBPROC2 next; echo KEEPDBPROC2' \
+  'mysql -p***REDACTED*** next; echo KEEPDBPROC2'
+expect_stable_redaction 'mysql bare password keeps input redirection' \
+  'mysql -pabc<public next; echo KEEPDBPROC3' \
+  'mysql -p***REDACTED***<public next; echo KEEPDBPROC3'
+expect_stable_redaction 'mysql bare password keeps output redirection' \
+  'mysql -pabc>public next; echo KEEPDBPROC4' \
+  'mysql -p***REDACTED***>public next; echo KEEPDBPROC4'
 assert_fixture 'case 1344' absent -Fq 'SYNTHP946'
 assert_fixture 'case 1345' present -Fxq 'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 assert_fixture 'case 1346' absent -Fq 'SYNTHQDB1'
