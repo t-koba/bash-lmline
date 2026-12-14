@@ -1613,25 +1613,57 @@ function auth_url_encoded_mask(s, p, end, prefix, shell_in_s, shell_in_d,   resu
   if (end > segment) result = result "***REDACTED***"
   return result
 }
+# A line-anchored Authorization field is not enough to distinguish HTTP
+# syntax from a shell command. Walk the contiguous header block back to its
+# request/status line before treating punctuation as RFC token characters.
+function auth_http_header_context(s, pos,   line_start, target, cursor, line_end, line, state, c, anchor) {
+  anchor = pos - 1
+  while (anchor > 0 && scan_slice(s, anchor, 1) ~ /[ \t]/) anchor--
+  if (anchor > 0 && scan_slice(s, anchor, 1) !~ /[\r\n]/) return 0
+  line_start = pos - 1
+  while (line_start > 0) {
+    c = scan_slice(s, line_start, 1)
+    if (c == "\r" || c == "\n") break
+    line_start--
+  }
+  target = line_start + 1
+  if (!auth_http_context_seen[s] || auth_http_context_source[s] != view_source[s] ||
+      auth_http_context_first[s] != view_first[s] || target < auth_http_context_cursor[s]) {
+    auth_http_context_seen[s] = 1
+    auth_http_context_source[s] = view_source[s]
+    auth_http_context_first[s] = view_first[s]
+    auth_http_context_cursor[s] = 1
+    auth_http_context_active[s] = 0
+  }
+  cursor = auth_http_context_cursor[s]
+  state = auth_http_context_active[s]
+  while (cursor < target) {
+    line_end = cursor
+    while (line_end < target && scan_slice(s, line_end, 1) !~ /[\r\n]/) line_end++
+    line = scan_slice(s, cursor, line_end - cursor)
+    if (line == "") state = 0
+    else if (line ~ /^[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]+[^ \t]+[ \t]+HTTP\/[0-9]+\.[0-9]+[ \t]*$/ ||
+             line ~ /^HTTP\/[0-9]+\.[0-9]+[ \t]+[0-9][0-9][0-9]([ \t]|$)/) state = 1
+    else if (state && (line ~ /^[A-Za-z0-9!#$%&'*+.^_`|~-]+:/ || line ~ /^[ \t]/)) state = 1
+    else state = 0
+    cursor = line_end
+    if (cursor <= view_size[s] && scan_slice(s, cursor, 1) == "\r") cursor++
+    if (cursor <= view_size[s] && scan_slice(s, cursor, 1) == "\n") cursor++
+  }
+  auth_http_context_cursor[s] = cursor
+  auth_http_context_active[s] = state
+  return state
+}
 # Keep this declaration small for awk implementations with a 50-slot function limit.
-# Only a standalone field (possibly indented) gets HTTP token syntax.
-# Require the scheme gap: a glued operator inside a token is ambiguous,
-# so protect the following word regardless of any apparent command name.
-function auth_http_scheme_end(s, pos, start,   i, c, j) {
+# Only a standalone field in a recognized HTTP header block gets token syntax.
+function auth_http_scheme_end(s, pos, start,   i, c) {
   i = pos - 1
   while (i > 0 && scan_slice(s, i, 1) ~ /[ \t]/) i--
   if (i > 0 && scan_slice(s, i, 1) !~ /[\r\n]/) return 0
   # RFC 9110 section 5.6.2: tchar
   for (i = start; i <= view_size[s]; i++) {
     c = scan_slice(s, i, 1)
-    if (c != sq && c !~ /[A-Za-z0-9!#$%&*+.^_`|~-]/) break
-  }
-  # A complete enclosing shell quote takes precedence over token syntax.
-  if (scan_slice(s, start, 1) == sq) {
-    for (j = start + 1; j <= view_size[s]; j++) {
-      if (scan_slice(s, j, 1) == sq) return 0
-      if (scan_slice(s, j, 1) ~ /[\r\n]/) break
-    }
+    if (c !~ /[A-Za-z0-9!#$%&'*+.^_`|~-]/) break
   }
   return i > start && c ~ /[ \t]/ ? i : 0
 }
@@ -1684,7 +1716,8 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   }
   p = after_sep
   if (outer_quote == "" && !query_auth && !url_context && !json_context &&
-      sep_pos == pos + 13 && sep_text == ":" && !repeated_sep)
+      sep_pos == pos + 13 && sep_text == ":" && !repeated_sep &&
+      auth_http_header_context(s, pos))
     http_end = auth_http_scheme_end(s, pos, p)
   q_escape = 0
   q_prefix = ""
@@ -1812,11 +1845,10 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
             return 1
     }
   }
-  if (q == "" && !shell_in_s && !shell_in_d && scan_slice(s, val_start, 1) == "*") {
+  if (q == "" && !http_end && !shell_in_s && !shell_in_d && scan_slice(s, val_start, 1) == "*") {
     val_end = http_end ? http_end : auth_star_value_end(s, val_start)
-    # A leading-star scheme token (RFC 9110 tchar permits '*' anywhere)
-    # followed by a credential word masks that word too, unless the star
-    # token is the canonical redaction marker itself.
+    # Outside a recognized HTTP message, a leading-star field is ambiguous
+    # with a shell value; keep the whole non-marker span masked.
     if (index(scan_slice(s, val_start, val_end - val_start), ":") > 0 ||
         index(scan_slice(s, val_start, val_end - val_start), "=") > 0 ||
         scan_slice(s, val_start, 14) != "***REDACTED***") {
@@ -1882,6 +1914,21 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     break
   }
   scheme = scan_slice(s, scheme_start, e - scheme_start)
+  scheme_end = e
+  if (http_end && scheme != "" && !is_known_scheme(scheme) &&
+      (scan_slice(s, scheme_end, 1) == " " || scan_slice(s, scheme_end, 1) == "\t")) {
+    p = skip_spaces(s, scheme_end)
+    val_end = p
+    while (val_end <= view_size[s] && scan_slice(s, val_end, 1) != "\r" &&
+           scan_slice(s, val_end, 1) != "\n") val_end++
+    fe = val_end
+    while (fe > p && scan_slice(s, fe - 1, 1) ~ /[ \t]/) fe--
+    hit_text = prefix scan_slice(s, scheme_start, scheme_end - scheme_start) \
+               scan_slice(s, scheme_end, p - scheme_end) "***REDACTED***" \
+               scan_slice(s, fe, val_end - fe)
+    hit_end = val_end
+    return 1
+  }
   if (scheme != "") {
     scheme_end = e
     c = scan_slice(s, scheme_end, 1)

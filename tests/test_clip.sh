@@ -2432,6 +2432,11 @@ expect_stable_redaction() {
   expect_exact "$1" "$2" "$3" "${4:-line}"
   expect_exact "$1 (second pass)" "$3" "$3" "${4:-line}"
 }
+expect_http_auth_scheme() {
+  local label=$1 scheme=$2 prefix=$'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: ' suffix=$'\r\n\r\nBODY'
+  expect_stable_redaction "$label" "$prefix$scheme SYNTEST$suffix" \
+    "$prefix$scheme ***REDACTED***$suffix" raw
+}
 expect_redaction_failure() {
   local label=$1 fixture=$2 actual status=0
   actual=$(redact_clip_line "$fixture" 2>/dev/null) || status=$?
@@ -2559,6 +2564,24 @@ expect_stable_redaction 'star-leading Authorization after canonical marker' \
 expect_stable_redaction 'star-leading bare scheme with colon and a shell tail' \
   'Authorization: *demo+v1: fixture | cat' \
   'Authorization: ***REDACTED*** | cat'
+expect_stable_redaction 'HTTP Authorization accepts apostrophe token scheme' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAccept: */*\r\nAuthorization: \'x\' SYNTHHTTPCTX1\r\n\r\nBODY' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAccept: */*\r\nAuthorization: \'x\' ***REDACTED***\r\n\r\nBODY' raw
+expect_stable_redaction 'HTTP Authorization accepts punctuation token scheme' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: x&y SYNTHHTTPCTX2\r\n\r\nBODY' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: x&y ***REDACTED***\r\n\r\nBODY' raw
+expect_stable_redaction 'HTTP Authorization preserves quoted Bearer syntax' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: Bearer "SYNTHHTTPCTX3"\r\n\r\nBODY' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: Bearer "***REDACTED***"\r\n\r\nBODY' raw
+expect_stable_redaction 'HTTP Authorization keeps context across repeated fields' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: \'x\' SYNTHHTTPCTX4\r\nAuthorization: x&y SYNTHHTTPCTX5\r\n\r\nBODY' \
+  $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: \'x\' ***REDACTED***\r\nAuthorization: x&y ***REDACTED***\r\n\r\nBODY' raw
+expect_stable_redaction 'shell Authorization preserves unspaced pipe and ampersand' \
+  'Authorization: x|& echo KEEPHTTPCTX1' \
+  'Authorization: ***REDACTED***|& echo KEEPHTTPCTX1'
+expect_stable_redaction 'shell Authorization preserves unspaced pipe and group' \
+  'Authorization: x| (echo KEEPHTTPCTX2)' \
+  'Authorization: ***REDACTED***| (echo KEEPHTTPCTX2)'
 
 # Synthetic PEM delimiters are assembled, and comparisons report labels only.
 pem_label='RSA PRIVATE KEY'
@@ -2869,45 +2892,19 @@ expect_stable_redaction 'ordinary marker-like text preserved in chain' \
 expect_stable_redaction 'redacted marker casing canonicalizes in chain' \
   'token=fixture-a;@@lmline_redacted@@;token2=fixture-b' \
   'token=***REDACTED***;@@LMLINE_REDACTED@@;token2=***REDACTED***'
-expect_stable_redaction 'bare scheme leading star masks credential' \
-  'Authorization: *foo fixture-a' \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme all stars masks credential' \
-  'Authorization: ** fixture-a' \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme trailing apostrophe masks credential' \
-  "Authorization: foo' fixture-a" \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme doubled apostrophe masks credential' \
-  "Authorization: foo''bar fixture-a" \
-  'Authorization: ***REDACTED***'
-# Bare HTTP fields use complete RFC 9110 tchar for the scheme token: &, | and
-# backtick are scheme text there, while elsewhere they stay shell operators.
-expect_stable_redaction 'bare scheme ampersand masks credential' \
-  'Authorization: x&y SYNTEST' \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme pipe masks credential' \
-  'Authorization: x|y SYNTEST' \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme backtick masks credential' \
-  'Authorization: x`y SYNTEST' \
-  'Authorization: ***REDACTED***'
-expect_stable_redaction 'bare scheme ampersand keeps shell tail' \
-  'Authorization: x&y SYNTEST; echo KEEP' \
-  'Authorization: ***REDACTED***; echo KEEP'
-expect_stable_redaction 'bare scheme pipe keeps shell tail' \
-  'Authorization: x|y SYNTEST; echo KEEP' \
-  'Authorization: ***REDACTED***; echo KEEP'
-expect_stable_redaction 'bare scheme backtick keeps shell tail' \
-  'Authorization: x`y SYNTEST; echo KEEP' \
-  'Authorization: ***REDACTED***; echo KEEP'
+# RFC 9110 token punctuation is interpreted only inside an HTTP message;
+# shell operators outside that context remain shell structure.
+expect_http_auth_scheme 'HTTP scheme leading star' '*foo'
+expect_http_auth_scheme 'HTTP scheme all stars' '**'
+expect_http_auth_scheme 'HTTP scheme trailing apostrophe' "foo'"
+expect_http_auth_scheme 'HTTP scheme doubled apostrophe' "foo''bar"
+expect_http_auth_scheme 'HTTP scheme ampersand' 'x&y'
+expect_http_auth_scheme 'HTTP scheme pipe' 'x|y'
+expect_http_auth_scheme 'HTTP scheme backtick' 'x`y'
 for scheme in 'x&grep' 'x&echo' 'x|grep' 'x|echo' 'x&Authorization' 'x&&echo' 'x||grep' '*x|y' "'x&y"; do
-  expect_stable_redaction "bare scheme $scheme masks credential" \
-    "Authorization: $scheme SYNTEST" 'Authorization: ***REDACTED***'
+  expect_http_auth_scheme "HTTP scheme $scheme masks credentials" "$scheme"
 done
-expect_stable_redaction 'indented HTTP field with mixed token punctuation' \
-  '  Authorization: x&|`*y SYNTEST; echo KEEP' \
-  '  Authorization: ***REDACTED***; echo KEEP'
+expect_http_auth_scheme 'HTTP scheme mixed token punctuation' 'x&|`*y'
 expect_stable_redaction 'shell command separators keep glued tails' \
   'echo Authorization: secret&echo keep; echo Authorization: secret|cat keep' \
   'echo Authorization: ***REDACTED***&echo keep; echo Authorization: ***REDACTED***|cat keep'
@@ -5365,6 +5362,10 @@ expect_shell_valid 'encoded double quote shell syntax' \
   'curl "https://x/?Authorization%3DSYNTHQUOTEKEEP9001" -H "X: keep"; echo KEEPQUOTETAIL9001'
 expect_shell_valid 'encoded single quote shell syntax' \
   "curl 'https://x/?Authorization%3DSYNTHQUOTEKEEP9003' -H 'X: keep'; echo KEEPQUOTETAIL9003"
+expect_shell_valid 'shell Authorization pipe-and structure survives redaction' \
+  'Authorization: x|& echo KEEPHTTPCTX1'
+expect_shell_valid 'shell Authorization pipe-group structure survives redaction' \
+  'Authorization: x| (echo KEEPHTTPCTX2)'
 
 expect_exact 'closing paren after encoded Authorization value' \
   '(curl "https://x/?Authorization%3DSYNTHCLQ1"); echo KEEPCLQ1' \
