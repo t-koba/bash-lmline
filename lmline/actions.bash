@@ -647,13 +647,22 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf,   prev, i, c) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) return 0
+  # Inside a shell word a balanced fragment owns its separators and
+  # blanks as literal data. In bare pasted records a following line
+  # that reads as a command (blank and separator before the candidate
+  # quote) is independent text, so recovery stays at the line feed.
+  if (shell_word) return 1
+  has_blank = 0
+  has_sep = 0
   for (i = lf + 1; i < e; i++) {
     c = scan_slice(s, i, 1)
-    if (c == ";" || c == "|" || c == "&" || c == "<" || c == ">") return 0
+    if (c == " " || c == "\t") has_blank = 1
+    else if (c == ";" || c == "|" || c == "&" || c == "<" || c == ">") has_sep = 1
+    if (has_blank && has_sep) return 0
   }
   return 1
 }
@@ -706,7 +715,7 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
         # stops at the line feed so following lines stay independent.
         if (scan_slice(s, e, 1) != "\n" && scan_slice(s, e, 1) != "\r") break
         end = auth_shell_quote_end(s, opener + 1, ch, 1, 0, 0)
-        if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, end, e)) break
+        if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, end, e, outer_quote != "")) break
         e = end
         auth_quote_open = 0
       }
@@ -758,7 +767,7 @@ function auth_quoted_sequence_end(s, p, q,   e, line_end) {
   # at the line feed so following lines stay independent text.
   line_end = e
   e = auth_shell_quote_end(s, p + 1, q, 1, 0, 1)
-  if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, e, line_end)) return line_end
+  if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, e, line_end, 0)) return line_end
   auth_quote_open = 0
   return e + 1
 }

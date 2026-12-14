@@ -2581,6 +2581,18 @@ expect_stable_redaction 'auth adjacent fragment masks across line feed for Basic
 expect_stable_redaction 'bare auth adjacent fragment masks across line feed' \
   $'Authorization: Basic abc"first\nSYNTH1177D" next; echo KEEP1177D' \
   'Authorization: Basic ***REDACTED*** next; echo KEEP1177D'
+expect_stable_redaction 'auth adjacent fragment with semicolon masks across line feed' \
+  $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185A;tail" https://example.com' \
+  'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
+expect_stable_redaction 'auth adjacent fragment with pipe masks across line feed' \
+  $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185B|tail" https://example.com' \
+  'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
+expect_stable_redaction 'bare auth adjacent fragment with semicolon masks across line feed' \
+  $'Authorization: Bearer abc"first\nSYNTH1185C;tail" next; echo KEEP1185C' \
+  'Authorization: Bearer ***REDACTED*** next; echo KEEP1185C'
+expect_stable_redaction 'auth adjacent fragment with blanks and separator masks across line feed' \
+  $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185D words;tail" https://example.com' \
+  'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
