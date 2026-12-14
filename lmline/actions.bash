@@ -652,12 +652,14 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
-    # An equals byte before the candidate is an assignment opener only
-    # when the segment since the line feed ends in an assignment name
-    # (foo=, export foo=); other bytes before it are quoted data.
+    # An equals byte before the candidate is an assignment opener when
+    # the segment since the line feed ends in an assignment name
+    # (foo=, export foo=) or contains a blank (a following command
+    # word such as echo x/y=, whose quote starts its argument); other
+    # bytes before it in a single token are quoted data (FIXTURE/=).
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
-      if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
+      if (seg ~ /[ \t]/ || seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
     }
     # In a shell word the byte before the close is quoted data even
     # when it looks like a separator, unless the segment since the

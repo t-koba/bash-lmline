@@ -2614,6 +2614,9 @@ expect_stable_redaction 'auth adjacent fragment with blank and semicolon masks b
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before following export assignment' \
   $'curl -H "Authorization: Bearer abc""oops\nexport foo="KEEP1201"; echo TAIL1201' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nexport foo="KEEP1201"; echo TAIL1201'
+expect_stable_redaction 'unterminated auth adjacent fragment recovers before following command argument' \
+  $'curl -H "Authorization: Bearer abc""unterminated1205\necho x/y="KEEP1205"; echo TAIL1205' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\necho x/y="KEEP1205"; echo TAIL1205'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
