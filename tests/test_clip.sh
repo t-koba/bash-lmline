@@ -2878,6 +2878,15 @@ expect_stable_redaction 'marker casing preserved in plain text' \
 expect_stable_redaction 'semicolon chain preserves non-secret field' \
   'Server=db;Password=hunter2;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'outer-quoted connection string keeps Database' \
+  'sqlcmd "Server=db;Password=fixture;Database=app"; echo KEEP' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP'
+expect_stable_redaction 'outer-single-quoted connection string keeps Database' \
+  "sqlcmd 'Server=db;Password=fixture;Database=app'; echo KEEP" \
+  "sqlcmd 'Server=db;Password=***REDACTED***;Database=app'; echo KEEP"
+expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
+  'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
+  'sqlcmd "Password=***REDACTED***"; echo KEEP'
 expect_stable_redaction 'semicolon chain opaque tail stays masked' \
   'token=abc;def' \
   'token=***REDACTED***;***REDACTED***'

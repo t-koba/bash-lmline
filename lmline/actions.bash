@@ -2309,6 +2309,17 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       return 1
     }
     if (word_end <= val_start) return 0
+    # Connection-string field inside shell quotes: stop the masked value
+    # at the field separator so the structured `;key=value` tail is
+    # scanned separately with the existing chain recognition (Database
+    # survives in an established chain; an opaque `;k=v` stays masked).
+    # Only `;` is a connection-string separator; other shell punctuation
+    # stays inside the opaque value.
+    for (oi = val_start; oi < word_end; oi++) {
+      if (scan_slice(s, oi, 1) == "\\" && oi + 1 < word_end) { oi++; continue }
+      if (scan_slice(s, oi, 1) == ";") { word_end = oi; break }
+    }
+    if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
     hit_end = word_end
     return 1
