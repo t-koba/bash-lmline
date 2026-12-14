@@ -2341,7 +2341,7 @@ function auth_brace_value_end(s, p, limit,   i, c) {
   }
   return 0
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, brace_limit, bqe) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, brace_limit, bqe, seg_end) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2527,6 +2527,16 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         continue
       }
       if (oc ~ /[[:space:]]/) break
+      if (oc ~ /[&|<>]/) break
+      if (oc == ";") {
+        seg_end = brace_limit + 1
+        while (seg_end <= view_size[s]) {
+          oc = scan_slice(s, seg_end, 1)
+          if (oc == "" || oc == ";" || oc == "}" || oc ~ /[[:space:]]/ || oc ~ /[&|<>]/) break
+          seg_end++
+        }
+        if (scan_slice(s, brace_limit + 1, seg_end - brace_limit - 1) !~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) break
+      }
       brace_limit++
     }
     oe = auth_brace_value_end(s, val_start, brace_limit)

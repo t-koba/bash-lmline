@@ -2960,12 +2960,12 @@ expect_stable_redaction 'unterminated bare brace stops at first blank and keeps 
   'Password={secret1167A; echo KEEP1167A
 echo unrelated1167A
 echo } ; echo AFTER1167A' \
-  'Password=***REDACTED*** echo KEEP1167A
+  'Password=***REDACTED***; echo KEEP1167A
 echo unrelated1167A
 echo } ; echo AFTER1167A'
 expect_stable_redaction 'unterminated bare brace on one line keeps following shell commands' \
   'Password={secret1167B; echo KEEP1167B; echo } ; echo AFTER1167B' \
-  'Password=***REDACTED*** echo KEEP1167B; echo } ; echo AFTER1167B'
+  'Password=***REDACTED***; echo KEEP1167B; echo } ; echo AFTER1167B'
 expect_stable_redaction 'quoted brace password masks ambiguous glued suffix to field boundary' \
   'sqlcmd "Server=db;Password={abc}SECRET1169;Database=app"; echo KEEP1169' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1169'
@@ -2984,6 +2984,15 @@ expect_stable_redaction 'outer-quoted connection string keeps Database' \
 expect_stable_redaction 'outer-single-quoted connection string keeps Database' \
   "sqlcmd 'Server=db;Password=fixture;Database=app'; echo KEEP" \
   "sqlcmd 'Server=db;Password=***REDACTED***;Database=app'; echo KEEP"
+expect_stable_redaction 'unterminated bare brace keeps adjacent shell command after semicolon' \
+  'Password={secret1172A;echo KEEP1172A' \
+  'Password=***REDACTED***;echo KEEP1172A'
+expect_stable_redaction 'unterminated bare brace keeps shell commands after semicolons' \
+  'Password={secret1172B;echo;printf}' \
+  'Password=***REDACTED***;***REDACTED***;***REDACTED***}'
+expect_stable_redaction 'unterminated bare brace keeps adjacent command after double ampersand' \
+  'Password={secret1172C&&echo KEEP1172C' \
+  'Password=***REDACTED***&&echo KEEP1172C'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
