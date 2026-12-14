@@ -2613,7 +2613,17 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       ove = val_start
       while (ove <= view_size[s]) {
         oc = scan_slice(s, ove, 1)
-        if (oc == "\\") { ove += 2; continue }
+        if (oc == "\\") {
+          # One brace rule: a backslash before } is literal data, not
+          # an escape (only doubled }} escapes), so \} resolves the
+          # close here exactly as auth_brace_value_end does.
+          if (scan_slice(s, ove + 1, 1) == "}") {
+            if (scan_slice(s, ove + 2, 1) == "}") { ove += 3; continue }
+            ove += 2
+            break
+          }
+          ove += 2; continue
+        }
         if (oc == "\"" || oc == sq) {
           orr = auth_shell_quote_end(s, ove + 1, oc, 1, 0, 0)
           if (!auth_shell_quote_closed) break
