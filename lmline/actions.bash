@@ -5118,6 +5118,22 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
           e = j + 2
           while (e <= view_size[s]) {
             ch = scan_slice(s, e, 1)
+            if (ch == "\"" || ch == sq) {
+              qe = auth_shell_quote_end(s, e + 1, ch, 1, 0, 0)
+              if (!auth_shell_quote_closed) break
+              e = qe + 1
+              continue
+            }
+            if (ch == "\\" && scan_slice(s, e + 1, 1) == "$" && scan_slice(s, e + 2, 1) == "(") {
+              se = subst_end(s, e + 2)
+              if (se) { e = se + 1; continue }
+              break
+            }
+            if (ch == "\\" && scan_slice(s, e + 1, 1) == "(") {
+              se = subst_end(s, e + 1)
+              if (se) { e = se + 1; continue }
+              break
+            }
             if (ch == "`") {
               qe = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
               if (!auth_shell_quote_closed) qe = 0
@@ -5148,6 +5164,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
           }
           hit_text = "-p***REDACTED***"
           hit_end = e
+          auth_extend_glued_tail(s, 0)
           return 1
         }
         q = c

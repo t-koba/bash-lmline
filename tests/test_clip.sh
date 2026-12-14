@@ -2319,6 +2319,18 @@ expect_stable_redaction 'mysql escaped-first password owns glued input process s
 expect_stable_redaction 'mysql escaped-first password owns glued output process substitution' \
   'mysql -p\a>(echo public)SYNTHDBESC2 next; echo KEEPDBESC2' \
   'mysql -p***REDACTED*** next; echo KEEPDBESC2'
+expect_stable_redaction 'mysql escaped-first process substitution owns double-quoted glued suffix' \
+  'mysql -p\a<(echo public)"SECRET1165A VALUE" next; echo KEEP1165A' \
+  'mysql -p***REDACTED*** next; echo KEEP1165A'
+expect_stable_redaction 'mysql escaped-first process substitution owns single-quoted glued suffix' \
+  "mysql -p\a>(echo public)'SECRET1165B VALUE' next; echo KEEP1165B" \
+  'mysql -p***REDACTED*** next; echo KEEP1165B'
+expect_stable_redaction 'mysql escaped-first escaped dollar literal paren stays in password word' \
+  'mysql -p\a\$(echo hi)SECRET1165C next; echo KEEP1165C' \
+  'mysql -p***REDACTED*** next; echo KEEP1165C'
+expect_stable_redaction 'mysql escaped-first escaped dollar escaped paren stays in password word' \
+  'mysql -p\a\$\(echo hi)SECRET1165D next; echo KEEP1165D' \
+  'mysql -p***REDACTED*** next; echo KEEP1165D'
 expect_stable_redaction 'mysql escaped-first password keeps real redirection boundary' \
   'mysql -p\a<public next; echo KEEPDBESC3' \
   'mysql -p***REDACTED***<public next; echo KEEPDBESC3'
