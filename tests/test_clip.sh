@@ -3035,6 +3035,12 @@ expect_stable_redaction 'single-quoted braced password masks blanks inside brace
 expect_stable_redaction 'unterminated quoted braced password with blanks masks fail-closed' \
   'sqlcmd "Server=db;Password={first SYNTH1178D;Database=app"; echo KEEP1178D' \
   'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEP1178D'
+expect_stable_redaction 'many braced records on one line redact each password' \
+  'Server=db;Password={first SYNTH1181A};Database=app;Password={second;part SYNTH1181B};Database=beta; echo KEEP1181' \
+  'Server=db;Password=***REDACTED***;Database=app;Password=***REDACTED***;Database=beta; echo KEEP1181'
+expect_stable_redaction 'repeated braced records on one line keep later fields' \
+  'Password={aa;bb};Database=x;Password={cc;dd};Database=y; echo KEEP1181B' \
+  'Password=***REDACTED***;Database=***REDACTED***;Password=***REDACTED***;Database=y; echo KEEP1181B'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'

@@ -2600,6 +2600,11 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
           continue
         }
         if (oc == "\n" || oc == "\r") break
+        if (oc == "}") {
+          if (scan_slice(s, ove + 1, 1) == "}") { ove += 2; continue }
+          ove++
+          break
+        }
         ove++
       }
       oe = auth_brace_value_end(s, val_start, ove)
@@ -2639,6 +2644,13 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         osp = orr + 1
         continue
       }
+      # An established record keeps blanks and separators inside the
+      # braced value, but the scan still ends at the line feed: a bare
+      # braced word cannot continue past it (quoted fragments above jump
+      # their own line feeds), and scanning to end-of-view per record
+      # made repeated connection strings quadratic.
+      if (oc == "\n" || oc == "\r") break
+      if (ofe && osp >= ofe && (oc == ";" || oc ~ /[[:space:]]/ || oc ~ /[&|<>]/)) break
       if (!oc2 && oc ~ /[[:space:]]/) break
       if (!oc2 && oc ~ /[&|<>]/) break
       if (oc == ";") {
@@ -2871,7 +2883,7 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
       if (oc == "}") bdepth++
       else if (oc == "{") bdepth--
       if (!bdepth && oc ~ /[ \t\n\r]/) break
-      if (!bdepth && oc ~ /[;,|&]/) result++
+      if (!bdepth && oc ~ /[;,|&]/) { result++; if (result >= 2) break }
       p--
     }
     if (result >= 2) {
