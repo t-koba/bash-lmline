@@ -2295,6 +2295,21 @@ expect_exact 'mysql standalone dash-p keeps separate argument' \
 expect_exact 'mysql bare password keeps trailing comma before space' \
   'mysql -pabc, next; echo KEEPDBCOMMA2' \
   'mysql -p***REDACTED***, next; echo KEEPDBCOMMA2'
+expect_exact 'mysql bare password owns glued dollar-paren tail' \
+  'mysql -pabc$(echo SYNTHDBSUB1)tail; echo KEEPDBSUB1' \
+  'mysql -p***REDACTED***; echo KEEPDBSUB1'
+expect_exact 'mysql bare password owns glued backtick tail' \
+  'mysql -pabc`echo SYNTHDBSUB2`tail; echo KEEPDBSUB2' \
+  'mysql -p***REDACTED***; echo KEEPDBSUB2'
+expect_exact 'mysql bare password keeps spaced tail after dollar-paren' \
+  'mysql -pabc$(echo SYNTHDBSUB3) tail; echo KEEPDBSUB3' \
+  'mysql -p***REDACTED*** tail; echo KEEPDBSUB3'
+expect_exact 'mysql bare password keeps spaced tail after backtick' \
+  'mysql -pabc`echo SYNTHDBSUB4` tail; echo KEEPDBSUB4' \
+  'mysql -p***REDACTED*** tail; echo KEEPDBSUB4'
+expect_exact 'mysql bare password owns glued dollar-paren before operator' \
+  'mysql -pabc$(echo SYNTHDBSUB5)&&echo KEEPDBSUB5' \
+  'mysql -p***REDACTED***&&echo KEEPDBSUB5'
 assert_fixture 'case 1344' absent -Fq 'SYNTHP946'
 assert_fixture 'case 1345' present -Fxq 'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 assert_fixture 'case 1346' absent -Fq 'SYNTHQDB1'

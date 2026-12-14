@@ -5004,7 +5004,7 @@ function is_database_command(s, pos,   start, segment, words, n, i, command) {
   sub(/^.*\//, "", command)
   return command == "mysql" || command == "mysqldump" || command == "mariadb" || command == "mariadb-dump"
 }
-function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
+function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, qe) {
   if (tolow(scan_slice(s, pos, 5)) != "mysql" && tolow(scan_slice(s, pos, 7)) != "mysqldump" && tolow(scan_slice(s, pos, 11)) != "mariadb-dump" && tolow(scan_slice(s, pos, 7)) != "mariadb") {
     if (tolow(scan_slice(s, pos, 5)) != "mysql") {
       if (scan_slice(s, pos, 2) != "-p" || !is_database_command(s, pos)) {
@@ -5032,6 +5032,20 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
           e = j + 2
           while (e <= view_size[s]) {
             ch = scan_slice(s, e, 1)
+            if (ch == "`") {
+              qe = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
+              if (!auth_shell_quote_closed) qe = 0
+              if (qe) { e = qe + 1; continue }
+              break
+            }
+            if (ch == "$" && e < view_size[s]) {
+              nxt = scan_slice(s, e + 1, 1)
+              if (nxt == "(" || nxt == "{") {
+                se = subst_end(s, e + 1)
+                if (se) { e = se + 1; continue }
+                break
+              }
+            }
             if (is_credential_token_boundary(ch)) break
             if (ch == "\\") {
         if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
@@ -5072,6 +5086,20 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
         e += 2
         continue
       }
+        if (ch == "`") {
+          qe = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
+          if (!auth_shell_quote_closed) qe = 0
+          if (qe) { e = qe + 1; continue }
+          break
+        }
+        if (ch == "$" && e < view_size[s]) {
+          nxt = scan_slice(s, e + 1, 1)
+          if (nxt == "(" || nxt == "{") {
+            se = subst_end(s, e + 1)
+            if (se) { e = se + 1; continue }
+            break
+          }
+        }
         if (ch ~ /[[:space:]]/ || ch == "\"" || ch == sq || ch == ")" || ch == ";" || ch == "," || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "\n" || ch == "\r") break
         e++
       }
