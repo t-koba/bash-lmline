@@ -4795,6 +4795,15 @@ expect_stable_redaction 'all repeated mysql password options are redacted' \
 expect_stable_redaction 'quoted mysql password before another option is redacted' \
   'mysql -p"SYNTHDBQUOTED" -pSYNTHDBLATER; echo KEEPDBQUOTE' \
   'mysql -p"***REDACTED***" -p***REDACTED***; echo KEEPDBQUOTE'
+expect_stable_redaction 'mysql quoted password masks backslash-line continuation' \
+  $'mysql -p"abc\\\nSYNTH" next; echo KEEPDBCONT' \
+  'mysql -p"***REDACTED***" next; echo KEEPDBCONT'
+expect_stable_redaction 'mysql double-quoted multiline password keeps next argument' \
+  $'mysql -p"abc\nSYNTH" next; echo KEEPDBLF1' \
+  'mysql -p"***REDACTED***" next; echo KEEPDBLF1'
+expect_stable_redaction 'mysql single-quoted multiline password keeps next argument' \
+  $"mysql -p'abc\nSYNTH' next; echo KEEPDBLF2" \
+  "mysql -p'***REDACTED***' next; echo KEEPDBLF2"
 expect_exact 'quoted password before redirect' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1' \
   'mysql -p"***REDACTED***">out; echo KEEPQDB1'
 expect_exact 'backslash in double quoted database password' 'mysql -p"SYNTHBKS1\tail"; echo KEEPBKS1' \

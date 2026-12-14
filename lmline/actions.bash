@@ -5004,7 +5004,7 @@ function is_database_command(s, pos,   start, segment, words, n, i, command) {
   sub(/^.*\//, "", command)
   return command == "mysql" || command == "mysqldump" || command == "mariadb" || command == "mariadb-dump"
 }
-function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, qe) {
+function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed) {
   if (tolow(scan_slice(s, pos, 5)) != "mysql" && tolow(scan_slice(s, pos, 7)) != "mysqldump" && tolow(scan_slice(s, pos, 11)) != "mariadb-dump" && tolow(scan_slice(s, pos, 7)) != "mariadb") {
     if (tolow(scan_slice(s, pos, 5)) != "mysql") {
       if (scan_slice(s, pos, 2) != "-p" || !is_database_command(s, pos)) {
@@ -5059,6 +5059,16 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
           return 1
         }
         q = c
+        saved_quote_closed = auth_shell_quote_closed
+        quoted_end = auth_shell_quote_end(s, j + 1, q, 1, 0, 0, "", "", 0, 1)
+        quoted_closed = auth_shell_quote_closed
+        auth_shell_quote_closed = saved_quote_closed
+        if (quoted_closed) {
+          hit_text = "-p" q "***REDACTED***" q
+          hit_end = quoted_end + 1
+          auth_extend_glued_tail(s, 0)
+          return 1
+        }
         e = j + 1
         while (e <= view_size[s]) {
           ch = scan_slice(s, e, 1)
