@@ -1431,7 +1431,7 @@ URL query parameters named Authorization after `&`, `;` or `,`, including quoted
 Bare colonless userinfo is masked when the token reaches `LMLINE_CLIP_USERINFO_MIN` characters (default `8`); shorter tokens are kept as usernames
 The userinfo rule keeps the scheme, host, port, path, query and fragment. It masks network-path credentials (`//user:password@host`) at URL starts (including assignments and quoted authorities) and after recognized unquoted separators, including commas in pasted text.
 Inside a balanced shell-quoted URL path (after `scheme://authority/` and before any `?` or `#`), `;` and `,` are literal path characters, so a following `//user:password@host` stays path data: `echo "https://x/path;v=1;b=2;//user:password@host"` is preserved byte-for-byte. After `?` or `#`, `;//` is treated as data instead. `,//` is treated as data in the quoted path, query and fragment.
-A closing quote ends this protection. Backslash-escaped quote delimiters do not provide it. Explicit nested URLs such as `https://user:password@host` still have their credentials masked. This is a best-effort shell-context heuristic, not a general shell or URL parser.
+A closing quote ends this protection. Some pasted backslash-escaped quote spans are recognized and receive the same protection; escaped quote characters outside a recognized span do not establish this context. Explicit nested URLs such as `https://user:password@host` still have their credentials masked. This is a best-effort shell-context heuristic, not a general shell or URL parser.
 At-prefixed Authorization values are masked through unterminated quotes
 Escaped-quote JSON payloads redact their Authorization and key=value values
 sk-... OpenAI-style API keys (after the first 12 characters)
