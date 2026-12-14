@@ -1551,7 +1551,28 @@ function auth_url_encoded_mask(s, p, end, prefix, shell_in_s, shell_in_d,   resu
   return result
 }
 # Keep this declaration small for awk implementations with a 50-slot function limit.
-function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote, fe) {
+# Only a standalone field (possibly indented) gets HTTP token syntax.
+# Require the scheme gap: a glued operator inside a token is ambiguous,
+# so protect the following word regardless of any apparent command name.
+function auth_http_scheme_end(s, pos, start,   i, c, j) {
+  i = pos - 1
+  while (i > 0 && scan_slice(s, i, 1) ~ /[ \t]/) i--
+  if (i > 0 && scan_slice(s, i, 1) !~ /[\r\n]/) return 0
+  # RFC 9110 section 5.6.2: tchar
+  for (i = start; i <= view_size[s]; i++) {
+    c = scan_slice(s, i, 1)
+    if (c != sq && c !~ /[A-Za-z0-9!#$%&*+.^_`|~-]/) break
+  }
+  # A complete enclosing shell quote takes precedence over token syntax.
+  if (scan_slice(s, start, 1) == sq) {
+    for (j = start + 1; j <= view_size[s]; j++) {
+      if (scan_slice(s, j, 1) == sq) return 0
+      if (scan_slice(s, j, 1) ~ /[\r\n]/) break
+    }
+  }
+  return i > start && c ~ /[ \t]/ ? i : 0
+}
+function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote, fe, http_end) {
   hit_remove_prefix = 0
   if (tolow(scan_slice(s, pos, 13)) != "authorization") return 0
   if (pos > 1) {
@@ -1599,6 +1620,9 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     after_sep = skip_spaces(s, sep_end)
   }
   p = after_sep
+  if (outer_quote == "" && !query_auth && !url_context && !json_context &&
+      sep_pos == pos + 13 && sep_text == ":" && !repeated_sep)
+    http_end = auth_http_scheme_end(s, pos, p)
   q_escape = 0
   q_prefix = ""
   delim_len = auth_escaped_quote_open(s, p)
@@ -1607,7 +1631,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     q_escape = 1
     q_prefix = scan_slice(s, p, delim_len)
     p += delim_len
-  } else if (scan_slice(s, p, 1) == "\"" || scan_slice(s, p, 1) == sq) {
+  } else if (!http_end && (scan_slice(s, p, 1) == "\"" || scan_slice(s, p, 1) == sq)) {
     q = scan_slice(s, p, 1)
     q_prefix = q
     p++
@@ -1726,7 +1750,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     }
   }
   if (q == "" && !shell_in_s && !shell_in_d && scan_slice(s, val_start, 1) == "*") {
-    val_end = auth_star_value_end(s, val_start)
+    val_end = http_end ? http_end : auth_star_value_end(s, val_start)
     # A leading-star scheme token (RFC 9110 tchar permits '*' anywhere)
     # followed by a credential word masks that word too, unless the star
     # token is the canonical redaction marker itself.
@@ -1769,8 +1793,8 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   }
   scheme_start = val_start
   scheme = ""
-  e = scheme_start
-  while (e <= view_size[s]) {
+  e = http_end ? http_end : scheme_start
+  while (!http_end && e <= view_size[s]) {
     ch = scan_slice(s, e, 1)
     if (ch == "\\" && (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) break
     if (auth_scheme_char(ch, 0)) { e++; continue }

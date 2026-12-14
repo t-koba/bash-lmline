@@ -98,11 +98,11 @@ printf '%s\n' "curl -H 'Authorization: Basic schemedQuoted125' https://x"
 printf '%s\n' 'Authorization: secretValue127 "payload127"; echo "KEEP4"'
 printf '%s\n' 'Authorization: secretValue130; echo "KEEP5"'
 printf '%s\n' 'Authorization: secretPipe90201 | grep keepPipe90201'
-printf '%s\n' 'Authorization: secretPipeTail90202|grep keepPipeTail90202'
+printf '%s\n' 'echo Authorization: secretPipeTail90202|grep keepPipeTail90202'
 printf '%s\n' 'Authorization: Bearer secretBearerPipe90203 | grep keepBearerPipe90203'
 printf '%s\n' 'Authorization: Bearer secretBearerPipeTail90204|grep keepBearerPipeTail90204'
 printf '%s\n' 'Authorization: secretAmp90205 && echo keepAmp90205'
-printf '%s\n' 'Authorization: secretAmpTail90206&&echo keepAmpTail90206'
+printf '%s\n' 'echo Authorization: secretAmpTail90206&&echo keepAmpTail90206'
 printf '%s\n' 'Authorization: Bearer secretBearerAmp90207 && echo keepBearerAmp90207'
 printf '%s\n' 'Authorization: Bearer secretBearerAmpTail90208&&echo keepBearerAmpTail90208'
 printf '%s\n' 'Authorization: secretOr90209 || echo keepOr90209'
@@ -909,11 +909,11 @@ assert_fixture() {
 assert_fixture 'case 1' present -Fq 'API_KEY=***REDACTED***'
 assert_fixture 'case 2' present -Fq 'Authorization: Bearer ***REDACTED***'
 assert_fixture 'case 3' present -Fxq 'Authorization: ***REDACTED*** | grep keepPipe90201'
-assert_fixture 'case 4' present -Fxq 'Authorization: ***REDACTED***|grep keepPipeTail90202'
+assert_fixture 'case 4' present -Fxq 'echo Authorization: ***REDACTED***|grep keepPipeTail90202'
 assert_fixture 'case 5' present -Fxq 'Authorization: Bearer ***REDACTED*** | grep keepBearerPipe90203'
 assert_fixture 'case 6' present -Fxq 'Authorization: Bearer ***REDACTED***|grep keepBearerPipeTail90204'
 assert_fixture 'case 7' present -Fxq 'Authorization: ***REDACTED*** && echo keepAmp90205'
-assert_fixture 'case 8' present -Fxq 'Authorization: ***REDACTED***&&echo keepAmpTail90206'
+assert_fixture 'case 8' present -Fxq 'echo Authorization: ***REDACTED***&&echo keepAmpTail90206'
 assert_fixture 'case 9' present -Fxq 'Authorization: Bearer ***REDACTED*** && echo keepBearerAmp90207'
 assert_fixture 'case 10' present -Fxq 'Authorization: Bearer ***REDACTED***&&echo keepBearerAmpTail90208'
 assert_fixture 'case 11' present -Fxq 'Authorization: ***REDACTED*** || echo keepOr90209'
@@ -2827,6 +2827,42 @@ expect_stable_redaction 'bare scheme trailing apostrophe masks credential' \
 expect_stable_redaction 'bare scheme doubled apostrophe masks credential' \
   "Authorization: foo''bar fixture-a" \
   'Authorization: ***REDACTED***'
+# Bare HTTP fields use complete RFC 9110 tchar for the scheme token: &, | and
+# backtick are scheme text there, while elsewhere they stay shell operators.
+expect_stable_redaction 'bare scheme ampersand masks credential' \
+  'Authorization: x&y SYNTEST' \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme pipe masks credential' \
+  'Authorization: x|y SYNTEST' \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme backtick masks credential' \
+  'Authorization: x`y SYNTEST' \
+  'Authorization: ***REDACTED***'
+expect_stable_redaction 'bare scheme ampersand keeps shell tail' \
+  'Authorization: x&y SYNTEST; echo KEEP' \
+  'Authorization: ***REDACTED***; echo KEEP'
+expect_stable_redaction 'bare scheme pipe keeps shell tail' \
+  'Authorization: x|y SYNTEST; echo KEEP' \
+  'Authorization: ***REDACTED***; echo KEEP'
+expect_stable_redaction 'bare scheme backtick keeps shell tail' \
+  'Authorization: x`y SYNTEST; echo KEEP' \
+  'Authorization: ***REDACTED***; echo KEEP'
+for scheme in 'x&grep' 'x&echo' 'x|grep' 'x|echo' 'x&Authorization' 'x&&echo' 'x||grep' '*x|y' "'x&y"; do
+  expect_stable_redaction "bare scheme $scheme masks credential" \
+    "Authorization: $scheme SYNTEST" 'Authorization: ***REDACTED***'
+done
+expect_stable_redaction 'indented HTTP field with mixed token punctuation' \
+  '  Authorization: x&|`*y SYNTEST; echo KEEP' \
+  '  Authorization: ***REDACTED***; echo KEEP'
+expect_stable_redaction 'shell command separators keep glued tails' \
+  'echo Authorization: secret&echo keep; echo Authorization: secret|cat keep' \
+  'echo Authorization: ***REDACTED***&echo keep; echo Authorization: ***REDACTED***|cat keep'
+expect_stable_redaction 'shell pipeline after echo keeps pipe' \
+  'echo Authorization: secretPipe90201 | grep keepPipe90201' \
+  'echo Authorization: ***REDACTED*** | grep keepPipe90201'
+expect_stable_redaction 'bare bearer keeps shell tail' \
+  'Authorization: Bearer SYNTHBEARER90211; echo KEEP' \
+  'Authorization: Bearer ***REDACTED***; echo KEEP'
 expect_stable_redaction 'redacted marker is not a bare scheme' \
   'Authorization: ***REDACTED*** fixture-a' \
   'Authorization: ***REDACTED*** fixture-a'
