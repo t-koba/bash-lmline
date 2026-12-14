@@ -647,19 +647,29 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
     # An equals byte before the candidate is an assignment opener when
     # the segment since the line feed ends in an assignment name
-    # (foo=, export foo=) or contains a blank (a following command
-    # word such as echo x/y=, whose quote starts its argument); other
-    # bytes before it in a single token are quoted data (FIXTURE/=).
+    # (foo=, export foo=), or contains a blank and the candidate quote
+    # opens a balanced quoted word on that line (a following command
+    # argument such as echo x/y="KEEP"); with no closing quote ahead
+    # the candidate is this fragment's own close and the equals is
+    # quoted data (MORE SYNTHSECRET/=, FIXTURE/=).
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
-      if (seg ~ /[ \t]/ || seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
+      if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
+      if (seg ~ /[ \t]/) {
+        q = scan_slice(s, e, 1)
+        for (i = e + 1; i <= view_size[s]; i++) {
+          c = scan_slice(s, i, 1)
+          if (c == "\n" || c == "\r") break
+          if (c == q) return 0
+        }
+      }
     }
     # In a shell word the byte before the close is quoted data even
     # when it looks like a separator, unless the segment since the
