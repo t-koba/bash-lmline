@@ -1395,8 +1395,30 @@ function auth_key_separator_len(s, p, url_context,   start, end, sep) {
   while (tolower(scan_slice(s, end, 3)) == "%20") end += 3
   return end - p
 }
+# Cached JSON-context boundary: query positions advance monotonically
+# within a view, so remember the nearest "{", "}" or line break at or
+# before the highest scanned position and scan only the new gap; a
+# backward query falls back to the original scan. Without this, every
+# credential-shaped entry on one long JSON line rescans to the line
+# start, which is quadratic. Keyed by (source, first) like the other
+# monotonic caches.
 function auth_json_context(s, pos, shell_in_d,   start, c) {
   if (!shell_in_d) return 0
+  if (view_source[s] != json_ctx_source || view_first[s] != json_ctx_first) {
+    json_ctx_source = view_source[s]
+    json_ctx_first = view_first[s]
+    json_ctx_upto = 0
+    json_ctx_open = 0
+  }
+  if (pos - 1 >= json_ctx_upto) {
+    for (start = json_ctx_upto + 1; start < pos; start++) {
+      c = scan_slice(s, start, 1)
+      if (c == "\n" || c == "\r" || c == "}") json_ctx_open = 0
+      else if (c == "{") json_ctx_open = 1
+    }
+    json_ctx_upto = pos - 1
+    return json_ctx_open
+  }
   for (start = pos - 1; start > 0; start--) {
     c = scan_slice(s, start, 1)
     if (c == "\n" || c == "\r") return 0

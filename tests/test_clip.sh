@@ -3108,6 +3108,9 @@ expect_stable_redaction 'escaped-quoted authorization owns glued comma tail' \
 expect_stable_redaction 'escaped-quoted value in JSON braces keeps following piece' \
   '{"token":\"abc\",-SYNTH}' \
   '{"token":"***REDACTED***",-SYNTH}'
+expect_stable_redaction 'many JSON entries on one line redact each credential value' \
+  '{"key0": "v0secret", "note": "keep } brace", "password": "aaa111", "key1": "v1secret"}; {"token": "bbb222", "key2": "v2secret"}' \
+  '{"key0": "***REDACTED***", "note": "keep } brace", "password": "***REDACTED***", "key1": "***REDACTED***"}; {"token": "***REDACTED***", "key2": "***REDACTED***"}'
 expect_stable_redaction 'glued adjacent fragments mask across line feed' \
   'token="abc""first
 SYNTH" next; echo KEEP' \
