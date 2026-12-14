@@ -1284,7 +1284,7 @@ function emit_auth_shell_tail(s, base, p, e, shell_in_s, shell_in_d,   q, end, i
   hit_reset_quote = 1
   return 1
 }
-function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, shell_in_d, preserve_scheme,   base, sep, val_end, join_commas, is_bare, has_adj, is_followed, follow_tmp, follow_nxt, should_keep, value_text, has_redirect, has_escaped_quote, has_escaped_space, adjacent_quote_pair, header_at_eol, starts_star_value, starts_at_value, fd_tail, keep_sep, after_value, outer_quote, i, escaped_open, escaped_end, escaped_quote, break_text, break_char) {
+function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, shell_in_d, preserve_scheme, join_commas,   base, sep, val_end, is_bare, has_adj, is_followed, follow_tmp, follow_nxt, should_keep, value_text, has_redirect, has_escaped_quote, has_escaped_space, adjacent_quote_pair, header_at_eol, starts_star_value, starts_at_value, fd_tail, keep_sep, after_value, outer_quote, i, escaped_open, escaped_end, escaped_quote, break_text, break_char) {
   sep = scan_slice(s, scheme_end, p - scheme_end)
   base = preserve_scheme ? prefix scheme sep : prefix
   if (preserve_scheme && sep ~ /^[=:][ \t]+$/) base = prefix scheme substr(sep, 1, 1)
@@ -1318,7 +1318,7 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   # In a URL query the credential after a scheme word runs to the next
   # separator, spaces included; a bare walk would stop at the space and
   # leak the credential word that follows it.
-  join_commas = ((tolow(scheme) == "digest" && scan_slice(s, p, 1) != "@") ||
+  join_commas = (join_commas || (tolow(scheme) == "digest" && scan_slice(s, p, 1) != "@") ||
                  auth_url_query_context(s, p, shell_in_s, shell_in_d))
   # Bare URL-query scheme words own one credential word: joining across
   # blanks would swallow later shell argv (options, paths). Digest keeps
@@ -1420,6 +1420,23 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   if (is_bare && !join_commas && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 1)
   return 1
 }
+function auth_comma_param_list_end(s, end, shell_in_s, shell_in_d,   param_end, q, value_end) {
+  while (1) {
+    param_end = end
+    while (scan_slice(s, param_end, 1) == " " || scan_slice(s, param_end, 1) == "\t")
+      param_end++
+    if (scan_slice(s, param_end, 1) != ",") return end
+    param_end++
+    param_end = skip_spaces(s, param_end)
+    q = scan_slice(s, param_end, 1)
+    if (param_end > view_size[s] || q == "" || q == "\n" || q == "\r" || q == ";" || q == "&" || q == "|" || q == "<" || q == ">" || q == "(" || q == ")") return param_end
+    value_end = auth_unquoted_value_end(s, param_end, shell_in_s, shell_in_d, 0)
+    if (auth_unquoted_reset_quote) hit_reset_quote = 1
+    if (value_end <= param_end) return param_end
+    end = value_end
+  }
+  return end
+}
 function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_in_s, shell_in_d,   val_end, qend, q, scheme_prefix, value_start) {
   value_start = p
   while (scan_slice(s, value_start, 1) == ":" || scan_slice(s, value_start, 1) == "=")
@@ -1436,11 +1453,11 @@ function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_i
     scheme_prefix = scan_slice(s, scheme_start, scheme_end - scheme_start)
     hit_text = prefix "***REDACTED***"
     if (index(scheme_prefix, "*") == 0) hit_text = hit_text " ***REDACTED***"
-    hit_end = qend
+    hit_end = auth_comma_param_list_end(s, qend, shell_in_s, shell_in_d)
     return 1
   }
   q = scan_slice(s, p, 1)
-  if ((q == "\"" && shell_in_d) || (q == sq && shell_in_s)) {
+  if ((q == "\\\"" && shell_in_d) || (q == sq && shell_in_s)) {
     qend = auth_shell_quote_end(s, p + 1, q, 1, 0, 1, "", "\t\n\r\v\f ;,&|<>()", 1)
     if (qend > p + 1 || auth_shell_quote_closed) {
       auth_quote_open = !auth_shell_quote_closed
@@ -1457,6 +1474,7 @@ function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_i
     hit_end = val_end
     return 1
   }
+  val_end = auth_comma_param_list_end(s, val_end, shell_in_s, shell_in_d)
   hit_text = prefix "***REDACTED***"
   if (val_end <= p) {
     hit_end = scheme_end
@@ -1773,16 +1791,20 @@ function auth_http_header_context(s, pos,   line_start, target, cursor, line_end
 }
 # Keep this declaration small for awk implementations with a 50-slot function limit.
 # Only a standalone field in a recognized HTTP header block gets token syntax.
-function auth_http_scheme_end(s, pos, start,   i, c) {
+function auth_http_scheme_end(s, pos, start,   i) {
   i = pos - 1
   while (i > 0 && scan_slice(s, i, 1) ~ /[ \t]/) i--
   if (i > 0 && scan_slice(s, i, 1) !~ /[\r\n]/) return 0
+  i = auth_token_end(s, start)
+  return i > start && scan_slice(s, i, 1) ~ /[ \t]/ ? i : 0
+}
+function auth_token_end(s, start,   i, c) {
   # RFC 9110 section 5.6.2: tchar
   for (i = start; i <= view_size[s]; i++) {
     c = scan_slice(s, i, 1)
     if (c !~ /[A-Za-z0-9!#$%&'*+.^_`|~-]/) break
   }
-  return i > start && c ~ /[ \t]/ ? i : 0
+  return i
 }
 function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, scheme, scheme_end, val_start, val_end, prefix, c, ch, e, sep_pos, sep_end, after_sep, key_suffix, key_space, key_end, realm_end, realm_after, query_auth, outer_quote, query_scheme, nxt, q_escape, q_prefix, q_start, delim_len, json_context, sep_len, sep_text, url_context, marker_end, repeated_sep, contiguous_sep, star_next, star_end, key_prefix_suffix, sep_padding, escaped_key_quote, fe, http_end) {
   hit_remove_prefix = 0
@@ -2078,7 +2100,14 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
         return 1
       }
       if (is_explicit_auth_scheme(scheme, shell_in_s, shell_in_d)) {
-        if (emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, shell_in_d, 1)) return 1
+        # A shell quote enclosing the header bounds a custom name=value
+        # list. Do not join commas in prose or for a known scheme here.
+        fe = p
+        if (outer_quote != "" && prev == outer_quote && sep_pos == pos + 13 &&
+            sep_text == ":" && !repeated_sep && !is_known_scheme(scheme))
+          fe = auth_token_end(s, p)
+        if (emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, shell_in_d, 1,
+                                   fe > p && scan_slice(s, skip_spaces(s, fe), 1) == "=")) return 1
       } else if (emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_in_s, shell_in_d)) return 1
     }
     if (is_known_scheme(scheme)) {

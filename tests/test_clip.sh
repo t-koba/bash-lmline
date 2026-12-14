@@ -4522,6 +4522,29 @@ for case_index in 3 4; do
   expect_exact "scheme control $case_index" "${scheme_fixtures[$case_index]}" "${scheme_controls[$case_index - 3]}"
 done
 
+# Unparsed custom auth-param lists mask every value; shell tails survive and
+# a second pass is stable. Quoted and unquoted values share one marker so no
+# later comma piece can leak, while blanks still end the field.
+for header_quote in '"' "'"; do
+  expected_header="curl -H ${header_quote}Authorization: Foo ***REDACTED***${header_quote} https://x; echo KEEP"
+  expect_stable_redaction "custom auth-param shell header $header_quote" \
+    "curl -H ${header_quote}Authorization: Foo id=SYNTHH1, proof=SYNTHH2${header_quote} https://x; echo KEEP" \
+    "$expected_header"
+  bash -n <<<"$expected_header" || fail 'custom auth-param header shell syntax'
+done
+expect_stable_redaction 'custom auth-param unquoted masks all values keeps tail' \
+  'Authorization: Foo id=SYNTHCUSTOMP1, proof=SYNTHCUSTOMP2; echo KEEPCUSTOMPARAM' \
+  'Authorization: ***REDACTED***; echo KEEPCUSTOMPARAM'
+expect_stable_redaction 'custom auth-param quoted masks all values keeps tail' \
+  'Authorization: Foo realm="Public Realm", response="SYNTHCUSTOMP3"; echo KEEPCUSTOMPARAMQ' \
+  'Authorization: ***REDACTED***; echo KEEPCUSTOMPARAMQ'
+expect_idempotent_shell 'custom auth-param unquoted absence idempotent' \
+  'Authorization: Foo id=SYNTHCUSTOMP1, proof=SYNTHCUSTOMP2; echo KEEPCUSTOMPARAM' \
+  'SYNTHCUSTOMP2' 'KEEPCUSTOMPARAM'
+expect_idempotent_shell 'custom auth-param quoted absence idempotent' \
+  'Authorization: Foo realm="Public Realm", response="SYNTHCUSTOMP3"; echo KEEPCUSTOMPARAMQ' \
+  'SYNTHCUSTOMP3' 'KEEPCUSTOMPARAMQ'
+
 # Quoted -H tails stay readable after both quoted credentials are masked.
 quoted_tail_fixtures=(
   "curl -H \"Authorization: Bearer=AAA'FIRSTSECRET'; Authorization: Basic=BBB\\\"SECONDSECRET\\\"\" https://x; echo KEEPTAIL"
