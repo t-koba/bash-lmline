@@ -2342,7 +2342,7 @@ function auth_brace_value_end(s, p, limit,   i, c) {
   }
   return 0
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, brace_limit, bqe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2506,13 +2506,25 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   }
   val_end = encoded_value ? auth_url_encoded_value_end(s, val_start, shell_in_s, shell_in_d, 0) : glued_end(s, val_start, url_context, url_query)
   if (!encoded_value && scan_slice(s, val_start, 1) == "{") {
-    oe = auth_brace_value_end(s, val_start, view_size[s] + 1)
-    if (oe) val_end = oe
-    else {
-      oe = val_start
-      while (oe <= view_size[s] && scan_slice(s, oe, 1) !~ /[[:space:]]/) oe++
-      val_end = oe
+    # A bare brace-delimited value is bounded by its shell word: the scan
+    # stops at the first unquoted blank, so an unterminated brace masks
+    # fail-closed only to that boundary and never consumes following
+    # shell words, commands, or lines.
+    brace_limit = val_start
+    while (brace_limit <= view_size[s]) {
+      oc = scan_slice(s, brace_limit, 1)
+      if (oc == "\\") { brace_limit += 2; continue }
+      if (oc == "\"" || oc == sq) {
+        bqe = auth_shell_quote_end(s, brace_limit + 1, oc, 1, 0, 0)
+        if (!auth_shell_quote_closed) break
+        brace_limit = bqe + 1
+        continue
+      }
+      if (oc ~ /[[:space:]]/) break
+      brace_limit++
     }
+    oe = auth_brace_value_end(s, val_start, brace_limit)
+    val_end = oe ? oe : brace_limit
   }
   if (!val_end || val_end <= val_start) return 0
   quote_output = query_quote != "" && scan_slice(s, val_end - 1, 1) == query_quote ? query_quote : ""

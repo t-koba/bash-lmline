@@ -2956,6 +2956,16 @@ expect_stable_redaction 'brace-delimited connection password honors doubled brac
 expect_stable_redaction 'unterminated brace-delimited connection password masks fail-closed' \
   'sqlcmd "Server=db;Password={fixture;Database=SYNTHDBBRACE4;Database=app"; echo KEEPDBBRACE4' \
   'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEPDBBRACE4'
+expect_stable_redaction 'unterminated bare brace stops at first blank and keeps following commands' \
+  'Password={secret1167A; echo KEEP1167A
+echo unrelated1167A
+echo } ; echo AFTER1167A' \
+  'Password=***REDACTED*** echo KEEP1167A
+echo unrelated1167A
+echo } ; echo AFTER1167A'
+expect_stable_redaction 'unterminated bare brace on one line keeps following shell commands' \
+  'Password={secret1167B; echo KEEP1167B; echo } ; echo AFTER1167B' \
+  'Password=***REDACTED*** echo KEEP1167B; echo } ; echo AFTER1167B'
 expect_stable_redaction 'outer-quoted connection string keeps Database' \
   'sqlcmd "Server=db;Password=fixture;Database=app"; echo KEEP' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP'
