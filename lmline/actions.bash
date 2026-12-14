@@ -5078,6 +5078,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok) {
       if (e <= j) return 0
       hit_text = "-p***REDACTED***"
       hit_end = e
+      auth_extend_glued_tail(s, 0)
       return 1
     }
   }
