@@ -647,10 +647,22 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
-      !auth_word_boundary(scan_slice(s, e + 1, 1))) return 0
+      !auth_word_boundary(scan_slice(s, e + 1, 1))) {
+    if (!shell_word) return 0
+    # In a shell word the byte before the close is quoted data even
+    # when it looks like a separator, unless the segment since the
+    # line feed already reads as following structure (blanks or
+    # quotes): then the candidate is that structure's opening quote.
+    structured = 0
+    for (i = lf + 1; i < e - 1; i++) {
+      c = scan_slice(s, i, 1)
+      if (c == " " || c == "\t" || c == "\"" || c == sq) { structured = 1; break }
+    }
+    if (structured) return 0
+  }
   # Inside a shell word a balanced fragment owns its separators and
   # blanks as literal data. In bare pasted records a following line
   # that reads as a command (blank and separator before the candidate

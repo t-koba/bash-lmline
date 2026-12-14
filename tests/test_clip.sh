@@ -2593,6 +2593,18 @@ expect_stable_redaction 'bare auth adjacent fragment with semicolon masks across
 expect_stable_redaction 'auth adjacent fragment with blanks and separator masks across line feed' \
   $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185D words;tail" https://example.com' \
   'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
+expect_stable_redaction 'auth adjacent fragment ending in semicolon masks before glued piece' \
+  $'curl -H "Authorization: Bearer abc""first\nSYNTH1189A;"glued1189 next; echo KEEP1189A' \
+  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189A'
+expect_stable_redaction 'auth adjacent fragment ending in blank masks before glued piece' \
+  $'curl -H "Authorization: Bearer abc""first\nSYNTH1189B "glued1189 next; echo KEEP1189B' \
+  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189B'
+expect_stable_redaction 'auth adjacent fragment ending in colon masks before glued single-quoted piece' \
+  $'curl -H "Authorization: Bearer abc""first\nSYNTH1189C:"\'glued1189\' next; echo KEEP1189C' \
+  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189C'
+expect_stable_redaction 'auth adjacent fragment ending in equals masks before glued piece' \
+  $'curl -H "Authorization: Bearer abc""first\nSYNTH1189D="glued1189 next; echo KEEP1189D' \
+  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189D'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
