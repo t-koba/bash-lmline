@@ -1318,9 +1318,10 @@ lmline generate --stdin-context 'Suggest a command to diagnose this error' < exa
 Stdin is not read by default. `--stdin-context` requires non-terminal input
 (such as a pipe or redirected file). It sends the UTF-8 text to the selected
 backend and its provider as untrusted reference data, separate from the
-request. Remove secrets and sensitive data yourself before passing input;
-input checks do not sanitize it, and you should not rely on secret detection.
-NUL, malformed UTF-8, read errors, and input larger than
+request. Recognized credential forms are redacted best-effort before framing,
+but detection remains incomplete; remove secrets and sensitive data yourself
+before passing input and do not rely on redaction.
+NUL, malformed UTF-8, read errors, redaction failures, and input larger than
 `LMLINE_STDIN_CONTEXT_MAX_BYTES` (65536 bytes by default) fail before a provider
 request.
 

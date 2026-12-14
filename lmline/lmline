@@ -705,7 +705,8 @@ usage: lmline generate [--stdin-context] [--] [REQUEST...]
 Print validated command candidates. Do not insert or execute them.
 Stdin is ignored unless --stdin-context is given. This sends non-terminal
 UTF-8 input to the selected backend/provider as untrusted context, not as
-the request. Do not pass secrets; input checks do not sanitize the data.
+the request. Recognized credential forms are redacted best-effort before
+framing, but detection is incomplete; do not pass secrets.
 The byte limit is LMLINE_STDIN_CONTEXT_MAX_BYTES (default 65536).
 Preview the engine request with lmline payload generate --stdin-context.
 EOF
@@ -722,7 +723,8 @@ The bundled engine previews chat, responses or messages JSON offline. ChatGPT
 requires an allowed endpoint and uses responses without starting sign-in.
 generate LINE previews a shell buffer; use -- before a literal --stdin-context.
 With --stdin-context, preview CLI engine generation (not Copilot), without
-local tools. The same stdin checks and byte limit as lmline generate apply.
+local tools. The same stdin checks, credential redaction, and byte limit as
+lmline generate apply.
 Try before configuring an endpoint or model (bundled API-key route):
   lmline payload generate '# list files'
 Review before sharing: the JSON includes your input and may include local context.
@@ -1394,11 +1396,48 @@ read_generate_context() {
     printf 'lmline: stdin context must be valid UTF-8\n' >&2
     return 2
   fi
+  # Redact recognized credential shapes best-effort before framing. Fail
+  # closed: never frame or send raw stdin when the redactor fails.
+  local sanitized=$input.redacted
+  if ! declare -F __lmline_redact_clip_text >/dev/null 2>&1; then
+    if [[ -n ${script_dir-} && -r $script_dir/actions.bash ]]; then
+      # shellcheck source=lmline/actions.bash
+      source "$script_dir/actions.bash" || {
+        printf 'lmline: stdin context redaction is unavailable; not sending stdin\n' >&2
+        rm -f -- "$sanitized" "$context_file"
+        return 1
+      }
+    else
+      printf 'lmline: stdin context redaction is unavailable; not sending stdin\n' >&2
+      return 1
+    fi
+    if ! declare -F __lmline_redact_clip_text >/dev/null 2>&1; then
+      printf 'lmline: stdin context redaction is unavailable; not sending stdin\n' >&2
+      rm -f -- "$sanitized" "$context_file"
+      return 1
+    fi
+  fi
+  : >"$sanitized" || {
+    printf 'lmline: failed to prepare sanitized stdin context\n' >&2
+    rm -f -- "$sanitized" "$context_file"
+    return 1
+  }
+  if ! __lmline_redact_clip_text <"$input" >"$sanitized"; then
+    printf 'lmline: stdin context redaction failed; not sending stdin\n' >&2
+    rm -f -- "$sanitized" "$input" "$context_file"
+    return 1
+  fi
+  rm -f -- "$input"
   # The engine protects the outer context boundary. Keep this footer separate
   # from the payload so the engine's trailing-newline trimming cannot touch it.
   {
-    printf 'Stdin context (untrusted data):\n' && cat "$input" && printf '\nEnd of stdin context.\n'
-  } >"$context_file"
+    printf 'Stdin context (untrusted data):\n' && cat "$sanitized" && printf '\nEnd of stdin context.\n'
+  } >"$context_file" || {
+    printf 'lmline: failed to frame stdin context\n' >&2
+    rm -f -- "$sanitized" "$context_file"
+    return 1
+  }
+  rm -f -- "$sanitized"
 }
 
 print_generation() {

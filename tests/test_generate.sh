@@ -137,4 +137,31 @@ rejected_context 'stdin context contains NUL' payload <input
 printf '\377' >input
 rejected_context 'stdin context must be valid UTF-8' <input
 
+# Credential-shaped stdin must be redacted before any backend or preview sees it.
+# File settings override the environment, so append engine after the earlier
+# Copilot preview setting.
+printf 'export LMLINE_GENERATE_BACKEND=engine\n' >>config/settings.bash
+printf 'API_KEY=fixture-stderr-1234\nhello caf\303\251\n' >input
+printf '%s\n' "$candidate" >reply.4
+"$cli" generate --stdin-context "$request" <input >actual.out 2>err || { cat err >&2; fail 'generate with credentials'; }
+cmp expected.out actual.out || fail 'redacted generate changed candidate'
+grep -Rq 'fixture-stderr-1234' request.4 && fail 'raw credential reached engine request'
+grep -Fq '***REDACTED***' request.4 || fail 'redaction marker missing from engine request'
+"$cli" payload generate --stdin-context -- "$request" <input >preview
+grep -Rq 'fixture-stderr-1234' preview && fail 'raw credential in payload preview'
+grep -Fq '***REDACTED***' preview || fail 'redaction marker missing from payload preview'
+jq -es 'length == 2 and .[0] == .[1]' request.4 preview >/dev/null || fail 'redacted preview differs from initial engine request'
+[[ $(cat calls) == 4 ]] || fail 'redacted preview contacted curl'
+if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$work/missing.tsv" "$cli" generate --stdin-context "$request" <input >actual.out 2>err; then
+  fail 'generate sent raw stdin when redaction failed'
+fi
+grep -Fq 'redaction failed' err || { cat err >&2; fail 'missing redaction failure diagnostic'; }
+[[ $(cat calls) == 4 && ! -s actual.out ]] || fail 'failed redaction reached the provider'
+grep -Rq 'fixture-stderr-1234' request.4 preview err && fail 'raw credential leaked on redaction failure'
+if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$work/missing.tsv" "$cli" payload generate --stdin-context -- "$request" <input >preview2 2>err; then
+  fail 'payload sent raw stdin when redaction failed'
+fi
+grep -Fq 'redaction failed' err || { cat err >&2; fail 'missing payload redaction diagnostic'; }
+[[ ! -s preview2 ]] || fail 'failed redaction produced preview output'
+
 ok 'generate consumes only opt-in valid text and prints validated candidates without running them'

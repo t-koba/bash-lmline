@@ -560,6 +560,10 @@ last_copilot_document | jq -e --rawfile input "$copilot_input" '
   | startswith("echo hi \n\n") and endswith("\n\n" + $comments)
 ' >/dev/null || fail "Copilot did not receive framed stdin context below the prefix"
 
+printf 'API_KEY=fixture-stderr-1234\nhello\n' >"$copilot_input"
+"${copilot_cli[@]}" --stdin-context 'echo hi ' <"$copilot_input" >"$copilot_tmp/cli.redacted" || fail "Copilot CLI generation with credentials"
+last_copilot_document | jq -e 'contains("***REDACTED***") and (contains("fixture-stderr-1234") | not)' >/dev/null || fail "Copilot did not receive redacted stdin context"
+
 copilot_request_count() {
   grep -Ec '^textDocument/(didOpen|inlineCompletion)$' "$copilot_tmp/lsp.log"
 }
