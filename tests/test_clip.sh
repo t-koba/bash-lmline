@@ -2602,9 +2602,9 @@ expect_stable_redaction 'auth adjacent fragment ending in blank masks before glu
 expect_stable_redaction 'auth adjacent fragment ending in colon masks before glued single-quoted piece' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1189C:"\'glued1189\' next; echo KEEP1189C' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189C'
-expect_stable_redaction 'auth adjacent fragment ending in equals masks before glued piece' \
-  $'curl -H "Authorization: Bearer abc""first\nSYNTH1189D="glued1189 next; echo KEEP1189D' \
-  'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189D'
+expect_stable_redaction 'unterminated auth adjacent fragment recovers before following assignment' \
+  $'curl -H "Authorization: Bearer abc""oops\nfoo="KEEP1193"; echo TAIL1193' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\nfoo="KEEP1193"; echo TAIL1193'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \

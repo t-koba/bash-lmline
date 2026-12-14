@@ -652,6 +652,9 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
+    # An equals byte before the candidate is an assignment opener in
+    # the following text, never quoted data to borrow past.
+    if (prev == "=") return 0
     # In a shell word the byte before the close is quoted data even
     # when it looks like a separator, unless the segment since the
     # line feed already reads as following structure (blanks or
