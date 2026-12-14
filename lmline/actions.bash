@@ -647,23 +647,31 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
-    # An equals byte before the candidate is an assignment opener in
-    # the following text, never quoted data to borrow past.
-    if (prev == "=") return 0
+    # An equals byte before the candidate is an assignment opener only
+    # when the segment since the line feed ends in an assignment name
+    # (foo=, export foo=); other bytes before it are quoted data.
+    if (prev == "=") {
+      seg = scan_slice(s, lf + 1, e - lf - 2)
+      if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
+    }
     # In a shell word the byte before the close is quoted data even
     # when it looks like a separator, unless the segment since the
-    # line feed already reads as following structure (blanks or
-    # quotes): then the candidate is that structure's opening quote.
-    structured = 0
+    # line feed already reads as following structure (a blank or
+    # quote together with a separator): then the candidate is that
+    # structure's opening quote.
+    has_blank = 0
+    has_sep = 0
     for (i = lf + 1; i < e - 1; i++) {
       c = scan_slice(s, i, 1)
-      if (c == " " || c == "\t" || c == "\"" || c == sq) { structured = 1; break }
+      if (c == " " || c == "\t" || c == "\"" || c == sq) has_blank = 1
+      else if (c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == ":") has_sep = 1
     }
+    structured = (has_blank && has_sep) ? 1 : 0
     if (structured) return 0
   }
   # Inside a shell word a balanced fragment owns its separators and
