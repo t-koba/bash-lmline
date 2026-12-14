@@ -647,21 +647,18 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok, bal, nxt, suf, j) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, q, tok, tail_quotes, tail_open) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
     # An equals byte before the candidate is an assignment opener when
     # the segment since the line feed ends in an assignment name
-    # (foo=, export foo=), or it begins with a known command name, the
-    # last token before the equals is short and slash-bearing (echo
-    # x/y=, ECHO x/y=, ls x/y=), and the quoted word at the candidate
-    # is short with at most a short glued suffix after it
-    # (x/y="KEEP", x/y="KEEP"suffix, balanced or not). A long quoted
-    # word or a long glued suffix is one valid shell word with the
-    # fragment (ls x/y="SYNTHLEAK", x/y="LEAK"more-secret), as are
-    # long tokens and unknown openings (SYNTHSECRET/x=, hi x/y=).
+    # (foo=, export foo=), or it begins with a known command name and
+    # the last token before the equals is short and slash-bearing. Such
+    # a candidate is following structure unless the remaining shell
+    # word contains a balanced quoted continuation (ls x/y="LEAK"more-secret").
+    # This uses quote state, not the length of credential-shaped bytes.
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
       if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
@@ -672,24 +669,20 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
         sub(/[ \t].*$/, "", tok)
         if (index(" echo printf ls cat cd pwd export curl grep sed awk cp mv rm mkdir touch chmod test true false sleep head tail sort uniq wc tr cut xargs find tar ssh scp git docker kubectl tee date env unset set shift source eval exec trap type hash jobs fg bg kill wait read local declare typeset readonly let return exit break continue ", " " tolower(tok) " ")) {
           if (seg ~ /[ \t][^ \t]*\/[^ \t]/) {
-            bal = 0
+            tail_quotes = 0
+            tail_open = 0
             q = scan_slice(s, e, 1)
             for (i = e + 1; i <= view_size[s]; i++) {
               c = scan_slice(s, i, 1)
+              if (q == "\"" && c == "\\") { i++; continue }
               if (c == q) {
-                suf = 0
-                for (j = i + 1; j <= view_size[s]; j++) {
-                  nxt = scan_slice(s, j, 1)
-                  if (nxt == "\n" || nxt == "\r" || nxt == ";" || nxt == "&" || nxt == "|" || nxt == "<" || nxt == ">" || nxt == "(" || nxt == ")" || nxt == " " || nxt == "\t") break
-                  suf++
-                }
-                if (suf > 10) bal = 99
-                break
+                tail_open = !tail_open
+                tail_quotes++
+                continue
               }
-              if (c == "\n" || c == "\r" || c == ";" || c == " " || c == "\t") break
-              bal++
+              if (!tail_open && (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")" || c == " " || c == "\t")) break
             }
-            if (bal <= 8) return 0
+            if (tail_quotes < 2 || tail_open) return 0
           }
         }
       }

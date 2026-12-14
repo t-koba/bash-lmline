@@ -2635,9 +2635,9 @@ expect_stable_redaction 'auth adjacent fragment with short slash segment masks w
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before short known command' \
   $'curl -H "Authorization: Bearer abc""unterminated1225\nls x/y="KEEP1225; echo TAIL1225' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1225; echo TAIL1225'
-expect_stable_redaction 'auth adjacent fragment with balanced known-command segment masks whole' \
+expect_stable_redaction 'auth adjacent fragment recovers before independently balanced command' \
   $'curl -H "Authorization: Bearer abc""secret1228\nls x/y="SYNTHLEAK1228"; echo TAIL1228' \
-  $'curl -H "Authorization: Bearer ***REDACTED***'
+  $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="SYNTHLEAK1228"; echo TAIL1228'
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before balanced short command' \
   $'curl -H "Authorization: Bearer abc""unterminated1231\nls x/y="KEEP1231"; echo TAIL1231' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1231"; echo TAIL1231'
@@ -2647,6 +2647,9 @@ expect_stable_redaction 'auth adjacent fragment with glued quoted segment masks 
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before short glued suffix' \
   $'curl -H "Authorization: Bearer abc""unterminated1237\nls x/y="KEEP1237"suffix1237; echo TAIL1237' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1237"suffix1237; echo TAIL1237'
+expect_stable_redaction 'unterminated auth adjacent fragment recovers before long glued suffix' \
+  $'curl -H "Authorization: Bearer abc""unterminated1240\nls x/y="KEEP1240"longsuffix1240; echo TAIL1240' \
+  $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1240"longsuffix1240; echo TAIL1240'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
