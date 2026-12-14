@@ -2333,7 +2333,6 @@ function auth_brace_value_end(s, p, limit,   i, c) {
   i = p + 1
   while (i < limit) {
     c = scan_slice(s, i, 1)
-    if (c == "\\" && i + 1 < limit) { i += 2; continue }
     if (c == "}") {
       if (i + 1 < limit && scan_slice(s, i + 1, 1) == "}") { i += 2; continue }
       return i + 1
@@ -2476,7 +2475,14 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # brace masks fail-closed to the enclosing quote end.
     if (scan_slice(s, val_start, 1) == "{") {
       oe = auth_brace_value_end(s, val_start, word_end)
-      if (oe) word_end = oe
+      if (oe) {
+        ov = word_end
+        word_end = oe
+        # Non-separator text glued after the closing brace is ambiguous
+        # credential material: mask through the next field boundary (the
+        # separator, the enclosing quote, or the word end), never past it.
+        while (word_end < ov && scan_slice(s, word_end, 1) != ";" && scan_slice(s, word_end, 1) != outer_quote) word_end++
+      }
     } else {
       for (oi = val_start; oi < word_end; oi++) {
         if (scan_slice(s, oi, 1) == "\\" && oi + 1 < word_end) { oi++; continue }
@@ -2524,7 +2530,10 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       brace_limit++
     }
     oe = auth_brace_value_end(s, val_start, brace_limit)
-    val_end = oe ? oe : brace_limit
+    if (oe) {
+      val_end = oe
+      while (val_end < brace_limit && scan_slice(s, val_end, 1) !~ /[[:space:];,&|<>()]/) val_end++
+    } else val_end = brace_limit
   }
   if (!val_end || val_end <= val_start) return 0
   quote_output = query_quote != "" && scan_slice(s, val_end - 1, 1) == query_quote ? query_quote : ""

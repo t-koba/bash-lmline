@@ -2966,6 +2966,18 @@ echo } ; echo AFTER1167A'
 expect_stable_redaction 'unterminated bare brace on one line keeps following shell commands' \
   'Password={secret1167B; echo KEEP1167B; echo } ; echo AFTER1167B' \
   'Password=***REDACTED*** echo KEEP1167B; echo } ; echo AFTER1167B'
+expect_stable_redaction 'quoted brace password masks ambiguous glued suffix to field boundary' \
+  'sqlcmd "Server=db;Password={abc}SECRET1169;Database=app"; echo KEEP1169' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1169'
+expect_stable_redaction 'bare brace password masks ambiguous glued suffix to field boundary' \
+  'Server=db;Password={abc}SECRET1169B;Database=app' \
+  'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'backslash before closing brace does not hide following Database field' \
+  'sqlcmd "Server=db;Password={abc\};Database=app"; echo KEEP1170' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1170'
+expect_stable_redaction 'bare backslash before closing brace does not hide following Database field' \
+  'Server=db;Password={abc\};Database=app' \
+  'Server=db;Password=***REDACTED***;Database=app'
 expect_stable_redaction 'outer-quoted connection string keeps Database' \
   'sqlcmd "Server=db;Password=fixture;Database=app"; echo KEEP' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP'
