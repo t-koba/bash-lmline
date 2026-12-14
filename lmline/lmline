@@ -1396,6 +1396,17 @@ read_generate_context() {
     printf 'lmline: stdin context must be valid UTF-8\n' >&2
     return 2
   fi
+  # The line-oriented redactor adds LF to an unterminated final record.
+  # Record only that boundary fact so stdin bytes otherwise remain untouched.
+  local ends_with_lf=0 last_byte_newlines=
+  if (( bytes > 0 )); then
+    if ! last_byte_newlines=$(tail -c 1 "$input" | wc -l); then
+      printf 'lmline: failed to read stdin context\n' >&2
+      rm -f -- "$input" "$context_file"
+      return 1
+    fi
+    if (( last_byte_newlines == 1 )); then ends_with_lf=1; fi
+  fi
   # Redact recognized credential shapes best-effort before framing. Fail
   # closed: never frame or send raw stdin when the redactor fails.
   local sanitized=$input.redacted
@@ -1426,6 +1437,31 @@ read_generate_context() {
     printf 'lmline: stdin context redaction failed; not sending stdin\n' >&2
     rm -f -- "$sanitized" "$input" "$context_file"
     return 1
+  fi
+  # Remove the redactor's synthetic LF only when the original final byte
+  # was not LF. The redactor preserves all existing line endings.
+  if (( bytes > 0 && ends_with_lf == 0 )); then
+    local sanitized_bytes sanitized_last_newlines=
+    if ! sanitized_bytes=$(wc -c <"$sanitized"); then
+      printf 'lmline: failed to prepare sanitized stdin context\n' >&2
+      rm -f -- "$sanitized" "$input" "$context_file"
+      return 1
+    fi
+    sanitized_bytes=${sanitized_bytes//[[:space:]]/}
+    if (( sanitized_bytes > 0 )); then
+      if ! sanitized_last_newlines=$(tail -c 1 "$sanitized" | wc -l); then
+        printf 'lmline: failed to prepare sanitized stdin context\n' >&2
+        rm -f -- "$sanitized" "$input" "$context_file"
+        return 1
+      fi
+      if (( sanitized_last_newlines == 1 )); then
+        if ! head -c "$((sanitized_bytes - 1))" "$sanitized" >"$sanitized.trim" || ! mv -- "$sanitized.trim" "$sanitized"; then
+          printf 'lmline: failed to prepare sanitized stdin context\n' >&2
+          rm -f -- "$sanitized.trim" "$sanitized" "$input" "$context_file"
+          return 1
+        fi
+      fi
+    fi
   fi
   rm -f -- "$input"
   # The engine protects the outer context boundary. Keep this footer separate

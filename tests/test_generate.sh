@@ -164,4 +164,26 @@ fi
 grep -Fq 'redaction failed' err || { cat err >&2; fail 'missing payload redaction diagnostic'; }
 [[ ! -s preview2 ]] || fail 'failed redaction produced preview output'
 
+# Redaction must preserve whether the original context ended in LF without
+# altering other bytes; generation and preview share the same sanitized file.
+printf '%s\n' "$candidate" >reply.5
+printf 'x' | "$cli" generate --stdin-context "$request" >actual.out 2>err || { cat err >&2; fail 'generate with unterminated stdin'; }
+cmp expected.out actual.out || fail 'unterminated generate changed candidate'
+printf 'x' | "$cli" payload generate --stdin-context -- "$request" >preview_unterm
+jq -e '.messages[1].content | contains("Stdin context (untrusted data):\nx\nEnd of stdin context.") and (contains("Stdin context (untrusted data):\nx\n\nEnd of stdin context.") | not)' preview_unterm >/dev/null || fail 'unterminated stdin gained a trailing LF'
+jq -r '.messages[1].content' preview_unterm | sed -n '/BEGIN_UNTRUSTED_CONTEXT/,/END_UNTRUSTED_CONTEXT/p' | od -An -tx1 | tr -d '[:space:]' >hex_unterm
+grep -q '3a0a780a45' hex_unterm || fail 'unterminated final byte is not x'
+if grep -q '3a0a780a0a45' hex_unterm; then fail 'unterminated framing has an extra LF'; fi
+jq -es 'length == 2 and .[0] == .[1]' request.5 preview_unterm >/dev/null || fail 'unterminated preview differs from engine request'
+[[ $(cat calls) == 5 ]] || fail 'unterminated preview contacted curl'
+printf '%s\n' "$candidate" >reply.6
+printf 'x\n' | "$cli" generate --stdin-context "$request" >actual.out 2>err || { cat err >&2; fail 'generate with terminated stdin'; }
+cmp expected.out actual.out || fail 'terminated generate changed candidate'
+printf 'x\n' | "$cli" payload generate --stdin-context -- "$request" >preview_term
+jq -e '.messages[1].content | contains("Stdin context (untrusted data):\nx\n\nEnd of stdin context.")' preview_term >/dev/null || fail 'terminated stdin lost its trailing LF'
+jq -r '.messages[1].content' preview_term | sed -n '/BEGIN_UNTRUSTED_CONTEXT/,/END_UNTRUSTED_CONTEXT/p' | od -An -tx1 | tr -d '[:space:]' >hex_term
+grep -q '3a0a780a0a45' hex_term || fail 'terminated final LF missing'
+jq -es 'length == 2 and .[0] == .[1]' request.6 preview_term >/dev/null || fail 'terminated preview differs from engine request'
+[[ $(cat calls) == 6 ]] || fail 'terminated preview contacted curl'
+
 ok 'generate consumes only opt-in valid text and prints validated candidates without running them'
