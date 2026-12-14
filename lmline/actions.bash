@@ -647,7 +647,7 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, tok, tail_quotes, tail_open, tail_single) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, tok, tail_quotes, q, quote_end) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
@@ -670,25 +670,20 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
         if (index(" echo printf ls cat cd pwd export curl grep sed awk cp mv rm mkdir touch chmod test true false sleep head tail sort uniq wc tr cut xargs find tar ssh scp git docker kubectl tee date env unset set shift source eval exec trap type hash jobs fg bg kill wait read local declare typeset readonly let return exit break continue ", " " tolower(tok) " ")) {
           if (seg ~ /[ \t][^ \t]*\/[^ \t]/) {
             tail_quotes = 0
-            tail_open = 0
-            tail_single = 0
             for (i = e + 1; i <= view_size[s]; i++) {
               c = scan_slice(s, i, 1)
-              if (tail_single) {
-                if (c == sq) { tail_single = 0; tail_quotes++ }
-                continue
-              }
-              if (tail_open) {
-                if (c == "\\") { i++; continue }
-                if (c == "\"") { tail_open = 0; tail_quotes++ }
-                continue
-              }
               if (c == "\\") { i++; continue }
-              if (c == sq) { tail_single = 1; tail_quotes++; continue }
-              if (c == "\"") { tail_open = 1; tail_quotes++; continue }
+              if (c == sq || c == "\"") {
+                q = c
+                quote_end = auth_shell_quote_end(s, i + 1, q, 1, 0, q == sq)
+                if (!auth_shell_quote_closed) return 0
+                tail_quotes++
+                i = quote_end
+                continue
+              }
               if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")" || c == " " || c == "\t") break
             }
-            if (tail_quotes < 2 || tail_open || tail_single) return 0
+            if (!tail_quotes) return 0
           }
         }
       }
