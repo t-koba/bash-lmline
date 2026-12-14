@@ -3014,6 +3014,18 @@ expect_stable_redaction 'bare braced record in established chain keeps following
 expect_stable_redaction 'bare braced record masks non-field segment in established chain' \
   'Server=db;Password={first;echo SYNTH1175B}' \
   'Server=db;Password=***REDACTED***'
+expect_stable_redaction 'quoted braced password masks blanks inside braces' \
+  'sqlcmd "Server=db;Password={first SYNTH1178A};Database=app"; echo KEEP1178A' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1178A'
+expect_stable_redaction 'quoted braced password masks semicolon segment with blanks' \
+  'sqlcmd "Server=db;Password={first;echo SYNTH1178B};Database=app"; echo KEEP1178B' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1178B'
+expect_stable_redaction 'single-quoted braced password masks blanks inside braces' \
+  "sqlcmd 'Server=db;Password={first SYNTH1178C};Database=app'; echo KEEP1178C" \
+  "sqlcmd 'Server=db;Password=***REDACTED***;Database=app'; echo KEEP1178C"
+expect_stable_redaction 'unterminated quoted braced password with blanks masks fail-closed' \
+  'sqlcmd "Server=db;Password={first SYNTH1178D;Database=app"; echo KEEP1178D' \
+  'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEP1178D'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'

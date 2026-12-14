@@ -2530,15 +2530,22 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # separators before its closing brace are data, and an unterminated
     # brace masks fail-closed to the enclosing quote end.
     if (scan_slice(s, val_start, 1) == "{") {
-      oe = auth_brace_value_end(s, val_start, word_end)
+      # Bound the brace by the enclosing quoted span (e, or an escaped
+      # span close), not by the first blank-truncated word: blanks and
+      # separators inside the braced value are data, while the real
+      # following field and the closing quote stay outside the mask.
+      # An unterminated brace fails closed to that span end.
+      ofe = oe ? oe : e
+      oe = auth_brace_value_end(s, val_start, ofe)
       if (oe) {
-        ov = word_end
+        ov = ofe
         word_end = oe
         # Non-separator text glued after the closing brace is ambiguous
         # credential material: mask through the next field boundary (the
         # separator, the enclosing quote, or the word end), never past it.
         while (word_end < ov && scan_slice(s, word_end, 1) != ";" && scan_slice(s, word_end, 1) != outer_quote) word_end++
-      }
+      } else word_end = ofe
+      if (word_end == e) auth_shell_quote_closed = 1
     } else {
       for (oi = val_start; oi < word_end; oi++) {
         if (scan_slice(s, oi, 1) == "\\" && oi + 1 < word_end) { oi++; continue }
