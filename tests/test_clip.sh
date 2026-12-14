@@ -3089,6 +3089,12 @@ expect_stable_redaction 'exported bare braced password with blank masks whole' \
 expect_stable_redaction 'bare braced password with semicolon and blank masks whole' \
   'Password={aa;bb SYNTH1196}; echo KEEP1196' \
   'Password=***REDACTED***; echo KEEP1196'
+expect_stable_redaction 'bare braced password with blank before semicolon masks whole' \
+  'Password={first SYNTH1202; THIRD1202}; echo KEEP1202' \
+  'Password=***REDACTED***; echo KEEP1202'
+expect_stable_redaction 'bare braced password with blank before pipe masks whole' \
+  'Password={first SYNTH1202 | THIRD1202}; echo KEEP1202' \
+  'Password=***REDACTED***; echo KEEP1202'
 expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
