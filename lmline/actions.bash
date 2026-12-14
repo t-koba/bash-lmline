@@ -654,18 +654,18 @@ function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, h
     if (!shell_word) return 0
     # An equals byte before the candidate is an assignment opener when
     # the segment since the line feed ends in an assignment name
-    # (foo=, export foo=), or the last token before the equals is a
-    # short following-command token (echo x/y=, ECHO x/y=) and either
-    # it carries a slash with token characters after it or the
+    # (foo=, export foo=), or it begins with a command word and the
+    # last token before the equals is short (echo x/y=, ECHO x/y=) and
+    # either carries a slash with token characters after it or the
     # candidate quote opens a balanced quoted word on that line. A
-    # long last token is credential data, slash included
-    # (SYNTHSECRET/x=, FIXTURE/=).
+    # long last token, or a segment not opening with a command word,
+    # is credential data, slash included (SYNTHSECRET/x=, hi x/y=).
     if (prev == "=") {
       seg = scan_slice(s, lf + 1, e - lf - 2)
       if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
       tok = seg
       sub(/^.*[ \t]/, "", tok)
-      if (length(tok) <= 4) {
+      if (length(tok) <= 4 && seg ~ /^[^ \t][^ \t][^ \t]/) {
         if (seg ~ /[ \t][^ \t]*\/[^ \t]/) return 0
         q = scan_slice(s, e, 1)
         for (i = e + 1; i <= view_size[s]; i++) {

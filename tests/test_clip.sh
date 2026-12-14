@@ -2629,6 +2629,9 @@ expect_stable_redaction 'auth adjacent fragment with slash token data masks befo
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before uppercase following command' \
   $'curl -H "Authorization: Bearer abc""unterminated1219\nECHO x/y="KEEP1219; echo TAIL1219' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nECHO x/y="KEEP1219; echo TAIL1219'
+expect_stable_redaction 'auth adjacent fragment with short slash segment masks whole' \
+  $'curl -H "Authorization: Bearer abc""secret1222\nhi x/y="SYNTHLEAK1222"; echo TAIL1222' \
+  $'curl -H "Authorization: Bearer ***REDACTED***'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
