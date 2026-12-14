@@ -2623,6 +2623,9 @@ expect_stable_redaction 'auth adjacent fragment with blank before equals masks b
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before unbalanced following argument' \
   $'curl -H "Authorization: Bearer abc""unterminated1213\necho x/y="KEEP1213; echo TAIL1213' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho x/y="KEEP1213; echo TAIL1213'
+expect_stable_redaction 'auth adjacent fragment with slash token data masks before glued piece' \
+  $'curl -H "Authorization: Bearer abc""first1216\nMORE SYNTH1216/x="glued next; echo KEEP1216' \
+  $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1216'
 
 expect_stable_redaction 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
