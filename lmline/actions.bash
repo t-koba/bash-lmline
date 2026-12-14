@@ -5098,6 +5098,12 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
                 break
               }
             }
+            if ((ch == "<" || ch == ">") && scan_slice(s, e + 1, 1) == "(") {
+              se = subst_end(s, e + 1)
+              if (se) { e = se + 1; continue }
+              break
+            }
+            if (ch == "<" || ch == ">") break
             if (is_credential_token_boundary(ch)) break
             if (ch == "\\") {
         if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break

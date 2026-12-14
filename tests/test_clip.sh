@@ -2313,6 +2313,15 @@ expect_exact 'mysql bare password owns glued dollar-paren before operator' \
 expect_stable_redaction 'mysql bare password owns glued input process substitution' \
   'mysql -pabc<(echo SYNTHDBPROC1)SYNTHDBPROC1 next; echo KEEPDBPROC1' \
   'mysql -p***REDACTED*** next; echo KEEPDBPROC1'
+expect_stable_redaction 'mysql escaped-first password owns glued input process substitution' \
+  'mysql -p\a<(echo public)SYNTHDBESC1 next; echo KEEPDBESC1' \
+  'mysql -p***REDACTED*** next; echo KEEPDBESC1'
+expect_stable_redaction 'mysql escaped-first password owns glued output process substitution' \
+  'mysql -p\a>(echo public)SYNTHDBESC2 next; echo KEEPDBESC2' \
+  'mysql -p***REDACTED*** next; echo KEEPDBESC2'
+expect_stable_redaction 'mysql escaped-first password keeps real redirection boundary' \
+  'mysql -p\a<public next; echo KEEPDBESC3' \
+  'mysql -p***REDACTED***<public next; echo KEEPDBESC3'
 expect_stable_redaction 'mysql bare password owns glued output process substitution' \
   'mysql -pabc>(echo SYNTHDBPROC2)SYNTHDBPROC2 next; echo KEEPDBPROC2' \
   'mysql -p***REDACTED*** next; echo KEEPDBPROC2'
