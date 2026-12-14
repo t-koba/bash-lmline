@@ -877,7 +877,7 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
   }
   hit_text = prefix scan_slice(s, p, value_start ? value_start - p : 1) "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
   hit_end = e
-  if (closed && outer_quote == "" && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 1)
+  if (closed && outer_quote == "" && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 2)
   if (auth_quote_open) hit_reset_quote = 1
   return 1
 }
@@ -992,7 +992,7 @@ function emit_escaped_auth_value(s, prefix, p, strict_json,   q, open_len, e, op
     hit_text = hit_text closing
     hit_end = auth_escaped_close_start + auth_escaped_close_len
   } else hit_end = e
-  if (auth_escaped_closed && !strict_json && auth_same_line(s, p, hit_end)) auth_extend_glued_tail(s, 1)
+  if (auth_escaped_closed && !strict_json && auth_same_line(s, p, hit_end)) auth_extend_glued_tail(s, 2)
   return 1
 }
 function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_len, scheme_start, scheme_end, scheme, e, p, c, ch, opening, closing) {
@@ -1026,7 +1026,7 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
     hit_text = hit_text closing
     hit_end = auth_escaped_close_start + auth_escaped_close_len
   } else hit_end = e
-  if (auth_escaped_closed && !strict_json && auth_same_line(s, quote_pos, hit_end)) auth_extend_glued_tail(s, 1)
+  if (auth_escaped_closed && !strict_json && auth_same_line(s, quote_pos, hit_end)) auth_extend_glued_tail(s, 2)
   return 1
 }
 function try_pem(s, pos, quote,   rest, epos) {
@@ -2188,6 +2188,21 @@ function auth_same_line(s, a, b,   i, n, chunk) {
   }
   return 1
 }
+# A glued key-shaped piece after a quoted Authorization fragment is part of the
+# same shell word (env VAR="...",next=... glues without blanks) and masks
+# opaque, unlike structured header chains that stay separate: a follow-on
+# Authorization field, credential keys such as token, and Digest params.
+function auth_extend_structured_key(s, p,   probe, key) {
+  probe = scan_slice(s, p, 96)
+  if (probe !~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) return 0
+  if (!match(probe, /^[A-Za-z_][A-Za-z0-9_]*/)) return 0
+  key = substr(probe, RSTART, RLENGTH)
+  if (tolow(key) == "authorization") return 1
+  if (is_cred_key_word(key)) return 1
+  key = tolow(key)
+  if (key == "username" || key == "realm" || key == "uri" || key == "algorithm" || key == "cnonce" || key == "opaque" || key == "qop" || key == "nc") return 1
+  return 0
+}
 function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth, saved_closed) {
   op = hit_end
   depth = 0
@@ -2196,7 +2211,8 @@ function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth, sa
     if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") break
     if (ch == ",") {
       if (op + 1 > view_size[s]) break
-      if (stop_at_key && scan_slice(s, op + 1, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+      if (stop_at_key == 1 && scan_slice(s, op + 1, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+      if (stop_at_key == 2 && auth_extend_structured_key(s, op + 1)) break
       oe = glued_end(s, op + 1, 0, 0, "", depth)
       depth = glued_depth_out
       if (!oe) {
@@ -2244,7 +2260,8 @@ function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth, sa
       op = hit_end
       continue
     }
-    if (stop_at_key && scan_slice(s, op, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+    if (stop_at_key == 1 && scan_slice(s, op, 96) ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/) break
+    if (stop_at_key == 2 && auth_extend_structured_key(s, op)) break
     oe = glued_end(s, op, 0, 0, "", depth)
     depth = glued_depth_out
     if (!oe) {

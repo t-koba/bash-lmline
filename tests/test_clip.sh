@@ -2963,6 +2963,15 @@ def'
 expect_stable_redaction 'quoted authorization owns glued comma tail' \
   'Authorization="Bearer abc",-SYNTH' \
   'Authorization="Bearer ***REDACTED***",***REDACTED***'
+expect_stable_redaction 'env quoted authorization owns glued key tail' \
+  'env Authorization="Bearer abc",next=SYNTH printenv; echo KEEP' \
+  'env Authorization="Bearer ***REDACTED***",***REDACTED*** printenv; echo KEEP'
+expect_stable_redaction 'env quoted authorization owns adjacent key tail' \
+  'env Authorization="Bearer abc"next=SYNTH printenv; echo KEEP' \
+  'env Authorization="Bearer ***REDACTED***"***REDACTED*** printenv; echo KEEP'
+expect_stable_redaction 'env quoted authorization keeps spaced word' \
+  'env Authorization="Bearer abc" next=public printenv; echo KEEP' \
+  'env Authorization="Bearer ***REDACTED***" next=public printenv; echo KEEP'
 expect_stable_redaction 'bare authorization owns glued comma tail' \
   'Authorization: Bearer abc,-SYNTH' \
   'Authorization: Bearer ***REDACTED***,***REDACTED***'
