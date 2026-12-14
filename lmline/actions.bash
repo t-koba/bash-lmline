@@ -2341,7 +2341,7 @@ function auth_brace_value_end(s, p, limit,   i, c) {
   }
   return 0
 }
-function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe, brace_limit, bqe, seg_end, record_established, brace_close, brace_proven) {
+function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
   if (ch == ";" || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "\n" || ch == "\r" || ch == ",") return 0
@@ -2520,25 +2520,27 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # semicolon as a shell separator: a closing brace on this line
     # followed by a real field, or an already-established structured
     # chain, proves the span is a connection value even when an internal
-    # segment is not field-shaped.
-    record_established = auth_sensitive_chain ? 1 : 0
-    brace_close = 0
+    # segment is not field-shaped. The temps below reuse chain-block
+    # locals (re-initialised there): BSD awk counts this function's
+    # definition plus call arguments against a limit of 50.
+    has_real_op = auth_sensitive_chain ? 1 : 0
+    ofe = 0
     {
-      seg_end = val_start
-      while (seg_end <= view_size[s]) {
-        oc = scan_slice(s, seg_end, 1)
-        if (oc == "\\") { seg_end += 2; continue }
+      ove = val_start
+      while (ove <= view_size[s]) {
+        oc = scan_slice(s, ove, 1)
+        if (oc == "\\") { ove += 2; continue }
         if (oc == "\"" || oc == sq) {
-          bqe = auth_shell_quote_end(s, seg_end + 1, oc, 1, 0, 0)
+          orr = auth_shell_quote_end(s, ove + 1, oc, 1, 0, 0)
           if (!auth_shell_quote_closed) break
-          seg_end = bqe + 1
+          ove = orr + 1
           continue
         }
         if (oc == "\n" || oc == "\r") break
-        seg_end++
+        ove++
       }
-      oe = auth_brace_value_end(s, val_start, seg_end)
-      brace_close = oe
+      oe = auth_brace_value_end(s, val_start, ove)
+      ofe = oe
       if (oe) {
         ov = oe
         while (ov <= view_size[s]) {
@@ -2549,49 +2551,49 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       }
       if (oe && scan_slice(s, ov, 1) == ";") {
         ov = ov + 1
-        bqe = ov
+        orr = ov
         while (ov <= view_size[s]) {
           oc = scan_slice(s, ov, 1)
           if (oc == "" || oc == ";" || oc == "}" || oc ~ /[[:space:]]/ || oc ~ /[&|<>]/) break
           ov++
         }
-        if (scan_slice(s, bqe, ov - bqe) ~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) record_established = 1
+        if (scan_slice(s, orr, ov - orr) ~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) has_real_op = 1
       }
     }
-    if (!record_established) {
+    if (!has_real_op) {
       ov = val_start
       while (ov > 1 && scan_slice(s, ov - 1, 1) != "\n" && scan_slice(s, ov - 1, 1) != "\r") ov--
-      if (scan_slice(s, ov, val_start - ov) ~ /[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=][^;\n]*;/) record_established = 1
+      if (scan_slice(s, ov, val_start - ov) ~ /[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=][^;\n]*;/) has_real_op = 1
     }
-    brace_proven = (record_established && brace_close) ? 1 : 0
-    brace_limit = val_start
-    while (brace_limit <= view_size[s]) {
-      oc = scan_slice(s, brace_limit, 1)
-      if (oc == "\\") { brace_limit += 2; continue }
+    oc2 = (has_real_op && ofe) ? 1 : 0
+    osp = val_start
+    while (osp <= view_size[s]) {
+      oc = scan_slice(s, osp, 1)
+      if (oc == "\\") { osp += 2; continue }
       if (oc == "\"" || oc == sq) {
-        bqe = auth_shell_quote_end(s, brace_limit + 1, oc, 1, 0, 0)
+        orr = auth_shell_quote_end(s, osp + 1, oc, 1, 0, 0)
         if (!auth_shell_quote_closed) break
-        brace_limit = bqe + 1
+        osp = orr + 1
         continue
       }
-      if (!brace_proven && oc ~ /[[:space:]]/) break
-      if (!brace_proven && oc ~ /[&|<>]/) break
+      if (!oc2 && oc ~ /[[:space:]]/) break
+      if (!oc2 && oc ~ /[&|<>]/) break
       if (oc == ";") {
-        seg_end = brace_limit + 1
-        while (seg_end <= view_size[s]) {
-          oc = scan_slice(s, seg_end, 1)
+        ove = osp + 1
+        while (ove <= view_size[s]) {
+          oc = scan_slice(s, ove, 1)
           if (oc == "" || oc == ";" || oc == "}" || oc ~ /[[:space:]]/ || oc ~ /[&|<>]/) break
-          seg_end++
+          ove++
         }
-        if (!brace_proven && scan_slice(s, brace_limit + 1, seg_end - brace_limit - 1) !~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) break
+        if (!oc2 && scan_slice(s, osp + 1, ove - osp - 1) !~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/) break
       }
-      brace_limit++
+      osp++
     }
-    oe = auth_brace_value_end(s, val_start, brace_limit)
+    oe = auth_brace_value_end(s, val_start, osp)
     if (oe) {
       val_end = oe
-      while (val_end < brace_limit && scan_slice(s, val_end, 1) !~ /[[:space:];,&|<>()]/) val_end++
-    } else val_end = brace_limit
+      while (val_end < osp && scan_slice(s, val_end, 1) !~ /[[:space:];,&|<>()]/) val_end++
+    } else val_end = osp
   }
   if (!val_end || val_end <= val_start) return 0
   quote_output = query_quote != "" && scan_slice(s, val_end - 1, 1) == query_quote ? query_quote : ""
