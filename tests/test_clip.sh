@@ -2932,6 +2932,18 @@ expect_stable_redaction 'marker casing preserved in plain text' \
 expect_stable_redaction 'semicolon chain preserves non-secret field' \
   'Server=db;Password=hunter2;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'quoted brace-delimited connection password masks whole' \
+  'sqlcmd "Server=db;Password={fixture;Database=SYNTHDBBRACE1};Database=app"; echo KEEPDBBRACE1' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEPDBBRACE1'
+expect_stable_redaction 'bare brace-delimited connection password masks whole' \
+  'Server=db;Password={fixture;Database=SYNTHDBBRACE2};Database=app' \
+  'Server=db;Password=***REDACTED***;Database=app'
+expect_stable_redaction 'brace-delimited connection password honors doubled brace escape' \
+  'sqlcmd "Server=db;Password={fixture}};Database=SYNTHDBBRACE3};Database=app"; echo KEEPDBBRACE3' \
+  'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEPDBBRACE3'
+expect_stable_redaction 'unterminated brace-delimited connection password masks fail-closed' \
+  'sqlcmd "Server=db;Password={fixture;Database=SYNTHDBBRACE4;Database=app"; echo KEEPDBBRACE4' \
+  'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEPDBBRACE4'
 expect_stable_redaction 'outer-quoted connection string keeps Database' \
   'sqlcmd "Server=db;Password=fixture;Database=app"; echo KEEP' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP'

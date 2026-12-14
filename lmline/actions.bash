@@ -2324,6 +2324,24 @@ function auth_extend_glued_tail(s, stop_at_key,   op, ch, oq, oe, onc, depth, sa
 }
 # At the BSD awk 50-argument limit once parameters are counted: reuse an
 # existing local instead of adding slots here (macOS CI enforces this).
+# A connection-string value may be brace-delimited so separators inside it
+# are data, not fields. A doubled closing brace is an escaped brace; a
+# single closing brace ends the value. Returns the index just past it, or
+# 0 when no closing brace exists before limit.
+function auth_brace_value_end(s, p, limit,   i, c) {
+  if (scan_slice(s, p, 1) != "{") return 0
+  i = p + 1
+  while (i < limit) {
+    c = scan_slice(s, i, 1)
+    if (c == "\\" && i + 1 < limit) { i += 2; continue }
+    if (c == "}") {
+      if (i + 1 < limit && scan_slice(s, i + 1, 1) == "}") { i += 2; continue }
+      return i + 1
+    }
+    i++
+  }
+  return 0
+}
 function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_closed_tail, outer_quote, query_quote, url_context, url_query, encoded_value, shell_in_s, shell_in_d,   ch, q, e, val_end, slash_end, quote_output, word_end, first_word, op, osp, osep, oq, oe, orr, oc, onc, orc, has_comma, oi, ov, ove, has_real_op, oc2, ofe) {
   if (val_start > view_size[s]) return 0
   ch = scan_slice(s, val_start, 1)
@@ -2453,10 +2471,17 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # scanned separately with the existing chain recognition (Database
     # survives in an established chain; an opaque `;k=v` stays masked).
     # Only `;` is a connection-string separator; other shell punctuation
-    # stays inside the opaque value.
-    for (oi = val_start; oi < word_end; oi++) {
-      if (scan_slice(s, oi, 1) == "\\" && oi + 1 < word_end) { oi++; continue }
-      if (scan_slice(s, oi, 1) == ";") { word_end = oi; break }
+    # stays inside the opaque value. A brace-delimited value is one value:
+    # separators before its closing brace are data, and an unterminated
+    # brace masks fail-closed to the enclosing quote end.
+    if (scan_slice(s, val_start, 1) == "{") {
+      oe = auth_brace_value_end(s, val_start, word_end)
+      if (oe) word_end = oe
+    } else {
+      for (oi = val_start; oi < word_end; oi++) {
+        if (scan_slice(s, oi, 1) == "\\" && oi + 1 < word_end) { oi++; continue }
+        if (scan_slice(s, oi, 1) == ";") { word_end = oi; break }
+      }
     }
     if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
@@ -2480,6 +2505,15 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     return 1
   }
   val_end = encoded_value ? auth_url_encoded_value_end(s, val_start, shell_in_s, shell_in_d, 0) : glued_end(s, val_start, url_context, url_query)
+  if (!encoded_value && scan_slice(s, val_start, 1) == "{") {
+    oe = auth_brace_value_end(s, val_start, view_size[s] + 1)
+    if (oe) val_end = oe
+    else {
+      oe = val_start
+      while (oe <= view_size[s] && scan_slice(s, oe, 1) !~ /[[:space:]]/) oe++
+      val_end = oe
+    }
+  }
   if (!val_end || val_end <= val_start) return 0
   quote_output = query_quote != "" && scan_slice(s, val_end - 1, 1) == query_quote ? query_quote : ""
   if (encoded_value) {
