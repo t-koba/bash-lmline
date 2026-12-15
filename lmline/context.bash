@@ -216,18 +216,7 @@ __lmline_suggested_commands_key() (
   __lmline_require_policy_support || return 1
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
@@ -318,18 +307,7 @@ __lmline_git_context_key() (
   __lmline_require_policy_support || return 1
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
@@ -1127,18 +1105,7 @@ __lmline_project_markers_key() (
   __lmline_require_policy_support || return 1
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
@@ -1806,18 +1773,7 @@ __lmline_context_settings_key() (
   __lmline_require_policy_support || return 1
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
@@ -1883,18 +1839,7 @@ __lmline_path_key() (
   __lmline_require_policy_support || return 1
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else

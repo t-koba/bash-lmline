@@ -525,18 +525,7 @@ __lmline_async_caller_names_key() (
   else
     functions_remaining=$exported_functions
   fi
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
@@ -584,18 +573,7 @@ __lmline_async_frontend_key() (
   __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   local functions_remaining
   functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else

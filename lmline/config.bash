@@ -78,6 +78,20 @@ __lmline_unexport_function_impl() {
   unset -f -- "$name" 2>/dev/null
 }
 
+__lmline_unexport_functions_list() {
+  local remaining=$1 name
+  while [[ -n $remaining ]]; do
+    name=${remaining%%$'\n'*}
+    if [[ $remaining == *$'\n'* ]]; then
+      remaining=${remaining#*$'\n'}
+    else
+      remaining=
+    fi
+    [[ -n $name ]] || continue
+    __lmline_unexport_function "$name" 2>/dev/null || return 1
+  done
+}
+
 # A positional prefix assignment to a function is exported to commands that
 # function runs on some legacy Bash versions. Enable POSIX mode with an option
 # instead, so the mode cannot leak into the hash subprocess environment.
@@ -122,18 +136,7 @@ __lmline_prepare_hash_environment() {
     functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
   fi
   __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
-  __lmline_unexport_functions() {
-    while [[ -n $functions_remaining ]]; do
-      name=${functions_remaining%%$'\n'*}
-      if [[ $functions_remaining == *$'\n'* ]]; then
-        functions_remaining=${functions_remaining#*$'\n'}
-      else
-        functions_remaining=
-      fi
-      [[ -n $name ]] || continue
-      __lmline_unexport_function "$name" 2>/dev/null || return 1
-    done
-  }
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
   if [[ -o posix ]]; then
     __lmline_unexport_functions || return 1
   else
