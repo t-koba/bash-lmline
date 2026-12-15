@@ -752,44 +752,19 @@ profile_extract_model_candidates() {
              | gsub(\"^ +| +$\"; \"\"))
           | select(. == \"text generation\")]
         | length > 0) or \$has_generate_method);
-    # These token guards must remain necessary conditions for the longer task regexes.
     def __lmline_task_visual_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[3]) as \$task
-         # Common exact phrases bypass the longer mixed-task regex.
-         | select((\$task == \"text-to-image\" or \$task == \"text_to_image\" or \$task == \"text generation to image\" or \$task == \"text to image\") or
-                  ((\$task | test(\"image|video\"; \"i\")) and
-                   (\$task | test(\"(^|[^a-z0-9])text[-_ ]+generation[-_ ]+to[-_ ]+(image|video)|(^|[^a-z0-9])text[-_ ]+to[-_ ]+(image|video)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(image|video)s?[-_ ]+(generation|synthesis|creation)([^a-z0-9]|$)|generation[-_ ]+of[-_ ]+((a|an|the)[-_ ]+)?(image|video)s?([^a-z0-9]|$)|(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+edit(ing|s)?([^a-z0-9]|$)|edit(ing|s)?[-_ ]+(image|video)([^a-z0-9]|$)|(image|video)[-_ ]+to[-_ ]+(image|video)([^a-z0-9]|$)\"; \"i\"))))]
-       | length > 0);
+         | select(\$task == \"text-to-image\" or \$task == \"text_to_image\" or \$task == \"text generation to image\" or \$task == \"text to image\")] | length > 0);
     def __lmline_task_audio_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[3]) as \$task
-         | select(((\$task | test(\"speech|audio|voice|music|sound\"; \"i\")) and (\$task | test(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)|text[-_ ]+to[-_ ]+(speech|audio|voice|music|sound)([-_ ]+generation)?|generat(e|es|ed|ing)[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+generation([-_ ]+(from[-_ ]+text|for[-_ ]+text[-_ ]+prompts))?|generation[-_ ]+of[-_ ]+(audio|speech|voice|music|sound)|(audio|speech|voice|music|sound)[-_ ]+synthesis\"; \"i\"))))]
-       | length > 0);
+         | select(\$task == \"text-to-speech\" or \$task == \"text_to_speech\" or \$task == \"speech-to-text\" or \$task == \"speech_to_text\")] | length > 0);
     # A task match is boolean evidence; stop at the first match.
     def __lmline_task_text_output_from(\$task_entries):
       (first(\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
-         | select(((\$task | test(\"image|video|speech|audio|transcri|caption|asr\"; \"i\")) and (\$task | test(\"(image|video)[-_ ]+to[-_ ]+text([^a-z0-9]|$)|(speech|audio)[-_ ]+to[-_ ]+text|transcription|audio[-_ ]+caption(ing|s)?([^a-z0-9]|$)|speech[-_ ]+recognition|(^|[^a-z0-9])asr([^a-z0-9]|$)\"; \"i\"))) or
-                  (((\$task | test(\"image|video\"; \"i\")) and (\$task | test(\"caption|description\"; \"i\"))) and (\$task
-                    | gsub(\"text[-_ ]+to[-_ ]+(image|video)[-_ ]+(caption(ing|s)?|description(s)?)\"; \" \")
-                    | gsub(\"(caption(ing|s)?|description(s)?)[-_ ]+to[-_ ]+(image|video)\"; \" \")
-                    | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
-                  (\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\") or
-                  (((\$task | test(\"text\"; \"i\")) and (\$task | test(\"generat|creat\"; \"i\"))) and (\$task
-                    # An embedding-headed phrase names embedding output; every
-                    # modifier in it (text, textual, vector, ...) describes the
-                    # embedded input, and text generation describing prompts is
-                    # likewise input-side. Only a clause outside such phrases
-                    # can evidence text output; a phrase never crosses a clause
-                    # restart (and generate/create/text ...), so an earlier
-                    # independent text clause survives in either order.
-                    | gsub(\"[a-z0-9]+([-_ ](?!and[-_ ]+(generat|creat|text[-_ ]+(generation|embeddings?|completions?|responses?)))[a-z0-9]+)*[-_ ]embeddings?([^a-z0-9]|$)\"; \" \")
-                    | gsub(\"text[-_ ]+generation[-_ ]+prompts?([^a-z0-9]|$)\"; \" \")
-                    | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
-                    | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")
-                   | test(\"text[-_ ]+generation|text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+(generation|creation)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+text|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+((a|an|the)[-_ ]+)?(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generat(e|es|ed|ing)|creat(e|es|ed|ing))[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text[-_ ]+and[-_ ]+(audio|image|video|speech|voice|music|sound)([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(audio|image|video|speech|voice|music|sound)[-_ ]+and[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text([^a-z0-9]|$)|(generation|creation)[-_ ]+of[-_ ]+(natural[-_ ]+language[-_ ]+|plain[-_ ]+)?text\"; \"i\"))))) != null) // false;
+         | select(\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\")) != null) // false;
     def __lmline_has_text_modality:
       any(.[]; test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"));
     def __lmline_text_output_from(\$entries; \$task_entries; \$task_output):

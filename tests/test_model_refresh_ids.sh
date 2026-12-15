@@ -125,53 +125,18 @@ echo "$embed_candidates" | awk -F'\t' '$1 == "embed-nested-task" && $5 == "true"
 echo "$embed_candidates" | awk -F'\t' '$1 == "both-with-task" && $5 == "true" && $6 == "true" && $7 == "true" { found=1 } END { exit !found }' || fail 'both methods must set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-unrelated-type" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'unrelated type text must not set the generateContent flag'
 
-# Generating text embeddings names the input, not a text-producing output:
-# "text" there modifies "embeddings" and must not count as text generation,
-# while a separate text-producing task keeps a mixed row eligible.
-text_embed_json='{"data":[{"id":"emb-generate-text","task":"generate text embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-generation-of-text","task":"generation of text embeddings"},{"id":"ctl-generation-of-text","task":"generation of text"},{"id":"ctl-mixed-tasks","tasks":["generation of text","embedding generation"]},{"id":"ctl-emb-and-text","task":"generate text embeddings and text generation"}]}'
-text_embed_records=$(printf '%s\n' "$text_embed_json" | profile_extract_model_records '.data[]') || fail 'text-embeddings record extraction failed'
-for text_embed_id in emb-generate-text emb-generation-of-text; do
-  ! grep -Fq "$text_embed_id" <<<"$text_embed_records" || fail "text embeddings task kept $text_embed_id as text output"
+# Catalog eligibility follows provider declarations, not task prose: exact
+# task identifiers, generation methods, output modalities and routes decide.
+# Free-form phrases are unknown metadata (neither proof nor exclusion);
+# sparse rows keep the infer path.
+declared_json='{"data":[{"id":"ctl-exact-task","task":"text-generation"},{"id":"ctl-exact-tasks-array","tasks":["embedding generation","text-generation"]},{"id":"ctl-prose-unknown","task":"generate textual responses"},{"id":"emb-exact-image","task":"text-to-image"},{"id":"ctl-exact-mixed","tasks":["text-generation","text-to-image"]},{"id":"emb-exact-audio","task":"text-to-speech"}]}'
+declared_records=$(printf '%s\n' "$declared_json" | profile_extract_model_records '.data[]') || fail 'declared evidence record extraction failed'
+for declared_id in emb-exact-image emb-exact-audio; do
+  ! grep -Fq "$declared_id" <<<"$declared_records" || fail "exact incompatible task kept $declared_id"
 done
-for text_embed_id in ctl-generation-of-text ctl-mixed-tasks ctl-emb-and-text; do
-  grep -Fq "$text_embed_id" <<<"$text_embed_records" || fail "text embeddings extraction dropped $text_embed_id"
+for declared_id in ctl-exact-task ctl-exact-tasks-array ctl-prose-unknown ctl-exact-mixed; do
+  grep -Fq "$declared_id" <<<"$declared_records" || fail "declared evidence extraction dropped $declared_id"
 done
-
-# Embedding wording alone is never independent text evidence: textual
-# embeddings and text generation describing prompts name the input side,
-# while textual responses and a separate text-generation phrase count.
-textual_embed_json='{"data":[{"id":"emb-textual-chat","task":"generate textual embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-textual-endpoint","task":"generate textual embeddings","endpoints":["/v1/embeddings"]},{"id":"emb-from-prompts","task":"generate text embeddings from text generation prompts"},{"id":"ctl-textual-responses","task":"generate textual responses"},{"id":"ctl-textual-mixed","task":"generate textual embeddings and text generation"},{"id":"ctl-sentence-emb","task":"generate sentence embeddings"}]}'
-textual_embed_records=$(printf '%s\n' "$textual_embed_json" | profile_extract_model_records '.data[]') || fail 'textual embeddings record extraction failed'
-for textual_embed_id in emb-textual-chat emb-textual-endpoint emb-from-prompts ctl-sentence-emb; do
-  ! grep -Fq "$textual_embed_id" <<<"$textual_embed_records" || fail "embedding wording kept $textual_embed_id as text output"
-done
-for textual_embed_id in ctl-textual-responses ctl-textual-mixed; do
-  grep -Fq "$textual_embed_id" <<<"$textual_embed_records" || fail "embedding wording extraction dropped $textual_embed_id"
-done
-
-# Any modifier inside an embedding-headed phrase describes the embedded
-# input, however many words it has; a separate clause still counts.
-vector_embed_json='{"data":[{"id":"emb-text-vector","task":"generate text vector embeddings","endpoints":["/v1/chat/completions"]},{"id":"ctl-vector-mixed","task":"generate text vector embeddings and generate textual responses"},{"id":"ctl-text-responses","task":"generate text responses"}]}'
-vector_embed_records=$(printf '%s\n' "$vector_embed_json" | profile_extract_model_records '.data[]') || fail 'vector embeddings record extraction failed'
-! grep -Fq "emb-text-vector" <<<"$vector_embed_records" || fail "embedding phrase kept emb-text-vector as text output"
-for vector_embed_id in ctl-vector-mixed ctl-text-responses; do
-  grep -Fq "$vector_embed_id" <<<"$vector_embed_records" || fail "embedding phrase extraction dropped $vector_embed_id"
-done
-
-# Clause order must not matter: an embedding phrase after an independent
-# text clause removes only its own clause in either ordering.
-clause_embed_json='{"data":[{"id":"ctl-text-first","task":"generate text responses and generate embeddings","endpoints":["/v1/chat/completions"]},{"id":"ctl-emb-first","task":"generate embeddings and generate text responses","endpoints":["/v1/chat/completions"]},{"id":"ctl-text-first2","task":"generate text responses and text embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-text-image","task":"generate text and image embeddings","endpoints":["/v1/chat/completions"]}]}'
-clause_embed_records=$(printf '%s\n' "$clause_embed_json" | profile_extract_model_records '.data[]') || fail 'clause embeddings record extraction failed'
-! grep -Fq "emb-text-image" <<<"$clause_embed_records" || fail "embedding phrase kept emb-text-image as text output"
-for clause_embed_id in ctl-text-first ctl-emb-first ctl-text-first2; do
-  grep -Fq "$clause_embed_id" <<<"$clause_embed_records" || fail "embedding phrase extraction dropped $clause_embed_id"
-done
-
-# A coordinated modifier (text-image) inside one embedding phrase is not a
-# clause restart; only and generate/create/text <output noun> restarts.
-coord_embed_json='{"data":[{"id":"emb-text-image-coord","task":"generate text and text-image embeddings","endpoints":["/v1/chat/completions"]}]}'
-coord_embed_records=$(printf '%s\n' "$coord_embed_json" | profile_extract_model_records '.data[]') || fail 'coordinated embeddings record extraction failed'
-! grep -Fq "emb-text-image-coord" <<<"$coord_embed_records" || fail "embedding phrase kept emb-text-image-coord as text output"
 
 # An embeddings-only route is explicit wire evidence, not missing metadata:
 # it never auto-selects, while sparse metadata stays inferable and a mixed

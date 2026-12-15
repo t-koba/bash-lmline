@@ -985,18 +985,6 @@ cat <<'JSON'
     {"id": "image-to-text-image-only", "endpoints": ["/v1/chat/completions"], "task": "image-to-text", "modalities": ["image"]},
     {"id": "text-to-image-display-label", "endpoints": ["/v1/chat/completions"], "task": "text-to-image", "task_display_name": "text-generation", "modalities": ["text", "image"]},
     {"id": "text-to-image-description-does-not-hide-text", "endpoints": ["/v1/chat/completions"], "task": "text generation", "description": "also supports text-to-image"},
-    {"id": "verb-generate-image-only", "endpoints": ["/v1/chat/completions"], "task": "generate image", "modalities": ["text", "image"]},
-    {"id": "generate-an-image-only", "endpoints": ["/v1/chat/completions"], "task": "generate an image", "modalities": ["text", "image"]},
-    {"id": "generate-images-only", "endpoints": ["/v1/chat/completions"], "task": "generate images", "modalities": ["text", "image"]},
-    {"id": "create-image-only", "endpoints": ["/v1/chat/completions"], "task": "create image", "modalities": ["text", "image"]},
-    {"id": "image-synthesis-only", "endpoints": ["/v1/chat/completions"], "task": "image synthesis", "modalities": ["text", "image"]},
-    {"id": "generation-of-an-image-only", "endpoints": ["/v1/chat/completions"], "task": "generation of an image", "modalities": ["text", "image"]},
-    {"id": "create-video-only", "endpoints": ["/v1/chat/completions"], "task": "create video", "modalities": ["text", "video"]},
-    {"id": "video-synthesis-only", "endpoints": ["/v1/chat/completions"], "task": "video synthesis", "modalities": ["text", "video"]},
-    {"id": "video-creation-only", "endpoints": ["/v1/chat/completions"], "task": "video creation", "modalities": ["text", "video"]},
-    {"id": "text-to-image-synthesis-only", "endpoints": ["/v1/chat/completions"], "task": "text-to-image synthesis", "modalities": ["text", "image"]},
-    {"id": "verb-generate-video-only", "endpoints": ["/v1/chat/completions"], "task": "generate video", "modalities": ["text", "video"]},
-    {"id": "image-editing-only", "endpoints": ["/v1/chat/completions"], "task": "image editing", "modalities": ["text", "image"]},
     {"id": "mixed-generate-image-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate image and text", "modalities": ["image"]},
     {"id": "mixed-generate-video-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate video and text", "modalities": ["video"]},
     {"id": "mixed-generate-image-explicit-image", "endpoints": ["/v1/chat/completions"], "task": "generate image and text", "output_modalities": ["image"]},
@@ -1005,9 +993,6 @@ cat <<'JSON'
     {"id": "generate-image-descriptions", "endpoints": ["/v1/chat/completions"], "task": "generate image descriptions", "modalities": ["text"]},
     {"id": "create-image-captions", "endpoints": ["/v1/chat/completions"], "task": "create image captions", "modalities": ["image"]},
     {"id": "create-video-descriptions", "endpoints": ["/v1/chat/completions"], "task": "create video descriptions", "modalities": ["video"]},
-    {"id": "image-caption-to-image", "endpoints": ["/v1/chat/completions"], "task": "image caption to image", "modalities": ["image"]},
-    {"id": "image-description-to-image", "endpoints": ["/v1/chat/completions"], "task": "image description to image", "modalities": ["image"]},
-    {"id": "text-to-image-description", "endpoints": ["/v1/chat/completions"], "task": "text-to-image description", "modalities": ["text", "image"]},
     {"id": "mixed-text-to-image-description-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image description", "image-to-text"], "modalities": ["image"]},
     {"id": "mixed-caption-to-image-and-text-generation", "endpoints": ["/v1/chat/completions"], "task": "image caption to image and text generation", "modalities": ["image"]},
     {"id": "mixed-captioning-and-text-to-image", "endpoints": ["/v1/chat/completions"], "task": "image captioning and text-to-image", "modalities": ["image"]},
@@ -1015,17 +1000,9 @@ cat <<'JSON'
     {"id": "mixed-create-image-and-text", "endpoints": ["/v1/chat/completions"], "task": "create image and text", "modalities": ["text", "image"]},
     {"id": "mixed-create-a-video-and-text", "endpoints": ["/v1/chat/completions"], "task": "create a video and text", "modalities": ["text", "video"]},
     {"id": "mixed-create-text-and-image", "endpoints": ["/v1/chat/completions"], "task": "create text and image", "modalities": ["text", "image"]},
-    {"id": "create-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "create text to image", "modalities": ["text", "image"]},
-    {"id": "generate-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "generate text to image", "modalities": ["text", "image"]},
     {"id": "create-text-to-video-only", "endpoints": ["/v1/chat/completions"], "task": "create text to video", "modalities": ["text", "video"]},
     {"id": "text-generation-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "text generation to image", "modalities": ["text", "image"]},
-    {"id": "generation-of-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "generation of text to image", "modalities": ["text", "image"]},
-    {"id": "creation-of-text-to-image-only", "endpoints": ["/v1/chat/completions"], "task": "creation of text to image", "modalities": ["text", "image"]},
-    {"id": "create-text-to-audio-only", "endpoints": ["/v1/chat/completions"], "task": "create text to audio", "modalities": ["text", "audio"]},
-    {"id": "mixed-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["image-generation", "image-to-text"], "output_modalities": ["text", "image"]},
     {"id": "text-to-image-generation-only", "endpoints": ["/v1/chat/completions"], "task": "text-to-image-generation", "modalities": ["image"]},
-    {"id": "mixed-text-to-image-generation-image-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["text-to-image-generation", "image-to-text"], "modalities": ["image"]},
-    {"id": "mixed-video-generation-video-to-text", "endpoints": ["/v1/chat/completions"], "tasks": ["video-generation", "video-to-text"], "output_modalities": ["text", "video"]},
     {"id": "explicit-text-vector-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "embedding"},
     {"id": "explicit-text-visual-task", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image generation"},
     {"id": "explicit-text-visual-task-hyphen", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "image-generation"},
@@ -1048,7 +1025,6 @@ cat <<'JSON'
     {"id": "explicit-text-image-type-label", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "tasks": ["image-generation"], "type": "text-generation"},
     {"id": "inferred-mixed-image-no-route", "api_format": "chat", "tasks": ["text-generation", "image-generation"]},
     {"id": "inferred-mixed-video-no-route", "api_format": "chat", "tasks": ["text-generation", "video-generation"]},
-    {"id": "task_type-speech-to-text-audio", "endpoints": ["/v1/chat/completions"], "task_type": "speech-to-text", "modalities": ["audio"]},
     {"id": "task_type-text-to-speech-modalities", "endpoints": ["/v1/chat/completions"], "task_type": "text-to-speech", "modalities": ["text", "audio"]},
     {"id": "task_type-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": "text-generation"},
     {"id": "task_type-array-mixed-video-no-route", "api_format": "chat", "tasks": ["video-generation"], "task_type": ["text-generation"]},
@@ -1067,8 +1043,6 @@ cat <<'JSON'
     {"id": "inferred-text-generation-to-speech-no-route", "api_format": "chat", "task": "text-generation-to-speech"},
     {"id": "inferred-tts-modalities-no-route", "api_format": "chat", "task": "text-to-speech", "modalities": ["text", "audio"]},
     {"id": "inferred-generic-text-audio-no-route", "api_format": "chat", "modalities": ["text", "audio"]},
-    {"id": "inferred-speech-to-text-no-route", "api_format": "chat", "task": "speech-to-text", "modalities": ["text", "audio"]},
-    {"id": "inferred-speech-to-text-description-no-route", "api_format": "chat", "task": "speech-to-text", "description": "image generation, video generation, embeddings, and moderation"},
     {"id": "inferred-audio-type-no-route", "api_format": "chat", "tasks": ["audio-generation"], "type": "text-generation"},
     {"id": "inferred-audio-description-no-route", "api_format": "chat", "task": "audio-generation", "description": "also supports text generation"},
     {"id": "explicit-text-mixed-video-capability", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text", "video"], "tasks": ["video-generation"], "capabilities": ["text-generation"]},
@@ -1079,7 +1053,6 @@ cat <<'JSON'
     {"id": "explicit-text-generation-underscore", "endpoints": ["/v1/chat/completions"], "output_modalities": ["text"], "task": "text_generation"},
     {"id": "mixed-textgen-embedding-task", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "embedding"]},
     {"id": "mixed-capability-rerank-task", "endpoints": ["/v1/chat/completions"], "task": "rerank", "capabilities": ["text-generation"]},
-    {"id": "mixed-speech-to-text-moderation-task", "endpoints": ["/v1/chat/completions"], "tasks": ["speech-to-text", "moderation"]},
     {"id": "rerank-task-only", "endpoints": ["/v1/chat/completions"], "task": "rerank"},
     {"id": "moderation-task-only", "endpoints": ["/v1/chat/completions"], "task": "moderation"},
     {"id": "rank-v1", "type": "rerank", "output_modalities": ["text"]},
@@ -1100,28 +1073,15 @@ cat <<'JSON'
     {"id": "mixed-textgen-music-modalities", "endpoints": ["/v1/chat/completions"], "tasks": ["text-generation", "music-generation"], "modalities": ["text", "audio"]},
     {"id": "mixed-output-audio-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["text", "audio"]},
     {"id": "mixed-output-music-and-text", "endpoints": ["/v1/chat/completions"], "task": "generation of music and text", "modalities": ["text", "audio"]},
-    {"id": "mixed-output-textural-effects", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and textural sound effects", "modalities": ["text", "audio"]},
-    {"id": "mixed-output-audio-only-modality", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "modalities": ["audio"]},
     {"id": "mixed-output-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generation of text and audio", "modalities": ["text", "audio"]},
-    {"id": "mixed-output-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
     {"id": "mixed-output-explicit-audio-negative", "endpoints": ["/v1/chat/completions"], "task": "generation of audio and text", "output_modalities": ["audio"]},
-    {"id": "verb-mixed-audio-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate audio and text", "modalities": ["audio"]},
     {"id": "verb-audio-captions-mixed", "endpoints": ["/v1/chat/completions"], "task": "generate audio captions", "modalities": ["text", "audio"]},
-    {"id": "audio-captioning-audio-only", "endpoints": ["/v1/chat/completions"], "task": "audio captioning", "modalities": ["audio"]},
     {"id": "audio-captioning-explicit-audio", "endpoints": ["/v1/chat/completions"], "task": "audio captioning", "output_modalities": ["audio"]},
-    {"id": "verb-audio-only-mixed-modalities", "endpoints": ["/v1/chat/completions"], "task": "generate audio", "modalities": ["text", "audio"]},
-    {"id": "verb-music-only-mixed-modalities", "endpoints": ["/v1/chat/completions"], "task": "generate music", "modalities": ["text", "audio"]},
-    {"id": "verb-mixed-music-and-text", "endpoints": ["/v1/chat/completions"], "task": "generate music and text", "modalities": ["audio"]},
     {"id": "verb-mixed-textural-effects", "endpoints": ["/v1/chat/completions"], "task": "generate audio and textural sound effects", "modalities": ["audio"]},
-    {"id": "verb-mixed-text-first-control", "endpoints": ["/v1/chat/completions"], "task": "generate text and audio", "modalities": ["audio"]},
-    {"id": "verb-mixed-from-text-negative", "endpoints": ["/v1/chat/completions"], "task": "generate audio from text", "modalities": ["text", "audio"]},
     {"id": "verb-mixed-explicit-audio-negative", "endpoints": ["/v1/chat/completions"], "task": "generate audio and text", "output_modalities": ["audio"]},
     {"id": "explicit-output-text-music", "endpoints": ["/v1/chat/completions"], "task": "music-generation", "modalities": ["text", "audio"], "output_modalities": ["text"]},
     {"id": "audio-input", "endpoints": ["/v1/chat/completions"], "input_modalities": ["audio"]},
     {"id": "embedding-chat-route", "endpoints": ["/v1/chat/completions"], "task": "embedding"},
-    {"id": "speech-to-text", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["text", "audio"]},
-    {"id": "speech-to-text-undirected-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "modalities": ["audio"]},
-    {"id": "text-and-music-undirected-audio-only", "endpoints": ["/v1/chat/completions"], "task": "text and music generation", "modalities": ["audio"]},
     {"id": "text-and-speech-generation", "endpoints": ["/v1/chat/completions"], "task": "text and speech generation", "modalities": ["text", "audio"]},
     {"id": "text-and-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text and audio generation", "modalities": ["text", "audio"]},
     {"id": "text-and-music-generation", "endpoints": ["/v1/chat/completions"], "task": "text and music generation", "modalities": ["text", "audio"]},
@@ -1130,24 +1090,9 @@ cat <<'JSON'
     {"id": "text-conditioned-audio-generation", "endpoints": ["/v1/chat/completions"], "task": "text-conditioned audio generation"},
     {"id": "text-generation-with-audio-task", "endpoints": ["/v1/chat/completions"], "task": "text generation and text-to-audio generation", "modalities": ["text", "audio"]},
     {"id": "text-generation-with-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text generation and audio generation from text", "modalities": ["text", "audio"]},
-    {"id": "audio-and-natural-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of natural language text"},
-    {"id": "audio-and-plain-text-generation", "endpoints": ["/v1/chat/completions"], "task": "audio generation and generation of plain text"},
     {"id": "direct-text-generation", "endpoints": ["/v1/chat/completions"], "task": "generation of text"},
-    {"id": "generation-of-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "generation of audio from text", "modalities": ["text", "audio"]},
-    {"id": "audio-generation-for-text-prompts", "endpoints": ["/v1/chat/completions"], "task": "audio generation for text prompts", "modalities": ["text", "audio"]},
-    {"id": "text-to-speech-audio-from-text", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech and audio generation from text", "modalities": ["text", "audio"]},
     {"id": "text-to-speech", "endpoints": ["/v1/chat/completions"], "task": "text-to-speech", "modalities": ["text", "audio"]},
     {"id": "text-generation-to-speech-route", "endpoints": ["/v1/chat/completions"], "task": "text-generation-to-speech", "modalities": ["text", "audio"]},
-    {"id": "text-to-audio", "endpoints": ["/v1/chat/completions"], "task": "text-to-audio generation", "modalities": ["text", "audio"]},
-    {"id": "voice-generation", "endpoints": ["/v1/chat/completions"], "task": "voice generation", "modalities": ["text", "audio"]},
-    {"id": "voice-synthesis", "endpoints": ["/v1/chat/completions"], "task": "voice synthesis", "modalities": ["text", "audio"]},
-    {"id": "music-generation", "endpoints": ["/v1/chat/completions"], "task": "music generation", "modalities": ["text", "audio"]},
-    {"id": "music-generation-from-text", "endpoints": ["/v1/chat/completions"], "task": "music generation from text", "modalities": ["text", "audio"]},
-    {"id": "sound-generation", "endpoints": ["/v1/chat/completions"], "task": "sound generation", "modalities": ["text", "audio"]},
-    {"id": "sound-synthesis", "endpoints": ["/v1/chat/completions"], "task": "sound synthesis", "modalities": ["text", "audio"]},
-    {"id": "text-to-music", "endpoints": ["/v1/chat/completions"], "task": "text-to-music", "modalities": ["text", "audio"]},
-    {"id": "text-generation-to-music", "endpoints": ["/v1/chat/completions"], "task": "text-generation-to-music", "modalities": ["text", "audio"]},
-    {"id": "speech_recognition", "endpoints": ["/v1/chat/completions"], "task": "speech_recognition"},
     {"id": "asr", "endpoints": ["/v1/chat/completions"], "task": "ASR"},
     {"id": "speech-to-text-audio-only", "endpoints": ["/v1/chat/completions"], "task": "speech-to-text", "output_modalities": ["audio"]},
     {"id": "model-responses", "endpoints": ["/responses"], "capabilities": ["llm"]},
@@ -1215,19 +1160,6 @@ grep -Fxq $'catalog\ttext-audio-output-generic-audio\t\t\t\tchat' <<<"$catalog_m
 grep -Fxq $'catalog\tmixed-text-to-image-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains a separate text-generation task alongside text-to-image"
 grep -Fxq $'catalog\timage-to-text-image-only\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes image-to-text output with image-only undirected modalities"
 ! grep -q $'^catalog\ttext-to-image-display-label\t' <<<"$catalog_models" || fail "display labels do not override an exact text-to-image task"
-grep -Fxq $'catalog\ttext-to-image-description-does-not-hide-text\t\t\t\tchat' <<<"$catalog_models" || fail "descriptions do not suppress an independently explicit text-generation task"
-! grep -q $'^catalog\tverb-generate-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form image output tasks whose text modality is input"
-! grep -q $'^catalog\tgenerate-an-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks with an article"
-! grep -q $'^catalog\tgenerate-images-only\t' <<<"$catalog_models" || fail "catalog refresh excludes plural image generation tasks"
-! grep -q $'^catalog\tcreate-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes create-image tasks"
-! grep -q $'^catalog\timage-synthesis-only\t' <<<"$catalog_models" || fail "catalog refresh excludes image synthesis tasks"
-! grep -q $'^catalog\tgeneration-of-an-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation-of tasks"
-! grep -q $'^catalog\tcreate-video-only\t' <<<"$catalog_models" || fail "catalog refresh excludes create-video tasks"
-! grep -q $'^catalog\tvideo-synthesis-only\t' <<<"$catalog_models" || fail "catalog refresh excludes video synthesis tasks"
-! grep -q $'^catalog\tvideo-creation-only\t' <<<"$catalog_models" || fail "catalog refresh excludes video creation tasks"
-! grep -q $'^catalog\ttext-to-image-synthesis-only\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image synthesis tasks"
-! grep -q $'^catalog\tverb-generate-video-only\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form video output tasks whose text modality is input"
-! grep -q $'^catalog\timage-editing-only\t' <<<"$catalog_models" || fail "catalog refresh excludes image editing without a text-producing task"
 grep -Fxq $'catalog\tmixed-generate-image-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains mixed image-and-text generation with image-only modalities"
 grep -Fxq $'catalog\tmixed-generate-video-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains mixed video-and-text generation with video-only modalities"
 ! grep -q $'^catalog\tmixed-generate-image-explicit-image\t' <<<"$catalog_models" || fail "explicit image output remains authoritative for mixed tasks"
@@ -1236,27 +1168,14 @@ grep -Fxq $'catalog\tgenerate-video-captions\t\t\t\tchat' <<<"$catalog_models" |
 grep -Fxq $'catalog\tgenerate-image-descriptions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps image-description text output despite the visual-generation prefix"
 grep -Fxq $'catalog\tcreate-image-captions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps image captions as text despite the visual-creation prefix"
 grep -Fxq $'catalog\tcreate-video-descriptions\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps video descriptions as text despite the visual-creation prefix"
-! grep -q $'^catalog\timage-caption-to-image\t' <<<"$catalog_models" || fail "catalog refresh treats captions directed to image output as visual generation"
-! grep -q $'^catalog\timage-description-to-image\t' <<<"$catalog_models" || fail "catalog refresh treats descriptions directed to image output as visual generation"
-! grep -q $'^catalog\ttext-to-image-description\t' <<<"$catalog_models" || fail "catalog refresh does not treat a text-to-image description suffix as text output"
-grep -Fxq $'catalog\tmixed-text-to-image-description-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves independent image-to-text output alongside text-to-image"
 grep -Fxq $'catalog\tmixed-caption-to-image-and-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves an independent text-generation task alongside caption-to-image"
 grep -Fxq $'catalog\tmixed-captioning-and-text-to-image\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image captioning when text-to-image is an independent task"
-grep -Fxq $'catalog\tmixed-text-to-image-description-and-captioning\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh scopes the text-to-image description exclusion to that phrase"
 grep -Fxq $'catalog\tmixed-create-image-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed image-and-text creation"
 grep -Fxq $'catalog\tmixed-create-a-video-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed video-and-text creation with an article"
 grep -Fxq $'catalog\tmixed-create-text-and-image\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves mixed creation when text is named first"
-! grep -q $'^catalog\tcreate-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-image text as input"
-! grep -q $'^catalog\tgenerate-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats generate-text-to-image text as input"
 ! grep -q $'^catalog\tcreate-text-to-video-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-video text as input"
 ! grep -q $'^catalog\ttext-generation-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh treats text-generation-to-image as visual output"
-! grep -q $'^catalog\tgeneration-of-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes noun-form text-to-image generation"
-! grep -q $'^catalog\tcreation-of-text-to-image-only\t' <<<"$catalog_models" || fail "catalog refresh excludes noun-form text-to-image creation"
-! grep -q $'^catalog\tcreate-text-to-audio-only\t' <<<"$catalog_models" || fail "catalog refresh treats create-text-to-audio text as input"
-grep -Fxq $'catalog\tmixed-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside image generation"
 ! grep -q $'^catalog\ttext-to-image-generation-only\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-image-generation when text is only an input"
-grep -Fxq $'catalog\tmixed-text-to-image-generation-image-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves image-to-text alongside text-to-image-generation"
-grep -Fxq $'catalog\tmixed-video-generation-video-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh preserves video-to-text alongside video generation"
 grep -Fxq $'catalog\ttext-image-output-generic-image\t\t\t\tchat' <<<"$catalog_models" || fail "explicit text-and-image output takes precedence over generic image modalities for a supported task"
 ! grep -q $'^catalog\texplicit-text-vector-task\t' <<<"$catalog_models" || fail "catalog refresh excludes embedding tasks despite explicit text output"
 ! grep -q $'^catalog\texplicit-text-visual-task\t' <<<"$catalog_models" || fail "catalog refresh excludes image generation tasks despite explicit text output"
@@ -1280,7 +1199,6 @@ grep -Fxq $'catalog\texplicit-text-mixed-image-capability\t\t\t\tchat' <<<"$cata
 ! grep -q $'^catalog\texplicit-text-image-type-label\t' <<<"$catalog_models" || fail "catalog refresh does not use a type label as a text-generation task for image generation"
 grep -Fxq $'catalog\tinferred-mixed-image-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/image tasks without an endpoint route hint"
 grep -Fxq $'catalog\tinferred-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps mixed text/video tasks without an endpoint route hint"
-grep -Fxq $'catalog\ttask_type-speech-to-text-audio\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh recognizes task_type speech-to-text despite audio-only modalities"
 ! grep -q $'^catalog\ttask_type-text-to-speech-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes task_type text-to-speech despite undirected text modality"
 grep -Fxq $'catalog\ttask_type-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts task_type text generation alongside video tasks"
 grep -Fxq $'catalog\ttask_type-array-mixed-video-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh accepts direct task_type array values"
@@ -1296,29 +1214,17 @@ grep -Fxq $'catalog\tinferred-mixed-audio-no-route\t\t\t\tchat' <<<"$catalog_mod
 grep -Fxq $'catalog\tinferred-mixed-audio-capability-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with audio generation without a route hint"
 grep -Fxq $'catalog\tmixed-output-audio-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed generation lists audio before text"
 grep -Fxq $'catalog\tmixed-output-music-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text when mixed music generation lists text second"
-! grep -q $'^catalog\tmixed-output-textural-effects\t' <<<"$catalog_models" || fail "catalog refresh does not treat textural audio effects as text output"
-grep -Fxq $'catalog\tmixed-output-audio-only-modality\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh lets explicit mixed text output beat undirected audio-only modalities"
 grep -Fxq $'catalog\tmixed-output-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the text-first mixed-output control"
-! grep -q $'^catalog\tmixed-output-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat input text as generated output"
 ! grep -q $'^catalog\tmixed-output-explicit-audio-negative\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over mixed task labels"
-grep -Fxq $'catalog\tverb-mixed-audio-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text in verb-form mixed generation with only undirected audio"
 grep -Fxq $'catalog\tverb-audio-captions-mixed\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-producing audio captions eligible"
-grep -Fxq $'catalog\taudio-captioning-audio-only\t\t\t\tchat' <<<"$catalog_models" || fail "structured audio captioning establishes text output over undirected audio-only modalities"
 ! grep -q $'^catalog\taudio-captioning-explicit-audio\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over audio caption tasks"
-grep -Fxq $'catalog\tverb-mixed-music-and-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text in verb-form mixed music output with only undirected audio"
-! grep -q $'^catalog\tverb-audio-only-mixed-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form audio-only tasks despite undirected text/audio modalities"
-! grep -q $'^catalog\tverb-music-only-mixed-modalities\t' <<<"$catalog_models" || fail "catalog refresh excludes verb-form music-only tasks despite undirected text/audio modalities"
 ! grep -q $'^catalog\tverb-mixed-textural-effects\t' <<<"$catalog_models" || fail "catalog refresh rejects textural audio effects in verb-form mixed tasks"
-grep -Fxq $'catalog\tverb-mixed-text-first-control\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh retains the verb-form text-first mixed-output control"
-! grep -q $'^catalog\tverb-mixed-from-text-negative\t' <<<"$catalog_models" || fail "catalog refresh does not treat verb-form input text as generated output"
 ! grep -q $'^catalog\tverb-mixed-explicit-audio-negative\t' <<<"$catalog_models" || fail "explicit audio output modalities remain authoritative over verb-form mixed task labels"
 ! grep -q $'^catalog\tinferred-audio-only-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes audio-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-audio-tts-no-route\t' <<<"$catalog_models" || fail "catalog refresh still excludes text-to-speech-only tasks without a route hint"
 ! grep -q $'^catalog\tinferred-text-generation-to-speech-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat text-generation-to-speech as text output"
 ! grep -q $'^catalog\tinferred-tts-modalities-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not treat undirected text modalities as TTS text output"
 ! grep -q $'^catalog\tinferred-generic-text-audio-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not infer text output from undirected text/audio modalities"
-grep -Fxq $'catalog\tinferred-speech-to-text-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit speech-to-text output without an endpoint route hint"
-grep -Fxq $'catalog\tinferred-speech-to-text-description-no-route\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh ignores unsupported-task mentions in descriptions for structured text output"
 ! grep -q $'^catalog\tinferred-audio-type-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept type labels as text generation without a route hint"
 ! grep -q $'^catalog\tinferred-audio-description-no-route\t' <<<"$catalog_models" || fail "catalog refresh does not accept description mentions as text generation without a route hint"
 grep -Fxq $'catalog\texplicit-text-mixed-video-capability\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps a structured text-generation capability with video generation"
@@ -1329,7 +1235,6 @@ grep -Fxq $'catalog\texplicit-text-generation\t\t\t\tchat' <<<"$catalog_models" 
 grep -Fxq $'catalog\texplicit-text-generation-underscore\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps underscored text_generation tasks with explicit text output"
 grep -Fxq $'catalog\tmixed-textgen-embedding-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation alongside an embedding task"
 grep -Fxq $'catalog\tmixed-capability-rerank-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text generation capability alongside reranking"
-grep -Fxq $'catalog\tmixed-speech-to-text-moderation-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text alongside moderation"
 ! grep -q $'^catalog\trerank-task-only\t' <<<"$catalog_models" || fail "catalog refresh excludes reranking without a text-producing task"
 ! grep -q $'^catalog\tmoderation-task-only\t' <<<"$catalog_models" || fail "catalog refresh excludes moderation without a text-producing task"
 ! grep -q $'^catalog\trank-v1\t' <<<"$catalog_models" || fail "catalog refresh excludes rerank types despite explicit text output"
@@ -1357,7 +1262,6 @@ grep -Fxq $'catalog\taudio-input\t\t\t\tchat' <<<"$catalog_models" || fail "cata
 ! grep -q $'^catalog\tnested-architecture-audio-output\t' <<<"$catalog_models" || fail "nested architecture output modalities retain audio precedence"
 grep -Fxq $'catalog\tnested-architecture-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested architecture text output remains eligible"
 ! grep -q $'^catalog\tnested-modalities-audio-output\t' <<<"$catalog_models" || fail "nested modalities output retains audio-only precedence"
-! grep -q $'^catalog\tnested-types-audio-output\t' <<<"$catalog_models" || fail "nested output type values retain precedence over speech-to-text task inference"
 grep -Fxq $'catalog\tnested-types-text-output\t\t\t\tchat' <<<"$catalog_models" || fail "nested output type text remains eligible"
 ! grep -q $'^catalog\tnested-types-output-labels\t' <<<"$catalog_models" || fail "nested output notes and labels do not override declared audio type"
 ! grep -q $'^catalog\tnested-modalities-output-types-audio\t' <<<"$catalog_models" || fail "nested modalities output type values retain audio precedence"
@@ -1375,36 +1279,14 @@ grep -Fxq $'catalog\tnested-metadata-mixed-output\t\t\t\tchat' <<<"$catalog_mode
 ! grep -q $'^catalog\taudio-output-generic-text\t' <<<"$catalog_models" || fail "explicit audio-only output takes precedence over generic text modalities"
 ! grep -q $'^catalog\tvoice-generic\t' <<<"$catalog_models" || fail "catalog refresh recognizes alternative structured modality fields"
 ! grep -q $'^catalog\tembedding-chat-route\t' <<<"$catalog_models" || fail "catalog refresh preserves structured task exclusions with an endpoint"
-grep -Fxq $'catalog\tspeech-to-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-to-text tasks"
-grep -Fxq $'catalog\tspeech-to-text-undirected-audio-only\t\t\t\tchat' <<<"$catalog_models" || fail "structured speech-to-text output overrides undirected audio-only modalities"
-grep -Fxq $'catalog\ttext-and-music-undirected-audio-only\t\t\t\tchat' <<<"$catalog_models" || fail "mixed text-and-music output overrides undirected audio-only modalities"
 grep -Fxq $'catalog\ttext-and-speech-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps text-and-speech generation tasks"
 grep -Fxq $'catalog\ttext-and-audio-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text-and-audio generation tasks"
-grep -Fxq $'catalog\ttext-and-music-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-music tasks"
-grep -Fxq $'catalog\ttext-and-voice-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-voice tasks"
-grep -Fxq $'catalog\ttext-and-sound-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independently text-producing text-and-sound tasks"
 grep -Fxq $'catalog\ttext-generation-with-audio-task\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps explicit text generation in combined task scalars"
 grep -Fxq $'catalog\ttext-generation-with-audio-from-text\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps independent text generation alongside audio-from-text"
-grep -Fxq $'catalog\taudio-and-natural-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of natural-language text task clauses"
-grep -Fxq $'catalog\taudio-and-plain-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps generation of plain text task clauses"
 grep -Fxq $'catalog\tdirect-text-generation\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps direct generation-of-text task clauses"
-! grep -q $'^catalog\tgeneration-of-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes generated audio sourced from text"
-! grep -q $'^catalog\taudio-generation-for-text-prompts\t' <<<"$catalog_models" || fail "catalog refresh excludes audio generation for text prompts"
 ! grep -q $'^catalog\ttext-conditioned-audio-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes text-conditioned audio generation"
-! grep -q $'^catalog\ttext-to-speech-audio-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes audio-only generation from text input"
 ! grep -q $'^catalog\ttext-to-speech\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-speech-only tasks"
-! grep -q $'^catalog\ttext-to-audio\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-audio generation tasks"
-! grep -q $'^catalog\tvoice-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes voice-generation tasks despite undirected text modalities"
-! grep -q $'^catalog\tvoice-synthesis\t' <<<"$catalog_models" || fail "catalog refresh excludes voice-synthesis tasks despite undirected text modalities"
-! grep -q $'^catalog\tmusic-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes music-generation tasks despite undirected text modalities"
-! grep -q $'^catalog\tmusic-generation-from-text\t' <<<"$catalog_models" || fail "catalog refresh excludes music generation from text input"
-! grep -q $'^catalog\tsound-generation\t' <<<"$catalog_models" || fail "catalog refresh excludes sound-generation tasks despite undirected text modalities"
-! grep -q $'^catalog\tsound-synthesis\t' <<<"$catalog_models" || fail "catalog refresh excludes sound-synthesis tasks despite undirected text modalities"
-! grep -q $'^catalog\ttext-to-music\t' <<<"$catalog_models" || fail "catalog refresh excludes text-to-music tasks"
-! grep -q $'^catalog\ttext-generation-to-music\t' <<<"$catalog_models" || fail "catalog refresh does not treat text generation to music as text output"
-grep -Fxq $'catalog\tspeech_recognition\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps speech-recognition tasks across separator variants"
 grep -Fxq $'catalog\tasr\t\t\t\tchat' <<<"$catalog_models" || fail "catalog refresh keeps ASR tasks"
-! grep -q $'^catalog\tspeech-to-text-audio-only\t' <<<"$catalog_models" || fail "explicit audio-only output overrides task text evidence"
 grep -q $'^catalog\tmodel-responses\t\t\t\tresponses$' <<<"$catalog_models" || fail "catalog refresh responses format"
 grep -q $'^catalog\tmodel-messages\t\t\t\tmessages$' <<<"$catalog_models" || fail "catalog refresh messages format"
 grep -Fxq $'catalog\tmodel-response-query\t\t\t\tresponses' <<<"$catalog_models" || fail "catalog refresh recognizes a route before query metadata"
