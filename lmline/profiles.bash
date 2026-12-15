@@ -777,9 +777,12 @@ profile_extract_model_candidates() {
                     | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
                   (\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\") or
                   (((\$task | test(\"text\"; \"i\")) and (\$task | test(\"generat|creat\"; \"i\"))) and (\$task
-                    # Text modifying embeddings names the input, not text output;
-                    # text generation describing prompts is likewise input-side.
-                    | gsub(\"text(ual)?[-_ ]+embeddings?([^a-z0-9]|$)\"; \" \")
+                    # An embedding-headed phrase names embedding output; every
+                    # modifier in it (text, textual, vector, ...) describes the
+                    # embedded input, and text generation describing prompts is
+                    # likewise input-side. Only a clause outside such phrases
+                    # can evidence text output.
+                    | gsub(\"[a-z0-9]+([-_ ][a-z0-9]+)*[-_ ]embeddings?([^a-z0-9]|$)\"; \" \")
                     | gsub(\"text[-_ ]+generation[-_ ]+prompts?([^a-z0-9]|$)\"; \" \")
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")

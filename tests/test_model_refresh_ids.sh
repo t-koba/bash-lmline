@@ -149,6 +149,15 @@ for textual_embed_id in ctl-textual-responses ctl-textual-mixed; do
   grep -Fq "$textual_embed_id" <<<"$textual_embed_records" || fail "embedding wording extraction dropped $textual_embed_id"
 done
 
+# Any modifier inside an embedding-headed phrase describes the embedded
+# input, however many words it has; a separate clause still counts.
+vector_embed_json='{"data":[{"id":"emb-text-vector","task":"generate text vector embeddings","endpoints":["/v1/chat/completions"]},{"id":"ctl-vector-mixed","task":"generate text vector embeddings and generate textual responses"},{"id":"ctl-text-responses","task":"generate text responses"}]}'
+vector_embed_records=$(printf '%s\n' "$vector_embed_json" | profile_extract_model_records '.data[]') || fail 'vector embeddings record extraction failed'
+! grep -Fq "emb-text-vector" <<<"$vector_embed_records" || fail "embedding phrase kept emb-text-vector as text output"
+for vector_embed_id in ctl-vector-mixed ctl-text-responses; do
+  grep -Fq "$vector_embed_id" <<<"$vector_embed_records" || fail "embedding phrase extraction dropped $vector_embed_id"
+done
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
