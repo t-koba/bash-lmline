@@ -1551,7 +1551,7 @@ function auth_url_stop_at(s, at, shell_in_s, shell_in_d, respect_quotes,   c, sl
     return 1
   }
   if (!shell_in_s && !shell_in_d &&
-      (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) return 1
+      (index(";|<>()", c) || (respect_quotes && c == "&"))) return 1
   return 0
 }
 # Classifiers ask for the word containing pos at nearly every position, and
@@ -1612,7 +1612,7 @@ function auth_url_quote_cached(s, pos, q,   qclose) {
 # respect_quotes) key shares the span: alternating respect_quotes queries
 # (context versus relative) each extend only their new gap instead of
 # evicting each other back to a full backward scan.
-function auth_url_word_facts(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, c, slashes, i, quote_boundary, key, j, from, old, lo) {
+function auth_url_word_facts(s, pos, shell_in_s, shell_in_d, respect_quotes,   start, key, j, from, old, lo) {
   key = (((shell_in_s + 0) * 2 + (shell_in_d + 0)) * 2 + (respect_quotes + 0))
   start = 0
   if (view_source[s] == url_word_source[key] && view_first[s] == url_word_first[key] && (key in url_word_pos)) {
@@ -1655,22 +1655,7 @@ function auth_url_word_facts(s, pos, shell_in_s, shell_in_d, respect_quotes,   s
     }
   }
   start = pos
-  while (start > 1) {
-    c = scan_slice(s, start - 1, 1)
-    if (c == " " || c == "\t" || c == "\n" || c == "\r") break
-    if (respect_quotes && (c == "\"" || c == sq)) {
-      slashes = 0
-      for (i = start - 2; i > 0 && scan_slice(s, i, 1) == "\\"; i--) slashes++
-      quote_boundary = 0
-      if (shell_in_s) quote_boundary = (c == sq)
-      else if (shell_in_d) quote_boundary = (c == "\"" && slashes % 2 == 0)
-      else quote_boundary = 1
-      if (quote_boundary) break
-    }
-    if (!shell_in_s && !shell_in_d &&
-        (c == ";" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")")) break
-    start--
-  }
+  while (start > 1 && !auth_url_stop_at(s, start - 1, shell_in_s, shell_in_d, respect_quotes)) start--
   auth_url_scan_facts(s, start, pos)
   url_word_source[key] = view_source[s]
   url_word_first[key] = view_first[s]
@@ -1692,21 +1677,6 @@ function auth_url_context(s, pos, shell_in_s, shell_in_d) {
 function auth_url_query_context(s, pos, shell_in_s, shell_in_d) {
   auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 0)
   return url_facts_scheme > 0 && url_facts_query > 0
-}
-function auth_url_relative_context(s, pos, shell_in_s, shell_in_d) {
-  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 1)
-  return url_facts_scheme > 0
-}
-# A balanced quoted URL path holds literal `;` and `,` matrix parameters, so a
-# `//` after them stays path data rather than starting a nested authority.
-# Balanced means a real shell quote is open at pos and closes later; escaped
-# or unterminated quotes keep the existing masking rules. The first path
-# slash is established once per span by auth_url_word_facts; reuse avoids a
-# prefix copy plus index per //.
-function auth_url_balanced_path(s, pos, shell_in_s, shell_in_d) {
-  auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 0)
-  if (!url_facts_scheme) return 0
-  return url_facts_slash > 0 && url_facts_slash < pos
 }
 function auth_url_encoded_value_end(s, p, shell_in_s, shell_in_d, strict_quote_end,   quote, end, c, next_char) {
   quote = shell_in_s ? sq : (shell_in_d ? "\"" : "")
@@ -3111,129 +3081,33 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   else if (!result && chain_candidate) auth_sensitive_chain = 0
   return result
 }
-# Fast precheck for the escaped-quote span gate: most positions have no
-# \\-quote opener in the proven window, so scanning only the new gap keeps
-# one span linear. Returns 1 when no opener exists (caller keeps
-# esc_protected at 0); returns 0 when a boundary opener may govern and the
-# exact backward/forward/gate walk below must run.
-function auth_url_esc_clean(s, pos,   k, nxt, prev, nl, start) {
-  if (view_source[s] != esc_clean_source || view_first[s] != esc_clean_first) {
-    esc_clean_source = view_source[s]
-    esc_clean_first = view_first[s]
-    esc_clean_upto = 1
-  }
-  if (pos < esc_clean_upto) return 0
-  nl = 0
-  for (k = esc_clean_upto; k < pos; k++)
-    if (scan_slice(s, k, 1) == "\n") nl = k
-  start = nl ? nl + 1 : esc_clean_upto
-  for (k = start; k < pos; k++) {
-    if (scan_slice(s, k, 1) == "\\") {
-      nxt = scan_slice(s, k + 1, 1)
-      if (nxt == "\"" || nxt == sq) {
-        prev = k > 1 ? scan_slice(s, k - 1, 1) : ""
-        if (k == 1 || prev ~ /[[:space:];,&|<>(){}[\]`=]/) return 0
-      }
-    }
-  }
-  esc_clean_upto = pos
-  return 1
-}
-function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start, esc_i, esc_q, esc_end, esc_prev, esc_protected, esc_j, gate_j, gate_k, gate_ok, gate_path, gate_frag, esc_fast) {
+function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start) {
   if (scan_slice(s, pos, 3) == "://") {
     if (pos <= 1) return 0
     prev = scan_slice(s, pos - 1, 1)
     if (prev !~ /[A-Za-z0-9+.-]/) return 0
     start = pos + 3
   } else if (scan_slice(s, pos, 2) == "//") {
-    # An escaped-quote span beginning a shell word confers the same
-    # protection as a real quote: a ;// inside it is URL path/query data,
-    # not a fresh authority. The nearest word-start escaped opener
-    # governs; if its span ended before pos, fall through and mask.
-    esc_protected = 0
-    if (!shell_in_s && !shell_in_d) {
-      esc_fast = auth_url_esc_clean(s, pos)
-      if (!esc_fast) {
-      for (esc_i = pos - 1; esc_i >= 1; esc_i--) {
-        c = scan_slice(s, esc_i, 1)
-        if (c == "\n") break
-        if (c == "\\" && (scan_slice(s, esc_i + 1, 1) == "\"" || scan_slice(s, esc_i + 1, 1) == sq)) {
-          esc_prev = esc_i > 1 ? scan_slice(s, esc_i - 1, 1) : ""
-          if (esc_i == 1 || esc_prev ~ /[[:space:];,&|<>(){}[\]`=]/) {
-            esc_q = scan_slice(s, esc_i + 1, 1)
-            # Span end is the first following escaped quote of the same
-            # kind (simple pairing): a glued character after it, as in
-            # \"https://ok/x\"a;//, already ended the span.
-            esc_end = 0
-            for (esc_j = esc_i + 2; esc_j <= view_size[s]; esc_j++) {
-              if (scan_slice(s, esc_j, 1) == "\n") break
-              if (scan_slice(s, esc_j, 1) == "\\" && scan_slice(s, esc_j + 1, 1) == esc_q) { esc_end = esc_j; break }
-            }
-            if (esc_end > pos) {
-              # URL gate: the span must BE a scheme URL: scheme starts at
-              # the span content, and its text runs unbroken (no blank)
-              # from :// to pos, with a path, query or fragment marker
-              # after the authority. Spans that merely mention a URL
-              # later, bare words, degenerate x:// and blank-separated
-              # fragments keep the separator masking.
-              for (gate_j = esc_i + 2; gate_j + 2 < pos; gate_j++) {
-                if (scan_slice(s, gate_j, 3) != "://") continue
-                if (gate_j > esc_i + 2) {
-                  gate_ok = 1; gate_path = 0; gate_frag = 0
-                  for (gate_k = esc_i + 2; gate_k < pos; gate_k++) {
-                    c = scan_slice(s, gate_k, 1)
-                    if (c == " " || c == "\t" || c == "\n") { gate_ok = 0; break }
-                    if (gate_k < gate_j && c !~ /[A-Za-z0-9+.-]/) { gate_ok = 0; break }
-                    if (gate_k >= gate_j + 3 && (c == "/" || c == "?" || c == "#" || c == "=")) gate_frag = 1
-                    if (gate_k >= gate_j + 3 && (c == "/" || c == "?" || c == "#")) gate_path = 1
-                    if (gate_k >= gate_j + 3 && (c == ";" || c == ",")) {
-                      # A bare command word fragment (echo \"https://x;cat;//...)
-                      # must not shield the separator authority.
-                      if (gate_k > gate_j + 3 && !gate_frag) { gate_ok = 0; break }
-                      gate_frag = 0
-                    }
-                  }
-                  if (gate_ok && gate_path) esc_protected = 1
-                }
-                break
-              }
-            }
-            break
-          }
-        }
-      }
-      if (esc_protected && (scan_slice(s, pos - 1, 1) == ";" || scan_slice(s, pos - 1, 1) == "," ||
-          scan_slice(s, pos - 1, 1) == "&" || scan_slice(s, pos - 1, 1) == "?" ||
-          scan_slice(s, pos - 1, 1) == "#")) return 0
-      }
-    }
+    # Escaped quote wrappers do not quote shell operators. A comma is
+    # still URI data in the same path, query or fragment. Relative URL
+    # facts stop at & too, unlike query parameter scanning.
+    prev = scan_slice(s, pos - 1, 1)
+    auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 1)
+    if (!shell_in_s && !shell_in_d && prev == "," && url_facts_scheme &&
+        (url_facts_slash || url_facts_query > url_facts_scheme)) return 0
     quote_closed = 0
     if (shell_in_s || shell_in_d) {
       quote_delim = shell_in_s ? sq : "\""
       auth_url_quote_cached(s, pos, quote_delim)
       quote_closed = auth_shell_quote_closed
     }
-    if ((shell_in_s || shell_in_d) && !auth_url_relative_context(s, pos, shell_in_s, shell_in_d) &&
-        (scan_slice(s, pos - 1, 1) == ";" || scan_slice(s, pos - 1, 1) == "," ||
-         scan_slice(s, pos - 1, 1) == "&" || scan_slice(s, pos - 1, 1) == "?" || scan_slice(s, pos - 1, 1) == "#")) return 0
-    if (auth_url_relative_context(s, pos, shell_in_s, shell_in_d) &&
-        (((shell_in_s || shell_in_d) && quote_closed &&
-          (scan_slice(s, pos - 1, 1) == "," || scan_slice(s, pos - 1, 1) == "&" ||
-           scan_slice(s, pos - 1, 1) == "?" || scan_slice(s, pos - 1, 1) == "#" ||
-           (scan_slice(s, pos - 1, 1) == ";" && auth_url_query_context(s, pos, shell_in_s, shell_in_d)))) ||
-         (scan_slice(s, pos - 1, 1) == "=" && auth_url_query_context(s, pos, shell_in_s, shell_in_d)))) return 0
-    if ((shell_in_s || shell_in_d) && quote_closed &&
-        (scan_slice(s, pos - 1, 1) == ";" || scan_slice(s, pos - 1, 1) == ",") &&
-        !auth_url_query_context(s, pos, shell_in_s, shell_in_d) &&
-        auth_url_balanced_path(s, pos, shell_in_s, shell_in_d)) return 0
-    if (pos > 1) {
-      prev = scan_slice(s, pos - 1, 1)
-      if (prev == "\"" || prev == sq) {
-      } else if (prev ~ /[[:space:]]/) {
-      } else if (prev == "=" || prev == "(" || prev == "<" || prev == "[" || prev == "{" || prev == "`") {
-      } else if (prev == ";" || prev == "," || prev == "&" || prev == "|") {
-      } else return 0
-    }
+    if ((shell_in_s || shell_in_d) && !url_facts_scheme && prev ~ /^[;,&?#]$/) return 0
+    if (url_facts_scheme && prev == "=" && url_facts_query) return 0
+    if (quote_closed && (prev ~ /^[,&?#]$/ ||
+        (prev == ";" && (url_facts_query || url_facts_slash)))) return 0
+    if (pos > 1 && prev != "\"" && prev != sq && prev !~ /[[:space:]]/ &&
+        !index("=([{`;,|&<", prev) &&
+        (shell_in_s || shell_in_d || !index(">)", prev))) return 0
     start = pos + 2
   } else return 0
   colon = 0

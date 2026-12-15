@@ -735,8 +735,7 @@ printf '%s\n' 'echo \"prefix https://x/?q=a,//user:TOKENCOMMA@host/KEEP\"'
 printf '%s\n' 'curl "https://ok/x";//user:SYNTHPLAINLEAK@host"'
 printf '%s\n' "echo 'https://ok/x';//user:SYNTHSQLOCK@host'"
 printf '%s\n' 'curl "https://ok/x",//user:SYNTHPLAINCOMMA@host"'
-# Only matching ordinary quotes preserve ;// and ,// query data. Escaping
-# either or both double quotes, or closing before the separator, exposes userinfo.
+# A balanced quote protects semicolons; unquoted URL commas remain data.
 printf '%s\n' 'curl \"https://x/?q=a;//user:SYNBATOPENSEM@host/KEEPOPENSEM"'
 printf '%s\n' 'curl \"https://x/?q=a,//user:SYNBATOPENCOM@host/KEEPOPENCOM"'
 printf '%s\n' 'curl "https://x/?q=a;//user:SYNBATCLOSESEM@host/KEEPCLOSESEM\"'
@@ -755,8 +754,7 @@ printf '%s\n' 'curl \"https://x/?q=a,//user:SYNBATEQDCOM@host/KEEPEQDCOM\"'
 printf '%s\n' 'echo \"q\",//user:SYNBATEQCLP@host\"'
 printf '%s\n' 'curl "https://x/?q=a;//user:leadSYNBATMIXD@host/KEEPMIXD\"'
 printf '%s\n' 'curl \"https://ok/x\";//user:leadSYNBATMIXL@host\"'
-# Separator leak probes: a bare command word or an empty token must not shield
-# the following authority, while key=value URL data stays byte-for-byte.
+# Literal quote wrappers leave shell semicolons active.
 printf '%s\n' 'echo \"https://x;cat;//SYNFIXBARE01@host\"'
 printf '%s\n' 'curl \"https://ok/x;cat;//user:SYNFIXCOLON02@host\" -H \"X: keepHeader\"'
 printf '%s\n' 'echo \"https://x;echo;//SYNFIXBARE03@host\"'
@@ -766,15 +764,16 @@ printf '%s\n' 'echo \"x://,//SYNFIXEMPTY06@host\"'
 printf '%s\n' 'curl \"https://x/?q=a=1;b=2;//u:pSYNFIXDATA07@one.example.test\";//u:realSYNFIXREAL07@two.example.test'
 printf '%s\n' 'curl \"https://x/?q=a=1,b=2;//u:pSYNFIXDATA08@one.example.test\",//u:realSYNFIXREAL08@two.example.test'
 printf '%s\n' "curl 'https://x/?q=a=1;b=2;//u:pSYNFIXDATA09@one.example.test';//u:realSYNFIXREAL09@two.example.test"
-# A separator assignment word shields only after a query marker; before it,
-# the same shape is a shell command and its credential must be redacted.
+# Only a real shell quote shields key=value URL data; the same escaped shape
+# outside any shell quote is a shell command and its credential is redacted.
 printf '%s\n' 'echo \"https://x;a=b;//u:LEAKASSIGN01@host\"'
 printf '%s\n' 'echo \"https://x,k=1;//user:LEAKASSIGN02@host\"'
 printf '%s\n' 'curl \"https://x;cat=1;//user:LEAKASSIGN03@host\" -H \"X: keep\"'
 printf '%s\n' 'curl \"https://x/?q=a=1;b=2;//u:pDATAKEEP11@one.example.test\";//u:realDATAKEEP11@two.example.test'
 printf '%s\n' 'curl \"https://x/?q=a=1,b=2;//u:pDATAKEEP12@one.example.test\",//u:realDATAKEEP12@two.example.test'
 printf '%s\n' "curl 'https://x/?q=a=1;b=2;//u:pDATAKEEP13@one.example.test';//u:realDATAKEEP13@two.example.test"
-# Long assignment words in a query stay shell separators; the later authority must be masked.
+# Escaped assignment words in a query stay shell separators regardless of key
+# width; the later authority must be masked.
 printf '%s\n' 'curl \"https://api.example.test/v1?verbose=1;cat=1;//user:LEAKQUERY01@host\" -H \"X: keep\"'
 printf '%s\n' 'echo \"https://x/?q=hello;cat=1;//user:LEAKQUERY02@host\"'
 printf '%s\n' 'echo \"https://x/?q=hello,cmd=1;//user:LEAKQUERY04@host\"'
@@ -795,8 +794,7 @@ printf '%s\n' 'echo \"https://x/?q=hello;1=1;//user:LEAKDIGIT644@host\"'
 printf "%s\n" "echo \\'https://x/?q=hello;a=1;//user:SQESC649@host\\'"
 printf '%s\n' "curl 'https://x/?q=hello;cat=1;//u:pSQPLAIN651@one.example.test';//u:realSQPLAIN652@two.example.test"
 printf '%s\n' 'echo \"https://x/?q=a=1;b=2;//u:pDQESC654@one.test"'
-# Bare separator authorities in escaped quotes are shell separators; their
-# credentials must be masked even without query data.
+# Contrast shell semicolons with path commas.
 printf '%s\n' 'echo \"https://x/path;//user:BARE77@host\"'
 printf '%s\n' 'echo \"https://x/path,//user:BARE77@host\"'
 printf "%s\n" "echo \\'https://x/path;//user:BARE77@host\\'"
@@ -2051,22 +2049,29 @@ assert_fixture 'case 1117' present -Fxq "echo 'q';echo first;//u:***REDACTED***@
 assert_fixture 'case 1118' present -Fxq 'echo "q";echo foo,//user:***REDACTED***@example.test/path'
 assert_fixture 'case 1119' present -Fxq 'echo first;//u:***REDACTED***@example.test "tail"'
 assert_fixture 'case 1120' present -Fxq 'echo "q";;//***REDACTED***@example.test'
-assert_fixture 'case 1121' present -Fxq 'curl \"https://example.test/?q=a;//user:SYNTHESCAPE1@host/KEEPE1\" -H \"X: keepHeader\"'
+assert_fixture 'case 1121' present -Fxq 'curl \"https://example.test/?q=a;//user:***REDACTED***@host/KEEPE1\" -H \"X: keepHeader\"'
+assert_fixture 'case 1121b' absent -Fq 'SYNTHESCAPE1'
 assert_fixture 'case 1122' present -Fxq 'curl \"https://example.test/?q=a,//user:SYNTHESCAPE2@host/KEEPE2\" -H \"X: keepHeader\"'
 assert_fixture 'case 1123' present -Fxq '{\"url\":\"https://x/?q=;//user:***REDACTED***@host/KEEPE3\",\"keep\":\"keepValue\"}'
-assert_fixture 'case 1124' present -Fxq 'curl \"https://example.test/?q=a;//user:SYNTHESCAPE4@host/KEEPE4;b=;//user:SYNTHESCAPE4B@host/KEEPE4B\" -H \"X: keepHeader\"'
+assert_fixture 'case 1124' present -Fxq 'curl \"https://example.test/?q=a;//user:***REDACTED***@host/KEEPE4;b=;//user:***REDACTED***@host/KEEPE4B\" -H \"X: keepHeader\"'
+assert_fixture 'case 1124b' absent -Fq 'SYNTHESCAPE4'
 assert_fixture 'case 1125' present -Fxq 'curl \"https://user:***REDACTED***@host/x?q=KEEPREAL\"'
 assert_fixture 'case 1126' absent -Fq 'SYNTHREAL'
 assert_fixture 'case 1127' present -Fxq 'echo \"q\";//user:***REDACTED***@host/KEEPSEP'
 assert_fixture 'case 1128' absent -Fq 'SYNTHSEP'
 assert_fixture 'case 1129' present -Fxq 'curl "https://example.test/?q=a;//user:SYNTHPLAIN@host/KEEPPLAIN" -H "X: keepHeader"'
 assert_fixture 'case 1130' present -Fxq 'curl -H "Authorization: Bearer ***REDACTED***" https://x'
-assert_fixture 'case 1131' present -Fxq 'echo a;\"https://x/?q=a;//user:SYNTHBND1@host/KEEPBND1\"'
-assert_fixture 'case 1132' present -Fxq 'echo a|\"https://x/?q=a;//user:SYNTHBND2@host/KEEPBND2\"'
-assert_fixture 'case 1133' present -Fxq 'echo a&\"https://x/?q=a;//user:SYNTHBND3@host/KEEPBND3\"'
+assert_fixture 'case 1131' present -Fxq 'echo a;\"https://x/?q=a;//user:***REDACTED***@host/KEEPBND1\"'
+assert_fixture 'case 1131b' absent -Fq 'SYNTHBND1'
+assert_fixture 'case 1132' present -Fxq 'echo a|\"https://x/?q=a;//user:***REDACTED***@host/KEEPBND2\"'
+assert_fixture 'case 1132b' absent -Fq 'SYNTHBND2'
+assert_fixture 'case 1133' present -Fxq 'echo a&\"https://x/?q=a;//user:***REDACTED***@host/KEEPBND3\"'
+assert_fixture 'case 1133b' absent -Fq 'SYNTHBND3'
 assert_fixture 'case 1134' present -Fxq 'echo a#\"https://x/?q=a;//user:***REDACTED***@host/KEEPBND4\"'
-assert_fixture 'case 1135' present -Fxq 'foo(\"https://x/?q=a;//user:SYNTHBND5@host/KEEPBND5\")'
-assert_fixture 'case 1136' present -Fxq 'echo a;\"https://x/?q=a;//user:SYNTHBNDDATA@one\";//user:***REDACTED***@evil'
+assert_fixture 'case 1135' present -Fxq 'foo(\"https://x/?q=a;//user:***REDACTED***@host/KEEPBND5\")'
+assert_fixture 'case 1135b' absent -Fq 'SYNTHBND5'
+assert_fixture 'case 1136' present -Fxq 'echo a;\"https://x/?q=a;//user:***REDACTED***@one\";//user:***REDACTED***@evil'
+assert_fixture 'case 1136b' absent -Fq 'SYNTHBNDDATA'
 assert_fixture 'case 1137' present -Fxq 'echo \"note;//user:***REDACTED***@host; echo \"'
 assert_fixture 'case 1138' present -Fxq 'printf %s \"key;//user:***REDACTED***@host; date\"'
 assert_fixture 'case 1139' present -Fxq 'echo \"a,b;//user:***REDACTED***@h\"'
@@ -2081,7 +2086,7 @@ assert_fixture 'case 1147' present -Fxq 'echo \"https://ok/x\";//user:***REDACTE
 assert_fixture 'case 1148' present -Fxq 'curl \"https://ok/x\";//user:***REDACTED***@host\"'
 assert_fixture 'case 1149' present -Fxq 'echo \"see https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
 assert_fixture 'case 1150' present -Fxq 'curl \"--url https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-assert_fixture 'case 1151' present -Fxq 'echo \"prefix https://x/?q=a,//user:***REDACTED***@host/KEEP\"'
+assert_fixture 'case 1151' present -Fxq 'echo \"prefix https://x/?q=a,//user:TOKENCOMMA@host/KEEP\"'
 assert_fixture 'case 1152' absent -Fq 'SYNTHZERO'
 assert_fixture 'case 1153' absent -Fq 'SYNTHZEROC'
 assert_fixture 'case 1154' absent -Fq 'SYNTHSQZERO'
@@ -2089,8 +2094,10 @@ assert_fixture 'case 1155' absent -Fq 'SYNTHBQ'
 assert_fixture 'case 1156' absent -Fq 'SYNTHBQC'
 assert_fixture 'case 1157' present -Fxq 'echo \"https://ok/x\"a;//user:***REDACTED***@host\"'
 assert_fixture 'case 1158' present -Fxq 'echo \"https://ok/x\"note;//user:***REDACTED***@host\"'
-assert_fixture 'case 1159' present -Fxq 'curl \"https://x/?q=a!;//user:TOKENBANG@host/KEEP\"'
-assert_fixture 'case 1160' present -Fxq 'echo \"https://x/?q=a*;//user:TOKENSTAR@host/KEEP\"'
+assert_fixture 'case 1159' present -Fxq 'curl \"https://x/?q=a!;//user:***REDACTED***@host/KEEP\"'
+assert_fixture 'case 1159b' absent -Fq 'TOKENBANG'
+assert_fixture 'case 1160' present -Fxq 'echo \"https://x/?q=a*;//user:***REDACTED***@host/KEEP\"'
+assert_fixture 'case 1160b' absent -Fq 'TOKENSTAR'
 assert_fixture 'case 1161' absent -Fq 'SYNTHBQA'
 assert_fixture 'case 1162' absent -Fq 'SYNTHBQN'
 assert_fixture 'case 1163' present -Fxq 'curl "https://ok/x";//user:***REDACTED***@host"'
@@ -2101,8 +2108,7 @@ assert_fixture 'case 1167' present -Fxq 'curl "https://ok/x",//user:***REDACTED*
 assert_fixture 'case 1168' absent -Fq 'SYNTHPLAINCOMMA'
 assert_fixture 'case 1169' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEPOPENSEM"'
 assert_fixture 'case 1170' absent -Fq 'SYNBATOPENSEM'
-assert_fixture 'case 1171' present -Fxq 'curl \"https://x/?q=a,//user:***REDACTED***@host/KEEPOPENCOM"'
-assert_fixture 'case 1172' absent -Fq 'SYNBATOPENCOM'
+assert_fixture 'case 1171' present -Fxq 'curl \"https://x/?q=a,//user:SYNBATOPENCOM@host/KEEPOPENCOM"'
 assert_fixture 'case 1173' present -Fxq 'curl "https://x/?q=a;//user:***REDACTED***@host/KEEPCLOSESEM\"'
 assert_fixture 'case 1174' absent -Fq 'SYNBATCLOSESEM'
 assert_fixture 'case 1175' present -Fxq 'curl "https://x/?q=a,//user:***REDACTED***@host/KEEPCLOSECOM\"'
@@ -2120,7 +2126,8 @@ assert_fixture 'case 1188' absent -Fq 'SYNBATSQLP'
 assert_fixture 'case 1189' present -Fxq "echo 'https://x/?q=a,//user:SYNBATSQDCOM@host/KEEPSQDCOM'"
 assert_fixture 'case 1191' present -Fxq "echo 'https://ok/x',//user:***REDACTED***@host'"
 assert_fixture 'case 1192' absent -Fq 'SYNBATSQCLP'
-assert_fixture 'case 1193' present -Fxq 'curl \"https://x/?q=a;//user:SYNBATEQDSEM@host/KEEPEQDSEM\"'
+assert_fixture 'case 1193' present -Fxq 'curl \"https://x/?q=a;//user:***REDACTED***@host/KEEPEQDSEM\"'
+assert_fixture 'case 1193b' absent -Fq 'SYNBATEQDSEM'
 assert_fixture 'case 1195' present -Fxq 'echo \"q\";//user:***REDACTED***@host\"'
 assert_fixture 'case 1196' absent -Fq 'SYNBATEQDSLP'
 assert_fixture 'case 1197' present -Fxq 'curl \"https://x/?q=a,//user:SYNBATEQDCOM@host/KEEPEQDCOM\"'
@@ -2143,18 +2150,22 @@ assert_fixture 'case 1213' present -Fxq 'echo \"x://;//***REDACTED***@host\"'
 assert_fixture 'case 1214' absent -Fq 'SYNFIXEMPTY05'
 assert_fixture 'case 1215' present -Fxq 'echo \"x://,//***REDACTED***@host\"'
 assert_fixture 'case 1216' absent -Fq 'SYNFIXEMPTY06'
-assert_fixture 'case 1217' present -Fxq 'curl \"https://x/?q=a=1;b=2;//u:pSYNFIXDATA07@one.example.test\";//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1217' present -Fxq 'curl \"https://x/?q=a=1;b=2;//u:***REDACTED***@one.example.test\";//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1217b' absent -Fq 'pSYNFIXDATA07'
 assert_fixture 'case 1218' absent -Fq 'SYNFIXREAL07'
-assert_fixture 'case 1219' present -Fxq 'curl \"https://x/?q=a=1,b=2;//u:pSYNFIXDATA08@one.example.test\",//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1219' present -Fxq 'curl \"https://x/?q=a=1,b=2;//u:***REDACTED***@one.example.test\",//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1219b' absent -Fq 'pSYNFIXDATA08'
 assert_fixture 'case 1220' absent -Fq 'SYNFIXREAL08'
 assert_fixture 'case 1221' present -Fxq "curl 'https://x/?q=a=1;b=2;//u:pSYNFIXDATA09@one.example.test';//u:***REDACTED***@two.example.test"
 assert_fixture 'case 1222' absent -Fq 'SYNFIXREAL09'
 assert_fixture 'case 1223' present -Fxq 'echo \"https://x;ls;//user:***REDACTED***@host; echo KEEPTAIL10\"'
 assert_fixture 'case 1224' absent -Fq 'SYNFIXCOLON10'
 # Query-data controls stay byte-for-byte; assignment words before any ? leak nothing.
-assert_fixture 'case 1225' present -Fxq 'curl \"https://x/?q=a=1;b=2;//u:pDATAKEEP11@one.example.test\";//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1225' present -Fxq 'curl \"https://x/?q=a=1;b=2;//u:***REDACTED***@one.example.test\";//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1226' absent -Fq 'pDATAKEEP11'
 assert_fixture 'case 1227' absent -Fq 'realDATAKEEP11'
-assert_fixture 'case 1228' present -Fxq 'curl \"https://x/?q=a=1,b=2;//u:pDATAKEEP12@one.example.test\",//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1228' present -Fxq 'curl \"https://x/?q=a=1,b=2;//u:***REDACTED***@one.example.test\",//u:***REDACTED***@two.example.test'
+assert_fixture 'case 1229' absent -Fq 'pDATAKEEP12'
 assert_fixture 'case 1230' absent -Fq 'realDATAKEEP12'
 assert_fixture 'case 1231' present -Fxq "curl 'https://x/?q=a=1;b=2;//u:pDATAKEEP13@one.example.test';//u:***REDACTED***@two.example.test"
 assert_fixture 'case 1232' present -Fq 'pDATAKEEP13'
@@ -2165,25 +2176,33 @@ assert_fixture 'case 1236' present -Fxq 'echo \"https://x,k=1;//user:***REDACTED
 assert_fixture 'case 1237' absent -Fq 'LEAKASSIGN02'
 assert_fixture 'case 1238' present -Fxq 'curl \"https://x;cat=1;//user:***REDACTED***@host\" -H \"X: keep\"'
 assert_fixture 'case 1239' absent -Fq 'LEAKASSIGN03'
-assert_fixture 'case 1240' present -Fxq 'curl \"https://api.example.test/v1?verbose=1;cat=1;//user:LEAKQUERY01@host\" -H \"X: keep\"'
-assert_fixture 'case 1242' present -Fxq 'echo \"https://x/?q=hello;cat=1;//user:LEAKQUERY02@host\"'
-assert_fixture 'case 1244' present -Fxq 'echo \"https://x/?q=hello,cmd=1;//user:LEAKQUERY04@host\"'
-assert_fixture 'case 1246' present -Fxq 'echo \"https://x/path;v=1;b=2;//user:PATHREDACT03@host\"'
+assert_fixture 'case 1240' present -Fxq 'curl \"https://api.example.test/v1?verbose=1;cat=1;//user:***REDACTED***@host\" -H \"X: keep\"'
+assert_fixture 'case 1241' absent -Fq 'LEAKQUERY01'
+assert_fixture 'case 1242' present -Fxq 'echo \"https://x/?q=hello;cat=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1243' absent -Fq 'LEAKQUERY02'
+assert_fixture 'case 1244' present -Fxq 'echo \"https://x/?q=hello,cmd=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1245' absent -Fq 'LEAKQUERY04'
+assert_fixture 'case 1246' present -Fxq 'echo \"https://x/path;v=1;b=2;//user:***REDACTED***@host\"'
+assert_fixture 'case 1247' absent -Fq 'PATHREDACT03'
 # Escaped short assignments leak nothing: exact redaction plus token absence.
-assert_fixture 'case 1248' present -Fxq 'echo \"https://x/?q=hello;a=1;//user:LEAKONE641@host\"'
-assert_fixture 'case 1250' present -Fxq 'echo \"https://x/?q=hello,b=1;//user:LEAKCOMMA642@host\"'
-assert_fixture 'case 1252' present -Fxq 'echo \"https://x/?q=hello;=1;//user:LEAKEMPTY643@host\"'
-assert_fixture 'case 1254' present -Fxq 'echo \"https://x/?q=hello;1=1;//user:LEAKDIGIT644@host\"'
-assert_fixture 'case 1256' present -Fxq "echo \\'https://x/?q=hello;a=1;//user:SQESC649@host\\'"
+assert_fixture 'case 1248' present -Fxq 'echo \"https://x/?q=hello;a=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1249' absent -Fq 'LEAKONE641'
+assert_fixture 'case 1250' present -Fxq 'echo \"https://x/?q=hello,b=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1251' absent -Fq 'LEAKCOMMA642'
+assert_fixture 'case 1252' present -Fxq 'echo \"https://x/?q=hello;=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1253' absent -Fq 'LEAKEMPTY643'
+assert_fixture 'case 1254' present -Fxq 'echo \"https://x/?q=hello;1=1;//user:***REDACTED***@host\"'
+assert_fixture 'case 1255' absent -Fq 'LEAKDIGIT644'
+assert_fixture 'case 1256' present -Fxq "echo \\'https://x/?q=hello;a=1;//user:***REDACTED***@host\\'"
+assert_fixture 'case 1257' absent -Fq 'SQESC649'
 assert_fixture 'case 1258' present -Fxq "curl 'https://x/?q=hello;cat=1;//u:pSQPLAIN651@one.example.test';//u:***REDACTED***@two.example.test"
 assert_fixture 'case 1259' present -Fq 'pSQPLAIN651'
 assert_fixture 'case 1260' absent -Fq 'realSQPLAIN652'
 assert_fixture 'case 1261' present -Fxq 'echo \"https://x/?q=a=1;b=2;//u:***REDACTED***@one.test"'
 assert_fixture 'case 1262' absent -Fq 'DQESC654'
-# Bare escaped authorities redact exactly; the credential never appears.
-assert_fixture 'case 1263' present -Fxq 'echo \"https://x/path;//user:BARE77@host\"'
+assert_fixture 'case 1263' present -Fxq 'echo \"https://x/path;//user:***REDACTED***@host\"'
 assert_fixture 'case 1264' present -Fxq 'echo \"https://x/path,//user:BARE77@host\"'
-assert_fixture 'case 1265' present -Fxq "echo \\'https://x/path;//user:BARE77@host\\'"
+assert_fixture 'case 1265' present -Fxq "echo \\'https://x/path;//user:***REDACTED***@host\\'"
 assert_fixture 'case 1266' present -Fxq "echo \\'https://x/path,//user:BARE77@host\\'"
 # POSIX single-quote close redacts the outside authority exactly.
 assert_fixture 'case 1268' present -Fxq "echo 'a\\'b;//user:***REDACTED***@host'"
@@ -2390,7 +2409,8 @@ assert_fixture 'case 1378' present -Fxq 'curl -H "Authorization: Bearer ***REDAC
 assert_fixture 'case 1379' absent -Fq 'SYNTHGLUE105'
 assert_fixture 'case 1380' present -Fxq 'echo "https://x/path;v=1;b=2;//user:PATHKEEPDQ01@host"'
 assert_fixture 'case 1381' present -Fxq "echo 'https://x/path;v=1;b=2;//user:PATHKEEPSQ02@host'"
-assert_fixture 'case 1382' present -Fxq 'echo \"https://x/path;v=1;b=2;//user:PATHESCMASK03@host\"'
+assert_fixture 'case 1382' present -Fxq 'echo \"https://x/path;v=1;b=2;//user:***REDACTED***@host\"'
+assert_fixture 'case 1383' absent -Fq 'PATHESCMASK03'
 assert_fixture 'case 1384' present -Fxq 'echo "https://x/path;https://user:***REDACTED***@host"'
 assert_fixture 'case 1385' absent -Fq 'PATHNESTMASK04'
 printf 'clip answer\n'
@@ -2488,18 +2508,18 @@ expect_stable_redaction 'auth escaped single-quote adjacent with space stays one
 expect_stable_redaction 'auth escaped adjacent then blank keeps following word' \
   'Authorization: Bearer=\"fixture-a\" plain; echo keep' \
   'Authorization: Bearer=\"***REDACTED***\" plain; echo keep'
-expect_stable_redaction 'escaped-quoted URL after semicolon preserves path data' \
+expect_stable_redaction 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
-  'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after pipe preserves path data' \
+  'echo a;\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
+expect_stable_redaction 'escaped-quoted URL after pipe masks userinfo' \
   'echo a|\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
-  'echo a|\"https://x/?q=a;//user:fixture-a@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after here-string preserves path data' \
+  'echo a|\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
+expect_stable_redaction 'escaped-quoted URL after here-string masks userinfo' \
   'cat <<<\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
-  'cat <<<\"https://x/?q=a;//user:fixture-a@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after function parens preserves path data' \
+  'cat <<<\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
+expect_stable_redaction 'escaped-quoted URL after function parens masks userinfo' \
   'foo()\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
-  'foo()\"https://x/?q=a;//user:fixture-a@host/KEEP\"'
+  'foo()\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
 expect_stable_redaction 'escaped-quote span does not protect separator outside it' \
   'echo \"q\";//user:fixture-secret@host/KEEP' \
   'echo \"q\";//user:***REDACTED***@host/KEEP'
@@ -5114,6 +5134,39 @@ scheme_sep_pw='SECRET''4'
 expect_exact 'scheme authority before separator authority' \
   "https://user:${scheme_url_pw}@host1/x and http://;//user2:${scheme_sep_pw}@host2/y; echo KEEPMIX7" \
   'https://user:***REDACTED***@host1/x and http://;//user2:***REDACTED***@host2/y; echo KEEPMIX7'
+
+# Literal quote wrappers do not protect shell operators, regardless of key width.
+url_probe='SYNTH'
+url_probe+='BOUNDARY'
+for url_prefix in 'echo \"https://x/?q=a,' 'echo \"https://x/path,' 'echo https://x#fragment,' \
+                  'echo https://x?q=a,' 'echo https://x/path,'; do
+  fixture="${url_prefix}//user:${url_probe}@host; echo KEEP"
+  [[ $url_prefix != *\\* ]] || fixture="${url_prefix}//user:${url_probe}@host\\\"; echo KEEP"
+  bash -n <<<"$fixture" || fail 'URL comma fixture is not valid shell'
+  expect_stable_redaction "URL comma stays data: $url_prefix" "$fixture" "$fixture"
+done
+for url_prefix in 'echo \"https://x/?q=hello;a=1;' 'echo \"https://x/?q=hello;verbose=1;' \
+                  'echo \"https://x/?q=hello,b=1;' 'echo \"https://x/path;' 'echo foo,' \
+                  'echo https://x?q=a&' 'echo https://x?q=a&foo,' 'echo https://x/path|' \
+                  'echo https://x/path>' 'echo https://x/path<' 'echo https://x/path|(' \
+                  'case x in https://x/path)'; do
+  suffix='; echo KEEP'
+  case $url_prefix in
+    *\\*) suffix='\"; echo KEEP' ;;
+    *'(') suffix='); echo KEEP' ;;
+    *')') suffix=';; esac; echo KEEP' ;;
+  esac
+  fixture="${url_prefix}//user:${url_probe}@host${suffix}"
+  expected="${url_prefix}//user:***REDACTED***@host${suffix}"
+  bash -n <<<"$fixture" || fail "invalid shell: $url_prefix"
+  expect_exact "mask authority: $url_prefix" "$fixture" "$expected"
+  expect_idempotent_shell "masked authority: $url_prefix" "$fixture" "$url_probe" KEEP
+done
+for quote in '"' "'"; do
+  fixture="echo ${quote}https://x/?q=hello;a=1;//user:${url_probe}@host${quote}; echo KEEP"
+  bash -n <<<"$fixture" || fail 'invalid quoted URL'
+  expect_stable_redaction "quoted URL semicolon stays data: $quote" "$fixture" "$fixture"
+done
 
 # Redact every attached -p value, even when a later option takes precedence.
 # Secret-shaped tokens are joined at runtime, never written contiguously.
