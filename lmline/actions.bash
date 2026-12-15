@@ -664,8 +664,11 @@ function auth_balanced_close_ok(s, e, lf,   i, c, has_blank, has_sep) {
 }
 # A line feed that opens a following command is independent text;
 # other openings are fragment data of the same balanced shell word.
-function auth_lf_following_command(s, lf, candidate,   seg, tok) {
+function auth_lf_following_command(s, lf, candidate,   seg, tok, rest) {
   seg = scan_slice(s, lf + 1, candidate - lf - 1)
+  rest = seg
+  sub(/^[ \t]+/, "", rest)
+  if (rest !~ /^[^ \t]+[ \t]+[^ \t]*=$/) return 0
   tok = seg
   sub(/^[ \t]+/, "", tok)
   sub(/[ \t].*$/, "", tok)

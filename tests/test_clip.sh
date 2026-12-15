@@ -2651,7 +2651,12 @@ expect_stable_redaction 'bare suffix without blank stays inside header word' "$a
 auditor_bare_actual=$(redact_clip_line "$auditor_bare_input") || fail 'bare suffix without blank: redaction failed'
 ! grep -Fq 'SYNTHSECRETtail' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: lost the command tail'
-for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input"; do
+reviewer_input=$'curl -H "Authorization: Bearer abc""first\necho SYNTHSECRET tail="suffix; echo KEEP'
+expect_stable_redaction 'command-named data stays inside balanced header word' "$reviewer_input" "$auditor_output"
+reviewer_actual=$(redact_clip_line "$reviewer_input") || fail 'command-named data: redaction failed'
+! grep -Fq 'SYNTHSECRET' <<<"$reviewer_actual" || fail 'command-named data: secret leaked'
+grep -Fq 'echo KEEP' <<<"$reviewer_actual" || fail 'command-named data: lost the command tail'
+for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input" "$reviewer_input"; do
   bash -n <<<"$auditor_text" || fail 'invalid auditor header in bash'
   if command -v zsh >/dev/null 2>&1; then
     zsh -n <<<"$auditor_text" || fail 'invalid auditor header in zsh'
