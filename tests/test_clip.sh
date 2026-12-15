@@ -2640,6 +2640,23 @@ expect_stable_redaction 'assignment-like data stays inside balanced header word'
 glued_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET words;tail;"glued next; echo KEEP'
 glued_output='curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP'
 expect_stable_redaction 'quoted separators stay inside balanced glued header word' "$glued_input" "$glued_output"
+auditor_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET tail="suffix; echo KEEP'
+auditor_output='curl -H "Authorization: Bearer ***REDACTED***"; echo KEEP'
+expect_stable_redaction 'bare suffix after balanced close stays inside header word' "$auditor_input" "$auditor_output"
+auditor_actual=$(redact_clip_line "$auditor_input") || fail 'bare suffix after balanced close: redaction failed'
+! grep -Fq 'SYNTHSECRET' <<<"$auditor_actual" || fail 'bare suffix after balanced close: secret leaked'
+grep -Fq 'echo KEEP' <<<"$auditor_actual" || fail 'bare suffix after balanced close: lost the command tail'
+auditor_bare_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRETtail="suffix; echo KEEP'
+expect_stable_redaction 'bare suffix without blank stays inside header word' "$auditor_bare_input" "$auditor_output"
+auditor_bare_actual=$(redact_clip_line "$auditor_bare_input") || fail 'bare suffix without blank: redaction failed'
+! grep -Fq 'SYNTHSECRETtail' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: secret leaked'
+grep -Fq 'echo KEEP' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: lost the command tail'
+for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input"; do
+  bash -n <<<"$auditor_text" || fail 'invalid auditor header in bash'
+  if command -v zsh >/dev/null 2>&1; then
+    zsh -n <<<"$auditor_text" || fail 'invalid auditor header in zsh'
+  fi
+done
 for header_text in "$header_input" "$header_output" "$glued_input" "$glued_output"; do
   bash -n <<<"$header_text" || fail 'invalid multiline header in bash'
   if command -v zsh >/dev/null 2>&1; then
