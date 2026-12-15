@@ -5241,7 +5241,7 @@ for case_index in "${!doubled_separator_fixtures[@]}"; do
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
   expect_absent "$label token" 'SYNTHA' <<<"$actual"
   expect_absent "$label password" 'SYNTHB' <<<"$actual"
-  if (( doubled_separator_shell_valid[$case_index] )); then
+  if (( doubled_separator_shell_valid[case_index] )); then
     bash -n <<<"$fixture" || fail "$label: input is not valid shell"
     bash -n <<<"$expected" || fail "$label: redacted output is not valid shell"
   fi
