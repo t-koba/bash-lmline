@@ -662,24 +662,6 @@ function auth_balanced_close_ok(s, e, lf,   i, c, has_blank, has_sep) {
   }
   return 1
 }
-# A line feed that opens a following command is independent text;
-# other openings are fragment data of the same balanced shell word.
-function auth_lf_following_command(s, lf, candidate,   seg, tok, rest, tok2) {
-  seg = scan_slice(s, lf + 1, candidate - lf - 1)
-  rest = seg
-  sub(/^[ \t]+/, "", rest)
-  if (rest !~ /^[^ \t]+[ \t]+[^ \t]*=$/) return 0
-  # An assignment-shaped second token is fragment data inside the quote
-  # (NAME=), not a following command's path-like argument (x/y=).
-  tok2 = rest
-  sub(/^[^ \t]+[ \t]+/, "", tok2)
-  if (tok2 ~ /^[A-Za-z_][A-Za-z0-9_]*=$/) return 0
-  tok = seg
-  sub(/^[ \t]+/, "", tok)
-  sub(/[ \t].*$/, "", tok)
-  sub(/^.*\//, "", tok)
-  return index(" echo printf ls cat cd pwd export curl grep sed awk cp mv rm mkdir touch chmod test true false sleep head tail sort uniq wc tr cut xargs find tar ssh scp git docker kubectl tee date env unset set shift source eval exec trap type hash jobs fg bg kill wait read local declare typeset readonly let return exit break continue ", " " tolow(tok) " ")
-}
 function auth_word_boundary(ch) {
   return ch == "" || ch ~ /[[:space:];,&|<>(){}]/
 }
@@ -757,14 +739,12 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
   # An open glued quote belongs to an independently quoted argument.
   # For a lone ambiguous quote in a spaced command, recover too if its
   # value runs straight into a command operator without another fragment.
-  # A proven balanced close owns the word even when the close is
-  # immediately followed by an operator or a bare suffix: the line feed
-  # was inside the quote, so following text is fragment data. Recovery
-  # before the line feed applies only to an unbalanced continuation or
-  # a following-command line ending in a path-like argument token.
-  if (lf && (auth_quote_open || (scan_slice(s, candidate - 1, 1) == "=" && part_start == candidate + 1 &&
-      scan_slice(s, e, 1) ~ /[;&|<>]/ && scan_slice(s, lf + 1, candidate - lf - 1) ~ /[ \t]/ &&
-      auth_lf_following_command(s, lf, candidate)))) {
+  # A proven balanced close owns the whole word however its following
+  # lines look: the line feed was inside the quote, so that text is
+  # fragment data. Recovery before the line feed applies only when the
+  # word's continuation is unbalanced (auth_quote_open), which is the
+  # malformed-record case; command-name guesses never override a span.
+  if (lf && auth_quote_open) {
     auth_quote_open = 1
     auth_breaks = lf_breaks
     return lf

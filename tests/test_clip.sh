@@ -2666,7 +2666,12 @@ expect_stable_redaction 'command-named assignment data stays inside header word'
 auditor_echo_assign_actual=$(redact_clip_line "$auditor_echo_assign_input") || fail 'command-named assignment data: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: lost the command tail'
-for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input" "$reviewer_input" "$auditor_no_suffix_input" "$auditor_echo_assign_input"; do
+auditor_path_input=$'curl -H "Authorization: Bearer abc""first\necho path/SYNTHSECRET1279="suffix; echo KEEP'
+expect_stable_redaction 'path-shaped data stays inside balanced header word' "$auditor_path_input" "$auditor_output"
+auditor_path_actual=$(redact_clip_line "$auditor_path_input") || fail 'path-shaped data: redaction failed'
+! grep -Fq 'SYNTHSECRET1279' <<<"$auditor_path_actual" || fail 'path-shaped data: secret leaked'
+grep -Fq 'echo KEEP' <<<"$auditor_path_actual" || fail 'path-shaped data: lost the command tail'
+for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input" "$reviewer_input" "$auditor_no_suffix_input" "$auditor_echo_assign_input" "$auditor_path_input"; do
   bash -n <<<"$auditor_text" || fail 'invalid auditor header in bash'
   if command -v zsh >/dev/null 2>&1; then
     zsh -n <<<"$auditor_text" || fail 'invalid auditor header in zsh'
@@ -2687,21 +2692,21 @@ done
 expect_stable_redaction 'auth adjacent fragment with blank before equals masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first1210\nMORE SYNTH1210/="glued next; echo KEEP1210' \
   $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1210'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before unbalanced following argument' \
+expect_stable_redaction 'balanced auth adjacent fragment masks path-like following argument' \
   $'curl -H "Authorization: Bearer abc""unterminated1213\necho x/y="KEEP1213; echo TAIL1213' \
-  $'curl -H "Authorization: Bearer ***REDACTED***\necho x/y="KEEP1213; echo TAIL1213'
+  'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1213'
 expect_stable_redaction 'auth adjacent fragment with slash token data masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first1216\nMORE SYNTH1216/x="glued next; echo KEEP1216' \
   $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1216'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before uppercase following command' \
+expect_stable_redaction 'balanced auth adjacent fragment masks uppercase command-shaped data' \
   $'curl -H "Authorization: Bearer abc""unterminated1219\nECHO x/y="KEEP1219; echo TAIL1219' \
-  $'curl -H "Authorization: Bearer ***REDACTED***\nECHO x/y="KEEP1219; echo TAIL1219'
+  'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1219'
 expect_stable_redaction 'auth adjacent fragment recovers before custom command' \
   $'curl -H "Authorization: Bearer abc""secret1222\nhi x/y="SYNTHLEAK1222"; echo TAIL1222' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nhi x/y="SYNTHLEAK1222"; echo TAIL1222'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before short known command' \
+expect_stable_redaction 'balanced auth adjacent fragment masks short command-shaped data' \
   $'curl -H "Authorization: Bearer abc""unterminated1225\nls x/y="KEEP1225; echo TAIL1225' \
-  $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1225; echo TAIL1225'
+  'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1225'
 expect_stable_redaction 'auth adjacent fragment recovers before independently balanced command' \
   $'curl -H "Authorization: Bearer abc""secret1228\nls x/y="SYNTHLEAK1228"; echo TAIL1228' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="SYNTHLEAK1228"; echo TAIL1228'
