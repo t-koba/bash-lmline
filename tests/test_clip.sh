@@ -4657,6 +4657,19 @@ expect_stable_redaction 'custom auth-param spaced equals quoted masks value keep
 expect_idempotent_shell 'custom auth-param spaced equals quoted absence idempotent' \
   'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
   'SYNTH BWS5' 'KEEPBWS3'
+# RFC 9110 5.6.1.2 empty list elements do not end the parameter list.
+expect_stable_redaction 'custom auth-param empty element masks later value keeps tail' \
+  'Authorization: Foo id=SYNTHBWSE1,, proof = SYNTHBWSE2; echo KEEPBWSE1' \
+  'Authorization: ***REDACTED***; echo KEEPBWSE1'
+expect_idempotent_shell 'custom auth-param empty element absence idempotent' \
+  'Authorization: Foo id=SYNTHBWSE1,, proof = SYNTHBWSE2; echo KEEPBWSE1' \
+  'SYNTHBWSE2' 'KEEPBWSE1'
+expect_stable_redaction 'custom auth-param spaced empty element masks later value keeps tail' \
+  'Authorization: Foo id = SYNTHBWSE3, , proof = SYNTHBWSE4; echo KEEPBWSE2' \
+  'Authorization: ***REDACTED***; echo KEEPBWSE2'
+expect_idempotent_shell 'custom auth-param spaced empty element absence idempotent' \
+  'Authorization: Foo id = SYNTHBWSE3, , proof = SYNTHBWSE4; echo KEEPBWSE2' \
+  'SYNTHBWSE4' 'KEEPBWSE2'
 
 # Quoted -H tails stay readable after both quoted credentials are masked.
 quoted_tail_fixtures=(

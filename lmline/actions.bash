@@ -1454,6 +1454,9 @@ function auth_comma_param_list_end(s, end, shell_in_s, shell_in_d,   param_end, 
     param_end = skip_spaces(s, param_end)
     q = scan_slice(s, param_end, 1)
     if (param_end > view_size[s] || q == "" || q == "\n" || q == "\r" || q == ";" || q == "&" || q == "|" || q == "<" || q == ">" || q == "(" || q == ")") return param_end
+    # RFC 9110 5.6.1.2: recipients parse empty list elements away, so a
+    # further comma continues the same recognized parameter list.
+    if (q == ",") { end = param_end; continue }
     bws_end = auth_bws_param_value_end(s, param_end, shell_in_s, shell_in_d)
     if (bws_end > param_end) value_end = bws_end
     else {
