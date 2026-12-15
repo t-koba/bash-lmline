@@ -942,21 +942,6 @@ profile_extract_model_records() {
   done <<<"$candidates"
 }
 
-profile_model_catalog_cursor() {
-  local cursor_continued=${1:-0}
-  jq -ers --arg cursor_continued "$cursor_continued" '
-    if length != 1 then error("expected one catalog response") else .[0] end
-    | if type != "object" then
-        if $cursor_continued == "1" then error("missing has_more after cursor continuation") else "" end
-      elif $cursor_continued == "1" and (has("has_more") | not) then
-        error("missing has_more after cursor continuation")
-      elif (has("has_more") | not) or .has_more == false then ""
-      elif .has_more != true then error("invalid has_more")
-      elif (.last_id | type != "string" or length == 0) then error("invalid last_id")
-      else .last_id | @uri
-      end
-  '
-}
 
 # Decode query components only for comparison; untouched parameters retain
 # their original spelling. Bash strings cannot store NUL.

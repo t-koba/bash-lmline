@@ -515,9 +515,6 @@ function credential_glued_end(s, p, shell_in_s, shell_in_d,   i, c, q, outer) {
   }
   return i
 }
-function is_alnum_us(c) {
-  return c ~ /[A-Za-z0-9_-]/
-}
 function skip_spaces(s, p,   n) {
   n = view_size[s]
   while (p <= n && (scan_slice(s, p, 1) == " " || scan_slice(s, p, 1) == "\t")) p++
@@ -4136,9 +4133,6 @@ function adjacent_quote_tail_end(s, pos, q,   i, n, open, c) {
     if (i > n) return n + 1
   }
   return i
-}
-function credential_argument_separator(c) {
-  return c ~ /[[:space:];,&|()=]/ || c == "\\" || c == "\"" || c == "`"
 }
 function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
   # A separated "--" value is ambiguous with a long option: only a known
