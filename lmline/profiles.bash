@@ -777,8 +777,10 @@ profile_extract_model_candidates() {
                     | test(\"(image|video)[-_ ]+(caption(ing|s)?|description(s)?)([^a-z0-9]|$)\"; \"i\"))) or
                   (\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\") or
                   (((\$task | test(\"text\"; \"i\")) and (\$task | test(\"generat|creat\"; \"i\"))) and (\$task
-                    # Text modifying embeddings names the input, not text output.
-                    | gsub(\"text[-_ ]+embeddings?([^a-z0-9]|$)\"; \" \")
+                    # Text modifying embeddings names the input, not text output;
+                    # text generation describing prompts is likewise input-side.
+                    | gsub(\"text(ual)?[-_ ]+embeddings?([^a-z0-9]|$)\"; \" \")
+                    | gsub(\"text[-_ ]+generation[-_ ]+prompts?([^a-z0-9]|$)\"; \" \")
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"(audio|speech)[-_ ]+generation[-_ ]+from[-_ ]+text\"; \" \")

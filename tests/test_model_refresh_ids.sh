@@ -137,6 +137,18 @@ for text_embed_id in ctl-generation-of-text ctl-mixed-tasks ctl-emb-and-text; do
   grep -Fq "$text_embed_id" <<<"$text_embed_records" || fail "text embeddings extraction dropped $text_embed_id"
 done
 
+# Embedding wording alone is never independent text evidence: textual
+# embeddings and text generation describing prompts name the input side,
+# while textual responses and a separate text-generation phrase count.
+textual_embed_json='{"data":[{"id":"emb-textual-chat","task":"generate textual embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-textual-endpoint","task":"generate textual embeddings","endpoints":["/v1/embeddings"]},{"id":"emb-from-prompts","task":"generate text embeddings from text generation prompts"},{"id":"ctl-textual-responses","task":"generate textual responses"},{"id":"ctl-textual-mixed","task":"generate textual embeddings and text generation"},{"id":"ctl-sentence-emb","task":"generate sentence embeddings"}]}'
+textual_embed_records=$(printf '%s\n' "$textual_embed_json" | profile_extract_model_records '.data[]') || fail 'textual embeddings record extraction failed'
+for textual_embed_id in emb-textual-chat emb-textual-endpoint emb-from-prompts ctl-sentence-emb; do
+  ! grep -Fq "$textual_embed_id" <<<"$textual_embed_records" || fail "embedding wording kept $textual_embed_id as text output"
+done
+for textual_embed_id in ctl-textual-responses ctl-textual-mixed; do
+  grep -Fq "$textual_embed_id" <<<"$textual_embed_records" || fail "embedding wording extraction dropped $textual_embed_id"
+done
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
