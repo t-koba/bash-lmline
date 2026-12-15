@@ -125,6 +125,18 @@ echo "$embed_candidates" | awk -F'\t' '$1 == "embed-nested-task" && $5 == "true"
 echo "$embed_candidates" | awk -F'\t' '$1 == "both-with-task" && $5 == "true" && $6 == "true" && $7 == "true" { found=1 } END { exit !found }' || fail 'both methods must set the generateContent flag'
 echo "$embed_candidates" | awk -F'\t' '$1 == "embed-unrelated-type" && $6 == "true" && $7 == "false" { found=1 } END { exit !found }' || fail 'unrelated type text must not set the generateContent flag'
 
+# Generating text embeddings names the input, not a text-producing output:
+# "text" there modifies "embeddings" and must not count as text generation,
+# while a separate text-producing task keeps a mixed row eligible.
+text_embed_json='{"data":[{"id":"emb-generate-text","task":"generate text embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-generation-of-text","task":"generation of text embeddings"},{"id":"ctl-generation-of-text","task":"generation of text"},{"id":"ctl-mixed-tasks","tasks":["generation of text","embedding generation"]},{"id":"ctl-emb-and-text","task":"generate text embeddings and text generation"}]}'
+text_embed_records=$(printf '%s\n' "$text_embed_json" | profile_extract_model_records '.data[]') || fail 'text-embeddings record extraction failed'
+for text_embed_id in emb-generate-text emb-generation-of-text; do
+  ! grep -Fq "$text_embed_id" <<<"$text_embed_records" || fail "text embeddings task kept $text_embed_id as text output"
+done
+for text_embed_id in ctl-generation-of-text ctl-mixed-tasks ctl-emb-and-text; do
+  grep -Fq "$text_embed_id" <<<"$text_embed_records" || fail "text embeddings extraction dropped $text_embed_id"
+done
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
