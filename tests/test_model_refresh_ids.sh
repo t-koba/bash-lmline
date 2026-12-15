@@ -173,6 +173,16 @@ coord_embed_json='{"data":[{"id":"emb-text-image-coord","task":"generate text an
 coord_embed_records=$(printf '%s\n' "$coord_embed_json" | profile_extract_model_records '.data[]') || fail 'coordinated embeddings record extraction failed'
 ! grep -Fq "emb-text-image-coord" <<<"$coord_embed_records" || fail "embedding phrase kept emb-text-image-coord as text output"
 
+# An embeddings-only route is explicit wire evidence, not missing metadata:
+# it never auto-selects, while sparse metadata stays inferable and a mixed
+# route list formats by its usable route.
+route_only_json='{"data":[{"id":"route-only","task":"text-generation","endpoints":["/v1/embeddings"]},{"id":"sparse-route","task":"text-generation"},{"id":"mixed-route","task":"text-generation","endpoints":["/v1/embeddings","/v1/chat/completions"]},{"id":"chat-route","task":"text-generation","endpoints":["/v1/chat/completions"]}]}'
+route_only_records=$(printf '%s\n' "$route_only_json" | profile_extract_model_records '.data[]') || fail 'route-only record extraction failed'
+! grep -Fq "route-only" <<<"$route_only_records" || fail "embeddings-only route kept route-only as a candidate"
+grep -Fq "sparse-route" <<<"$route_only_records" || fail "sparse route metadata dropped sparse-route"
+grep -Fq "chat-route" <<<"$route_only_records" || fail "usable route dropped chat-route"
+grep -Eq $'^mixed-route\tchat$' <<<"$route_only_records" || fail "mixed route did not format by its usable route"
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'

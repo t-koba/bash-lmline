@@ -809,7 +809,7 @@ profile_extract_model_candidates() {
             end
         end;
     def __lmline_endpoint_format:
-      [(.endpoints // [])
+      ((      [(.endpoints // [])
        | if type == \"array\" then .[] elif type == \"string\" then . else empty end
        | select(type == \"string\")
        | ascii_downcase
@@ -818,14 +818,17 @@ profile_extract_model_candidates() {
            if test(\"^https?://[^/]+(/|$)\") then sub(\"^https?://[^/]*\"; \"\") else empty end
          elif startswith(\"//\") then sub(\"^//[^/]*\"; \"\")
          else .
-         end
-       | if test(\"(^|/)chat/completions(/|$)\") then \"chat\"
-         elif test(\"(^|/)responses(/|$)\") then \"responses\"
-         elif test(\"(^|/)messages(/|$)\") then \"messages\"
-         else empty
-         end]
-      | unique
-      | if length == 1 then .[0] else empty end;
+         end]) as \$__eps
+       | ([\$__eps[]
+           | if test(\"(^|/)chat/completions(/|$)\") then \"chat\"
+             elif test(\"(^|/)responses(/|$)\") then \"responses\"
+             elif test(\"(^|/)messages(/|$)\") then \"messages\"
+             else empty
+             end] | unique) as \$__usable
+       | if (\$__usable | length) == 1 then \$__usable[0]
+         elif (\$__usable | length) > 1 then empty
+         elif any(\$__eps[]; test(\"(^|/)embeddings(/|$)\")) then \"embeddings\"
+         else empty end);
     . as \$__lmline_root
     | (
         (
@@ -916,6 +919,10 @@ profile_extract_model_records() {
       modality_signal=$signal
     fi
     [[ -n "$id" ]] || continue
+    # An explicitly embeddings-only route is wire evidence against command
+    # generation, distinct from missing route metadata (infer); usable routes
+    # on mixed models still format normally above.
+    [[ "$endpoint_hint" != embeddings ]] || continue
     # Only the exact generateContent method declaration can rescue embed-declared entries.
     profile_model_has_embedding_only_method "$has_embedding_method" "$has_generate_method" && continue
     [[ "$has_task_visual_output" != true || "$has_task_text_output" == true ]] || continue
