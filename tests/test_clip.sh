@@ -2656,7 +2656,17 @@ expect_stable_redaction 'command-named data stays inside balanced header word' "
 reviewer_actual=$(redact_clip_line "$reviewer_input") || fail 'command-named data: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$reviewer_actual" || fail 'command-named data: secret leaked'
 grep -Fq 'echo KEEP' <<<"$reviewer_actual" || fail 'command-named data: lost the command tail'
-for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input" "$reviewer_input"; do
+auditor_no_suffix_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET tail="; echo KEEP'
+expect_stable_redaction 'balanced close before operator stays inside header word' "$auditor_no_suffix_input" "$auditor_output"
+auditor_no_suffix_actual=$(redact_clip_line "$auditor_no_suffix_input") || fail 'balanced close before operator: redaction failed'
+! grep -Fq 'SYNTHSECRET' <<<"$auditor_no_suffix_actual" || fail 'balanced close before operator: secret leaked'
+grep -Fq 'echo KEEP' <<<"$auditor_no_suffix_actual" || fail 'balanced close before operator: lost the command tail'
+auditor_echo_assign_input=$'curl -H "Authorization: Bearer abc""first\necho SYNTHSECRET="suffix; echo KEEP'
+expect_stable_redaction 'command-named assignment data stays inside header word' "$auditor_echo_assign_input" "$auditor_output"
+auditor_echo_assign_actual=$(redact_clip_line "$auditor_echo_assign_input") || fail 'command-named assignment data: redaction failed'
+! grep -Fq 'SYNTHSECRET' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: secret leaked'
+grep -Fq 'echo KEEP' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: lost the command tail'
+for auditor_text in "$auditor_input" "$auditor_output" "$auditor_bare_input" "$reviewer_input" "$auditor_no_suffix_input" "$auditor_echo_assign_input"; do
   bash -n <<<"$auditor_text" || fail 'invalid auditor header in bash'
   if command -v zsh >/dev/null 2>&1; then
     zsh -n <<<"$auditor_text" || fail 'invalid auditor header in zsh'
