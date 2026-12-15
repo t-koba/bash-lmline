@@ -2634,9 +2634,21 @@ expect_stable_redaction 'auth adjacent fragment with blank and semicolon masks b
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before following export assignment' \
   $'curl -H "Authorization: Bearer abc""oops\nexport foo="KEEP1201"; echo TAIL1201' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nexport foo="KEEP1201"; echo TAIL1201'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before following command argument' \
-  $'curl -H "Authorization: Bearer abc""unterminated1205\necho x/y="KEEP1205"; echo TAIL1205' \
-  $'curl -H "Authorization: Bearer ***REDACTED***\necho x/y="KEEP1205"; echo TAIL1205'
+header_input=$'curl -H "Authorization: Bearer abc""first\nfoo="SYNTHONLY"suffix"; echo TAIL'
+header_output='curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL'
+expect_stable_redaction 'assignment-like data stays inside balanced header word' "$header_input" "$header_output"
+for header_text in "$header_input" "$header_output"; do
+  bash -n <<<"$header_text" || fail 'invalid multiline header in bash'
+  if command -v zsh >/dev/null 2>&1; then
+    zsh -n <<<"$header_text" || fail 'invalid multiline header in zsh'
+  fi
+done
+for following in echo ' echo' /bin/echo; do
+  header_tail=$'\n'"$following"' x/y="KEEP"; echo TAIL'
+  expect_stable_redaction "unterminated header recovers before $following argument" \
+    'curl -H "Authorization: Bearer abc""unterminated'"$header_tail" \
+    'curl -H "Authorization: Bearer ***REDACTED***'"$header_tail"
+done
 expect_stable_redaction 'auth adjacent fragment with blank before equals masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first1210\nMORE SYNTH1210/="glued next; echo KEEP1210' \
   $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1210'
@@ -2649,9 +2661,9 @@ expect_stable_redaction 'auth adjacent fragment with slash token data masks befo
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before uppercase following command' \
   $'curl -H "Authorization: Bearer abc""unterminated1219\nECHO x/y="KEEP1219; echo TAIL1219' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nECHO x/y="KEEP1219; echo TAIL1219'
-expect_stable_redaction 'auth adjacent fragment with short slash segment masks whole' \
+expect_stable_redaction 'auth adjacent fragment recovers before custom command' \
   $'curl -H "Authorization: Bearer abc""secret1222\nhi x/y="SYNTHLEAK1222"; echo TAIL1222' \
-  $'curl -H "Authorization: Bearer ***REDACTED***'
+  $'curl -H "Authorization: Bearer ***REDACTED***\nhi x/y="SYNTHLEAK1222"; echo TAIL1222'
 expect_stable_redaction 'unterminated auth adjacent fragment recovers before short known command' \
   $'curl -H "Authorization: Bearer abc""unterminated1225\nls x/y="KEEP1225; echo TAIL1225' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1225; echo TAIL1225'

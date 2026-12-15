@@ -647,47 +647,12 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
 # construct (a spaced argument, a JSON key), not as this fragment's
 # close: borrowing it would swallow the following text of an
 # unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured, seg, tok, tail_quotes, q, quote_end) {
+function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured) {
   prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
   if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
       !auth_word_boundary(scan_slice(s, e + 1, 1))) {
     if (!shell_word) return 0
-    # An equals byte before the candidate is an assignment opener when
-    # the segment since the line feed ends in an assignment name
-    # (foo=, export foo=), or it begins with a known command name and
-    # the last token before the equals is short and slash-bearing. Such
-    # a candidate is following structure unless the remaining shell
-    # word contains a balanced quoted continuation (ls x/y="LEAK"more-secret").
-    # This uses both shell quote families, not credential byte lengths.
-    if (prev == "=") {
-      seg = scan_slice(s, lf + 1, e - lf - 2)
-      if (seg ~ /^[A-Za-z_][A-Za-z0-9_]*$/ || seg ~ /[ \t][A-Za-z_][A-Za-z0-9_]*$/) return 0
-      tok = seg
-      sub(/^.*[ \t]/, "", tok)
-      if (length(tok) <= 4) {
-        tok = seg
-        sub(/[ \t].*$/, "", tok)
-        if (index(" echo printf ls cat cd pwd export curl grep sed awk cp mv rm mkdir touch chmod test true false sleep head tail sort uniq wc tr cut xargs find tar ssh scp git docker kubectl tee date env unset set shift source eval exec trap type hash jobs fg bg kill wait read local declare typeset readonly let return exit break continue ", " " tolower(tok) " ")) {
-          if (seg ~ /[ \t][^ \t]*\/[^ \t]/) {
-            tail_quotes = 0
-            for (i = e + 1; i <= view_size[s]; i++) {
-              c = scan_slice(s, i, 1)
-              if (c == "\\") { i++; continue }
-              if (c == sq || c == "\"") {
-                q = c
-                quote_end = auth_shell_quote_end(s, i + 1, q, 1, 0, q == sq)
-                if (!auth_shell_quote_closed) return 0
-                tail_quotes++
-                i = quote_end
-                continue
-              }
-              if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")" || c == " " || c == "\t") break
-            }
-            if (!tail_quotes) return 0
-          }
-        }
-      }
-    }
+    if (prev == "=") return 1  # Decided at the end of the adjacent word.
     # In a shell word the byte before the close is quoted data even
     # when it looks like a separator, unless the segment since the
     # line feed already reads as following structure (a blank or
@@ -749,7 +714,7 @@ function auth_marker_at_eol(s, end, shell_in_s, shell_in_d,   quote, after) {
   return after > view_size[s] || scan_slice(s, after, 1) == "\n" || scan_slice(s, after, 1) == "\r"
 }
 # Consume only the rest of the same shell word, not subsequent arguments.
-function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks) {
+function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks, candidate, lf, lf_breaks) {
   auth_quote_open = 0
   part_start = p
   initial_breaks = auth_breaks
@@ -768,6 +733,13 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
         if (scan_slice(s, e, 1) != "\n" && scan_slice(s, e, 1) != "\r") break
         end = auth_shell_quote_end(s, opener + 1, ch, 1, 0, 0)
         if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, end, e, outer_quote != "")) break
+        # After = the candidate could instead open a following argument.
+        # Let this same word scan decide whether its glued pieces balance.
+        if (!lf && outer_quote != "" && scan_slice(s, end - 1, 1) == "=") {
+          lf = e
+          lf_breaks = saved_breaks
+          candidate = end
+        }
         e = end
         auth_quote_open = 0
       }
@@ -785,6 +757,15 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
         e += step - 1
       } else if (ch == "\\" && e < view_size[s]) e++
     }
+  }
+  # An open glued quote belongs to an independently quoted argument.
+  # For a lone ambiguous quote in a spaced command, recover too if its
+  # value runs straight into a command operator without another fragment.
+  if (lf && (auth_quote_open || (part_start == candidate + 1 &&
+      scan_slice(s, e, 1) ~ /[;&|<>]/ && scan_slice(s, lf + 1, candidate - lf - 1) ~ /[ \t]/))) {
+    auth_quote_open = 1
+    auth_breaks = lf_breaks
+    return lf
   }
   # A stray quote after a bare suffix can appear to close at the start of
   # the next argument. Confirm that the rest of the line actually balances.
