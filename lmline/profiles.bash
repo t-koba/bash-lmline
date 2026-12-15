@@ -781,8 +781,10 @@ profile_extract_model_candidates() {
                     # modifier in it (text, textual, vector, ...) describes the
                     # embedded input, and text generation describing prompts is
                     # likewise input-side. Only a clause outside such phrases
-                    # can evidence text output.
-                    | gsub(\"[a-z0-9]+([-_ ][a-z0-9]+)*[-_ ]embeddings?([^a-z0-9]|$)\"; \" \")
+                    # can evidence text output; a phrase never crosses a clause
+                    # restart (and generate/create/text ...), so an earlier
+                    # independent text clause survives in either order.
+                    | gsub(\"[a-z0-9]+([-_ ](?!and[-_ ]+(generat|creat|text))[a-z0-9]+)*[-_ ]embeddings?([^a-z0-9]|$)\"; \" \")
                     | gsub(\"text[-_ ]+generation[-_ ]+prompts?([^a-z0-9]|$)\"; \" \")
                     | gsub(\"text[-_ ]+generation[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")
                     | gsub(\"text[-_ ]+to[-_ ]+(speech|audio|image|video|voice|music|sound)([-_ ]+generation)?\"; \" \")

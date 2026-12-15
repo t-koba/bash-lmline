@@ -158,6 +158,15 @@ for vector_embed_id in ctl-vector-mixed ctl-text-responses; do
   grep -Fq "$vector_embed_id" <<<"$vector_embed_records" || fail "embedding phrase extraction dropped $vector_embed_id"
 done
 
+# Clause order must not matter: an embedding phrase after an independent
+# text clause removes only its own clause in either ordering.
+clause_embed_json='{"data":[{"id":"ctl-text-first","task":"generate text responses and generate embeddings","endpoints":["/v1/chat/completions"]},{"id":"ctl-emb-first","task":"generate embeddings and generate text responses","endpoints":["/v1/chat/completions"]},{"id":"ctl-text-first2","task":"generate text responses and text embeddings","endpoints":["/v1/chat/completions"]},{"id":"emb-text-image","task":"generate text and image embeddings","endpoints":["/v1/chat/completions"]}]}'
+clause_embed_records=$(printf '%s\n' "$clause_embed_json" | profile_extract_model_records '.data[]') || fail 'clause embeddings record extraction failed'
+! grep -Fq "emb-text-image" <<<"$clause_embed_records" || fail "embedding phrase kept emb-text-image as text output"
+for clause_embed_id in ctl-text-first ctl-emb-first ctl-text-first2; do
+  grep -Fq "$clause_embed_id" <<<"$clause_embed_records" || fail "embedding phrase extraction dropped $clause_embed_id"
+done
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
