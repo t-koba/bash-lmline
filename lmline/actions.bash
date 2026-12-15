@@ -999,14 +999,24 @@ function auth_escaped_quote_open(s, p,   j, q) {
   }
   return 0
 }
-function auth_escaped_quote_end(s, p, q, open_len, strict_json, outer_quote,   e, j, slashes, nextc) {
+function auth_escaped_quote_end(s, p, q, open_len, strict_json, outer_quote, allow_next,   e, j, slashes, after, next_len, nextc) {
   auth_escaped_closed = 0
   auth_escaped_close_start = 0
   auth_escaped_close_len = 0
   if (!open_len) open_len = 2
   for (e = p + open_len; e <= view_size[s]; e++) {
     if (scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") return e
-    if (scan_slice(s, e, 1) == q && !(strict_json && scan_slice(s, e + 1, 1) ~ /[[:space:]]/) &&
+    if (allow_next) {
+      if (scan_slice(s, e, 1) == q && !(strict_json && scan_slice(s, e + 1, 1) ~ /[[:space:]]/)) {
+        next_len = auth_escaped_quote_open(s, e + 1)
+        if (auth_word_boundary(scan_slice(s, e + 1, 1)) || next_len) {
+          auth_escaped_closed = 1
+          auth_escaped_close_start = e
+          auth_escaped_close_len = 1
+          return e
+        }
+      }
+    } else if (scan_slice(s, e, 1) == q && !(strict_json && scan_slice(s, e + 1, 1) ~ /[[:space:]]/) &&
         (auth_word_boundary(scan_slice(s, e + 1, 1)) ||
          (outer_quote != "" && scan_slice(s, e + 1, 1) == outer_quote))) {
       auth_escaped_closed = 1
@@ -1018,16 +1028,31 @@ function auth_escaped_quote_end(s, p, q, open_len, strict_json, outer_quote,   e
       j = e
       while (scan_slice(s, j, 1) == "\\") j++
       slashes = j - e
-      nextc = scan_slice(s, j, 1)
-      if (nextc == q && slashes % 2 == 1 &&
-          !(strict_json && scan_slice(s, j + 1, 1) ~ /[[:space:]]/) &&
-          (auth_word_boundary(scan_slice(s, j + 1, 1)) ||
-           (outer_quote != "" && scan_slice(s, j + 1, 1) == outer_quote) ||
-           scan_slice(s, j + 1, 1) == "[" || scan_slice(s, j + 1, 1) == "]")) {
-        auth_escaped_closed = 1
-        auth_escaped_close_start = e
-        auth_escaped_close_len = slashes + 1
-        return e
+      if (allow_next) {
+        if (scan_slice(s, j, 1) == q && slashes % 2 == 1) {
+          after = j + 1
+          next_len = auth_escaped_quote_open(s, after)
+          if (!(strict_json && scan_slice(s, after, 1) ~ /[[:space:]]/) &&
+              (auth_word_boundary(scan_slice(s, after, 1)) || scan_slice(s, after, 1) == "[" ||
+               scan_slice(s, after, 1) == "]" || next_len)) {
+            auth_escaped_closed = 1
+            auth_escaped_close_start = e
+            auth_escaped_close_len = slashes + 1
+            return e
+          }
+        }
+      } else {
+        nextc = scan_slice(s, j, 1)
+        if (nextc == q && slashes % 2 == 1 &&
+            !(strict_json && scan_slice(s, j + 1, 1) ~ /[[:space:]]/) &&
+            (auth_word_boundary(scan_slice(s, j + 1, 1)) ||
+             (outer_quote != "" && scan_slice(s, j + 1, 1) == outer_quote) ||
+             scan_slice(s, j + 1, 1) == "[" || scan_slice(s, j + 1, 1) == "]")) {
+          auth_escaped_closed = 1
+          auth_escaped_close_start = e
+          auth_escaped_close_len = slashes + 1
+          return e
+        }
       }
       e = j
     }
@@ -1038,7 +1063,7 @@ function emit_escaped_auth_value(s, prefix, p, strict_json,   q, open_len, e, op
   open_len = auth_escaped_quote_open(s, p)
   if (!open_len) return 0
   q = auth_escaped_quote
-  e = auth_escaped_quote_end(s, p, q, open_len, strict_json)
+  e = auth_escaped_quote_end(s, p, q, open_len, strict_json, "", 0)
   opening = scan_slice(s, p, open_len)
   hit_text = prefix opening "***REDACTED***"
   if (auth_escaped_closed) {
@@ -1072,7 +1097,7 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
   if (c != " " && c != "\t") return 0
   p = skip_spaces(s, scheme_end)
   if (p >= view_size[s]) return 0
-  e = auth_escaped_quote_end(s, quote_pos, q, open_len, strict_json)
+  e = auth_escaped_quote_end(s, quote_pos, q, open_len, strict_json, "", 0)
   opening = scan_slice(s, quote_pos, open_len)
   hit_text = prefix opening scheme scan_slice(s, scheme_end, p - scheme_end) "***REDACTED***"
   if (auth_escaped_closed) {
@@ -1252,7 +1277,7 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
     if (shell_in_s && !preserve_scheme && scan_slice(s, p, 2) == "\\\"") {
       escaped_open = auth_escaped_quote_open(s, p)
       escaped_quote = auth_escaped_quote
-      escaped_end = auth_escaped_quote_end(s, p, escaped_quote, escaped_open, 0, shell_in_s ? sq : (shell_in_d ? "\"" : ""))
+      escaped_end = auth_escaped_quote_end(s, p, escaped_quote, escaped_open, 0, shell_in_s ? sq : (shell_in_d ? "\"" : ""), 0)
       hit_text = base "***REDACTED***"
       hit_end = auth_escaped_closed ? auth_escaped_close_start + auth_escaped_close_len : escaped_end
       return 1
@@ -2200,48 +2225,12 @@ function emit_even_slash_quoted_value(s, val_start, quote_pos, prefix,   q, i, c
   hit_end = boundary
   return 1
 }
-function auth_escaped_segment_end(s, p, q, open_len, strict_json,   e, j, slashes, after, next_len) {
-  auth_escaped_closed = 0
-  auth_escaped_close_start = 0
-  auth_escaped_close_len = 0
-  for (e = p + open_len; e <= view_size[s]; e++) {
-    if (scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") return e
-    if (scan_slice(s, e, 1) == q && !(strict_json && scan_slice(s, e + 1, 1) ~ /[[:space:]]/)) {
-      next_len = auth_escaped_quote_open(s, e + 1)
-      if (auth_word_boundary(scan_slice(s, e + 1, 1)) || next_len) {
-        auth_escaped_closed = 1
-        auth_escaped_close_start = e
-        auth_escaped_close_len = 1
-        return e
-      }
-    }
-    if (scan_slice(s, e, 1) == "\\") {
-      j = e
-      while (scan_slice(s, j, 1) == "\\") j++
-      slashes = j - e
-      if (scan_slice(s, j, 1) == q && slashes % 2 == 1) {
-        after = j + 1
-        next_len = auth_escaped_quote_open(s, after)
-        if (!(strict_json && scan_slice(s, after, 1) ~ /[[:space:]]/) &&
-            (auth_word_boundary(scan_slice(s, after, 1)) || scan_slice(s, after, 1) == "[" ||
-             scan_slice(s, after, 1) == "]" || next_len)) {
-          auth_escaped_closed = 1
-          auth_escaped_close_start = e
-          auth_escaped_close_len = slashes + 1
-          return e
-        }
-      }
-      e = j
-    }
-  }
-  return view_size[s] + 1
-}
 function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_len, q, e, close_end, output, next_len) {
   p = val_start
   output = ""
   while ((open_len = auth_escaped_quote_open(s, p)) > 0) {
     q = auth_escaped_quote
-    e = auth_escaped_segment_end(s, p, q, open_len, strict_json)
+    e = auth_escaped_quote_end(s, p, q, open_len, strict_json, "", 1)
     if (!auth_escaped_closed) {
       output = output q "***REDACTED***"
       hit_text = prefix output
@@ -2458,7 +2447,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   }
   if (slash_end) {
     q = auth_escaped_quote
-    e = auth_escaped_quote_end(s, val_start, q, slash_end, strict_json)
+    e = auth_escaped_quote_end(s, val_start, q, slash_end, strict_json, "", 0)
     hit_text = prefix scan_slice(s, val_start, slash_end) "***REDACTED***"
     if (auth_escaped_closed) {
       hit_text = hit_text scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
@@ -3394,7 +3383,7 @@ function emit_escaped_user_value(s, start, prefix,   q, open_len, colon, i, clos
   open_len = auth_escaped_quote_open(s, start)
   if (!open_len) return 0
   q = auth_escaped_quote
-  auth_escaped_quote_end(s, start, q, open_len, 0)
+  auth_escaped_quote_end(s, start, q, open_len, 0, "", 0)
   if (!auth_escaped_closed) return 0
   colon = 0
   for (i = start + open_len; i < auth_escaped_close_start; i++) {
@@ -4142,7 +4131,7 @@ function credential_arg_start(s, p,   step) {
 function credential_long_value_end(s, p, shell_in_s, shell_in_d, nested_double,   e) {
   # A double-quoted command can contain an escaped pair enclosing one value.
   if ((shell_in_d || nested_double) && scan_slice(s, p, 2) == "\\\"") {
-    e = auth_escaped_quote_end(s, p, "\"", 2, 0, shell_in_d ? "\"" : "")
+    e = auth_escaped_quote_end(s, p, "\"", 2, 0, shell_in_d ? "\"" : "", 0)
     if (auth_escaped_closed && auth_escaped_close_len == 2) p = e + 2
     else credential_invalid = 1
   }
@@ -4787,7 +4776,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
           p = i
           while (p <= n && (scan_slice(s, p, 1) == " " || scan_slice(s, p, 1) == "\t")) p++
           if (rule_word[cur_rule, 1] == "sshpass" && p <= n && (open_len = auth_escaped_quote_open(s, p))) {
-            auth_escaped_quote_end(s, p, auth_escaped_quote, open_len, 0)
+            auth_escaped_quote_end(s, p, auth_escaped_quote, open_len, 0, "", 0)
             if (auth_escaped_closed) {
               out_seg = out_seg scan_slice(s, i, auth_escaped_close_start + auth_escaped_close_len - i)
               i = auth_escaped_close_start + auth_escaped_close_len
@@ -5325,7 +5314,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
         if (c == "\\") {
           k = auth_escaped_quote_open(s, j)
           if (k) {
-            auth_escaped_quote_end(s, j, auth_escaped_quote, k, 0)
+            auth_escaped_quote_end(s, j, auth_escaped_quote, k, 0, "", 0)
             if (auth_escaped_closed) {
               hit_text = "-p" scan_slice(s, j, k) "***REDACTED***" scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
               hit_end = auth_escaped_close_start + auth_escaped_close_len
