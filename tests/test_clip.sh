@@ -2948,6 +2948,37 @@ expect_exact 'literal question mark inside a shell token value is masked' \
 expect_exact 'glued quoted bare userinfo url is preserved' \
   'curl --data=x"https://x/?q=\"a;//BAREesc987654@example.test\""' \
   'curl --data=x"https://x/?q=\"a;//BAREesc987654@example.test\""'
+# A comma path-start after a recognized authority is URL path data, not a
+# new network-path authority. The same-word // keeps its bytes while a bare
+# // without URL context, an empty authority and later authorities after
+# real shell operators stay masked.
+for comma_pathstart in \
+  'echo \"https://x,//user:SYNTHPATHSTART@host\"; echo KEEP' \
+  'echo \"https://_,//user:SYNTHUNDER@host\"; echo KEEP'; do
+  comma_pathstart_actual=$(redact_clip_line "$comma_pathstart") || fail 'comma path-start redaction failed'
+  [[ $comma_pathstart_actual == "$comma_pathstart" ]] || fail "comma path-start changed: $comma_pathstart"
+  grep -Fq "${comma_pathstart#*//user:}" <<<"$comma_pathstart_actual" || fail 'comma path-start lost its data'
+  bash -n <<<"$comma_pathstart_actual" || fail 'comma path-start is not valid shell'
+  expect_exact 'comma path-start second pass' "$comma_pathstart_actual" "$comma_pathstart_actual"
+done
+expect_stable_redaction 'empty https authority still masks' \
+  'echo \"https://,//user:SYNTHEMPTY@host\"' \
+  'echo \"https://,//user:***REDACTED***@host\"'
+expect_stable_redaction 'bare comma authority still masks' \
+  'foo,//user:SYNTHBARE@host' \
+  'foo,//user:***REDACTED***@host'
+expect_idempotent_shell 'bare comma authority idempotent' 'foo,//user:SYNTHBARE@host' 'SYNTHBARE' '***REDACTED***@host'
+expect_stable_redaction 'empty authority comma stays masked' \
+  'echo \"x://,//user:SYNTHEMPTYMAL@host\"' \
+  'echo \"x://,//user:***REDACTED***@host\"'
+expect_stable_redaction 'shell operator terminates URL context' \
+  'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:SYNTHREALOP@evil' \
+  'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:***REDACTED***@evil'
+comma_operator_actual=$(redact_clip_line 'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:SYNTHREALOP@evil') || fail 'operator termination redaction failed'
+grep -Fq 'SYNTHPATHSTART@host' <<<"$comma_operator_actual" || fail 'operator termination lost path-start data'
+expect_absent 'operator termination masks later authority' 'SYNTHREALOP@evil' <<<"$comma_operator_actual"
+printf '%s\n' "$comma_operator_actual" | bash -n 2>/dev/null || fail 'operator termination is not valid shell'
+expect_exact 'operator termination second pass' "$comma_operator_actual" "$comma_operator_actual"
 expect_exact 'quoted generic key keeps a numeric user' \
   'curl --user=1000; echo KEEPNEGUSER1' \
   'curl --user=1000; echo KEEPNEGUSER1'

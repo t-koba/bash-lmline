@@ -3089,12 +3089,14 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     start = pos + 3
   } else if (scan_slice(s, pos, 2) == "//") {
     # Escaped quote wrappers do not quote shell operators. A comma is
-    # still URI data in the same path, query or fragment. Relative URL
-    # facts stop at & too, unlike query parameter scanning.
+    # still URI data in the same path, query or fragment, or at the path
+    # start after a recognized authority. Relative URL facts stop at &
+    # too, unlike query parameter scanning.
     prev = scan_slice(s, pos - 1, 1)
     auth_url_word_facts(s, pos, shell_in_s, shell_in_d, 1)
     if (!shell_in_s && !shell_in_d && prev == "," && url_facts_scheme &&
-        (url_facts_slash || url_facts_query > url_facts_scheme)) return 0
+        (url_facts_slash || url_facts_query > url_facts_scheme ||
+         pos - 1 > url_facts_scheme + 3)) return 0
     quote_closed = 0
     if (shell_in_s || shell_in_d) {
       quote_delim = shell_in_s ? sq : "\""
