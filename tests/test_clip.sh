@@ -4637,6 +4637,26 @@ expect_idempotent_shell 'custom auth-param unquoted absence idempotent' \
 expect_idempotent_shell 'custom auth-param quoted absence idempotent' \
   'Authorization: Foo realm="Public Realm", response="SYNTHCUSTOMP3"; echo KEEPCUSTOMPARAMQ' \
   'SYNTHCUSTOMP3' 'KEEPCUSTOMPARAMQ'
+# RFC 9110 BWS around "=" neither ends the element nor ends the value early;
+# the ";" shell separator still bounds the masked credential.
+expect_stable_redaction 'custom auth-param spaced equals masks later value keeps tail' \
+  'Authorization: Foo id=SYNTHBWS1, proof = SYNTHBWS2; echo KEEPBWS1' \
+  'Authorization: ***REDACTED***; echo KEEPBWS1'
+expect_idempotent_shell 'custom auth-param spaced equals absence idempotent' \
+  'Authorization: Foo id=SYNTHBWS1, proof = SYNTHBWS2; echo KEEPBWS1' \
+  'SYNTHBWS2' 'KEEPBWS1'
+expect_stable_redaction 'custom auth-param space after equals masks value keeps tail' \
+  'Authorization: Foo proof= SYNTHBWS3; echo KEEPBWS2' \
+  'Authorization: ***REDACTED***; echo KEEPBWS2'
+expect_idempotent_shell 'custom auth-param space after equals absence idempotent' \
+  'Authorization: Foo proof= SYNTHBWS3; echo KEEPBWS2' \
+  'SYNTHBWS3' 'KEEPBWS2'
+expect_stable_redaction 'custom auth-param spaced equals quoted masks value keeps tail' \
+  'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
+  'Authorization: ***REDACTED***; echo KEEPBWS3'
+expect_idempotent_shell 'custom auth-param spaced equals quoted absence idempotent' \
+  'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
+  'SYNTH BWS5' 'KEEPBWS3'
 
 # Quoted -H tails stay readable after both quoted credentials are masked.
 quoted_tail_fixtures=(

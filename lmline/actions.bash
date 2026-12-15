@@ -1420,7 +1420,31 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   if (is_bare && !join_commas && scan_slice(s, hit_end, 1) != "\\") auth_extend_glued_tail(s, 1)
   return 1
 }
-function auth_comma_param_list_end(s, end, shell_in_s, shell_in_d,   param_end, q, value_end) {
+# RFC 9110 section 11.2: auth-param = token BWS "=" BWS (token / quoted-string).
+# BWS is blanks (space/tab) only. Blanks around "=" neither end the element
+# nor end the value early; the value span is an unquoted token run or one
+# quoted-string. A genuine shell operator, line break or input end still
+# bounds the element. Returns the end of the value span, or 0 when the
+# element at start is not a name "=" value shape.
+function auth_bws_param_value_end(s, start, shell_in_s, shell_in_d,   name_end, after_name, after_eq, q, value_end) {
+  name_end = auth_token_end(s, start)
+  if (name_end <= start) return 0
+  after_name = skip_spaces(s, name_end)
+  if (scan_slice(s, after_name, 1) != "=") return 0
+  after_eq = skip_spaces(s, after_name + 1)
+  q = scan_slice(s, after_eq, 1)
+  if (after_eq > view_size[s] || q == "" || q == "\n" || q == "\r" || q == ";" || q == "&" || q == "|" || q == "<" || q == ">" || q == "(" || q == ")") return after_eq
+  if ((q == "\"" || q == sq) && !((q == "\"" && shell_in_d) || (q == sq && shell_in_s))) {
+    value_end = auth_quoted_sequence_end(s, after_eq, q)
+    if (auth_quote_open) hit_reset_quote = 1
+    return value_end
+  }
+  value_end = auth_unquoted_value_end(s, after_eq, shell_in_s, shell_in_d, 0)
+  if (auth_unquoted_reset_quote) hit_reset_quote = 1
+  if (value_end <= after_eq) return after_eq
+  return value_end
+}
+function auth_comma_param_list_end(s, end, shell_in_s, shell_in_d,   param_end, q, value_end, bws_end) {
   while (1) {
     param_end = end
     while (scan_slice(s, param_end, 1) == " " || scan_slice(s, param_end, 1) == "\t")
@@ -1430,8 +1454,12 @@ function auth_comma_param_list_end(s, end, shell_in_s, shell_in_d,   param_end, 
     param_end = skip_spaces(s, param_end)
     q = scan_slice(s, param_end, 1)
     if (param_end > view_size[s] || q == "" || q == "\n" || q == "\r" || q == ";" || q == "&" || q == "|" || q == "<" || q == ">" || q == "(" || q == ")") return param_end
-    value_end = auth_unquoted_value_end(s, param_end, shell_in_s, shell_in_d, 0)
-    if (auth_unquoted_reset_quote) hit_reset_quote = 1
+    bws_end = auth_bws_param_value_end(s, param_end, shell_in_s, shell_in_d)
+    if (bws_end > param_end) value_end = bws_end
+    else {
+      value_end = auth_unquoted_value_end(s, param_end, shell_in_s, shell_in_d, 0)
+      if (auth_unquoted_reset_quote) hit_reset_quote = 1
+    }
     if (value_end <= param_end) return param_end
     end = value_end
   }
@@ -1467,8 +1495,11 @@ function emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_i
       return 1
     }
   }
-  val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, 0)
-  if (auth_unquoted_reset_quote) hit_reset_quote = 1
+  val_end = auth_bws_param_value_end(s, p, shell_in_s, shell_in_d)
+  if (!val_end) {
+    val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, 0)
+    if (auth_unquoted_reset_quote) hit_reset_quote = 1
+  }
   if (shell_in_s || shell_in_d) {
     hit_text = prefix scan_slice(s, scheme_start, scheme_end - scheme_start) scan_slice(s, scheme_end, p - scheme_end) "***REDACTED***"
     hit_end = val_end
