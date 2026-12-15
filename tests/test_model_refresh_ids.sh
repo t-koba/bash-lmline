@@ -167,6 +167,12 @@ for clause_embed_id in ctl-text-first ctl-emb-first ctl-text-first2; do
   grep -Fq "$clause_embed_id" <<<"$clause_embed_records" || fail "embedding phrase extraction dropped $clause_embed_id"
 done
 
+# A coordinated modifier (text-image) inside one embedding phrase is not a
+# clause restart; only and generate/create/text <output noun> restarts.
+coord_embed_json='{"data":[{"id":"emb-text-image-coord","task":"generate text and text-image embeddings","endpoints":["/v1/chat/completions"]}]}'
+coord_embed_records=$(printf '%s\n' "$coord_embed_json" | profile_extract_model_records '.data[]') || fail 'coordinated embeddings record extraction failed'
+! grep -Fq "emb-text-image-coord" <<<"$coord_embed_records" || fail "embedding phrase kept emb-text-image-coord as text output"
+
 backslash_json='{"data":[{"id":"slash\\name","api_format":"chat"}]}'
 backslash_id='slash\name'
 backslash_records=$(printf '%s\n' "$backslash_json" | profile_extract_model_records '.data[]') || fail 'backslash model ID extraction failed'
