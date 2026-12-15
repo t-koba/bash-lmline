@@ -5168,6 +5168,34 @@ for quote in '"' "'"; do
   expect_stable_redaction "quoted URL semicolon stays data: $quote" "$fixture" "$fixture"
 done
 
+# Repeated shell separators still redact both values without changing the tail.
+doubled_separator_fixtures=(
+  'token=SYNTHA&&password=SYNTHB; echo KEEP'
+  'token=SYNTHA;;password=SYNTHB; echo KEEP'
+  'token=SYNTHA&;password=SYNTHB; echo KEEP'
+  'token=SYNTHA&&password=SYNTHB&& echo SECRET'
+)
+doubled_separator_expected=(
+  'token=***REDACTED***&&password=***REDACTED***; echo KEEP'
+  'token=***REDACTED***;;password=***REDACTED***; echo KEEP'
+  'token=***REDACTED***&;password=***REDACTED***; echo KEEP'
+  'token=***REDACTED***&&password=***REDACTED***&& echo SECRET'
+)
+doubled_separator_shell_valid=(1 0 0 1)
+for case_index in "${!doubled_separator_fixtures[@]}"; do
+  fixture=${doubled_separator_fixtures[$case_index]}
+  expected=${doubled_separator_expected[$case_index]}
+  label="doubled separator $case_index"
+  expect_stable_redaction "$label" "$fixture" "$expected"
+  actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
+  expect_absent "$label token" 'SYNTHA' <<<"$actual"
+  expect_absent "$label password" 'SYNTHB' <<<"$actual"
+  if (( doubled_separator_shell_valid[$case_index] )); then
+    bash -n <<<"$fixture" || fail "$label: input is not valid shell"
+    bash -n <<<"$expected" || fail "$label: redacted output is not valid shell"
+  fi
+done
+
 # Redact every attached -p value, even when a later option takes precedence.
 # Secret-shaped tokens are joined at runtime, never written contiguously.
 repeat_a='SYNTH'
