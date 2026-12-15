@@ -45,9 +45,13 @@ copilot_env=(
     LMLINE_COPILOT_COMMAND="$copilot_tmp/lifecycle-lsp.js"
     LMLINE_TEST_FAKE_LSP="$repo_dir/tests/fake_copilot_ls.js"
     LMLINE_TEST_LSP_STOPPED="$copilot_tmp/lifecycle-stopped"
+    LMLINE_TEST_LSP_PID_FILE="$copilot_tmp/lifecycle-lsp.pid"
   )
   # Observe the fake LSP's exit without probing or signaling its recorded PID.
   cat >"$copilot_tmp/lifecycle-lsp.js" <<'JS'
+if (process.env.LMLINE_TEST_LSP_PID_FILE) {
+  require('fs').writeFileSync(process.env.LMLINE_TEST_LSP_PID_FILE, `${process.pid}\n`);
+}
 if (process.env.LMLINE_TEST_LSP_IGNORE_TERM === '1') {
   process.on('SIGTERM', () => {});
   setTimeout(() => process.exit(0), 6000);
@@ -89,15 +93,30 @@ async function cleaned(expectStopped = true) {
   for (const name of ['sock', 'pid', 'lock']) {
     assert(!fs.existsSync(record(name)), `restart left daemon.${name}`);
   }
-  if (expectStopped) {
-    // The child's exit marker can lag the daemon-stop observation under
-    // load; poll with a bounded deadline instead of asserting instantly.
-    // A child that never stops still fails here at the deadline.
-    const deadline = Date.now() + 5000;
-    while (!fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED)) {
-      assert(Date.now() < deadline, 'restart did not stop its LSP child');
-      await new Promise(resolve => setTimeout(resolve, 25));
+  // Termination and graceful exit are separate observations. The stopped
+  // marker is written synchronously in the fixture's exit handler, so a
+  // force-stopped child (the daemon's SIGKILL escalation) never writes
+  // one: a missing marker is not evidence the process is still alive.
+  // Poll the owned fixture's recorded pid for termination first, then
+  // assert the graceful marker for the scenario's controlled timing.
+  const fixturePid = Number(fs.readFileSync(process.env.LMLINE_TEST_LSP_PID_FILE, 'utf8').trim());
+  assert(Number.isInteger(fixturePid) && fixturePid > 0, 'lifecycle fixture pid missing');
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    let alive = true;
+    try {
+      process.kill(fixturePid, 0);
+    } catch (error) {
+      assert.strictEqual(error.code, 'ESRCH', 'unexpected error probing lifecycle fixture');
+      alive = false;
     }
+    if (!alive) break;
+    assert(Date.now() < deadline, 'restart did not stop its LSP child');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  if (expectStopped) {
+    assert(fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED),
+      'restart stopped its LSP child without graceful SIGTERM exit');
   } else {
     assert(!fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED), 'unresponsive LSP exited gracefully instead of being force-stopped');
   }
