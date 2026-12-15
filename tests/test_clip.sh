@@ -2637,7 +2637,10 @@ expect_stable_redaction 'unterminated auth adjacent fragment recovers before fol
 header_input=$'curl -H "Authorization: Bearer abc""first\nfoo="SYNTHONLY"suffix"; echo TAIL'
 header_output='curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL'
 expect_stable_redaction 'assignment-like data stays inside balanced header word' "$header_input" "$header_output"
-for header_text in "$header_input" "$header_output"; do
+glued_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET words;tail;"glued next; echo KEEP'
+glued_output='curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP'
+expect_stable_redaction 'quoted separators stay inside balanced glued header word' "$glued_input" "$glued_output"
+for header_text in "$header_input" "$header_output" "$glued_input" "$glued_output"; do
   bash -n <<<"$header_text" || fail 'invalid multiline header in bash'
   if command -v zsh >/dev/null 2>&1; then
     zsh -n <<<"$header_text" || fail 'invalid multiline header in zsh'
@@ -3203,6 +3206,11 @@ expect_stable_redaction 'bare braced password with blank before semicolon masks 
 expect_stable_redaction 'bare braced password with blank before pipe masks whole' \
   'Password={first SYNTH1202 | THIRD1202}; echo KEEP1202' \
   'Password=***REDACTED***; echo KEEP1202'
+for separator in ';' '|'; do
+  expect_stable_redaction "padded standalone password owns $separator" \
+    "Password={first SECOND${separator} THIRD }; echo KEEP" \
+    'Password=***REDACTED***; echo KEEP'
+done
 expect_stable_redaction 'many unclosed braced records on one line redact each fallback' \
   'Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; ' \
   'Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; '

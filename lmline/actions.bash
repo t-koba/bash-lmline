@@ -642,37 +642,16 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
   }
   return e
 }
-# A candidate multiline closing quote preceded by a separator and
-# followed by a word character reads as the opening quote of the next
-# construct (a spaced argument, a JSON key), not as this fragment's
-# close: borrowing it would swallow the following text of an
-# unterminated fragment instead of recovering at the line feed.
-function auth_balanced_close_ok(s, e, lf, shell_word,   prev, i, c, has_blank, has_sep, structured) {
-  prev = e > 1 ? scan_slice(s, e - 1, 1) : ""
-  if ((auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
-      !auth_word_boundary(scan_slice(s, e + 1, 1))) {
-    if (!shell_word) return 0
-    if (prev == "=") return 1  # Decided at the end of the adjacent word.
-    # In a shell word the byte before the close is quoted data even
-    # when it looks like a separator, unless the segment since the
-    # line feed already reads as following structure (a blank or
-    # quote together with a separator): then the candidate is that
-    # structure's opening quote.
-    has_blank = 0
-    has_sep = 0
-    for (i = lf + 1; i < e - 1; i++) {
-      c = scan_slice(s, i, 1)
-      if (c == " " || c == "\t" || c == "\"" || c == sq) has_blank = 1
-      else if (c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == ":") has_sep = 1
-    }
-    structured = (has_blank && has_sep) ? 1 : 0
-    if (structured) return 0
-  }
-  # Inside a shell word a balanced fragment owns its separators and
-  # blanks as literal data. In bare pasted records a following line
-  # that reads as a command (blank and separator before the candidate
-  # quote) is independent text, so recovery stays at the line feed.
-  if (shell_word) return 1
+# Bare pasted records can recover before a following command or key.
+# Inside a shell word these same separators are quoted data; decide
+# continuity in auth_adjacent_end after scanning the glued fragments.
+function auth_possible_opener(s, e,   prev) {
+  prev = scan_slice(s, e - 1, 1)
+  return (auth_word_boundary(prev) || prev == ":" || prev == "=" || prev == "[") &&
+         !auth_word_boundary(scan_slice(s, e + 1, 1))
+}
+function auth_balanced_close_ok(s, e, lf,   i, c, has_blank, has_sep) {
+  if (auth_possible_opener(s, e)) return 0
   has_blank = 0
   has_sep = 0
   for (i = lf + 1; i < e; i++) {
@@ -732,10 +711,9 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
         # stops at the line feed so following lines stay independent.
         if (scan_slice(s, e, 1) != "\n" && scan_slice(s, e, 1) != "\r") break
         end = auth_shell_quote_end(s, opener + 1, ch, 1, 0, 0)
-        if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, end, e, outer_quote != "")) break
-        # After = the candidate could instead open a following argument.
+        if (!auth_shell_quote_closed || (outer_quote == "" && !auth_balanced_close_ok(s, end, e))) break
         # Let this same word scan decide whether its glued pieces balance.
-        if (!lf && outer_quote != "" && scan_slice(s, end - 1, 1) == "=") {
+        if (!lf && outer_quote != "" && (scan_slice(s, end - 1, 1) == "=" || auth_possible_opener(s, end))) {
           lf = e
           lf_breaks = saved_breaks
           candidate = end
@@ -761,7 +739,7 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
   # An open glued quote belongs to an independently quoted argument.
   # For a lone ambiguous quote in a spaced command, recover too if its
   # value runs straight into a command operator without another fragment.
-  if (lf && (auth_quote_open || (part_start == candidate + 1 &&
+  if (lf && (auth_quote_open || (scan_slice(s, candidate - 1, 1) == "=" && part_start == candidate + 1 &&
       scan_slice(s, e, 1) ~ /[;&|<>]/ && scan_slice(s, lf + 1, candidate - lf - 1) ~ /[ \t]/))) {
     auth_quote_open = 1
     auth_breaks = lf_breaks
@@ -800,7 +778,7 @@ function auth_quoted_sequence_end(s, p, q,   e, line_end) {
   # at the line feed so following lines stay independent text.
   line_end = e
   e = auth_shell_quote_end(s, p + 1, q, 1, 0, 1)
-  if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, e, line_end, 0)) return line_end
+  if (!auth_shell_quote_closed || !auth_balanced_close_ok(s, e, line_end)) return line_end
   auth_quote_open = 0
   return e + 1
 }
@@ -2763,26 +2741,21 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     }
     oc2 = (has_real_op && ofe) ? 1 : 0
     if (ofe && !oc2) {
-      # A standalone braced value needs no chain context when a blank
-      # inside the braces proves the brace form: blanks and separators
-      # before the close are data. Only a separator followed by a blank
-      # after an earlier blank, with the closing brace itself a separate
-      # blank-preceded token, reads as following shell commands whose
-      # later } is not this value's close. Temps reuse chain-block
-      # locals re-initialised there.
+      # A blank inside a closed span establishes a standalone brace
+      # value, even with padded separators. Recover a separate } argument
+      # only for a command chain starting before the first blank and
+      # continuing with another command after it.
       has_comma = 0
       onc = 0
       for (ov = val_start; ov < ofe; ov++) {
         oc = scan_slice(s, ov, 1)
         if (oc == " " || oc == "\t") has_comma = 1
-        else if (has_comma && (oc == ";" || oc == "&" || oc == "|") &&
-                 (scan_slice(s, ov + 1, 1) == " " || scan_slice(s, ov + 1, 1) == "\t")) onc = 1
+        else if (oc ~ /[;&|]/ && scan_slice(s, ov + 1, 1) ~ /[ \t]/) {
+          if (!has_comma) onc = 1
+          else if (onc) onc = 2
+        }
       }
-      if (onc) {
-        oc = scan_slice(s, ofe - 2, 1)
-        if (oc != " " && oc != "\t") onc = 0
-      }
-      if (has_comma && !onc) oc2 = 1
+      if (has_comma && !(onc == 2 && scan_slice(s, ofe - 2, 1) ~ /[ \t]/)) oc2 = 1
     }
     osp = val_start
     while (osp <= view_size[s]) {
