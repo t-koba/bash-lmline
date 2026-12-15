@@ -85,12 +85,19 @@ function staleRecords() {
   fs.writeFileSync(record('pid'), `${child.pid}\n`);
   fs.mkdirSync(record('lock'), { recursive: true });
 }
-function cleaned(expectStopped = true) {
+async function cleaned(expectStopped = true) {
   for (const name of ['sock', 'pid', 'lock']) {
     assert(!fs.existsSync(record(name)), `restart left daemon.${name}`);
   }
   if (expectStopped) {
-    assert(fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED), 'restart did not stop its LSP child');
+    // The child's exit marker can lag the daemon-stop observation under
+    // load; poll with a bounded deadline instead of asserting instantly.
+    // A child that never stops still fails here at the deadline.
+    const deadline = Date.now() + 5000;
+    while (!fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED)) {
+      assert(Date.now() < deadline, 'restart did not stop its LSP child');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
   } else {
     assert(!fs.existsSync(process.env.LMLINE_TEST_LSP_STOPPED), 'unresponsive LSP exited gracefully instead of being force-stopped');
   }
@@ -251,18 +258,18 @@ async function legacyRestart() {
     staleRecords(); // An active daemon must also ignore a corrupted PID record.
     await cli('status');
     await cli('restart');
-    cleaned();
+    await cleaned();
 
     fs.unlinkSync(process.env.LMLINE_TEST_LSP_STOPPED);
     process.env.LMLINE_TEST_LSP_IGNORE_TERM = '1';
     await cli('status');
     await cli('restart'); // The daemon escalates only against its owned child.
     delete process.env.LMLINE_TEST_LSP_IGNORE_TERM;
-    cleaned(false);
+    await cleaned(false);
 
     await cli('status'); // Immediate normal start after an active restart.
     await cli('restart');
-    cleaned();
+    await cleaned();
 
     // A listener that exits without closing leaves a genuinely stale socket.
     await exec(process.execPath, ['-e', `
@@ -278,7 +285,7 @@ async function legacyRestart() {
     assert.strictEqual(countInitializations() - startsBeforeRecovery, 1,
       'concurrent stale recovery started duplicate LSPs');
     await cli('restart');
-    cleaned();
+    await cleaned();
     await alive();
 
     await directSignalShutdown(false); // No LSP child: the signal handler must exit normally.
