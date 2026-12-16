@@ -5510,7 +5510,7 @@ function credential_pos_key_end(rule, s, pos, in_s, in_d, nested_double,   w, e,
   w = tolow(scan_slice(s, pos, e - pos))
   return e > pos && index(rule_pos[rule], "," w ",") ? e : 0
 }
-function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, step) {
+function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, span_end, span_kind, span_limit, comma_at, t) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev != "" && prev !~ /[[:space:];,&|()]/) return 0
@@ -5542,26 +5542,29 @@ function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, step)
     hit_end = e + 1
     return 1
   }
+  # Shared spans own shell grammar; reject non-flat constructs rather than
+  # risk masking only a prefix of their value.
+  span_limit = view_size[s] + 1
+  t["segment_mode"] = 1; t["word_pattern"] = 1
   e = j
   while (e <= view_size[s]) {
     c = scan_slice(s, e, 1)
-    if (c == "\\") {
-      step = auth_continuation(s, e, "")
-      if (step) { e += step; continue }
-      e += 2
+    nextc = scan_slice(s, e + 1, 1)
+    if (c == ")") { credential_invalid = 1; return 0 }
+    span_end = indexed_span(s, e, span_limit, t, 1)
+    span_kind = t["kind"]
+    if (span_kind == "space" || span_kind == "newline" || span_kind == "segment_boundary") break
+    if (span_kind == "operator" && c ~ /[<>]/) break
+    if (span_kind == "expansion" && c == "$" && nextc !~ /[({]/) { e = span_end; continue }
+    if (span_kind == "escape" || span_kind == "escaped" || span_kind == "continuation") { e = span_end; continue }
+    if (span_kind == "word") {
+      comma_at = index(scan_slice(s, e, span_end - e), ",")
+      if (comma_at) { e += comma_at - 1; break }
+      e = span_end
       continue
     }
-    nextc = scan_slice(s, e + 1, 1)
-    # This fallback owns only a flat value; do not let shell syntax turn a
-    # prefix-only mask into a leak of the rest of that value.
-    if (c == "\"" || c == sq || c == "`" || c == "(" || c == ")" ||
-        c == "{" || c == "}" || (c == "$" && nextc == "(") ||
-        ((c == "<" || c == ">") && nextc == "(")) {
-      credential_invalid = 1
-      return 0
-    }
-    if (c ~ /[[:space:]]/ || c == ";" || c == "&" || c == "|" || c == "," || c == "<" || c == ">" || c == "\n" || c == "\r") break
-    e++
+    credential_invalid = 1
+    return 0
   }
   if (e <= j) return 0
   hit_text = scan_slice(s, pos, j - pos) "***REDACTED***"

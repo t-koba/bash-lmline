@@ -1235,6 +1235,15 @@ expect_exact 'kubectl missing password preserves following token' \
   'kubectl --password --token ***REDACTED***; echo KEEP'
 expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
   'otherctl --password --SYNTHETIC_PASS; echo KEEP'
+expect_exact 'generic password stops at an unescaped comma' \
+  'otherctl --password SYNTH_COMMA,TAIL; echo KEEP_COMMA' \
+  'otherctl --password ***REDACTED***,TAIL; echo KEEP_COMMA'
+expect_exact 'generic password keeps an escaped comma in its value' \
+  'otherctl --password SYNTH_ESCAPED\,TAIL; echo KEEP_ESCAPED' \
+  'otherctl --password ***REDACTED***; echo KEEP_ESCAPED'
+expect_exact 'generic password masks a simple variable expansion' \
+  'otherctl --password $SYNTH_TOKEN; echo KEEP_VARIABLE' \
+  'otherctl --password ***REDACTED***; echo KEEP_VARIABLE'
 expect_exact 'generic password with LF continuation masks its complete value' \
   $'curl --password SYNTH_CONT_LF\\\nTAIL_CONT_LF; echo KEEP_CONT_LF' \
   'curl --password ***REDACTED***; echo KEEP_CONT_LF'
