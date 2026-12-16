@@ -418,11 +418,12 @@ function subst_end(s, p,   i, c, n, e, q, level, opens) {
 function starts_record(s, pos) {
   return scan_slice(s, pos, 1) == "\n" || scan_slice(s, pos, 128) ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_.-]*(\\+["\047]?)?[ \t]*[:=]/
 }
-function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, q, d, e, ansi, fallback, closed, depth, saved_closed, fragment) {
+function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, q, d, e, ansi, fallback, closed, depth, saved_closed, fragment, limit, t) {
+  limit = view_size[s] + 1
   fragment = p
   glued_pieces = 0
   depth = depth_in + 0
-  while (p <= view_size[s]) {
+  while (p < limit) {
     c = scan_slice(s, p, 1)
     if (c == " " || c == "\t" || c == "\n" || c == "\r" || index(";&|<>()", c) || (!keep_commas && c == ",") || (url_context && (c == "#" || (!url_query && c == "?")))) break
     # Embedded braces are word characters (a brace expansion stays in the
@@ -437,27 +438,14 @@ function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, 
       }
       depth--; p++; continue
     }
-    if (c == "`") {
+    if (c == "`" || (c == "$" && scan_slice(s, p + 1, 1) ~ /[({]/)) {
       glued_pieces++
-      e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
-      if (!auth_shell_quote_closed) e = 0
-      if (!e) return 0
-      p = e + 1
+      p = shell_expansion_end(s, p, limit)
+      if (!p) return 0
       continue
     }
-    if (c == "$" && p < view_size[s]) {
-      n = scan_slice(s, p + 1, 1)
-      if (n == "(" || n == "{") {
-        glued_pieces++
-        e = subst_end(s, p + 1)
-        if (!e) return 0
-        p = e + 1
-        continue
-      }
-    }
     if (c == "\\") {
-      if (scan_slice(s, p + 1, 1) == "\r" && scan_slice(s, p + 2, 1) == "\n") { p += 3; continue }
-      p += 2
+      p = shell_span(s, p, limit, t, 1)
       continue
     }
     if (c == "\"" || c == sq) {
@@ -477,11 +465,10 @@ function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, 
       fallback = 0
       closed = 0
       p++
-      while (p <= view_size[s]) {
+      while (p < limit) {
         d = scan_slice(s, p, 1)
         if (d == "\\" && (q == "\"" || ansi)) {
-          if (scan_slice(s, p + 1, 1) == "\r" && scan_slice(s, p + 2, 1) == "\n") { p += 3; continue }
-          p += 2
+          p = shell_span(s, p, limit, t, 1)
           continue
         }
         if (d == "\n" || d == "\r") break
@@ -489,13 +476,14 @@ function glued_end(s, p, url_context, url_query, keep_commas, depth_in,   c, n, 
         if (d == q) { p++; closed = 1; break }
         p++
       }
-      if (!closed) { glued_depth_out = depth; return fallback ? fallback : p }
+      if (!closed) break
       continue
     }
     p++
   }
   glued_depth_out = depth
-  return p
+  # A trailing backslash owns one byte beyond the clipped span.
+  return !closed && fallback ? fallback : p + t["escape"]
 }
 function credential_glued_end(s, p, shell_in_s, shell_in_d,   i, c, q, outer) {
   if (!shell_in_s && !shell_in_d) return glued_end(s, p, 0, 0, 1)
