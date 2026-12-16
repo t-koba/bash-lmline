@@ -567,18 +567,7 @@ __lmline_async_frontend_key() (
   set -o pipefail
   local backend digest name
   # Only exported functions can reach hashing subprocesses.
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   case $1 in
     generate) backend=${LMLINE_GENERATE_BACKEND:-engine} ;;
     rewrite) backend=${LMLINE_REWRITE_BACKEND:-engine} ;;

@@ -209,19 +209,8 @@ __lmline_suggested_commands_key() (
       export -n -- "$name" 2>/dev/null || return 1
     fi
   done
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   __lmline_require_policy_support || return 1
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   # Snapshot the caller's true alias state before disabling expansion for the
   # isolated hash probes. The names-only transport is gated on expand_aliases,
   # so the temporary disable here must not erase it from membership identity.
@@ -300,19 +289,8 @@ __lmline_git_context_key() (
     __lmline_git_root=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
   fi
   __lmline_git_branch=$(git branch --show-current 2>/dev/null) || return 1
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   __lmline_require_policy_support || return 1
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   digest=$(printf '%s\0%s\0' "$__lmline_git_root" "$__lmline_git_branch" | __lmline_hash_stdin 2>/dev/null) || return 1
   [[ -n "$digest" ]] || return 1
   printf 'git:%s' "$digest"
@@ -1098,19 +1076,8 @@ __lmline_project_markers_key() (
       export -n -- "$name" 2>/dev/null || return 1
     fi
   done
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   __lmline_require_policy_support || return 1
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   if command -v sha256sum >/dev/null 2>&1; then
     hash_command=(sha256sum)
   elif command -v shasum >/dev/null 2>&1; then
@@ -1766,19 +1733,8 @@ __lmline_context_file() {
 __lmline_context_settings_key() (
   set -o pipefail
   local name
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   __lmline_require_policy_support || return 1
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   {
     for name in \
       LMLINE_INCLUDE_SHELL_CONTEXT \
@@ -1832,19 +1788,8 @@ __lmline_hash_stdin() (
 __lmline_path_key() (
   set -o pipefail
   local digest name
-  # Private to this key helper's subshell. POSIX mode makes the special
-  # builtin take precedence over caller function overrides. An already-POSIX
-  # shell needs no assignment to its possibly readonly POSIXLY_CORRECT.
-  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
   __lmline_require_policy_support || return 1
-  local functions_remaining
-  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
-  if [[ -o posix ]]; then
-    __lmline_unexport_functions || return 1
-  else
-    __lmline_in_posix_mode __lmline_unexport_functions || return 1
-  fi
+  __lmline_unexport_all_exported || return 1
   digest=$(
     { if [[ -v PATH ]]; then printf 'set\0%s\0' "$PATH"; else printf 'unset\0'; fi; } |
       __lmline_hash_stdin 2>/dev/null

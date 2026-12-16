@@ -92,6 +92,21 @@ __lmline_unexport_functions_list() {
   done
 }
 
+# Private to the caller's subshell. POSIX mode makes the special builtin
+# take precedence over caller function overrides. An already-POSIX shell
+# needs no assignment to its possibly readonly POSIXLY_CORRECT.
+__lmline_unexport_all_exported() {
+  __lmline_unexport_function() { __lmline_unexport_function_impl "$@"; }
+  local functions_remaining
+  functions_remaining=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
+  __lmline_unexport_functions() { __lmline_unexport_functions_list "$functions_remaining"; }
+  if [[ -o posix ]]; then
+    __lmline_unexport_functions || return 1
+  else
+    __lmline_in_posix_mode __lmline_unexport_functions || return 1
+  fi
+}
+
 # A positional prefix assignment to a function is exported to commands that
 # function runs on some legacy Bash versions. Enable POSIX mode with an option
 # instead, so the mode cannot leak into the hash subprocess environment.
