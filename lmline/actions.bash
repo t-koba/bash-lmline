@@ -3191,58 +3191,103 @@ function glued_password(s, start, prefix, preserve_user,   p, c, end, head) {
   mask_end = end
   return 1
 }
-function shell_group_depth(s, pos, opener, closer,   target, start, i, c, in_s, in_d, esc, paren_depth, brace_depth) {
-  target = pos - 1
-  if (target < group_scan_pos[s]) {
-    start = 1
-    paren_depth = brace_depth = 0
-    in_s = in_d = esc = 0
+# Stream half-open ranges [p,end) with uniform shell context. Words split
+# at quote edges and escapes so a classifier can take ownership mid-word.
+# The clipboard walk recovers at physical records; group balancing follows
+# multiline quotes. Comments remain searchable, including quoted examples.
+function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
+  c = scan_slice(s, p, 1)
+  q = t["quote"]
+  e = p + 1
+  if (t["escape"]) {
+    t["escape"] = 0
+    kind = "escaped"
+  } else if (c == "\\" && q != sq) {
+    step = auth_continuation(s, p, q)
+    kind = step ? "continuation" : "escape"
+    if (e == limit) t["escape"] = 1
+    else e = p + (step && records ? step : 2)
+    if (e > limit) e = limit
+    if (step == 2) t["comment"] = 0
+  } else if ((c == sq || c == "\"") && (!q || c == q)) {
+    kind = "quote"
+    t["quote"] = q ? "" : c
+  } else if (records && (c == "\r" || c == "\n")) {
+    kind = "newline"
+    t["quote"] = ""
+    t["comment"] = 0
+  } else if (q) {
+    kind = "quoted"
+    while (e < limit) {
+      c = scan_slice(s, e, 1)
+      if (c == q || (q != sq && c == "\\") || (records && c ~ /[\r\n]/)) break
+      e++
+    }
+  } else if (c ~ /[;|&(){}<>\r\n]/) {
+    kind = "operator"
+    while (e < limit && scan_slice(s, e, 1) ~ /[;|&(){}<>]/) e++
+  } else if (c ~ /[[:space:]]/) {
+    kind = "space"
+    while (e < limit && scan_slice(s, e, 1) ~ /[ \t]/) e++
   } else {
-    start = group_scan_pos[s] + 1
+    if (c == "#" && (p == 1 || scan_slice(s, p - 1, 1) ~ /[[:space:];|&(){}<>]/)) t["comment"] = 1
+    kind = t["comment"] ? "comment" : "word"
+    while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"']/) e++
+  }
+  t["kind"] = kind
+  return e
+}
+# Seed from the last unowned byte: classifier hits are opaque and may
+# jump across any number of spans. Never skip a possible command start
+# (including a brace expansion) or an embedded opaque block.
+function redaction_span(s, p, limit, t, in_s, in_d, comment, generic,   e, kind) {
+  t["quote"] = in_s ? sq : (in_d ? "\"" : "")
+  t["comment"] = comment
+  t["start"] = p
+  e = shell_span(s, p, limit, t, 1)
+  kind = t["kind"]
+  if (kind == "newline" || (kind == "continuation" && e - p == 2)) auth_sensitive_chain = 0
+  t["skip"] = kind == "newline" || kind == "continuation" || (kind == "space" && !generic)
+  return e
+}
+function shell_group_depth(s, pos, opener,   p, i, e, c, t, paren_depth, brace_depth) {
+  p = 1
+  if (pos - 1 >= group_scan_pos[s]) {
+    p = group_scan_pos[s] + 1
     paren_depth = group_paren[s] + 0
     brace_depth = group_brace[s] + 0
-    in_s = group_in_s[s] + 0
-    in_d = group_in_d[s] + 0
-    esc = group_esc[s] + 0
+    t["quote"] = group_quote[s]
+    t["escape"] = group_esc[s]
   }
-  for (i = start; i <= target; i++) {
-    c = scan_slice(s, i, 1)
-    if (esc) { esc = 0; continue }
-    if (c == "\\" && !in_s) { esc = 1; continue }
-    if (in_s) { if (c == sq) in_s = 0; continue }
-    if (in_d) { if (c == "\"") in_d = 0; continue }
-    if (c == sq) { in_s = 1; continue }
-    if (c == "\"") { in_d = 1; continue }
-    if (c == "(") paren_depth++
-    else if (c == ")" && paren_depth > 0) paren_depth--
-    if (c == "{") brace_depth++
-    else if (c == "}" && brace_depth > 0) brace_depth--
+  for (; p < pos; p = e) {
+    e = shell_span(s, p, pos, t)
+    if (t["kind"] != "operator") continue
+    for (i = p; i < e; i++) {
+      c = scan_slice(s, i, 1)
+      if (c == "(") paren_depth++
+      else if (c == ")" && paren_depth > 0) paren_depth--
+      if (c == "{") brace_depth++
+      else if (c == "}" && brace_depth > 0) brace_depth--
+    }
   }
-  if (target >= group_scan_pos[s]) {
-    group_scan_pos[s] = target
+  if (pos - 1 >= group_scan_pos[s]) {
+    group_scan_pos[s] = pos - 1
     group_paren[s] = paren_depth
     group_brace[s] = brace_depth
-    group_in_s[s] = in_s
-    group_in_d[s] = in_d
-    group_esc[s] = esc
+    group_quote[s] = t["quote"]
+    group_esc[s] = t["escape"]
   }
   return opener == "(" ? paren_depth : brace_depth
 }
-function shell_closer_count(s, pos, closer,   count, i, c, in_s, in_d, esc) {
-  count = 0
-  in_s = 0
-  in_d = 0
-  esc = 0
-  for (i = pos; i <= view_size[s]; i++) {
-    c = scan_slice(s, i, 1)
-    if (esc) { esc = 0; continue }
-    if (c == "\\" && !in_s) { esc = 1; continue }
-    if (in_s) { if (c == sq) in_s = 0; continue }
-    if (in_d) { if (c == "\"") in_d = 0; continue }
-    if (c == sq) { in_s = 1; continue }
-    if (c == "\"") { in_d = 1; continue }
-    if (c == "\n" || c == "\r" || c == "&" || c == "|") break
-    if (c == closer) count++
+function shell_closer_count(s, pos, closer,   count, i, e, c, t) {
+  for (; pos <= view_size[s]; pos = e) {
+    e = shell_span(s, pos, view_size[s] + 1, t)
+    if (t["kind"] != "operator") continue
+    for (i = pos; i < e; i++) {
+      c = scan_slice(s, i, 1)
+      if (c ~ /[\n\r&|]/) return count
+      if (c == closer) count++
+    }
   }
   return count
 }
@@ -3300,8 +3345,8 @@ function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user, p
   if (j > view_size[s] || scan_slice(s, j, 1) != ":") return 0
   if (subst_word && j == start) return 0
   user = scan_slice(s, start, j - start)
-  paren_depth = shell_group_depth(s, start, "(", ")")
-  brace_depth = shell_group_depth(s, start, "{", "}")
+  paren_depth = shell_group_depth(s, start, "(")
+  brace_depth = shell_group_depth(s, start, "{")
   k = j + 1
   while (k <= view_size[s]) {
     n = scan_slice(s, k, 2)
@@ -3367,8 +3412,8 @@ function emit_option_value(s, start, prefix,   q, e, c, ve, paren_depth, brace_d
     }
     return e > start + 1 || hit_end > e + 1
   }
-  paren_depth = shell_group_depth(s, start, "(", ")")
-  brace_depth = shell_group_depth(s, start, "{", "}")
+  paren_depth = shell_group_depth(s, start, "(")
+  brace_depth = shell_group_depth(s, start, "{")
   e = start
   while (e <= view_size[s]) {
     c = scan_slice(s, e, 1)
@@ -4349,36 +4394,42 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
 # key=value patterns. Credential and keep flag handling and explicit masks
 # stay authoritative; user, password-flag, auth-scheme and db classifiers are
 # deliberately excluded so scheme prefixes such as redis: are preserved.
-function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, pos, c, esc) {
+function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, pos, c, esc, span, end) {
   out = ""
   pos = first
-  esc = 0
   while (pos < last) {
+    if (pos >= end) {
+      end = redaction_span(s, pos, last, span, in_s, in_d)
+      if (span["skip"] || span["kind"] == "operator") {
+        out = out scan_slice(s, pos, end - pos)
+        pos = end
+        in_s = span["quote"] == sq
+        in_d = span["quote"] == "\""
+        continue
+      }
+    }
+    esc = span["kind"] == "escape" && pos > span["start"]
     c = scan_slice(s, pos, 1)
     if (c == "*" && try_already(s, pos)) {
       out = out hit_text
       pos = hit_end
-      esc = 0
       continue
     }
     if (!esc && c ~ /[srgAx]/ && try_provider(s, pos)) {
       out = out hit_text
       pos = hit_end
-      esc = 0
       continue
     }
     if (!esc && (c == ":" || c == "/")) {
       if (try_url(s, pos, in_s, in_d)) {
         out = out hit_text
         pos = hit_end
-        esc = 0
         continue
       }
       if (c == ":" && pos + 2 <= view_size[s] && scan_slice(s, pos + 1, 2) == "//") {
         if (try_url(s, pos + 1, in_s, in_d)) {
           out = out c hit_text
           pos = hit_end
-          esc = 0
           continue
         }
       }
@@ -4387,7 +4438,6 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
       if (try_url(s, pos, in_s, in_d)) {
         out = out hit_text
         pos = hit_end
-        esc = 0
         continue
       }
     }
@@ -4395,32 +4445,13 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
       if (try_key(s, pos, in_s, in_d)) {
         out = out hit_text
         pos = hit_end
-        esc = 0
         continue
       }
     }
     out = out c
-    if ((c == "\n" || c == "\r") && !esc) { in_s = 0; in_d = 0; auth_sensitive_chain = 0 }
-    if (esc) {
-      esc = 0
-    } else if (c == "\\" && !in_s) {
-      if (scan_slice(s, pos + 1, 1) == "\r" && scan_slice(s, pos + 2, 1) == "\n") {
-        out = out scan_slice(s, pos + 1, 2)
-        pos += 2
-      } else {
-        esc = 1
-      }
-    } else if (c == sq) {
-      if (in_s) in_s = 0
-      else if (!in_d) in_s = 1
-    } else if (c == "\"") {
-      if (in_d) {
-        if (!esc) in_d = 0
-      } else if (!in_s) {
-        in_d = 1
-      }
-    }
     pos++
+    in_s = span["quote"] == sq
+    in_d = span["quote"] == "\""
   }
   return out
 }
@@ -5461,7 +5492,7 @@ function redact_hit(result, s, plain, pos) {
   text_append(result, hit_text)
   return hit_end
 }
-function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_command, start) {
+function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, end, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_command, start) {
   s = d
   result = frame[d, "result"]
   text_link(result, child, 1, text_size[child])
@@ -5473,13 +5504,24 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
   pem_comment = frame[d, "pem_comment"]
   generic_rule = frame[d, "generic"]
   n = view_size[s]
-  esc = 0
   while (pos <= n) {
     if (generic_rule && ((d, pos) in blk)) {
       pos = blk[d, pos] + 1
-      esc = 0
       continue
     }
+    # Hits jump over opaque source without applying its shell transitions.
+    # Within a plain run keep the range even after a partial match.
+    if (pos >= end) {
+      end = redaction_span(s, pos, n + 1, span, in_s, in_d, pem_comment, generic_rule)
+      if (span["skip"]) {
+        pos = end
+        in_s = span["quote"] == sq
+        in_d = span["quote"] == "\""
+        pem_comment = span["comment"]
+        continue
+      }
+    }
+    esc = span["kind"] == "escape" && pos > span["start"]
     c = scan_slice(s, pos, 1)
     pem_quote = ""
     if (!pem_comment) {
@@ -5488,17 +5530,14 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
     }
     if (c == "-" && try_pem(s, pos, pem_quote)) {
       plain = pos = redact_hit(result, s, plain, pos)
-      esc = 0
       continue
     }
     if (c == "*" && try_already(s, pos)) {
       pos = hit_end
-      esc = 0
       continue
     }
     if (c ~ /[srgAx]/ && try_provider(s, pos)) {
       plain = pos = redact_hit(result, s, plain, pos)
-      esc = 0
       continue
     }
     if (!esc && (c == "A" || c == "a")) {
@@ -5514,24 +5553,19 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
         hit_remove_prefix = 0
         text_append(result, hit_text)
         plain = pos = hit_end
-        esc = 0
-        if (hit_reset_quote) { in_s = 0; in_d = 0; hit_reset_quote = 0 }
+        if (hit_reset_quote) { end = pos; in_s = 0; in_d = 0; hit_reset_quote = 0 }
         continue
       }
     }
-    was_esc = esc
-    if (c == "\n" || c == "\r") auth_sensitive_chain = 0
     if (!esc && c == "-" && pos <= n - 1) {
       if (try_user(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
     if (!esc && c == "-" && tolow(scan_slice(s, pos, 10)) == "--password") {
       if (try_password_flag(s, pos, generic_rule)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
@@ -5578,13 +5612,11 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
     if (!esc && (c == ":" || c == "/")) {
       if (try_url(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
       if (c == ":" && pos + 2 <= n && scan_slice(s, pos + 1, 2) == "//") {
         if (try_url(s, pos + 1, in_s, in_d)) {
           plain = pos = redact_hit(result, s, plain, pos + 1)
-          esc = 0
           continue
         }
       }
@@ -5592,7 +5624,6 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
     if (!esc && c == "/" && pos + 1 <= n && scan_slice(s, pos + 1, 1) == "/") {
       if (try_url(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
@@ -5600,51 +5631,25 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, was_esc,
         c == "\"" || c == sq || (c == "\\" && (scan_slice(s, pos + 1, 1) == "\"" || scan_slice(s, pos + 1, 1) == sq))) {
       if (try_key(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
     if (!in_s && !in_d && (c == "@" || c == "=")) {
       if (try_literal(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
     if (!esc && c == "-" && pos + 1 <= n && scan_slice(s, pos + 1, 1) == "p") {
       if (try_db_p(s, pos)) {
         plain = pos = redact_hit(result, s, plain, pos)
-        esc = 0
         continue
       }
     }
-    if ((c == "\n" || c == "\r") && !esc) { in_s = 0; in_d = 0 }
-    if (esc) {
-      esc = 0
-    } else if (c == "\\" && !in_s) {
-      if (scan_slice(s, pos + 1, 1) == "\r" && scan_slice(s, pos + 2, 1) == "\n") {
-        pos += 2
-      } else {
-        esc = 1
-      }
-    } else if (c == sq) {
-      if (in_s) in_s = 0
-      else if (!in_d) in_s = 1
-    } else if (c == "\"") {
-      if (in_d) {
-        if (!esc) in_d = 0
-      } else if (!in_s) {
-        in_d = 1
-      }
-    }
-    # Quotes in comments are not shell context for PEM footer tails.
-    if (pem_comment) {
-      if (c == "\n" || c == "\r") pem_comment = 0
-    } else if (!in_s && !in_d && !was_esc && c == "#" &&
-               (pos == 1 || scan_slice(s, pos - 1, 1) ~ /[[:space:];|&(){}<>]/)) {
-      pem_comment = 1
-    }
     pos++
+    in_s = span["quote"] == sq
+    in_d = span["quote"] == "\""
+    pem_comment = span["comment"]
   }
   scan_link(result, s, plain, pos - plain)
   return 1
@@ -5770,8 +5775,7 @@ function redact_source(d, source, is_root) {
   delete group_scan_pos[d]
   delete group_paren[d]
   delete group_brace[d]
-  delete group_in_s[d]
-  delete group_in_d[d]
+  delete group_quote[d]
   delete group_esc[d]
   view_source[d] = source
   view_first[d] = 1
@@ -5804,8 +5808,7 @@ function redact_pop(d,   f) {
   delete group_scan_pos[d]
   delete group_paren[d]
   delete group_brace[d]
-  delete group_in_s[d]
-  delete group_in_d[d]
+  delete group_quote[d]
   delete group_esc[d]
   delete view_source[d]
   delete view_first[d]
