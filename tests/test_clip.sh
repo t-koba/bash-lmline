@@ -1357,6 +1357,18 @@ long_elapsed=$((SECONDS - long_start))
 (( long_elapsed < 5 )) || fail "long operand line took ${long_elapsed}s, exceeds 5s bound"
 [[ $long_actual == *'-a ***REDACTED***; echo TAIL' ]] || fail "long operand line mask or tail changed"
 ok 'long operand line stays linear with exact mask and tail'
+# Surplus group closers are malformed shell, but the redactor still has to
+# find the outer close without rescanning the remaining suffix for each one.
+closer_fixture='$(curl -u user:SYNTHCLOSER'
+for ((level = 0; level < 4096; level++)); do closer_fixture+=')'; done
+closer_expected='$(curl -u user:***REDACTED***)'
+closer_start=$SECONDS
+closer_actual=$(redact_clip_line "$closer_fixture") || fail 'surplus closer redaction failed'
+closer_elapsed=$((SECONDS - closer_start))
+(( closer_elapsed < 8 )) || fail "surplus closers took ${closer_elapsed}s, exceeds 8s bound"
+[[ $closer_actual == "$closer_expected" ]] || fail 'surplus closer mask or grouping changed'
+bash -n <<<"$closer_actual" || fail 'surplus closer output is not valid shell'
+ok 'surplus group closers retain the true group boundary within runtime bounds'
 # One giant unquoted token must stay linear too: the URL-context backward
 # scan caches its word start instead of rescanning per position.
 giant_token=''

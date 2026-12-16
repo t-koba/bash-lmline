@@ -3450,16 +3450,55 @@ function shell_group_depth(s, pos, opener,   p, i, e, c, t, paren_depth, brace_d
   }
   return opener == "(" ? paren_depth : brace_depth
 }
-function shell_closer_count(s, pos, closer,   count, i, e, c, t) {
+# Successive delimiter probes can reuse one suffix count. Advance it only
+# across a neutral gap; otherwise preserve the fresh-scan result by rescanning.
+function shell_closer_count(s, pos, closer,   count, i, e, c, t, key, orig, prev, prefix, pi, pe, pc, pt) {
+  key = s SUBSEP closer
+  if ((key in closer_cache_pos) && pos >= closer_cache_pos[key] && view_size[s] == closer_cache_view[key] && view_source[s] == closer_cache_source[key] && view_first[s] == closer_cache_first[key]) {
+    prev = closer_cache_pos[key]
+    if (pos == prev) return closer_cache_count[key]
+    prefix = 0
+    for (pi = prev; pi < pos; pi = pe) {
+      pe = shell_span(s, pi, pos, pt)
+      if (pt["kind"] == "operator") {
+        for (pc = pi; pc < pe; pc++) {
+          c = scan_slice(s, pc, 1)
+          if (c ~ /[\n\r;&|]/) { prefix = -1; break }
+          if (c == closer) prefix++
+        }
+        if (prefix < 0) break
+      }
+    }
+    if (prefix >= 0 && prefix <= closer_cache_count[key] + 0 && pt["quote"] == "" && (pt["comment"] + 0) == 0 && (pt["escape"] + 0) == 0) {
+      count = closer_cache_count[key] - prefix
+      closer_cache_pos[key] = pos
+      closer_cache_count[key] = count
+      return count
+    }
+  }
+  orig = pos
+  count = 0
   for (; pos <= view_size[s]; pos = e) {
     e = shell_span(s, pos, view_size[s] + 1, t)
     if (t["kind"] != "operator") continue
     for (i = pos; i < e; i++) {
       c = scan_slice(s, i, 1)
-      if (c ~ /[\n\r;&|]/) return count
+      if (c ~ /[\n\r;&|]/) {
+        closer_cache_pos[key] = orig
+        closer_cache_count[key] = count
+        closer_cache_view[key] = view_size[s]
+        closer_cache_source[key] = view_source[s]
+        closer_cache_first[key] = view_first[s]
+        return count
+      }
       if (c == closer) count++
     }
   }
+  closer_cache_pos[key] = orig
+  closer_cache_count[key] = count
+  closer_cache_view[key] = view_size[s]
+  closer_cache_source[key] = view_source[s]
+  closer_cache_first[key] = view_first[s]
   return count
 }
 function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user, paren_depth, brace_depth) {
