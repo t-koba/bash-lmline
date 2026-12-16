@@ -245,7 +245,7 @@ shellcheck_inputs=(
 )
 # The runner creates its report exclusively and flushes every record before
 # starting the next child. Keep it even on failure/incomplete runs; CI uploads
-# the JSONL report and sanitized progress log. No cgroup guard is used.
+# the JSONL report and sanitized progress log.
 report_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lmline-shellcheck-per-file.XXXXXXXX" 2>/dev/null) \
   || fail "could not create ShellCheck report directory"
 # Keep sanitized progress live and archived. Copy PIPESTATUS immediately;

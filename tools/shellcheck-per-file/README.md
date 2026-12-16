@@ -16,13 +16,12 @@ and skips cleanly when none is installed. No other entry point is supported.
 
 The test harness pipes the runner's sanitized bounded progress to live output
 and `measurement.log`; the complete per-target stdout, stderr, parsed diagnostics,
-status, and resource measurements stay in a JSONL report. The macOS CI job
+status, elapsed time, and per-child peak RSS stay in a JSONL report. The macOS CI job
 uploads the report and progress log on failure with seven-day retention once
 the per-file run starts. A local run prints file/line/column/level/message
 diagnostics and the retained report path on failure; successful local runs
 remove their temporary report directory. GitHub Actions never replays raw
-diagnostic text to live logs. The optional cgroup guard is off unless all of
-its explicit limits are given.
+diagnostic text to live logs.
 
 ## Focused checks
 
@@ -127,8 +126,7 @@ starts**.
 
 `--report` writes schema 1 **JSON Lines** (one JSON object per newline), not
 one final JSON document. Records have a `type` and occur in the order
-`header`, `version`, `target_start`, `target`, `summary`, with bounded
-`resource_sample` events only when the opt-in guard is used. The header and
+`header`, `version`, `target_start`, `target`, `summary`. The header and
 version record identify whether the pin is required; local progress does not
 claim a pinned version. Every record is flushed immediately. If the job is
 cancelled or killed, completed lines remain

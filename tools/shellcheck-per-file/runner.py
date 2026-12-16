@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sequential per-file ShellCheck runner with opt-in resource diagnostics."""
+"""Sequential per-file ShellCheck runner."""
 import argparse
 import json
 import os
@@ -23,11 +23,6 @@ OUTPUT_CAP_ENV = "LMLINE_SHELLCHECK_OUTPUT_CAP_BYTES"
 TIMEOUT_ENV = "LMLINE_SHELLCHECK_CHILD_TIMEOUT_SECONDS"
 # Fixed-size, allowlisted log records; the JSONL evidence has no such reduction.
 PROGRESS_BYTES = 1024
-SAMPLE_INTERVAL = 0.1
-SAMPLE_COUNT = 4096
-SAMPLE_BYTES = 1024 * 1024
-QUIESCE_SECONDS = 1.0
-COUNTERS = ("memory_current", "memory_peak", "oom", "oom_kill", "cpu_usage_usec")
 
 
 def relative_target(value):
@@ -38,103 +33,6 @@ def relative_target(value):
     if target == "." or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in target):
         raise ValueError("unrepresentable progress target")
     return target
-
-
-class CgroupGuard:
-    """One disposable cgroup per invocation; never use parent process accounting.
-
-    This runner is single-threaded: preexec_fn writes the forked child's own
-    PID into the leaf before exec, and Popen's error pipe makes placement
-    failure a no-exec failure. No delegation or controller activation is
-    performed on the supplied parent.
-    """
-    def __init__(self, config):
-        self.config = config
-        self.path = None
-
-    def setup(self):
-        for key in ("memory_bytes", "cpu_usec", "cpu_quota_usec", "cpu_period_usec"):
-            if type(self.config[key]) is not int or not 0 < self.config[key] < 2**63:
-                raise ValueError("guard budgets must be explicit finite positive integers")
-        parent = Path(self.config["parent"])
-        if not parent.is_absolute() or parent.resolve() != parent:
-            raise ValueError("cgroup parent must be an absolute canonical path")
-        # Controller-shaped ordinary directories are not sufficient evidence.
-        mounts = []
-        for line in Path("/proc/self/mountinfo").read_text().splitlines():
-            left, right = line.split(" - ", 1)
-            mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split()[4])
-            mount = Path(mount)
-            if parent == mount or mount in parent.parents:
-                mounts.append((mount, right.split()[0]))
-        if not mounts or max(mounts, key=lambda item: len(item[0].parts))[1] != "cgroup2":
-            raise ValueError("parent is not on a cgroup-v2 mount")
-        for name in ("cgroup.controllers", "cgroup.subtree_control"):
-            if not {"memory", "cpu"} <= set((parent / name).read_text().split()):
-                raise ValueError("memory/cpu controllers must already be delegated")
-        self.path = Path(tempfile.mkdtemp(prefix="shellcheck-", dir=parent))
-        for name in ("cgroup.procs", "cgroup.events", "cgroup.kill", "memory.max",
-                     "memory.current", "memory.peak", "memory.events", "cpu.max", "cpu.stat"):
-            if not (self.path / name).is_file():
-                raise ValueError("required cgroup-v2 file missing: " + name)
-        (self.path / "memory.max").write_text(str(self.config["memory_bytes"]))
-        if (self.path / "memory.max").read_text().strip() != str(self.config["memory_bytes"]):
-            raise ValueError("memory limit readback failed")
-        quota = str(self.config["cpu_quota_usec"]) + " " + str(self.config["cpu_period_usec"])
-        (self.path / "cpu.max").write_text(quota)
-        if (self.path / "cpu.max").read_text().strip() != quota:
-            raise ValueError("cpu limit readback failed")
-        with (self.path / "cgroup.kill").open("w"):
-            pass
-
-    def place(self):
-        # Runs in the forked child before exec: join with this child's own PID.
-        # Writing "0" would be invalid in a cgroup-v2 leaf; the kernel requires
-        # an explicit PID. Callers must not substitute the parent PID.
-        pid = str(os.getpid())
-        (self.path / "cgroup.procs").write_text(pid)
-        if pid not in (self.path / "cgroup.procs").read_text().split():
-            raise ValueError("cgroup placement readback failed")
-
-    def sample(self):
-        def number(file, key=None):
-            try:
-                text = (self.path / file).read_text()
-                if key is not None:
-                    text = dict(line.split() for line in text.splitlines())[key]
-                value = int(text.strip())
-                return value if value >= 0 else "unavailable"
-            except (OSError, ValueError, KeyError):
-                return "unavailable"
-        return dict(memory_current=number("memory.current"), memory_peak=number("memory.peak"),
-                    oom=number("memory.events", "oom"),
-                    oom_kill=number("memory.events", "oom_kill"),
-                    cpu_usage_usec=number("cpu.stat", "usage_usec"))
-
-    def kill(self):
-        if self.path is not None:
-            (self.path / "cgroup.kill").write_text("1")
-
-    def cleanup(self, final_capture):
-        # Caller must pass a non-enforcing final capture: limit/observer/cap
-        # breaches are recorded as errors by the caller but must not block
-        # removal of a proven-empty leaf. Only unknown quiescence, readback
-        # failure, or removal failure keeps the leaf reserved.
-        if self.path is None:
-            return dict(quiescent=True, removed=True)
-        # Even a normally exited leader can have surviving descendants.
-        self.kill()
-        deadline = time.monotonic() + QUIESCE_SECONDS
-        while True:
-            events = dict(line.split() for line in (self.path / "cgroup.events").read_text().splitlines())
-            if events.get("populated") == "0":
-                final_capture()
-                self.path.rmdir()
-                return dict(quiescent=True, removed=True)
-            if events.get("populated") != "1" or time.monotonic() >= deadline:
-                raise ValueError("cgroup quiescence unknown; reserved, not removed")
-            time.sleep(0.02)
-
 
 
 def progress_record(record):
@@ -154,15 +52,6 @@ def progress_record(record):
                     group_count=record["group_count"])
         if type(data["index"]) is not int or data["index"] < 0 or type(data["group_count"]) is not int or data["group_count"] < 1:
             raise ValueError("invalid target start")
-    elif kind == "resource_sample":
-        data.update(index=record["index"], sample=record["sample"])
-        if type(data["index"]) is not int or data["index"] < -1 or type(data["sample"]) is not int or not 0 <= data["sample"] < SAMPLE_COUNT:
-            raise ValueError("invalid sample identity")
-        for key in COUNTERS:
-            value = record[key]
-            if value != "unavailable" and (type(value) is not int or not 0 <= value < 2**64):
-                raise ValueError("invalid resource counter")
-            data[key] = value
     elif kind == "target":
         target = relative_target(record["target"])
         measurement = record["measurement"] or {}
@@ -194,124 +83,24 @@ def progress_record(record):
     return line
 
 
-def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT, guard=None,
-            observe=None, index=-1):
-    """Drain bounded pipes and reap this PID with wait4 (not cumulative rusage).
-
-    With the optional guard, SIGTERM/SIGINT while a child is active trigger
-    bounded synchronous kill/reap/quiescence and are reported as incomplete
-    status 2 with the original child outcome preserved; the leaf is still
-    removed when authoritative quiescence is proven. SIGKILL cannot be
-    handled in-process and may leave a reserved leaf for independent cleanup.
-    """
+def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT):
+    """Drain bounded pipes and reap this PID with wait4 (not cumulative rusage)."""
     started = time.monotonic()
     result = dict(command=list(map(str, command)), status=None, elapsed_s=None,
                   peak_rss_kib=None, stdout="", stderr="", errors=[])
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
     proc = None
-    resource = CgroupGuard(guard) if guard is not None else None
-    next_sample = started
-    sample_bytes = 0
-    terminated = []
-    installed = False
-    handler_error = False
-    old_term = old_int = None
-    if resource is not None:
-        result["guard"] = dict(samples=[], cleanup=None, path=None, limits=dict(guard),
-                               sample_interval_s=SAMPLE_INTERVAL, sample_count_cap=SAMPLE_COUNT,
-                               sample_byte_cap=SAMPLE_BYTES)
-        result["terminated_by_signal"] = None
-        try:
-            old_term = signal.getsignal(signal.SIGTERM)
-            old_int = signal.getsignal(signal.SIGINT)
-            def _on_signal(signum, frame):
-                terminated.append(signum)
-            signal.signal(signal.SIGTERM, _on_signal)
-            signal.signal(signal.SIGINT, _on_signal)
-            installed = True
-        except ValueError:
-            # Guarded cleanup depends on catching termination in this thread.
-            # A library caller outside the main thread fails closed, never runs
-            # a detached child without its bounded signal cleanup.
-            installed = False
-            handler_error = True
-
-    def enforce_sample():
-        nonlocal sample_bytes, next_sample
-        samples = result["guard"]["samples"]
-        if len(samples) >= SAMPLE_COUNT:
-            raise ValueError("resource sample count cap")
-        values = resource.sample()
-        row = dict(type="resource_sample", index=index, sample=len(samples),
-                   **{k: values.get(k, "unavailable") for k in COUNTERS})
-        line = progress_record(row)
-        size = len(line.encode("ascii")) * (3 if observe is not None else 1)
-        if sample_bytes + size > SAMPLE_BYTES:
-            raise ValueError("resource sample byte cap")
-        sample_bytes += size
-        samples.append(row)
-        if observe is not None:
-            observe(row)
-        next_sample = time.monotonic() + SAMPLE_INTERVAL
-        if any(row[k] == "unavailable" for k in COUNTERS):
-            raise ValueError("resource counter unavailable")
-        if (row["memory_current"] >= guard["memory_bytes"] or
-                row["memory_peak"] >= guard["memory_bytes"] or row["oom"] or row["oom_kill"]):
-            raise ValueError("cgroup memory budget/oom event")
-        if row["cpu_usage_usec"] >= guard["cpu_usec"]:
-            raise ValueError("cgroup aggregate CPU budget")
-
-    def capture_final():
-        nonlocal sample_bytes
-        samples = result["guard"]["samples"]
-        if len(samples) >= SAMPLE_COUNT:
-            result["errors"].append("wrapper failure: ValueError: resource sample count cap")
-            return
-        values = resource.sample()
-        row = dict(type="resource_sample", index=index, sample=len(samples),
-                   **{k: values.get(k, "unavailable") for k in COUNTERS})
-        line = progress_record(row)
-        size = len(line.encode("ascii")) * (3 if observe is not None else 1)
-        if sample_bytes + size > SAMPLE_BYTES:
-            result["errors"].append("wrapper failure: ValueError: resource sample byte cap")
-            return
-        sample_bytes += size
-        samples.append(row)
-        if observe is not None:
-            try:
-                observe(row)
-            except Exception as exc:
-                result["errors"].append(f"wrapper failure: {type(exc).__name__}: {exc}")
-        if any(row[k] == "unavailable" for k in COUNTERS):
-            result["errors"].append("wrapper failure: ValueError: resource counter unavailable")
-        elif (row["memory_current"] >= guard["memory_bytes"] or
-                row["memory_peak"] >= guard["memory_bytes"] or row["oom"] or row["oom_kill"]):
-            result["errors"].append("wrapper failure: ValueError: cgroup memory budget/oom event")
-        elif row["cpu_usage_usec"] >= guard["cpu_usec"]:
-            result["errors"].append("wrapper failure: ValueError: cgroup aggregate CPU budget")
 
     def kill():
-        try:
-            if resource is not None:
-                resource.kill()
-        finally:
-            if proc is not None and proc.returncode is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
     try:
-        if resource is not None:
-            if handler_error:
-                raise RuntimeError("guarded measurement requires termination handlers in the main thread")
-            resource.setup()
-            enforce_sample()
-            if terminated:
-                raise RuntimeError(f"terminated by signal {terminated[0]}; bounded cleanup")
         proc = subprocess.Popen(result["command"], cwd=cwd, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, start_new_session=True,
-                                preexec_fn=resource.place if resource is not None else None)
+                                stderr=subprocess.PIPE, start_new_session=True)
         with selectors.DefaultSelector() as selector:
             for name in buffers:
                 stream = getattr(proc, name)
@@ -320,12 +109,6 @@ def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT, guard=None,
             reaped = False
             killed = False
             while selector.get_map() or not reaped:
-                if terminated and not killed:
-                    result["errors"].append(f"terminated by signal {terminated[0]}; bounded cleanup")
-                    kill()
-                    killed = True
-                if resource is not None and not killed and time.monotonic() >= next_sample:
-                    enforce_sample()
                 if not killed and time.monotonic() - started > timeout:
                     result["errors"].append("timeout")
                     kill()
@@ -357,11 +140,6 @@ def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT, guard=None,
     except Exception as exc:
         result["errors"].append(f"wrapper failure: {type(exc).__name__}: {exc}")
     finally:
-        if resource is not None:
-            try:
-                kill()
-            except Exception as exc:
-                result["errors"].append(f"cgroup kill failure: {exc}")
         if proc is not None:
             if proc.returncode is None:
                 try:
@@ -375,24 +153,6 @@ def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT, guard=None,
                                            sys.platform == "darwin" else usage.ru_maxrss)
             for stream in (proc.stdout, proc.stderr):
                 stream.close()
-        if resource is not None:
-            result["guard"]["path"] = str(resource.path) if resource.path is not None else None
-            try:
-                result["guard"]["cleanup"] = resource.cleanup(capture_final)
-            except Exception as exc:
-                result["guard"]["cleanup"] = dict(quiescent=False, removed=False)
-                result["errors"].append(f"cgroup cleanup failure (reserved): {exc}")
-            if installed:
-                try:
-                    signal.signal(signal.SIGTERM, old_term)
-                    signal.signal(signal.SIGINT, old_int)
-                except ValueError:
-                    pass
-            # Snapshot termination after cleanup, where a signal can still
-            # arrive while quiescence is being established.
-            if terminated and not any("terminated by signal" in e for e in result["errors"]):
-                result["errors"].append(f"terminated by signal {terminated[0]}; bounded cleanup")
-            result["terminated_by_signal"] = terminated[0] if terminated else None
         for name, data in buffers.items():
             try:
                 result[name] = data.decode("utf-8")
@@ -402,6 +162,7 @@ def measure(command, *, cwd=ROOT, cap=OUTPUT_CAP, timeout=TIMEOUT, guard=None,
                 result["errors"].append(name + " is not UTF-8")
         result["elapsed_s"] = time.monotonic() - started
     return result
+
 
 def canonical(path):
     path = Path(path)
@@ -520,14 +281,13 @@ class EvidenceFailure(Exception):
 
 
 def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=TIMEOUT,
-        record=None, guard=None, allow_unpinned=False):
+        record=None, allow_unpinned=False):
     """Return the full report; optionally emit incremental evidence records.
 
     rcfile is a fixture-only hook; neither command-line runner exposes it.
     By default the ShellCheck version probe must match the required pin;
     allow_unpinned relaxes only that pin check for local runs.
-    Sink failures never become a successful summary; resource observer failures
-    retain the child outcome when the evidence sink remains usable.
+    Sink failures never become a successful summary.
     """
     def emit(kind, data):
         if record is not None:
@@ -555,7 +315,7 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
     try:
         if not files:
             raise ValueError("empty manifest")
-        version = measure([shellcheck, "--version"], cap=cap, timeout=timeout, guard=guard)
+        version = measure([shellcheck, "--version"], cap=cap, timeout=timeout)
         report["version"] = version
         if allow_unpinned:
             if version["errors"] or version["status"] != 0 or version["stderr"]:
@@ -570,10 +330,6 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
     manifest = report["manifest"]
     members = set(manifest)
     for index, target in enumerate(manifest):
-        if guard is not None and report["version"] is not None and (
-                not report["version"]["guard"]["cleanup"]["quiescent"]
-                or report["version"].get("terminated_by_signal") is not None):
-            break  # Reserved leaf or catchable termination stops further targets.
         entry = dict(index=index, target=target, sources=[], group=[], measurement=None,
                      group_diagnostics=None, target_diagnostics=[], errors=[])
         report["targets"].append(entry)
@@ -596,14 +352,13 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
                     start = dict(index=index, target=relative, group_count=len(entry["group"]))
                     progress_record(dict(type="target_start", **start))
                     emit("target_start", start)  # Flush evidence and live sink before Popen.
-                measured = measure(command, cwd=root, cap=cap, timeout=timeout, guard=guard,
-                                   observe=record, index=index)
+                measured = measure(command, cwd=root, cap=cap, timeout=timeout)
                 measured = scrub_stub_paths(measured, root)
                 measured["command"] = display
                 entry["measurement"] = measured
                 entry["errors"].extend(measured["errors"])
                 if measured["status"] not in (0, 1):
-                    entry["errors"].append("tool/resource failure: status is not 0/1")
+                    entry["errors"].append("tool failure: status is not 0/1")
                 if measured["stderr"]:
                     entry["errors"].append("unexpected stderr")
                 try:
@@ -633,10 +388,6 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
         report["target_diagnostics"].extend(entry["target_diagnostics"])
         entry["status"] = 2 if entry["errors"] else int(bool(entry["target_diagnostics"]))
         emit("target", entry)
-        if guard is not None and entry["measurement"] is not None and not entry["measurement"]["guard"]["cleanup"]["quiescent"]:
-            break  # No more work while a possibly populated cgroup remains reserved.
-        if guard is not None and entry["measurement"] is not None and entry["measurement"].get("terminated_by_signal") is not None:
-            break  # Catchable termination stops further targets after bounded cleanup.
     declarations = [d for t in report["targets"] for d in t["sources"]]
     report["source_counts"] = dict(
         declarations=len(declarations), in_manifest=sum(d["in_manifest"] for d in declarations),
@@ -667,22 +418,7 @@ def main(manifest=None):
                         help=f"seconds per child (default: 300; env: {TIMEOUT_ENV})")
     parser.add_argument("--output-cap", type=int, default=os.environ.get(OUTPUT_CAP_ENV, OUTPUT_CAP),
                         help=f"bytes per child stream (default: 8388608; env: {OUTPUT_CAP_ENV})")
-    parser.add_argument("--cgroup-parent", type=Path, help="opt-in delegated cgroup-v2 parent; no fallback")
-    parser.add_argument("--memory-bytes", type=int, help="explicit hard child-cgroup memory.max")
-    parser.add_argument("--cpu-usec", type=int, help="explicit aggregate child-cgroup CPU usage budget")
-    parser.add_argument("--cpu-quota-usec", type=int, help="explicit finite child-cgroup cpu.max quota per period")
-    parser.add_argument("--cpu-period-usec", type=int, help="explicit finite child-cgroup cpu.max period")
     args = parser.parse_args()
-    guard = None
-    if any(v is not None for v in (args.cgroup_parent, args.memory_bytes, args.cpu_usec,
-                                   args.cpu_quota_usec, args.cpu_period_usec)):
-        if (args.cgroup_parent is None or args.memory_bytes is None or args.cpu_usec is None or
-                args.cpu_quota_usec is None or args.cpu_period_usec is None or
-                not 0 < args.memory_bytes < 2**63 or not 0 < args.cpu_usec < 2**63 or
-                not 0 < args.cpu_quota_usec < 2**63 or not 0 < args.cpu_period_usec < 2**63):
-            parser.error("guard requires explicit parent and finite positive memory-bytes, cpu-usec, cpu-quota-usec and cpu-period-usec")
-        guard = dict(parent=str(args.cgroup_parent), memory_bytes=args.memory_bytes, cpu_usec=args.cpu_usec,
-                     cpu_quota_usec=args.cpu_quota_usec, cpu_period_usec=args.cpu_period_usec)
     if not 0 < args.timeout < float("inf") or args.output_cap < 1:
         parser.error("timeout must be finite and positive; output cap must be positive")
     try:
@@ -695,7 +431,7 @@ def main(manifest=None):
                     sys.stdout.write(progress_record(data))
                     sys.stdout.flush()
             report = run(manifest if manifest is not None else args.files, args.shellcheck,
-                         cap=args.output_cap, timeout=args.timeout, record=record, guard=guard,
+                         cap=args.output_cap, timeout=args.timeout, record=record,
                          allow_unpinned=args.allow_unpinned)
     except (OSError, ValueError, EvidenceFailure) as exc:
         if args.progress:
