@@ -65,11 +65,25 @@ grep -q 'clipboard provider=fake' <<<"$clip_out" || fail "clip provider output"
 grep -q 'm=clip-model; tok=7/3/10' <<<"$clip_out" || fail "clip metadata"
 grep -q 'clip answer' <<<"$clip_out" || fail "clip answer"
 # Behavioral checks exercise the shipped redactor only; no source text is rewritten.
+# Load it once, but run each case in a plain subshell to isolate shell state.
+__lmline_tmp_root() { :; }
+__lmline_engine_error_message() { :; }
+set +e
+set +u
+set +o pipefail
+source "$repo_dir/lmline/actions.bash" || fail 'production redactor source failed'
+set -e
+set -u
+set -o pipefail
 redact_clip_line() {
   local terminator=$'\n'
   [[ ${2:-} == raw ]] && terminator=''
-  bash -c '__lmline_tmp_root() { :; }; __lmline_engine_error_message() { :; }; source "$1"; printf "%s%s" "$2" "$3" | __lmline_redact_clip_text' _ \
-    "$repo_dir/lmline/actions.bash" "$1" "$terminator"
+  (
+    set +e
+    set +u
+    set +o pipefail
+    printf "%s%s" "$1" "$terminator" | __lmline_redact_clip_text
+  )
 }
 # Compiling and running the production classifier must not emit AWK warnings.
 classifier_stderr="$clip_test_dir/classifier-stderr"
