@@ -3265,11 +3265,8 @@ function quoted_password(s, start, prefix,   p, q, end, c) {
   p++
   q = scan_slice(s, p, 1)
   if (q != "\"" && q != sq) return 0
-  for (end = p + 1; end <= view_size[s]; end++) {
-    c = scan_slice(s, end, 1)
-    if (q == "\"" && c == "\\") { end++; continue }
-    if (c == q) break
-  }
+  end = indexed_quote_close(s, p, q)
+  if (!end) return 0
   if (end > view_size[s] || scan_slice(s, end + 1, 1) !~ /^([[:space:];&|<>()}]|$)/) {
     if (end <= view_size[s] && scan_slice(s, end + 1, 1) != "" && scan_slice(s, end + 1, 1) !~ /[[:space:];&|<>(){}\n\r]/) {
       if (scan_slice(s, end + 1, 1) != ";" && scan_slice(s, end + 1, 1) != "," && scan_slice(s, end + 1, 1) != "&" && scan_slice(s, end + 1, 1) != "|") return 0
@@ -3280,36 +3277,49 @@ function quoted_password(s, start, prefix,   p, q, end, c) {
   mask_end = end + 1
   return 1
 }
-function complex_user_quoted_value(s, start,   i, j, c, colon, q, closed, next_char, prefix_before_quote) {
+function complex_user_quoted_value(s, start,   i, e, raw, colon, colon_pos, q, quote_end, next_char, prefix_before_quote, quote_pos, t, kind) {
   if (scan_slice(s, start, 1) == "\"" || scan_slice(s, start, 1) == sq) return 0
+  t["quote"] = ""
+  t["comment"] = 0
+  t["escape"] = 0
+  t["escape_all"] = 0
+  t["ansi_quote"] = 0
+  t["backtick"] = 0
+  t["outer_quote"] = ""
+  t["nested_double"] = 0
+  t["word_pattern"] = 1
+  t["segment_mode"] = 1
+  t["first"] = 0
   colon = 0
-  for (i = start; i <= view_size[s]; i++) {
-    c = scan_slice(s, i, 1)
+  for (i = start; i <= view_size[s]; i = e) {
+    e = indexed_span(s, i, view_size[s] + 1, t, 0)
+    kind = t["kind"]
+    raw = scan_slice(s, i, e - i)
+    if (raw ~ /[[:space:];,&|<>]/) return 0
     if (!colon) {
-      if (c == ":") { colon = i; continue }
-      if (c ~ /[[:space:];,&|<>]/) return 0
+      colon_pos = index(raw, ":")
+      if (colon_pos) {
+        colon = i + colon_pos - 1
+        if (t["quote"] != "") return 1
+      }
       continue
     }
-    if (c ~ /[[:space:];,&|<>]/) return 0
-    if (c != "\"" && c != sq) continue
-    prefix_before_quote = i > colon + 1
-    q = c
-    closed = 0
-    for (j = i + 1; j <= view_size[s]; j++) {
-      c = scan_slice(s, j, 1)
-      if (q == "\"" && c == "\\") { j++; continue }
-      if (q == sq && c == "\\" && scan_slice(s, j + 1, 1) == sq) return 1
-      if (c == q) { closed = 1; break }
-      if (c == "\n" || c == "\r") return 1
-    }
-    if (!closed) return 1
-    next_char = scan_slice(s, j + 1, 1)
+    if (kind != "quote" && kind != "ansi_quote") continue
+    q = t["quote"]
+    if (q == "") continue
+    quote_pos = i + (kind == "ansi_quote")
+    prefix_before_quote = quote_pos > colon + 1
+    quote_end = indexed_quote_close(s, i, q)
+    if (!quote_end || indexed_quote_newline) return 1
+    if (q == sq && scan_slice(s, quote_end - 1, 1) == "\\") return 1
+    next_char = scan_slice(s, quote_end + 1, 1)
     if (next_char == "\"" || next_char == sq) return 0
     if (prefix_before_quote) return 1
     return next_char != "" && !index(" \t\r\n;,&|<>(){}[]", next_char)
   }
   return 0
 }
+
 function glued_password(s, start, prefix, preserve_user,   p, c, end, head) {
   if (preserve_user == "") preserve_user = 1
   p = start
@@ -3526,6 +3536,39 @@ function indexed_span(s, p, limit, t, records,   base, key, e) {
     idx_ansi[key] = t["ansi_quote"] + 0
   }
   return e
+}
+# Find a closing shell quote through the indexed tokenizer. Newline records
+# reset its quote state, so restore the active quote while recording that the
+# credential policy saw a real newline; escaped continuations remain distinct.
+function indexed_quote_close(s, start, quote,   limit, p, e, t, raw) {
+  indexed_quote_newline = 0
+  limit = view_size[s] + 1
+  t["quote"] = ""
+  t["comment"] = 0
+  t["escape"] = 0
+  t["escape_all"] = 0
+  t["ansi_quote"] = 0
+  t["backtick"] = 0
+  t["outer_quote"] = ""
+  t["nested_double"] = 0
+  t["word_pattern"] = 1
+  t["segment_mode"] = 1
+  t["first"] = 0
+  e = indexed_span(s, start, limit, t, 1)
+  if ((t["kind"] != "quote" && t["kind"] != "ansi_quote") || t["quote"] != quote) return 0
+  p = e
+  while (p < limit) {
+    e = indexed_span(s, p, limit, t, 1)
+    raw = scan_slice(s, p, e - p)
+    if (t["kind"] == "newline") {
+      indexed_quote_newline = 1
+      t["quote"] = quote
+    } else if (t["kind"] == "expansion" && raw ~ /[\n\r]/) indexed_quote_newline = 1
+    if (t["kind"] == "quote" && t["quote"] == "") return p
+    if (e <= p) return 0
+    p = e
+  }
+  return 0
 }
 # Seed from the last unowned byte: classifier hits are opaque and may
 # jump across any number of spans. Never skip a possible command start
@@ -3791,16 +3834,11 @@ function emit_escaped_user_value(s, start, prefix,   q, open_len, colon, i, clos
   hit_end = auth_escaped_close_start + auth_escaped_close_len
   return 1
 }
-function quote_first_user_password(s, start, prefix,   q, e, c, end) {
+function quote_first_user_password(s, start, prefix,   q, quote_end, end) {
   q = scan_slice(s, start, 1)
   if (q != "\"" && q != sq) return 0
-  for (e = start + 1; e <= view_size[s]; e++) {
-    c = scan_slice(s, e, 1)
-    if (c == "\\" && q == "\"") { e++; continue }
-    if (c == "\n" || c == "\r") return 0
-    if (c == q) break
-  }
-  if (e > view_size[s] || scan_slice(s, e + 1, 1) != ":") return 0
+  quote_end = indexed_quote_close(s, start, q)
+  if (!quote_end || indexed_quote_newline || scan_slice(s, quote_end + 1, 1) != ":") return 0
   end = glued_end(s, start)
   if (!end || end <= start) return 0
   mask_out = prefix q "***REDACTED***" q
