@@ -1441,8 +1441,18 @@ function emit_auth_scheme_value(s, prefix, scheme, scheme_end, p, shell_in_s, sh
   # blanks would swallow later shell argv (options, paths). Digest keeps
   # its comma-joined form.
   if (!shell_in_s && !shell_in_d && sep ~ /^[ \t]+$/ && is_known_scheme(scheme) && tolow(scheme) != "digest" && join_commas) join_commas = 0
-  val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas)
-  if (auth_unquoted_reset_quote) hit_reset_quote = 1
+  # A custom scheme's auth-param value may have BWS around '='. Parse that
+  # structure before the generic shell-word walk, which would stop at its
+  # spaces and expose the quoted or unquoted parameter value.
+  val_end = 0
+  if (!join_commas && !is_known_scheme(scheme) && sep ~ /^[ \t]+$/) {
+    val_end = auth_bws_param_value_end(s, p, shell_in_s, shell_in_d)
+    if (val_end > p) val_end = auth_comma_param_list_end(s, val_end, shell_in_s, shell_in_d)
+  }
+  if (val_end <= p) {
+    val_end = auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas)
+    if (auth_unquoted_reset_quote) hit_reset_quote = 1
+  }
   fd_tail = (trim_fd_tail(s, p, val_end) < val_end || auth_fd_tail_after_value(s, val_end))
   value_text = scan_slice(s, p, val_end - p)
   starts_star_value = (scan_slice(s, p, 1) == "*" && scan_slice(s, p, 14) != "***REDACTED***")

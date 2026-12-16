@@ -2346,6 +2346,9 @@ expect_stable_redaction 'custom auth-param spaced equals quoted masks value keep
 expect_idempotent_shell 'custom auth-param spaced equals quoted absence idempotent' \
   'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
   'SYNTH BWS5' 'KEEPBWS3'
+expect_stable_redaction 'underscore custom scheme auth-param spaced equals masks value and keeps tail' \
+  'Authorization: my_scheme param = "SYNTH_BWS_UNDERSCORE"; echo KEEPBWSUNDERSCORE' \
+  'Authorization: my_scheme ***REDACTED***; echo KEEPBWSUNDERSCORE'
 # RFC 9110 5.6.1.2 empty list elements do not end the parameter list.
 expect_stable_redaction 'custom auth-param empty element masks later value keeps tail' \
   'Authorization: Foo id=SYNTHBWSE1,, proof = SYNTHBWSE2; echo KEEPBWSE1' \
