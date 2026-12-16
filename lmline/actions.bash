@@ -796,35 +796,57 @@ function auth_quoted_sequence_end(s, p, q,   e, line_end) {
   auth_quote_open = 0
   return e + 1
 }
-function auth_star_value_end(s, p,   e, ch, qend, step) {
+function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, fc) {
   auth_breaks = ""
   auth_unquoted_reset_quote = 0
+  limit = view_size[s] + 1
+  t["quote"] = ""
+  t["escape"] = 0
+  t["comment"] = 0
   e = p
-  while (e <= view_size[s]) {
-    ch = scan_slice(s, e, 1)
-    if (ch == "\n" || ch == "\r" || ch == ";" || ch == "&" || ch == "|" ||
-        ch == "<" || ch == ">" || ch == "(" || ch == ")" || ch == "," ||
-        ch == " " || ch == "\t") return e
-    if (ch == "\\") {
-      step = auth_continuation(s, e, "")
-      if (step) {
-        auth_breaks = auth_breaks scan_slice(s, e, step)
-        e += step
-        continue
-      }
-      e += 2
+  # Shared shell spans own quote/escape/continuation and operator/space
+  # edges. Comma ownership and quoted-sequence resets stay authoritative
+  # here rather than becoming generic shell decisions; comments remain
+  # searchable value bytes under the broad-scrubbing contract.
+  while (e < limit && e <= view_size[s]) {
+    span_end = shell_span(s, e, limit, t, 1)
+    kind = t["kind"]
+    if (kind == "continuation") {
+      auth_breaks = auth_breaks scan_slice(s, e, span_end - e)
+      e = span_end
       continue
     }
-    if (ch == "\"" || ch == sq) {
+    if (kind == "escape" || kind == "escaped") {
+      e = span_end
+      continue
+    }
+    if (kind == "quote") {
+      ch = scan_slice(s, e, 1)
       qend = auth_quoted_sequence_end(s, e, ch)
       if (auth_quote_open) {
         auth_unquoted_reset_quote = 1
         return qend
       }
       e = qend
+      t["quote"] = ""
+      t["escape"] = 0
       continue
     }
-    e++
+    if (kind == "newline") return e
+    if (kind == "operator") {
+      for (f = e; f < span_end; f++) {
+        fc = scan_slice(s, f, 1)
+        if (fc == ";" || fc == "&" || fc == "|" || fc == "<" || fc == ">" || fc == "(" || fc == ")") return f
+      }
+      e = span_end
+      continue
+    }
+    if (kind == "space") return e
+    for (f = e; f < span_end; f++) {
+      fc = scan_slice(s, f, 1)
+      if (fc == ",") return f
+    }
+    e = span_end
   }
   return e
 }
