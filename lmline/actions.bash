@@ -3910,29 +3910,30 @@ function try_user(s, pos, shell_in_s, shell_in_d,   prev) {
 # Resolve literal Helm option words across adjacent shell quote fragments.
 # Dynamic expansions and attached short fragments we cannot span fail closed at
 # the caller rather than being mistaken for unrelated text.
-function credential_option_quote_at(s, p, stop, in_d, nested_double, literal_only,   i, c, q) {
-  q = ""
-  for (i = p; i < stop; i++) {
-    c = scan_slice(s, i, 1)
-    if (q == "") {
-      if ((in_d || nested_double) && scan_slice(s, i, 2) == "\\\"") { q = "\\\""; i++; continue }
-      if (scan_slice(s, i, 2) == "$'") { q = "$'"; i++; continue }
-      if (c == sq || (c == "\"" && !in_d)) { q = c; continue }
-      if (literal_only && (c == "\"" || c ~ /[[:space:];&|<>(){}]/)) return "?"
-      if (c == "\\") { i++; continue }
-    } else if (c == (q == "$'" ? sq : q)) {
-      q = ""
-    } else if (q == "\\\"" && scan_slice(s, i, 2) == "\\\"") {
-      q = ""
-      i++
-    } else if (literal_only && (c == sq || c == "\"" || c == "\\")) {
-      # A quote inside another fragment is not a delimiter we can strip.
-      return "?"
-    } else if (q == "\"" && c == "\\") {
-      i++
+function credential_option_quote_at(s, p, stop, in_d, nested_double, literal_only,   i, e, q, raw, kind, t) {
+  t["quote"] = ""
+  t["comment"] = 0
+  t["escape"] = 0
+  t["escape_all"] = 0
+  t["ansi_quote"] = 0
+  t["backtick"] = 0
+  t["outer_quote"] = in_d ? "\"" : ""
+  t["nested_double"] = in_d || nested_double
+  t["word_pattern"] = 1
+  t["segment_mode"] = 0
+  t["first"] = 0
+  for (i = p; i < stop; i = e) {
+    q = t["quote"]
+    e = indexed_span(s, i, stop, t, 0)
+    kind = t["kind"]
+    if (literal_only) {
+      raw = scan_slice(s, i, e - i)
+      if (!q && kind != "escape" && kind != "continuation" && kind != "quote" &&
+          (kind == "space" || kind == "operator" || kind == "outer" || raw ~ /[[:space:];&|<>(){}]/)) return "?"
+      if (q && kind != "quote" && (index(raw, sq) || index(raw, "\"") || index(raw, "\\"))) return "?"
     }
   }
-  return q == "$'" ? sq : q
+  return t["quote"]
 }
 function credential_option_attached_value(s, p, raw_eq, in_d, nested_double,   qclose) {
   option_attached = 1
