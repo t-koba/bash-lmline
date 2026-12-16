@@ -166,7 +166,7 @@ assert_no_stray_tests "$fake_last" "shellcheck-last"
 assert_no_background_jobs "shellcheck-last"
 ok "parallel runner keeps test_shellcheck.sh last and serial"
 
-# Case 3: --skip-shellcheck still runs the monitor regression with --jobs.
+# Case 3: --skip-shellcheck still runs the suppression ratchet with --jobs.
 fake_skip="$runner_jobs_tmp/skip"
 fake_skip_tmpdir="$runner_jobs_tmp/skip-tmpdir"
 mkdir -p "$fake_skip/tests" "$fake_skip/shared" "$fake_skip_tmpdir"
@@ -175,11 +175,11 @@ cat > "$fake_skip/tests/test_aaa.sh" <<'STUB'
 printf 'output-test_aaa.sh\n'
 STUB
 cat > "$fake_skip/tests/test_shellcheck.sh" <<'STUB'
-if [[ "${1:-}" == "--monitor-self-test" ]]; then
-  printf 'monitor ok\n'
+if [[ "${1:-}" == "--suppression-ratchet-only" ]]; then
+  printf 'suppression ratchet ok\n'
   exit 0
 fi
-printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+printf 'expected --suppression-ratchet-only, got: %s\n' "${1:-<none>}" >&2
 exit 1
 STUB
 if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --jobs 2 --skip-shellcheck >"$fake_skip/output" 2>"$fake_skip/stderr"; then
@@ -187,7 +187,7 @@ if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --jobs 2 --skip-s
   fail "parallel runner failed --jobs 2 --skip-shellcheck"
 fi
 grep -q '^skip - test_shellcheck.sh' "$fake_skip/output" || fail "parallel runner lost the skip notice"
-grep -q 'monitor ok' "$fake_skip/output" || fail "parallel runner did not run the monitor regression with --jobs"
+grep -q 'suppression ratchet ok' "$fake_skip/output" || fail "parallel runner did not run the suppression ratchet with --jobs"
 if ! TMPDIR="$fake_skip_tmpdir" bash "$fake_skip/tests/run.sh" --skip-shellcheck --jobs 2 >"$fake_skip/output2" 2>"$fake_skip/stderr2"; then
   cat "$fake_skip/output2" "$fake_skip/stderr2" >&2
   fail "parallel runner failed --skip-shellcheck --jobs 2"
@@ -596,14 +596,14 @@ assert_no_stray_tests "$fake_serial" "serial"
 assert_no_background_jobs "serial"
 ok "serial runner continues after a failure and reports only it"
 # Case 11: deterministic TERM in the serial fork-to-register gap stops only
-# the owned worker for both the normal and --skip-shellcheck monitor paths.
+# the owned worker for both the normal and --skip-shellcheck suppression-ratchet paths.
 # The fixture copy of run.sh widens the exact gap between the background
 # fork inside serial_spawn and the serial_pid registration with an
 # interruptible hold, so the harness can deliver TERM deterministically while
 # the runner still has no registered PID. Polling with generous deadlines
 # only guards against deadlock and never orders work; no SIGKILL or
 # fixed force-kill timeout is used anywhere.
-for gap_mode in normal monitor; do
+for gap_mode in normal skip; do
 fake_gap="$runner_jobs_tmp/gap-$gap_mode"
 fake_gap_tmpdir="$runner_jobs_tmp/gap-tmpdir-$gap_mode"
 mkdir -p "$fake_gap/tests" "$fake_gap/shared" "$fake_gap_tmpdir"
@@ -620,8 +620,8 @@ wait "$child"
 STUB
 else
 cat > "$fake_gap/tests/test_shellcheck.sh" <<'STUB'
-if [[ "${1:-}" != "--monitor-self-test" ]]; then
-  printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+if [[ "${1:-}" != "--suppression-ratchet-only" ]]; then
+  printf 'expected --suppression-ratchet-only, got: %s\n' "${1:-<none>}" >&2
   exit 1
 fi
 shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)
@@ -707,8 +707,8 @@ rm -f "$gap_marker" "$fake_gap/shared/worker.pid" "$fake_gap/shared/child.pid"
     fi
     sleep 0.05
   done
-  if [[ $gap_mode == monitor ]]; then
-    grep -q '^skip - test_shellcheck.sh' "$fake_gap/output" || fail "monitor gap lost the skip notice"
+  if [[ $gap_mode == skip ]]; then
+    grep -q '^skip - test_shellcheck.sh' "$fake_gap/output" || fail "skip-shellcheck gap lost the skip notice"
   fi
   kill -TERM "$gap_runner_pid"
   deadline=$((SECONDS + 10))
@@ -1022,32 +1022,32 @@ assert_no_runner_tempdirs "$fake_fragment_tmpdir" "fragment"
 assert_no_stray_tests "$fake_fragment" "fragment"
 assert_no_background_jobs "fragment"
 ok "serial runner preserves fragmented status bytes"
-# Case 13b: fragmented monitor status still passes --skip-shellcheck.
-fake_fragmon="$runner_jobs_tmp/fragment-monitor"
-fake_fragmon_tmpdir="$runner_jobs_tmp/fragment-monitor-tmpdir"
-mkdir -p "$fake_fragmon/tests" "$fake_fragmon/shared" "$fake_fragmon_tmpdir"
-cp "$repo_dir/tests/run.sh" "$fake_fragmon/tests/run.sh"
-cat > "$fake_fragmon/tests/test_aaa.sh" <<'STUB'
-printf 'fragment-monitor-aaa\n'
+# Case 13b: fragmented suppression-ratchet status still passes --skip-shellcheck.
+fake_fragratchet="$runner_jobs_tmp/fragment-ratchet"
+fake_fragratchet_tmpdir="$runner_jobs_tmp/fragment-ratchet-tmpdir"
+mkdir -p "$fake_fragratchet/tests" "$fake_fragratchet/shared" "$fake_fragratchet_tmpdir"
+cp "$repo_dir/tests/run.sh" "$fake_fragratchet/tests/run.sh"
+cat > "$fake_fragratchet/tests/test_aaa.sh" <<'STUB'
+printf 'fragment-ratchet-aaa\n'
 STUB
-cat > "$fake_fragmon/tests/test_shellcheck.sh" <<'STUB'
-if [[ "${1:-}" == "--monitor-self-test" ]]; then
-  printf 'monitor ok\n'
+cat > "$fake_fragratchet/tests/test_shellcheck.sh" <<'STUB'
+if [[ "${1:-}" == "--suppression-ratchet-only" ]]; then
+  printf 'suppression ratchet ok\n'
   exit 0
 fi
-printf 'expected --monitor-self-test, got: %s\n' "${1:-<none>}" >&2
+printf 'expected --suppression-ratchet-only, got: %s\n' "${1:-<none>}" >&2
 exit 1
 STUB
-if ! LMLINE_TEST_FRAGMENT_STATUS_DELAY=0.5 TMPDIR="$fake_fragmon_tmpdir" bash "$fake_fragmon/tests/run.sh" --skip-shellcheck >"$fake_fragmon/output" 2>"$fake_fragmon/stderr"; then
-  cat "$fake_fragmon/output" "$fake_fragmon/stderr" >&2
-  fail "fragmented monitor runner must pass"
+if ! LMLINE_TEST_FRAGMENT_STATUS_DELAY=0.5 TMPDIR="$fake_fragratchet_tmpdir" bash "$fake_fragratchet/tests/run.sh" --skip-shellcheck >"$fake_fragratchet/output" 2>"$fake_fragratchet/stderr"; then
+  cat "$fake_fragratchet/output" "$fake_fragratchet/stderr" >&2
+  fail "fragmented ratchet runner must pass"
 fi
-grep -q 'monitor ok' "$fake_fragmon/output" || fail "fragmented monitor runner lost monitor output"
-if grep -q '^not ok' "$fake_fragmon/stderr"; then
-  cat "$fake_fragmon/output" "$fake_fragmon/stderr" >&2
-  fail "fragmented monitor runner reported a regression unexpectedly"
+grep -q 'suppression ratchet ok' "$fake_fragratchet/output" || fail "fragmented ratchet runner lost monitor output"
+if grep -q '^not ok' "$fake_fragratchet/stderr"; then
+  cat "$fake_fragratchet/output" "$fake_fragratchet/stderr" >&2
+  fail "fragmented ratchet runner reported a regression unexpectedly"
 fi
-assert_no_runner_tempdirs "$fake_fragmon_tmpdir" "fragment-monitor"
-assert_no_stray_tests "$fake_fragmon" "fragment-monitor"
-assert_no_background_jobs "fragment-monitor"
-ok "serial runner preserves fragmented monitor status"
+assert_no_runner_tempdirs "$fake_fragratchet_tmpdir" "fragment-ratchet"
+assert_no_stray_tests "$fake_fragratchet" "fragment-ratchet"
+assert_no_background_jobs "fragment-ratchet"
+ok "serial runner preserves fragmented ratchet status"
