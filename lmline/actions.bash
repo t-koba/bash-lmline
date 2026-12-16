@@ -828,7 +828,7 @@ function auth_star_value_end(s, p,   e, ch, qend, step) {
   }
   return e
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
   # An unterminated enclosing quote bounds the value at the line end, not
@@ -857,45 +857,29 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       }
     }
   }
+  # Shared shell spans own quote/escape/continuation and operator/space
+  # edges bounded at the line limit above. Comma ownership, a semicolon
+  # followed by Authorization, nested substitutions and quote resets stay
+  # authoritative here rather than becoming generic shell decisions.
+  t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+  t["escape"] = 0
+  t["comment"] = 0
   e = p
-  while (e <= view_size[s]) {
-    if (e >= limit) return e
-    ch = scan_slice(s, e, 1)
-    if (ch == ";") {
-      if (!shell_in_s && !shell_in_d) return e
-      next_field = skip_spaces(s, e + 1)
-      if (tolow(scan_slice(s, next_field, 13)) == "authorization" &&
-          (scan_slice(s, next_field + 13, 1) == ":" || scan_slice(s, next_field + 13, 1) == "=")) return e
+  while (e < limit && e <= view_size[s]) {
+    span_end = shell_span(s, e, limit, t, 1)
+    kind = t["kind"]
+    if (kind == "continuation") {
+      auth_breaks = auth_breaks scan_slice(s, e, span_end - e)
+      e = span_end
+      continue
     }
-    if (((ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "(" || ch == ")") && !shell_in_s && !shell_in_d) ||
-        ((ch == "\n" || ch == "\r") && !shell_in_s && !shell_in_d) || (ch == "," && !join_commas) ||
-        ((ch == " " || ch == "\t") && !shell_in_s && !shell_in_d && !join_commas)) return e
-    if (ch == "$" && e < view_size[s] && (scan_slice(s, e + 1, 1) == "(" || scan_slice(s, e + 1, 1) == "{")) {
-      nested_end = subst_end(s, e + 1)
-      if (nested_end) { e = nested_end + 1; continue }
-      return view_size[s] + 1
+    if (kind == "escape" || kind == "escaped") {
+      e = span_end
+      continue
     }
-    if (ch == "`") {
-      nested_end = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
-      if (!auth_shell_quote_closed) nested_end = 0
-      if (nested_end) { e = nested_end + 1; continue }
-      return view_size[s] + 1
-    }
-    if (ch == "\\") {
-      step = auth_continuation(s, e, shell_in_s ? sq : "")
-      if (step) {
-        auth_breaks = auth_breaks scan_slice(s, e, step)
-        e += step
-        continue
-      }
-      if (scan_slice(s, e + 1, 1) !~ /[\r\n]/) {
-        e += 2
-        continue
-      }
-    }
-    if ((ch == "\"" && shell_in_d) || (ch == sq && shell_in_s)) return e
-    if (ch == "\"" || ch == sq) {
-      if ((shell_in_d && ch == sq) || (shell_in_s && ch == "\"")) { e++; continue }
+    if (kind == "quote") {
+      ch = scan_slice(s, e, 1)
+      if ((ch == "\"" && shell_in_d) || (ch == sq && shell_in_s)) return e
       qend = auth_quoted_sequence_end(s, e, ch)
       if (auth_quote_open) {
         auth_unquoted_reset_quote = 1
@@ -914,9 +898,79 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       }
       e = qend
       if (!join_commas && scan_slice(s, e, 1) ~ /[[:space:]]/) return e
+      t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+      t["escape"] = 0
       continue
     }
-    e++
+    if (kind == "newline") {
+      if (!shell_in_s && !shell_in_d) return e
+      e = span_end
+      t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+      continue
+    }
+    if (kind == "operator") {
+      for (f = e; f < span_end; f++) {
+        fc = scan_slice(s, f, 1)
+        if (fc == ";") {
+          if (!shell_in_s && !shell_in_d) return f
+          next_field = skip_spaces(s, f + 1)
+          if (tolow(scan_slice(s, next_field, 13)) == "authorization" && (scan_slice(s, next_field + 13, 1) == ":" || scan_slice(s, next_field + 13, 1) == "=")) return f
+        } else if (fc == "&" || fc == "|" || fc == "<" || fc == ">" || fc == "(" || fc == ")" || fc == "\n" || fc == "\r") {
+          if (!shell_in_s && !shell_in_d) return f
+        }
+      }
+      e = span_end
+      continue
+    }
+    if (kind == "space") {
+      fc = scan_slice(s, e, 1)
+      if ((fc == " " || fc == "\t") && !shell_in_s && !shell_in_d && !join_commas) return e
+      e = span_end
+      continue
+    }
+    for (f = e; f < span_end; f++) {
+      fc = scan_slice(s, f, 1)
+      if (fc == ";") {
+        if (!shell_in_s && !shell_in_d) return f
+        next_field = skip_spaces(s, f + 1)
+        if (tolow(scan_slice(s, next_field, 13)) == "authorization" && (scan_slice(s, next_field + 13, 1) == ":" || scan_slice(s, next_field + 13, 1) == "=")) return f
+      } else if (fc == "," && !join_commas) return f
+      else if (fc == "$" && f < view_size[s] && (scan_slice(s, f + 1, 1) == "(" || scan_slice(s, f + 1, 1) == "{")) {
+        nested_end = subst_end(s, f + 1)
+        if (nested_end) {
+          e = nested_end + 1
+          t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+          t["escape"] = 0
+          break
+        }
+        return view_size[s] + 1
+      } else if (fc == "`") {
+        nested_end = auth_shell_quote_end(s, f + 1, "`", 1, 0, 1)
+        if (!auth_shell_quote_closed) nested_end = 0
+        if (nested_end) {
+          e = nested_end + 1
+          t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+          t["escape"] = 0
+          break
+        }
+        return view_size[s] + 1
+      } else if (fc == "\\") {
+        step = auth_continuation(s, f, shell_in_s ? sq : "")
+        if (step) {
+          auth_breaks = auth_breaks scan_slice(s, f, step)
+          e = f + step
+          t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+          t["escape"] = 0
+          break
+        }
+        if (scan_slice(s, f + 1, 1) !~ /[\r\n]/) {
+          e = f + 2
+          break
+        }
+      }
+    }
+    if (f < span_end) continue
+    e = span_end
   }
   return e
 }
