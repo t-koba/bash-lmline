@@ -1242,6 +1242,8 @@ expect_exact 'generic password with CRLF continuation masks its complete value' 
   $'curl --password SYNTH_CONT_CRLF\\\r\nTAIL_CONT_CRLF; echo KEEP_CONT_CRLF' \
   'curl --password ***REDACTED***; echo KEEP_CONT_CRLF'
 unsafe_password_fixtures=(
+  'otherctl --password "SYNTH_UNCLOSED_DQ; echo KEEP_DQ'
+  "otherctl --password 'SYNTH_UNCLOSED_SQ; echo KEEP_SQ"
   'curl --password $(printf SYNTH_SUBST); echo KEEP'
   'curl --password `printf SYNTH_BACKTICK`; echo KEEP'
   'curl --password <(printf SYNTH_PROCESS_IN); echo KEEP'

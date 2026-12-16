@@ -5537,7 +5537,7 @@ function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, step)
       }
       e++
     }
-    if (e > view_size[s]) return 0
+    if (e > view_size[s]) { credential_invalid = 1; return 0 }
     hit_text = scan_slice(s, pos, j - pos) q "***REDACTED***" q
     hit_end = e + 1
     return 1
