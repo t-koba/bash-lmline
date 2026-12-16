@@ -1235,6 +1235,12 @@ expect_exact 'kubectl missing password preserves following token' \
   'kubectl --password --token ***REDACTED***; echo KEEP'
 expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
   'otherctl --password --SYNTHETIC_PASS; echo KEEP'
+expect_exact 'generic password with LF continuation masks its complete value' \
+  $'curl --password SYNTH_CONT_LF\\\nTAIL_CONT_LF; echo KEEP_CONT_LF' \
+  'curl --password ***REDACTED***; echo KEEP_CONT_LF'
+expect_exact 'generic password with CRLF continuation masks its complete value' \
+  $'curl --password SYNTH_CONT_CRLF\\\r\nTAIL_CONT_CRLF; echo KEEP_CONT_CRLF' \
+  'curl --password ***REDACTED***; echo KEEP_CONT_CRLF'
 unsafe_password_fixtures=(
   'curl --password $(printf SYNTH_SUBST); echo KEEP'
   'curl --password `printf SYNTH_BACKTICK`; echo KEEP'
