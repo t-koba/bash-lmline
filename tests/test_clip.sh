@@ -1216,6 +1216,19 @@ expect_exact 'kubectl missing password preserves following token' \
   'kubectl --password --token ***REDACTED***; echo KEEP'
 expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
   'otherctl --password --SYNTHETIC_PASS; echo KEEP'
+unsafe_password_fixtures=(
+  'curl --password $(printf SYNTH_SUBST); echo KEEP'
+  'curl --password `printf SYNTH_BACKTICK`; echo KEEP'
+  'curl --password <(printf SYNTH_PROCESS_IN); echo KEEP'
+  'curl --password >(printf SYNTH_PROCESS_OUT); echo KEEP'
+  'curl --password (printf SYNTH_GROUP); echo KEEP'
+  'curl --password { printf SYNTH_BRACE; }; echo KEEP'
+  'curl --password prefix"suffix SYNTH_MIXED"; echo KEEP'
+)
+for case_index in "${!unsafe_password_fixtures[@]}"; do
+  expect_redaction_failure "generic password shell structure $case_index fails closed" \
+    "${unsafe_password_fixtures[$case_index]}"
+done
 # Nested shell credentials inside substitutions keep delimiters and tails.
 # Each valid construct masks every value exactly once without leakage or duplication.
 nested_subst_fixtures=(

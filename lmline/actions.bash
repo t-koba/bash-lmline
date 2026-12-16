@@ -5506,7 +5506,7 @@ function credential_pos_key_end(rule, s, pos, in_s, in_d, nested_double,   w, e,
   w = tolow(scan_slice(s, pos, e - pos))
   return e > pos && index(rule_pos[rule], "," w ",") ? e : 0
 }
-function try_password_flag(s, pos, policy_rule,   prev, j, k, c, q, e) {
+function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev != "" && prev !~ /[[:space:];,&|()]/) return 0
@@ -5542,11 +5542,21 @@ function try_password_flag(s, pos, policy_rule,   prev, j, k, c, q, e) {
   while (e <= view_size[s]) {
     c = scan_slice(s, e, 1)
     if (c == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-    if (c ~ /[[:space:]]/ || c == "\"" || c == sq || c == ";" || c == "&" || c == "|" || c == "," || c == "<" || c == ">" || c == "\n" || c == "\r") break
+      nextc = scan_slice(s, e + 1, 1)
+      if (nextc == "\n" || nextc == "\r") break
+      e += 2
+      continue
+    }
+    nextc = scan_slice(s, e + 1, 1)
+    # This fallback owns only a flat value; do not let shell syntax turn a
+    # prefix-only mask into a leak of the rest of that value.
+    if (c == "\"" || c == sq || c == "`" || c == "(" || c == ")" ||
+        c == "{" || c == "}" || (c == "$" && nextc == "(") ||
+        ((c == "<" || c == ">") && nextc == "(")) {
+      credential_invalid = 1
+      return 0
+    }
+    if (c ~ /[[:space:]]/ || c == ";" || c == "&" || c == "|" || c == "," || c == "<" || c == ">" || c == "\n" || c == "\r") break
     e++
   }
   if (e <= j) return 0
