@@ -607,6 +607,19 @@ function auth_continuation(s, p, q,   ch) {
   if (ch == "\r") return (scan_slice(s, p + 2, 1) == "\n" ? 3 : 2)
   return 0
 }
+function auth_quoted_scan_end(s, e, q,   ch) {
+  while (e <= view_size[s]) {
+    ch = scan_slice(s, e, 1)
+    if (ch == "\\") {
+      if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
+      e += 2
+      continue
+    }
+    if (ch == "\n" || ch == "\r" || ch == q) break
+    e++
+  }
+  return e
+}
 function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, fallback, fallback_breaks) {
   for (e = p + 1; e <= view_size[s]; e++) {
     ch = scan_slice(s, e, 1)
@@ -2129,17 +2142,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   if (scan_slice(s, val_end, 1) == "\"" || scan_slice(s, val_end, 1) == sq) {
     q = scan_slice(s, val_end, 1)
     e = val_end + 1
-    while (e <= view_size[s]) {
-      ch = scan_slice(s, e, 1)
-      if (ch == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-      if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-      e++
-    }
+    e = auth_quoted_scan_end(s, e, q)
     if (e > view_size[s] || scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") {
       hit_text = prefix "***REDACTED***"
       hit_end = (e <= view_size[s] && (scan_slice(s, e, 1) == "\n" || scan_slice(s, e, 1) == "\r") ? e : view_size[s] + 1)
@@ -2151,17 +2154,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
     if (scan_slice(s, e, 1) == "\"" || scan_slice(s, e, 1) == sq) {
       q = scan_slice(s, e, 1)
       e++
-      while (e <= view_size[s]) {
-        ch = scan_slice(s, e, 1)
-        if (ch == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-        if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-        e++
-      }
+      e = auth_quoted_scan_end(s, e, q)
       if (e <= view_size[s]) {
         hit_text = hit_text " " "***REDACTED***"
         hit_end = e + 1
@@ -2184,17 +2177,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   if (e > val_end && (scan_slice(s, e, 1) == "\"" || scan_slice(s, e, 1) == sq)) {
     q = scan_slice(s, e, 1)
     e++
-    while (e <= view_size[s]) {
-      ch = scan_slice(s, e, 1)
-      if (ch == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-      if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-      e++
-    }
+    e = auth_quoted_scan_end(s, e, q)
     if (e <= view_size[s]) {
       hit_text = prefix "***REDACTED***" " " "***REDACTED***"
       hit_end = e + 1
@@ -4692,17 +4675,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             if (scan_slice(s, val_start, 1) == "\"" || scan_slice(s, val_start, 1) == sq) {
               q = scan_slice(s, val_start, 1)
               ee = val_start + 1
-              while (ee <= n) {
-                ch = scan_slice(s, ee, 1)
-                if (ch == "\\") {
-        if (scan_slice(s, ee + 1, 1) == "\n" || scan_slice(s, ee + 1, 1) == "\r") break
-        ee += 2
-        continue
-      }
-                if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-                ee++
-              }
+              ee = auth_quoted_scan_end(s, ee, q)
               if (ee > n) {
                 out_seg = out_seg scan_slice(s, i, val_start - i) q "***REDACTED***"
                 text_append(result, out_seg)
@@ -4752,17 +4725,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               if (scan_slice(s, i, 1) == "\"" || scan_slice(s, i, 1) == sq) {
                 q = scan_slice(s, i, 1)
                 ee = i + 1
-                while (ee <= n) {
-                  ch = scan_slice(s, ee, 1)
-                  if (ch == "\\") {
-        if (scan_slice(s, ee + 1, 1) == "\n" || scan_slice(s, ee + 1, 1) == "\r") break
-        ee += 2
-        continue
-      }
-                  if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-                  ee++
-                }
+                ee = auth_quoted_scan_end(s, ee, q)
                 if (ee > n) {
                   out_seg = out_seg q "***REDACTED***"
                   text_append(result, out_seg)
@@ -4896,16 +4859,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             if (scan_slice(s, i, 1) == "\"" || scan_slice(s, i, 1) == sq) {
               q = scan_slice(s, i, 1)
               ee = i + 1
-              while (ee <= n) {
-                ch = scan_slice(s, ee, 1)
-                if (ch == "\\") {
-                  if (scan_slice(s, ee + 1, 1) == "\n" || scan_slice(s, ee + 1, 1) == "\r") break
-                  ee += 2
-                  continue
-                }
-                if (ch == "\n" || ch == "\r" || ch == q) break
-                ee++
-              }
+              ee = auth_quoted_scan_end(s, ee, q)
               if (ee > n) {
                 out_seg = out_seg q "***REDACTED***"
                 text_append(result, out_seg)
@@ -4944,17 +4898,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
                 if (scan_slice(s, e, 1) == "\"" || scan_slice(s, e, 1) == sq) {
                   q = scan_slice(s, e, 1)
                   ee = e + 1
-                  while (ee <= n) {
-                    ch = scan_slice(s, ee, 1)
-                    if (ch == "\\") {
-        if (scan_slice(s, ee + 1, 1) == "\n" || scan_slice(s, ee + 1, 1) == "\r") break
-        ee += 2
-        continue
-      }
-                    if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-                    ee++
-                  }
+                  ee = auth_quoted_scan_end(s, ee, q)
                   if (ee > n) {
                     out_seg = out_seg q "***REDACTED***"
                     text_append(result, out_seg)
@@ -5420,17 +5364,7 @@ function try_db_p(s, pos,   prev, j, e, c, q, names, k, nm, before_ok, nxt, se, 
           return 1
         }
         e = j + 1
-        while (e <= view_size[s]) {
-          ch = scan_slice(s, e, 1)
-          if (ch == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-          if (ch == "\n" || ch == "\r") break
-          if (ch == q) break
-          e++
-        }
+        e = auth_quoted_scan_end(s, e, q)
         if (e > view_size[s]) return 0
         hit_text = "-p\"" "***REDACTED***" "\""
         if (q == sq) hit_text = "-p" sq "***REDACTED***" sq
