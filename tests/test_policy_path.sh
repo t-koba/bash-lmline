@@ -6,6 +6,7 @@ source "$repo_dir/lmline/policy.bash"
 
 # Availability under a literal command-prefix PATH assignment is syntax-only:
 # only static target-shell builtin/PATH lookups run; candidate text never runs.
+status=0
 path_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-path-policy.XXXXXX")
 trap 'status=$?; if [[ -e "$path_tmp/probe-ran" ]]; then printf "ERROR: PATH probe dispatched a body\n" >&2; else printf "PATH probe marker absent (status %s)\n" "$status" >&2; fi; rm -rf "$path_tmp"' EXIT
 

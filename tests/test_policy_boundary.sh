@@ -5,6 +5,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
+status=0
 boundary_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-boundary.XXXXXX")
 trap 'status=$?; if [[ -e "$boundary_tmp/body-ran" ]]; then printf "ERROR: caller body ran; stop validation\n" >&2; else printf "boundary marker absent (status %s)\n" "$status" >&2; fi; rm -rf "$boundary_tmp"' EXIT
 export boundary_tmp
