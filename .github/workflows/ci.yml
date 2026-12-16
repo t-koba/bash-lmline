@@ -5,20 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Run the full suite or a ShellCheck diagnostic only
-        type: choice
-        required: true
-        default: full
-        options:
-          - full
-          - shellcheck-api-diagnostic
-          - shellcheck-per-file-diagnostic
 
 jobs:
   test:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'full' }}
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +15,7 @@ jobs:
         # silently change the system dependencies available to the full suite.
         # macOS owns the full pinned ShellCheck lint because Ubuntu's release-asset
         # download has been intermittently unavailable; Ubuntu skips only that lint
-        # while retaining its bounded monitor regression.
+        # while retaining the suppression-ratchet check.
         os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     permissions:
@@ -88,7 +77,6 @@ jobs:
 
   bash_4_2:
     name: Bash 4.2 minimum
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'full' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -162,17 +150,3 @@ jobs:
           "$bash42" tests/test_widgets_bash.sh
           "$bash42" tests/test_history_search.sh
           "$bash42" tests/test_runner_jobs.sh
-
-  shellcheck_api_diagnostic:
-    name: ShellCheck API diagnostic
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'shellcheck-api-diagnostic' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/shellcheck-api-diagnostic.yml
-
-  shellcheck_per_file_diagnostic:
-    name: ShellCheck per-file diagnostic
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'shellcheck-per-file-diagnostic' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/shellcheck-per-file-diagnostic.yml

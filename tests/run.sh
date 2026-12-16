@@ -4,7 +4,7 @@
 # exits non-zero if any file failed. Individual files fail fast internally
 # via lib.sh fail().
 # With no arguments runs every test. With --skip-shellcheck, skips
-# the full pinned lint but still runs the bounded monitor regression; macOS CI
+# the full pinned lint but still runs the suppression-ratchet check; macOS CI
 # runs the complete pinned lint.
 # With --jobs N (positive integer, default 1) every test except
 # test_shellcheck.sh runs with at most N workers concurrently, so tests may
@@ -248,10 +248,10 @@ if ((jobs == 1)); then
     # The builtin writes immediately, even when CI captures stdout.
     printf 'start - %s\n' "$name"
     if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
-      printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-      serial_spawn bash "$test_file" --monitor-self-test
+      printf 'skip - %s: full ShellCheck lint runs once on macOS; run suppression-ratchet check\n' "$name"
+      serial_spawn bash "$test_file" --suppression-ratchet-only
       if ! serial_wait; then
-        printf 'not ok - %s (monitor regression)\n' "$name" >&2
+        printf 'not ok - %s (suppression ratchet)\n' "$name" >&2
         failed+=("$name")
       fi
       serial_pid=""
@@ -415,10 +415,10 @@ else
     test_started=$SECONDS
     printf 'start - %s\n' "$name"
     if ((skip_shellcheck)); then
-      printf 'skip - %s: full ShellCheck lint runs once on macOS; run bounded monitor regression\n' "$name"
-      bash "$shellcheck_test" --monitor-self-test & shellcheck_pid=$!
+      printf 'skip - %s: full ShellCheck lint runs once on macOS; run suppression-ratchet check\n' "$name"
+      bash "$shellcheck_test" --suppression-ratchet-only & shellcheck_pid=$!
       if ! wait "$shellcheck_pid"; then
-        printf 'not ok - %s (monitor regression)\n' "$name" >&2
+        printf 'not ok - %s (suppression ratchet)\n' "$name" >&2
         failed+=("$name")
       fi
       printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"

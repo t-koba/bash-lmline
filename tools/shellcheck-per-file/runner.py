@@ -144,7 +144,11 @@ def progress_record(record):
     if kind == "header":
         data["target_count"] = len(record["manifest"])
     elif kind == "version":
-        data.update(pinned_version=PIN, status=2 if record["errors"] else 0)
+        data["status"] = 2 if record["errors"] else 0
+        if record.get("pin_required", True):
+            data["pinned_version"] = PIN
+        else:
+            data["pin_required"] = False
     elif kind == "target_start":
         data.update(index=record["index"], target=relative_target(ROOT / record["target"]),
                     group_count=record["group_count"])
@@ -516,10 +520,12 @@ class EvidenceFailure(Exception):
 
 
 def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=TIMEOUT,
-        record=None, guard=None):
+        record=None, guard=None, allow_unpinned=False):
     """Return the full report; optionally emit incremental evidence records.
 
     rcfile is a fixture-only hook; neither command-line runner exposes it.
+    By default the ShellCheck version probe must match the required pin;
+    allow_unpinned relaxes only that pin check for local runs.
     Sink failures never become a successful summary; resource observer failures
     retain the child outcome when the evidence sink remains usable.
     """
@@ -533,7 +539,8 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
     started = time.monotonic()
     report = dict(schema=1, cwd=str(ROOT), arguments=list(map(str, files)), manifest=[],
                   limits=dict(stream_bytes=cap, child_timeout_s=timeout),
-                  version=None, targets=[], errors=[], target_diagnostics=[])
+                  pin_required=not allow_unpinned, version=None, targets=[], errors=[],
+                  target_diagnostics=[])
     path_errors = {}
     for index, path in enumerate(files):
         try:
@@ -543,18 +550,23 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
             # unrepresentable live paths fail closed before their child starts.
             report["manifest"].append(os.path.abspath(ROOT / path))
             path_errors[index] = f"path resolution failure: {exc}"
-    emit("header", {key: report[key] for key in ("schema", "cwd", "arguments", "manifest", "limits")})
+    emit("header", {key: report[key] for key in
+                    ("schema", "cwd", "arguments", "manifest", "limits", "pin_required")})
     try:
         if not files:
             raise ValueError("empty manifest")
         version = measure([shellcheck, "--version"], cap=cap, timeout=timeout, guard=guard)
         report["version"] = version
-        if (version["errors"] or version["status"] != 0 or version["stderr"] or
+        if allow_unpinned:
+            if version["errors"] or version["status"] != 0 or version["stderr"]:
+                report["errors"].append("ShellCheck version check failed")
+        elif (version["errors"] or version["status"] != 0 or version["stderr"] or
                 not re.search(r"^version: " + re.escape(PIN) + r"$", version["stdout"], re.M)):
             report["errors"].append("pinned ShellCheck version check failed")
     except Exception as exc:
         report["errors"].append(f"setup failure: {type(exc).__name__}: {exc}")
-    emit("version", dict(version=report["version"], errors=report["errors"]))
+    emit("version", dict(version=report["version"], errors=report["errors"],
+                         pin_required=report["pin_required"]))
     manifest = report["manifest"]
     members = set(manifest)
     for index, target in enumerate(manifest):
@@ -646,7 +658,9 @@ def main(manifest=None):
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--progress", action="store_true",
                         help="flush bounded sanitized JSON progress to stdout (full evidence stays in --report)")
-    parser.add_argument("--shellcheck", default="shellcheck", help="pinned CLI path (version checked)")
+    parser.add_argument("--shellcheck", default="shellcheck", help="ShellCheck CLI path (version must match the required pin unless --allow-unpinned is given)")
+    parser.add_argument("--allow-unpinned", action="store_true",
+                        help="allow any installed ShellCheck version for local runs; the required pinned path stays strict")
     if manifest is None:
         parser.add_argument("files", nargs="+")
     parser.add_argument("--timeout", type=float, default=os.environ.get(TIMEOUT_ENV, TIMEOUT),
@@ -681,7 +695,8 @@ def main(manifest=None):
                     sys.stdout.write(progress_record(data))
                     sys.stdout.flush()
             report = run(manifest if manifest is not None else args.files, args.shellcheck,
-                         cap=args.output_cap, timeout=args.timeout, record=record, guard=guard)
+                         cap=args.output_cap, timeout=args.timeout, record=record, guard=guard,
+                         allow_unpinned=args.allow_unpinned)
     except (OSError, ValueError, EvidenceFailure) as exc:
         if args.progress:
             # Report/sink exceptions can contain absolute paths or raw data.

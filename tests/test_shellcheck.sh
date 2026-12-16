@@ -3,196 +3,9 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: pinned ShellCheck covers every supported Bash source/test input with correct source resolution.
 
-# Emit only bounded numeric telemetry. The pinned per-file runner retains full
-# diagnostics in JSONL and emits only sanitized progress; local unpinned lint
-# keeps ShellCheck's stdout/stderr attached.
-__lmline_shellcheck_proc_rss() {
-  local pid=$1 key value rss=na peak=na
-  if [[ -r "/proc/$pid/status" ]]; then
-    while read -r key value _; do
-      case "$key" in
-        VmRSS:) if [[ "$value" =~ ^[0-9]+$ ]]; then rss=$value; fi ;;
-        VmHWM:) if [[ "$value" =~ ^[0-9]+$ ]]; then peak=$value; fi ;;
-      esac
-    done < "/proc/$pid/status"
-  fi
-  printf '%s %s\n' "$rss" "$peak"
-}
-
-__lmline_shellcheck_tree_rss() {
-  local pid=$1 root root_peak child_total child_peak child_count child_pid child_rss child_hwm tree child_capped=0
-  local -a child_pids=()
-  read -r root root_peak < <(__lmline_shellcheck_proc_rss "$pid")
-  child_total=na
-  child_peak=na
-  child_count=na
-  if [[ -r "/proc/$pid/task/$pid/children" ]]; then
-    child_total=0
-    child_peak=0
-    IFS=' ' read -r -n 256 -a child_pids < "/proc/$pid/task/$pid/children" || true
-    child_count=${#child_pids[@]}
-    if ((child_count > 16)); then
-      child_count=16
-      child_capped=1
-    fi
-    for child_pid in "${child_pids[@]:0:16}"; do
-      if [[ ! "$child_pid" =~ ^[0-9]+$ ]]; then
-        continue
-      fi
-      read -r child_rss child_hwm < <(__lmline_shellcheck_proc_rss "$child_pid")
-      if [[ "$child_rss" =~ ^[0-9]+$ && "$child_total" =~ ^[0-9]+$ ]]; then
-        child_total=$((child_total + child_rss))
-      else
-        child_total=na
-      fi
-      if [[ "$child_hwm" =~ ^[0-9]+$ && "$child_peak" =~ ^[0-9]+$ ]]; then
-        child_peak=$((child_peak + child_hwm))
-      else
-        child_peak=na
-      fi
-    done
-    if ((child_capped)); then
-      child_count='16+'
-      child_total=na
-      child_peak=na
-    fi
-  fi
-  if [[ "$root" =~ ^[0-9]+$ && "$child_total" =~ ^[0-9]+$ ]]; then
-    tree=$((root + child_total))
-  else
-    tree=na
-  fi
-  printf '%s %s %s %s %s %s\n' "$root" "$child_total" "$child_count" "$tree" "$root_peak" "$child_peak"
-}
-
-__lmline_shellcheck_memory_kib() {
-  local key value available=na total=na
-  if [[ -r /proc/meminfo ]]; then
-    while read -r key value _; do
-      case "$key" in
-        MemAvailable:) if [[ "$value" =~ ^[0-9]+$ ]]; then available=$value; fi ;;
-        MemTotal:) if [[ "$value" =~ ^[0-9]+$ ]]; then total=$value; fi ;;
-      esac
-    done < /proc/meminfo
-  fi
-  printf '%s %s\n' "$available" "$total"
-}
-
-__lmline_shellcheck_cgroup_memory() {
-  local pid=$1 hierarchy controllers path cgroup_dir='' current=na limit=na peak=na oom=na oom_kill=na key value
-  if [[ -r "/proc/$pid/cgroup" ]]; then
-    while IFS=: read -r hierarchy controllers path; do
-      if [[ "$hierarchy" == 0 && -z "$controllers" ]]; then
-        path=${path#/}
-        if [[ "$path" != *..* ]]; then
-          cgroup_dir=/sys/fs/cgroup
-          [[ -z "$path" ]] || cgroup_dir="$cgroup_dir/$path"
-        fi
-        break
-      fi
-    done < "/proc/$pid/cgroup"
-  fi
-  if [[ -n "$cgroup_dir" && -r "$cgroup_dir/memory.current" && -r "$cgroup_dir/memory.max" ]]; then
-    read -r current < "$cgroup_dir/memory.current" || current=na
-    read -r limit < "$cgroup_dir/memory.max" || limit=na
-    if [[ -r "$cgroup_dir/memory.peak" ]]; then
-      read -r peak < "$cgroup_dir/memory.peak" || peak=na
-    fi
-    if [[ -r "$cgroup_dir/memory.events" ]]; then
-      while read -r key value; do
-        case "$key" in
-          oom) oom=$value ;;
-          oom_kill) oom_kill=$value ;;
-        esac
-      done < "$cgroup_dir/memory.events"
-    fi
-  fi
-  [[ "$current" =~ ^[0-9]+$ ]] || current=na
-  [[ "$limit" =~ ^[0-9]+$ || "$limit" == max ]] || limit=na
-  [[ "$peak" =~ ^[0-9]+$ ]] || peak=na
-  [[ "$oom" =~ ^[0-9]+$ ]] || oom=na
-  [[ "$oom_kill" =~ ^[0-9]+$ ]] || oom_kill=na
-  printf '%s %s %s %s %s\n' "$current" "$limit" "$peak" "$oom" "$oom_kill"
-}
-
-__lmline_shellcheck_write_record() {
-  local diagnostics_file=$1 line=$2
-  printf 'shellcheck-resource %s\n' "$line"
-  if [[ -n "$diagnostics_file" ]]; then
-    printf '%s\n' "$line" >> "$diagnostics_file" 2>/dev/null || true
-  fi
-}
-
-__lmline_shellcheck_record_sample() {
-  local label=$1 phase=$2 pid=$3 elapsed=$4 wait_status=$5 exit_status=$6 signal_candidate=$7 diagnostics_file=$8 manifest_input_count=$9
-  local rss child_rss child_count tree process_peak child_peak available total current limit cgroup_peak oom oom_kill
-  read -r rss child_rss child_count tree process_peak child_peak < <(__lmline_shellcheck_tree_rss "$pid")
-  read -r available total < <(__lmline_shellcheck_memory_kib)
-  read -r current limit cgroup_peak oom oom_kill < <(__lmline_shellcheck_cgroup_memory "$pid")
-  __lmline_shellcheck_write_record "$diagnostics_file" \
-    "label=$label phase=$phase manifest_input_count=$manifest_input_count elapsed_s=$elapsed process_rss_kib=$rss process_peak_rss_kib=$process_peak child_rss_kib=$child_rss child_peak_rss_kib=$child_peak child_count=$child_count rss_tree_kib=$tree available_ram_kib=$available total_ram_kib=$total cgroup_current_bytes=$current cgroup_limit_bytes=$limit cgroup_peak_bytes=$cgroup_peak cgroup_oom=$oom cgroup_oom_kill=$oom_kill wait_status=$wait_status exit_status=$exit_status signal_candidate=$signal_candidate"
-}
-
-__lmline_shellcheck_process_running() {
-  local pid=$1 stat remainder state
-  if [[ -r "/proc/$pid/stat" ]]; then
-    if ! IFS= read -r stat < "/proc/$pid/stat"; then
-      return 1
-    fi
-    remainder=${stat##*) }
-    state=${remainder%% *}
-    [[ -n "$state" && "$state" != Z && "$state" != X ]]
-  else
-    kill -0 "$pid" 2>/dev/null
-  fi
-}
-
-__lmline_shellcheck_run_monitored() {
-  local label=$1 interval=$2 sample_cap=$3 diagnostics_file=$4
-  shift 4
-  if [[ ! "$interval" =~ ^[1-9][0-9]*$ || ! "$sample_cap" =~ ^[1-9][0-9]*$ || $# -eq 0 ]]; then
-    return 2
-  fi
-  local pid started elapsed next_sample sample_count=0 cap_logged=0 status exit_status signal_candidate manifest_input_count=na
-  if [[ "${1##*/}" == shellcheck && $# -ge 3 && "$2" == -s && "$3" == bash ]]; then
-    manifest_input_count=$(( $# - 3 ))
-  fi
-  "$@" &
-  pid=$!
-  started=$SECONDS
-  next_sample=$interval
-  __lmline_shellcheck_record_sample "$label" start "$pid" 0 running na na "$diagnostics_file" "$manifest_input_count"
-  while __lmline_shellcheck_process_running "$pid"; do
-    sleep 1
-    elapsed=$((SECONDS - started))
-    if ((elapsed >= next_sample)); then
-      if ((sample_count < sample_cap)); then
-        sample_count=$((sample_count + 1))
-        __lmline_shellcheck_record_sample "$label" progress "$pid" "$elapsed" running na na "$diagnostics_file" "$manifest_input_count"
-      elif ((cap_logged == 0)); then
-        __lmline_shellcheck_write_record "$diagnostics_file" "label=$label phase=sample_cap manifest_input_count=$manifest_input_count elapsed_s=$elapsed sample_cap=$sample_cap"
-        cap_logged=1
-      fi
-      next_sample=$((next_sample + interval))
-    fi
-  done
-  if wait "$pid"; then
-    status=0
-  else
-    status=$?
-  fi
-  elapsed=$((SECONDS - started))
-  if ((status >= 128)); then
-    exit_status=na
-    signal_candidate=$((status - 128))
-  else
-    exit_status=$status
-    signal_candidate=na
-  fi
-  # Bash's wait status cannot distinguish a signal from an explicit 128+N exit.
-  __lmline_shellcheck_record_sample "$label" final "$pid" "$elapsed" "$status" "$exit_status" "$signal_candidate" "$diagnostics_file" "$manifest_input_count"
-  return "$status"
-}
+# Both lint paths use the same per-file runner on the same ordered manifest.
+# The required path enforces the ShellCheck pin; the local path allows an
+# installed ShellCheck with --allow-unpinned and skips cleanly when none exists.
 
 # Global suppressions are a ratchet: new findings belong at their site, not
 # here. Parse the config strictly: one well-formed disable code at most, no
@@ -282,95 +95,6 @@ __lmline_shellcheck_suppression_self_test() {
   ok "shellcheck suppression ratchet"
 }
 
-__lmline_shellcheck_monitor_self_test() {
-  local test_dir output_file diagnostics_file pid_file fake_shellcheck status progress_count attempt monitor_pid monitored_pid saw_cap=0 procfs_available=0
-  test_dir=$(mktemp -d) || fail "could not create ShellCheck monitor test directory"
-  output_file="$test_dir/output"
-  diagnostics_file="$test_dir/diagnostics"
-  pid_file="$test_dir/monitored-pid"
-  : > "$output_file"
-  : > "$diagnostics_file"
-
-  __lmline_shellcheck_run_monitored monitor-test 1 1 '' bash -c 'sleep 120 & child=$!; trap "kill -TERM $child 2>/dev/null || true; wait $child 2>/dev/null || true; exit 7" USR1; printf "%s\\n" "$$" > "$1"; wait "$child"; exit 7' _ "$pid_file" > "$output_file" 2>&1 &
-  monitor_pid=$!
-  attempt=0
-  while ((attempt < 30)); do
-    if [[ -s "$pid_file" ]] && grep -q 'label=monitor-test phase=sample_cap ' "$output_file"; then
-      saw_cap=1
-      break
-    fi
-    sleep 1
-    attempt=$((attempt + 1))
-  done
-  if ((saw_cap)); then
-    read -r monitored_pid < "$pid_file"
-    if [[ "$monitored_pid" =~ ^[0-9]+$ ]]; then
-      [[ -r "/proc/$monitored_pid/task/$monitored_pid/children" ]] && procfs_available=1
-      kill -USR1 "$monitored_pid" 2>/dev/null || true
-    fi
-    if wait "$monitor_pid"; then
-      status=0
-    else
-      status=$?
-    fi
-  else
-    if [[ -s "$pid_file" ]]; then
-      read -r monitored_pid < "$pid_file"
-      [[ "$monitored_pid" =~ ^[0-9]+$ ]] && kill -USR1 "$monitored_pid" 2>/dev/null || true
-    fi
-    if wait "$monitor_pid"; then
-      status=0
-    else
-      status=$?
-    fi
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not reach a bounded sample under test"
-  fi
-  progress_count=$(grep -c 'label=monitor-test phase=progress ' "$output_file" || true)
-  if [[ "$status" != 7 || "$progress_count" != 1 ]] || ! grep -q 'label=monitor-test phase=final .*wait_status=7 exit_status=7 signal_candidate=na' "$output_file"; then
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not preserve bounded progress and child exit status"
-  fi
-  if ((procfs_available)) && ! grep -Eq 'phase=progress .*process_rss_kib=[0-9]+ process_peak_rss_kib=[0-9]+ child_rss_kib=[0-9]+ child_peak_rss_kib=[0-9]+ child_count=1 rss_tree_kib=[0-9]+' "$output_file"; then
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not sample child RSS on procfs"
-  fi
-
-  if __lmline_shellcheck_run_monitored signal-test 1 1 '' bash -c 'kill -TERM "$$"' > "$output_file" 2>&1; then
-    status=0
-  else
-    status=$?
-  fi
-  if [[ "$status" != 143 ]] || ! grep -q 'label=signal-test phase=final .*wait_status=143 exit_status=na signal_candidate=15' "$output_file"; then
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not retain child signal status"
-  fi
-  if __lmline_shellcheck_run_monitored artifact-test 10 1 "$diagnostics_file" bash -c 'exit 5' > "$output_file" 2>&1; then
-    status=0
-  else
-    status=$?
-  fi
-  if [[ "$status" != 5 ]] || ! grep -q 'label=artifact-test phase=final .*wait_status=5 exit_status=5 signal_candidate=na' "$diagnostics_file"; then
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not retain its bounded diagnostic file"
-  fi
-  fake_shellcheck="$test_dir/shellcheck"
-  printf '#!/bin/sh\nexit 0\n' > "$fake_shellcheck"
-  chmod +x "$fake_shellcheck"
-  if __lmline_shellcheck_run_monitored count-test 1 1 '' "$fake_shellcheck" -s bash input-one input-two input-three > "$output_file" 2>&1; then
-    status=0
-  else
-    status=$?
-  fi
-  if [[ "$status" != 0 ]] || ! grep -q 'label=count-test phase=final .*manifest_input_count=3 ' "$output_file"; then
-    rm -rf "$test_dir"
-    fail "ShellCheck monitor did not record manifest input count"
-  fi
-  rm -rf "$test_dir"
-  __lmline_shellcheck_suppression_self_test
-  ok "shellcheck resource monitor"
-}
-
 __lmline_shellcheck_print_local_diagnostics() {
   local report=$1
   printf 'ShellCheck report: %q\n' "$report" >&2
@@ -427,29 +151,26 @@ PY
 }
 
 # With no arguments lints the full manifest (one bounded, mirrored single-file
-# ShellCheck invocation per target with the required pin, otherwise the
-# installed ShellCheck batch or skip).
+# ShellCheck invocation per target). The required path enforces the pinned
+# ShellCheck; the local path passes --allow-unpinned for an installed
+# ShellCheck. Both paths share the same runner and manifest.
 # --provision-only verifies the pinned platform asset without linting;
-# --monitor-self-test exercises the bounded
-# telemetry wrapper with controlled child exit and signal cases.
+# --suppression-ratchet-only checks the repository suppression contract and
+# the ratchet self-test without requiring ShellCheck.
 provision_only=0
-monitor_self_test=0
+suppression_ratchet_only=0
 if (($# > 1)); then
-  printf 'usage: %s [--provision-only|--monitor-self-test]\n' "$0" >&2
+  printf 'usage: %s [--provision-only|--suppression-ratchet-only]\n' "$0" >&2
   exit 2
 elif (($# == 1)); then
   case "$1" in
     --provision-only) provision_only=1 ;;
-    --monitor-self-test) monitor_self_test=1 ;;
+    --suppression-ratchet-only) suppression_ratchet_only=1 ;;
     *)
-      printf 'usage: %s [--provision-only|--monitor-self-test]\n' "$0" >&2
+      printf 'usage: %s [--provision-only|--suppression-ratchet-only]\n' "$0" >&2
       exit 2
       ;;
   esac
-fi
-if ((monitor_self_test)); then
-  __lmline_shellcheck_monitor_self_test
-  exit 0
 fi
 
 # Resolve ShellCheck source hints consistently, including direct invocations from elsewhere.
@@ -465,16 +186,21 @@ if ((provision_only)); then
   exit 0
 fi
 
-__lmline_shellcheck_monitor_self_test
+__lmline_shellcheck_suppression_self_test
 # The ratchet is independent of ShellCheck availability: check the repository
 # config before the skip path below can exit.
 __lmline_shellcheck_check_suppression_ratchet "$repo_dir/.shellcheckrc"
+
+if ((suppression_ratchet_only)); then
+  exit 0
+fi
 
 # init.zsh is excluded: shellcheck does not support zsh; zsh -n covers it in
 # test_syntax.sh. LMLINE_REQUIRE_SHELLCHECK=1 (set in CI)
 # always uses the manifest pin via scripts/install-shellcheck.sh (which
 # prefers /pinned and otherwise downloads the same URL); otherwise an
 # installed shellcheck is used, or the test skips when none is installed.
+runner_extra=()
 if [[ "${LMLINE_REQUIRE_SHELLCHECK:-0}" == 1 ]]; then
   pinned_bin_dir=$(sh "$repo_dir/scripts/install-shellcheck.sh") || fail "pinned ShellCheck setup failed"
   trap 'rm -rf "$pinned_bin_dir"' EXIT
@@ -485,26 +211,23 @@ else
     ok "shellcheck (skipped: not installed)"
     exit 0
   fi
+  runner_extra=(--allow-unpinned)
 fi
 if [[ "${LMLINE_REQUIRE_SHELLCHECK:-0}" == 1 ]]; then
   SHELLCHECK="$(command -v shellcheck)" \
-    python3 "$repo_dir/tools/shellcheck-per-file-poc/test_candidate.py" \
-    CandidateTests.test_manifest_matches_shell_harness_without_running_it \
-    CandidateTests.test_grouped_command_preserves_per_target_source_context \
+    python3 "$repo_dir/tools/shellcheck-per-file/test_runner.py" \
+    RunnerTests.test_manifest_matches_shell_harness_without_running_it \
+    RunnerTests.test_grouped_command_preserves_per_target_source_context \
     ProgressTests.test_regular_harness_pinned_route_and_failure_artifact \
     ProgressTests.test_regular_harness_local_failure_shows_actionable_diagnostics \
     ProgressTests.test_regular_harness_local_success_cleans_temporary_report \
     ProgressTests.test_regular_harness_uses_configured_child_bounds \
     ProgressTests.test_regular_harness_invalid_child_bounds_fail_closed_before_child \
     ProgressTests.test_regular_harness_pinned_route_fails_on_tee_error \
+    ProgressTests.test_regular_harness_unpinned_uses_runner_with_allow_unpinned \
     || fail "per-file ShellCheck route selftest"
 fi
 
-diagnostics_file=''
-if [[ "${LMLINE_REQUIRE_SHELLCHECK:-0}" != 1 && "${GITHUB_ACTIONS:-false}" == true && -n "${RUNNER_TEMP:-}" ]]; then
-  diagnostics_file="$RUNNER_TEMP/lmline-shellcheck-diagnostics.log"
-  : > "$diagnostics_file" 2>/dev/null || diagnostics_file=''
-fi
 # Keep one literal manifest for both paths; the per-file selftest checks its
 # exact order/glob expansion against the diagnostic entry point.
 shellcheck_inputs=(
@@ -520,43 +243,36 @@ shellcheck_inputs=(
   "$repo_dir/scripts/publish-check.sh"
   "$repo_dir"/tests/*.sh
 )
-if [[ "${LMLINE_REQUIRE_SHELLCHECK:-0}" == 1 ]]; then
-  # The runner creates its report exclusively and flushes every record before
-  # starting the next child. Keep it even on failure/incomplete runs; CI uploads
-  # the JSONL report and sanitized progress log. No cgroup guard is used.
-  report_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lmline-shellcheck-per-file.XXXXXXXX" 2>/dev/null) \
-    || fail "could not create ShellCheck report directory"
-  # Keep sanitized progress live and archived. Copy PIPESTATUS immediately;
-  # either a lint failure or a broken progress sink fails the check.
-  candidate_stderr=/dev/null
+# The runner creates its report exclusively and flushes every record before
+# starting the next child. Keep it even on failure/incomplete runs; CI uploads
+# the JSONL report and sanitized progress log. No cgroup guard is used.
+report_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lmline-shellcheck-per-file.XXXXXXXX" 2>/dev/null) \
+  || fail "could not create ShellCheck report directory"
+# Keep sanitized progress live and archived. Copy PIPESTATUS immediately;
+# either a lint failure or a broken progress sink fails the check.
+runner_stderr=/dev/null
+if [[ "${GITHUB_ACTIONS:-false}" != true ]]; then
+  runner_stderr=/dev/stderr
+fi
+set +e
+python3 "$repo_dir/tools/shellcheck-per-file/runner.py" \
+  --shellcheck "$(command -v shellcheck)" --progress --report "$report_dir/manifest.jsonl" \
+  "${runner_extra[@]}" \
+  "${shellcheck_inputs[@]}" 2>"$runner_stderr" | tee "$report_dir/measurement.log" 2>/dev/null
+pipeline_status=("${PIPESTATUS[@]}")
+set -e
+if ((pipeline_status[0] != 0 || pipeline_status[1] != 0)); then
   if [[ "${GITHUB_ACTIONS:-false}" != true ]]; then
-    candidate_stderr=/dev/stderr
+    __lmline_shellcheck_print_local_diagnostics "$report_dir/manifest.jsonl"
   fi
-  set +e
-  python3 "$repo_dir/tools/shellcheck-per-file-poc/candidate.py" \
-    --shellcheck "$(command -v shellcheck)" --progress --report "$report_dir/manifest.jsonl" \
-    "${shellcheck_inputs[@]}" 2>"$candidate_stderr" | tee "$report_dir/measurement.log" 2>/dev/null
-  pipeline_status=("${PIPESTATUS[@]}")
-  set -e
-  if ((pipeline_status[0] != 0 || pipeline_status[1] != 0)); then
-    if [[ "${GITHUB_ACTIONS:-false}" != true ]]; then
-      __lmline_shellcheck_print_local_diagnostics "$report_dir/manifest.jsonl"
-    fi
-  fi
-  if ((pipeline_status[1] != 0)); then
-    fail "ShellCheck progress logging failed"
-  fi
-  if ((pipeline_status[0] != 0)); then
-    fail "shellcheck findings or incomplete report"
-  fi
-  if [[ "${GITHUB_ACTIONS:-false}" != true ]]; then
-    rm -rf -- "$report_dir" 2>/dev/null || true
-  fi
-else
-  # The 30-second interval caps local telemetry at 60 samples (30 minutes);
-  # it never times out or changes the ShellCheck command.
-  __lmline_shellcheck_run_monitored shellcheck 30 60 "$diagnostics_file" \
-    shellcheck -s bash "${shellcheck_inputs[@]}" \
-    || fail "shellcheck findings"
+fi
+if ((pipeline_status[1] != 0)); then
+  fail "ShellCheck progress logging failed"
+fi
+if ((pipeline_status[0] != 0)); then
+  fail "shellcheck findings or incomplete report"
+fi
+if [[ "${GITHUB_ACTIONS:-false}" != true ]]; then
+  rm -rf -- "$report_dir" 2>/dev/null || true
 fi
 ok "shellcheck"
