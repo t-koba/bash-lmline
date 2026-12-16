@@ -3381,6 +3381,29 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
   t["kind"] = kind
   return e
 }
+# Index only spans actually visited. Rewritten sources link opaque child
+# results; scanning those again at every depth would be quadratic. Source
+# offsets survive frame reuse, but a view start can change # recognition,
+# and a classifier jump can change the incoming shell context. Never reuse
+# a transition across a clipped end. The index lives for this one AWK run.
+function indexed_span(s, p, limit, t,   base, key, e) {
+  base = view_first[s] - 1
+  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0)
+  if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
+    t["kind"] = idx_kind[key]
+    t["quote"] = idx_quote[key]
+    t["comment"] = idx_comment[key]
+    return idx_end[key] - base
+  }
+  e = shell_span(s, p, limit, t, 1)
+  if (e < limit && t["kind"] != "escaped") {
+    idx_end[key] = base + e
+    idx_kind[key] = t["kind"]
+    idx_quote[key] = t["quote"]
+    idx_comment[key] = t["comment"]
+  }
+  return e
+}
 # Seed from the last unowned byte: classifier hits are opaque and may
 # jump across any number of spans. Never skip a possible command start
 # (including a brace expansion) or an embedded opaque block.
@@ -3388,7 +3411,7 @@ function redaction_span(s, p, limit, t, in_s, in_d, comment, generic,   e, kind)
   t["quote"] = in_s ? sq : (in_d ? "\"" : "")
   t["comment"] = comment
   t["start"] = p
-  e = shell_span(s, p, limit, t, 1)
+  e = indexed_span(s, p, limit, t)
   kind = t["kind"]
   if (kind == "newline" || (kind == "continuation" && e - p == 2)) auth_sensitive_chain = 0
   t["skip"] = kind == "newline" || kind == "continuation" || (kind == "space" && !generic)
@@ -5958,85 +5981,40 @@ function redact_pop(d,   f) {
   delete view_first[d]
   delete view_size[d]
 }
-function build_gmatch(s,   n, i, c, q, level, opens, open_pos, k, e, j, cc, n2) {
-  split("", G_match)
-  split("", G_tick)
+# Balance root groups over the same spans as the clipboard walk. Here
+# quotes cross records, comments hide delimiters, and backtick bodies are
+# opaque. Resume exactly after a backtick, even in the middle of a word.
+function build_gmatch(s,   n, p, e, t, q, kind, i, c, level, opens, open_pos, dollar, close_tick, boundary) {
   n = view_size[s]
-  q = ""
-  level = 0
-  for (i = 1; i <= n; i++) {
-    c = scan_slice(s, i, 1)
-    if (c == "\\") {
-      if (scan_slice(s, i + 1, 1) == "\r" && scan_slice(s, i + 2, 1) == "\n") i += 2
-      else i++
-      continue
-    }
-    if (q != "") {
-      if (c == q) q = ""
-      continue
-    }
-    if (c == "\"" || c == sq) { q = c; continue }
-    if (c == "`") {
-      e = 0
-      for (j = i + 1; j <= n; j++) {
-        cc = scan_slice(s, j, 1)
-        if (cc == "\\") {
-          if (scan_slice(s, j + 1, 1) == "\r" && scan_slice(s, j + 2, 1) == "\n") j += 2
-          else j++
-          continue
-        }
-        if (cc == "`") { e = j; break }
-      }
-      if (e) {
-        G_tick[i] = e
-        i = e
-        continue
-      } else {
-        G_tick[i] = 0
-        if (level > 0) {
-          for (k = 1; k <= level; k++) G_match[open_pos[k]] = 0
-          level = 0
-        }
-        continue
-      }
-    }
-    if (c == "$") {
-      n2 = scan_slice(s, i + 1, 1)
-      if (n2 == "(" || n2 == "{") {
-        level++
-        opens[level] = n2
-        open_pos[level] = i + 1
-        i++
-        continue
-      }
-    }
-    if (level > 0 && c == opens[level]) {
-      level++
-      opens[level] = c
-      open_pos[level] = i
-      continue
-    }
-    if (level == 0) {
-      if (c == "(" || c == "{") {
-        level++
-        opens[level] = c
+  boundary = 1
+  for (p = 1; p <= n; p = e) {
+    q = t["quote"]
+    e = indexed_span(s, p, n + 1, t)
+    kind = t["kind"]
+    if (kind == "newline") t["quote"] = q
+    # Only an unquoted shell separator starts a new word for grouping.
+    # In particular, the # in ${#name} follows a brace, not a separator.
+    if (kind == "comment" && !boundary) t["comment"] = 0
+    if (t["comment"]) { t["quote"] = ""; continue }
+    boundary = kind == "space" || kind == "newline" || (kind == "operator" && scan_slice(s, e - 1, 1) !~ /[{}]/)
+    if (kind != "operator" && kind != "word") continue
+    for (i = p; i < e; i++) {
+      c = scan_slice(s, i, 1)
+      if (c == "`") {
+        close_tick = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
+        G_tick[i] = auth_shell_quote_closed ? close_tick : 0
+        if (auth_shell_quote_closed) { e = close_tick + 1; break }
+        while (level > 0) G_match[open_pos[level--]] = 0
+      } else if (c == "$") dollar = i
+      else if ((c == "(" || c == "{") && (!level || dollar == i - 1 || c == opens[level])) {
+        opens[++level] = c
         open_pos[level] = i
-        continue
+      } else if (level && c == (opens[level] == "(" ? ")" : "}")) {
+        G_match[open_pos[level--]] = i
       }
-      continue
-    } else {
-      if (c == (opens[level] == "(" ? ")" : "}")) {
-        G_match[open_pos[level]] = i
-        level--
-        continue
-      }
-      continue
     }
   }
-  while (level > 0) {
-    G_match[open_pos[level]] = 0
-    level--
-  }
+  while (level > 0) G_match[open_pos[level--]] = 0
 }
 # Step functions yield when they push a child and resume with its result.
 function redact_spans(input,   d, rule, child, done, generic_frame) {
