@@ -612,7 +612,7 @@ function auth_quoted_scan_end(s, e, q,   limit, t, span_end, kind) {
   t["quote"] = q; t["escape"] = 0; t["comment"] = 0
   t["escape_all"] = 1; t["backtick"] = (q == "`")
   while (e <= view_size[s]) {
-    span_end = shell_span(s, e, limit, t, 1)
+    span_end = indexed_span(s, e, limit, t, 1)
     kind = t["kind"]
     if (kind == "quote") break
     if (kind == "newline") break
@@ -634,7 +634,7 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, f, limit, t
   t["escape_all"] = !literal; t["backtick"] = (q == "`")
   e = p + 1
   while (e <= view_size[s]) {
-    span_end = shell_span(s, e, limit, t, 1)
+    span_end = indexed_span(s, e, limit, t, 1)
     kind = t["kind"]
     if (kind == "quote") {
       if (pasted && q != sq && scan_slice(s, e - 1, 1) == "\\" && e > p + 1) {
@@ -846,7 +846,7 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   # here rather than becoming generic shell decisions; comments remain
   # searchable value bytes under the broad-scrubbing contract.
   while (e < limit && e <= view_size[s]) {
-    span_end = shell_span(s, e, limit, t, 1)
+    span_end = indexed_span(s, e, limit, t, 1)
     kind = t["kind"]
     if (kind == "continuation") {
       auth_breaks = auth_breaks scan_slice(s, e, span_end - e)
@@ -925,7 +925,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
   t["comment"] = 0
   e = p
   while (e < limit && e <= view_size[s]) {
-    span_end = shell_span(s, e, limit, t, 1)
+    span_end = indexed_span(s, e, limit, t, 1)
     kind = t["kind"]
     if (kind == "continuation") {
       auth_breaks = auth_breaks scan_slice(s, e, span_end - e)
@@ -2388,7 +2388,7 @@ function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer
   t["escape_all"] = escape_all; t["backtick"] = (q == "`")
   e = p
   while (e < limit) {
-    span_end = shell_span(s, e, limit, t, !multiline)
+    span_end = indexed_span(s, e, limit, t, !multiline)
     kind = t["kind"]
     if (kind == "quote") { auth_shell_quote_closed = 1; return e }
     if (kind == "newline") {
@@ -3383,14 +3383,13 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
 }
 # Index only spans actually visited. Rewritten sources link opaque child
 # results; scanning those again at every depth would be quadratic. Source
-# offsets survive frame reuse, but a view start can change # recognition,
-# and a classifier jump can change the incoming shell context. Never reuse
-# a transition across a clipped end, or across record-aware and multiline
-# quote modes: the mode is part of the key and passed through explicitly.
+# offsets survive frame reuse, but view starts and incoming shell context
+# affect transitions. Key every shell_span input mode; never reuse across a
+# clipped end or a different quote, escape, backtick, comment, or record mode.
 # The index lives for this one AWK run.
 function indexed_span(s, p, limit, t, records,   base, key, e) {
   base = view_first[s] - 1
-  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (records + 0)
+  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP (records + 0)
   if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
     t["kind"] = idx_kind[key]
     t["quote"] = idx_quote[key]
