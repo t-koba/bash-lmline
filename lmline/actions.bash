@@ -3456,7 +3456,7 @@ function shell_closer_count(s, pos, closer,   count, i, e, c, t) {
     if (t["kind"] != "operator") continue
     for (i = pos; i < e; i++) {
       c = scan_slice(s, i, 1)
-      if (c ~ /[\n\r&|]/) return count
+      if (c ~ /[\n\r;&|]/) return count
       if (c == closer) count++
     }
   }

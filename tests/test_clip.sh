@@ -1213,7 +1213,7 @@ expect_exact 'kubectl missing password preserves following token' \
   'kubectl --password --token ***REDACTED***; echo KEEP'
 expect_redaction_failure 'unconfigured password with leading hyphen fails closed' \
   'otherctl --password --SYNTHETIC_PASS; echo KEEP'
-# Nested kubectl credentials inside shell substitutions keep delimiters and tails.
+# Nested shell credentials inside substitutions keep delimiters and tails.
 # Each valid construct masks every value exactly once without leakage or duplication.
 nested_subst_fixtures=(
   'kubectl --token SYNTHNESTOUT1 $(kubectl --token SYNTHNESTIN1 get pods); echo KEEPNEST1'
@@ -1225,6 +1225,7 @@ nested_subst_fixtures=(
   'cat <(kubectl --token SYNTHNESTIN7 get pods); echo KEEPNEST7'
   'cat >(kubectl --token SYNTHNESTIN8 get pods); echo KEEPNEST8'
   '`kubectl --token SYNTHNESTIN9 get pods`; echo KEEPNEST9'
+  '$(curl -u user:SYNTHCMDTAIL1); (echo one); (echo two); printf KEEPCMDTAIL1'
 )
 nested_subst_expected=(
   'kubectl --token ***REDACTED*** $(kubectl --token ***REDACTED*** get pods); echo KEEPNEST1'
@@ -1236,12 +1237,14 @@ nested_subst_expected=(
   'cat <(kubectl --token ***REDACTED*** get pods); echo KEEPNEST7'
   'cat >(kubectl --token ***REDACTED*** get pods); echo KEEPNEST8'
   '`kubectl --token ***REDACTED*** get pods`; echo KEEPNEST9'
+  '$(curl -u user:***REDACTED***); (echo one); (echo two); printf KEEPCMDTAIL1'
 )
 nested_subst_outer=(
   SYNTHNESTOUT1
   SYNTHNESTOUT2
   SYNTHNESTOUT3
   SYNTHNESTOUT4
+  ''
   ''
   ''
   ''
@@ -1258,6 +1261,7 @@ nested_subst_inner=(
   SYNTHNESTIN7
   SYNTHNESTIN8
   SYNTHNESTIN9
+  SYNTHCMDTAIL1
 )
 nested_subst_tails=(
   KEEPNEST1
@@ -1269,6 +1273,7 @@ nested_subst_tails=(
   KEEPNEST7
   KEEPNEST8
   KEEPNEST9
+  KEEPCMDTAIL1
 )
 for case_index in "${!nested_subst_fixtures[@]}"; do
   fixture=${nested_subst_fixtures[$case_index]}
