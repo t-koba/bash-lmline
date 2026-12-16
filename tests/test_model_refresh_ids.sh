@@ -129,12 +129,12 @@ echo "$embed_candidates" | awk -F'\t' '$1 == "embed-unrelated-type" && $6 == "tr
 # task identifiers, generation methods, output modalities and routes decide.
 # Free-form phrases are unknown metadata (neither proof nor exclusion);
 # sparse rows keep the infer path.
-declared_json='{"data":[{"id":"ctl-exact-task","task":"text-generation"},{"id":"ctl-exact-tasks-array","tasks":["embedding generation","text-generation"]},{"id":"ctl-prose-unknown","task":"generate textual responses"},{"id":"emb-exact-image","task":"text-to-image"},{"id":"ctl-exact-mixed","tasks":["text-generation","text-to-image"]},{"id":"emb-exact-audio","task":"text-to-speech"}]}'
+declared_json='{"data":[{"id":"ctl-exact-task","task":"text-generation"},{"id":"ctl-exact-tasks-array","tasks":["embedding generation","text-generation"]},{"id":"ctl-prose-unknown","task":"generate textual responses"},{"id":"emb-exact-image","task":"text-to-image"},{"id":"ctl-exact-mixed","tasks":["text-generation","text-to-image"]},{"id":"emb-exact-audio","task":"text-to-speech"},{"id":"ctl-speech-to-text","task":"speech-to-text","modalities":["audio"],"endpoints":["/v1/chat/completions"]}]}'
 declared_records=$(printf '%s\n' "$declared_json" | profile_extract_model_records '.data[]') || fail 'declared evidence record extraction failed'
 for declared_id in emb-exact-image emb-exact-audio; do
   ! grep -Fq "$declared_id" <<<"$declared_records" || fail "exact incompatible task kept $declared_id"
 done
-for declared_id in ctl-exact-task ctl-exact-tasks-array ctl-prose-unknown ctl-exact-mixed; do
+for declared_id in ctl-exact-task ctl-exact-tasks-array ctl-prose-unknown ctl-exact-mixed ctl-speech-to-text; do
   grep -Fq "$declared_id" <<<"$declared_records" || fail "declared evidence extraction dropped $declared_id"
 done
 

@@ -759,12 +759,12 @@ profile_extract_model_candidates() {
     def __lmline_task_audio_output_from(\$task_entries):
       ([\$task_entries[]
          | (.[3]) as \$task
-         | select(\$task == \"text-to-speech\" or \$task == \"text_to_speech\" or \$task == \"speech-to-text\" or \$task == \"speech_to_text\")] | length > 0);
+         | select(\$task == \"text-to-speech\" or \$task == \"text_to_speech\")] | length > 0);
     # A task match is boolean evidence; stop at the first match.
     def __lmline_task_text_output_from(\$task_entries):
       (first(\$task_entries[]
          | (.[1] | tostring | ascii_downcase) as \$task
-         | select(\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\")) != null) // false;
+         | select(\$task == \"text-generation\" or \$task == \"text_generation\" or \$task == \"text generation\" or \$task == \"speech-to-text\" or \$task == \"speech_to_text\")) != null) // false;
     def __lmline_has_text_modality:
       any(.[]; test(\"(^|[^a-z0-9])text([^a-z0-9]|$)\"; \"i\"));
     def __lmline_text_output_from(\$entries; \$task_entries; \$task_output):

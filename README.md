@@ -575,36 +575,22 @@ and incidental text are not used to guess it. A recognized endpoint establishes
 wire format, not text-output capability: structured output modality metadata
 that identifies an audio-only model still excludes it, while free-form audio
 text alone does not disqualify an endpoint-backed candidate.
-Positive task evidence comes from values in actual task, task_type, and
-capability fields, plus recognized `embedContent` and `generateContent` values
-in the model's `supportedGenerationMethods` declaration. Scalar `type` values
-can identify known unsupported categories such as embedding or reranking, but
-`type: text-generation` alone does not establish text-generation capability.
-Examples, descriptions, display names, and object-valued nested `type` metadata
-do not establish task evidence. Entries that advertise
-`embedContent` alone are excluded, while entries that also advertise
-`generateContent` remain eligible. Task labels that
-explicitly produce text, such as speech-to-text or generation of natural-language
-or plain text, remain eligible even when undirected modalities list only audio.
-Text-to-speech, text-to-audio, text-to-music, and audio/speech/voice/music/sound
-generation or synthesis (including `generate audio` or `generate music`) describe
-audio output, not text. Audio captioning, captions/descriptions generated from
-image/video inputs, and image/video-to-text tasks produce text and remain eligible
-even when undirected modalities list only audio, image, or video. Text-to-image
-tasks (including `create text to image`) and image/video generation, creation,
-synthesis, or editing tasks describe visual output. `Text generation to video`
-and caption/description tasks directed to image/video also use text as input and
-produce visual outputs. Undirected text alone does not make them
-eligible without a separate text-producing task. Mixed-output task labels that
-explicitly combine text with audio, music, image, or video generation or creation
-remain eligible regardless of order (for example, `generation of audio and text`,
-`generate image and text`, or `create a video and text`). An independent
-image/video captioning or description phrase also remains text-producing when the
-same task includes visual generation. By contrast, `generation of audio from text`
-names an input, not a text output. Undirected modalities alone do not override task
-labels. Explicit output modalities take precedence over undirected modality signals,
-while unsupported-task filters still apply unless an independent text-producing
-task is present.
+Positive evidence comes from structured declarations only: a usable
+`chat`, `responses`, or `messages` route (an embeddings-only route set never
+provides one), explicit output modalities that include text, a
+`generateContent` method (`embedContent` alone is excluded), or an exact task
+identifier in a `task`, `task_type`, or `capability` field that names a
+text-producing task (`text-generation` or `speech-to-text`, whose output is a
+text transcript). Exact identifiers for non-text output (`text-to-image`,
+`text-to-speech`) exclude a model unless separate text evidence is present.
+Free-form phrases in descriptions or task text are not parsed: they neither
+qualify nor disqualify a model, and catalogs with no structured evidence keep
+the existing infer path. Scalar `type` values can identify known unsupported
+categories such as embedding or reranking, but `type: text-generation` alone
+does not establish text-generation capability. Examples, descriptions,
+display names, and object-valued nested `type` metadata do not establish task
+evidence. Explicit output modalities take precedence over undirected modality
+signals.
 Without usable format metadata, refresh keeps an existing model's stored format
 and defaults new models to `chat`.
 ChatGPT plan endpoints always use `responses`. Without `--models-jq`, the
