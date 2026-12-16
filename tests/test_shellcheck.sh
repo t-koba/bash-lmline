@@ -228,21 +228,14 @@ if [[ "${LMLINE_REQUIRE_SHELLCHECK:-0}" == 1 ]]; then
     || fail "per-file ShellCheck route selftest"
 fi
 
-# Keep one literal manifest for both paths; the per-file selftest checks its
-# exact order/glob expansion against the diagnostic entry point.
-shellcheck_inputs=(
-  "$repo_dir/lmline/lmline"
-  "$repo_dir/lmline/engine"
-  "$repo_dir/lmline/validate"
-  "$repo_dir"/lmline/*.bash
-  "$repo_dir/lmline/completions/lmline.bash"
-  "$repo_dir/install.sh"
-  "$repo_dir/scripts/install-shellcheck.sh"
-  "$repo_dir/scripts/check-commit-subjects.sh"
-  "$repo_dir/scripts/privacy-scan.sh"
-  "$repo_dir/scripts/publish-check.sh"
-  "$repo_dir"/tests/*.sh
-)
+# runner.py owns the ordered production source list used by both lint paths.
+shellcheck_inputs=()
+manifest_output=$(python3 "$repo_dir/tools/shellcheck-per-file/runner.py" --list-production-files) \
+  || fail "could not enumerate ShellCheck production manifest"
+[[ -n "$manifest_output" ]] || fail "ShellCheck production manifest is empty"
+while IFS= read -r input; do
+  shellcheck_inputs+=("$repo_dir/$input")
+done <<<"$manifest_output"
 # The runner creates its report exclusively and flushes every record before
 # starting the next child. Keep it even on failure/incomplete runs; CI uploads
 # the JSONL report and sanitized progress log.

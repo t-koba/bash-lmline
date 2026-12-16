@@ -170,7 +170,7 @@ def canonical(path):
 
 
 def production_manifest():
-    """Same path list/order/globs as tests/test_shellcheck.sh; tested for drift."""
+    """Return the ordered production lint inputs shared with the shell harness."""
     paths = ["lmline/lmline", "lmline/engine", "lmline/validate"]
     paths += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "lmline").glob("*.bash"))
     paths += ["lmline/completions/lmline.bash", "install.sh", "scripts/install-shellcheck.sh",
@@ -210,41 +210,66 @@ def stub_source_lines(path):
         for line in path.read_text().splitlines(keepends=True)))
 
 
-def mirror_sources(target, manifest, rcfile):
-    """Stage one disposable tree with a single unmodified target and stubbed peers.
+class SourceTreeFailure(ValueError):
+    """The shared source tree can no longer guarantee one active target."""
 
-    Every production input and every input named in this run is copied at its
-    repository-relative path; only the current target keeps its source hints.
-    ShellCheck's ``-x`` therefore sees direct source context without following
-    the recursive source graph of the real repository.
-    """
-    relative = relative_target(ROOT / target)
-    # Resolve once: on macOS TMPDIR (/var -> /private/var) is symlinked, and
-    # ShellCheck reports canonical paths that must stay relative to this root.
+
+def stage_sources(manifest, rcfile):
+    """Build one disposable tree with all peer source annotations stubbed."""
     root = Path(tempfile.mkdtemp(prefix="shellcheck-sources-")).resolve()
     rc_source = Path(rcfile) if rcfile is not None else ROOT / ".shellcheckrc"
     try:
         names = list(production_manifest())
+        known = set(names)
         for entry in manifest:
             try:
                 name = relative_target(ROOT / entry)
             except ValueError:
-                continue  # Unrepresentable targets fail closed before this point.
-            if name not in names:
+                continue  # Unrepresentable targets fail closed before a child starts.
+            if name not in known:
                 names.append(name)
+                known.add(name)
         for name in names:
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((ROOT / name).read_bytes())
         (root / ".shellcheckrc").write_bytes(rc_source.read_bytes())
         for name in names:
-            if name != relative:
-                stub_source_lines(root / name)
+            stub_source_lines(root / name)
     except Exception as exc:
         shutil.rmtree(root, ignore_errors=True)
         # Never let a staging error echo a disposable path into the report.
         raise ValueError("source mirroring failure: " + type(exc).__name__) from None
-    return root, relative, rc_source, names
+    return root, rc_source, names
+
+
+def activate_source(root, target):
+    """Temporarily restore one target's original source annotations."""
+    relative = relative_target(ROOT / target)
+    destination = root / relative
+    stubbed = None
+    try:
+        stubbed = destination.read_bytes()
+        original = (ROOT / relative).read_bytes()
+        destination.write_bytes(original)
+    except Exception as exc:
+        if stubbed is not None:
+            try:
+                destination.write_bytes(stubbed)
+            except Exception as restore_exc:
+                raise SourceTreeFailure(
+                    "source restoration failure: " + type(restore_exc).__name__) from None
+        raise ValueError("source activation failure: " + type(exc).__name__) from None
+    return relative, stubbed
+
+
+def restore_source(root, relative, stubbed):
+    """Return an active target to its precomputed stubbed form."""
+    try:
+        (root / relative).write_bytes(stubbed)
+    except Exception as exc:
+        raise SourceTreeFailure(
+            "source restoration failure: " + type(exc).__name__) from None
 
 
 def real_diagnostic_file(value, root):
@@ -329,65 +354,99 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
                          pin_required=report["pin_required"]))
     manifest = report["manifest"]
     members = set(manifest)
-    for index, target in enumerate(manifest):
-        entry = dict(index=index, target=target, sources=[], group=[], measurement=None,
-                     group_diagnostics=None, target_diagnostics=[], errors=[])
-        report["targets"].append(entry)
-        if index in path_errors:
-            entry["errors"].append(path_errors[index])
+    root = None
+    rc_source = Path(rcfile) if rcfile is not None else ROOT / ".shellcheckrc"
+    names = []
+    stage_error = None
+    if files:
         try:
-            try:
-                entry["sources"] = sources(target, members)
-            except Exception as exc:
-                entry["errors"].append(f"source resolution failure: {type(exc).__name__}: {exc}")
-            entry["group"] = [target]
-            root, relative, rc_source, names = mirror_sources(target, manifest, rcfile)
-            allowed = {str(ROOT / name) for name in names}
-            command = [shellcheck, "-s", "bash", "--format=json", "-x",
-                       "--rcfile=" + str(root / ".shellcheckrc"), relative]
-            display = [str(shellcheck), "-s", "bash", "--format=json", "-x",
-                       "--rcfile=" + str(rc_source), target]
-            try:
-                if record is not None:
-                    start = dict(index=index, target=relative, group_count=len(entry["group"]))
-                    progress_record(dict(type="target_start", **start))
-                    emit("target_start", start)  # Flush evidence and live sink before Popen.
-                measured = measure(command, cwd=root, cap=cap, timeout=timeout)
-                measured = scrub_stub_paths(measured, root)
-                measured["command"] = display
-                entry["measurement"] = measured
-                entry["errors"].extend(measured["errors"])
-                if measured["status"] not in (0, 1):
-                    entry["errors"].append("tool failure: status is not 0/1")
-                if measured["stderr"]:
-                    entry["errors"].append("unexpected stderr")
-                try:
-                    def reject_constant(value):
-                        raise ValueError("non-JSON constant: " + value)
-                    rows = json.loads(measured["stdout"], parse_constant=reject_constant)
-                    required = {"file", "line", "column", "endLine", "endColumn", "level", "code", "message"}
-                    if not isinstance(rows, list) or any(
-                            not isinstance(row, dict) or not required <= row.keys() for row in rows):
-                        raise ValueError("unexpected diagnostic shape")
-                    for row in rows:
-                        row["file"] = real_diagnostic_file(row["file"], root)
-                        if row["file"] not in allowed:
-                            raise ValueError("unexpected diagnostic path")
-                    entry["group_diagnostics"] = rows
-                    entry["target_diagnostics"] = [row for row in rows if row["file"] == target]
-                    if measured["status"] in (0, 1) and measured["status"] != int(bool(rows)):
-                        entry["errors"].append("group status disagrees with diagnostics")
-                except (ValueError, TypeError) as exc:
-                    entry["errors"].append(f"invalid JSON diagnostics: {exc}")
-            finally:
-                shutil.rmtree(root, ignore_errors=True)
-        except EvidenceFailure:
-            raise
+            root, rc_source, names = stage_sources(manifest, rcfile)
         except Exception as exc:
-            entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
-        report["target_diagnostics"].extend(entry["target_diagnostics"])
-        entry["status"] = 2 if entry["errors"] else int(bool(entry["target_diagnostics"]))
-        emit("target", entry)
+            stage_error = exc
+    source_tree_error = None
+    try:
+        allowed = {str(ROOT / name) for name in names}
+        for index, target in enumerate(manifest):
+            entry = dict(index=index, target=target, sources=[], group=[], measurement=None,
+                         group_diagnostics=None, target_diagnostics=[], errors=[])
+            report["targets"].append(entry)
+            if index in path_errors:
+                entry["errors"].append(path_errors[index])
+            try:
+                try:
+                    entry["sources"] = sources(target, members)
+                except Exception as exc:
+                    entry["errors"].append(f"source resolution failure: {type(exc).__name__}: {exc}")
+                entry["group"] = [target]
+                if stage_error is not None:
+                    raise ValueError(str(stage_error)) from None
+                if source_tree_error is not None:
+                    raise SourceTreeFailure(str(source_tree_error)) from None
+                try:
+                    relative, stubbed = activate_source(root, target)
+                except SourceTreeFailure as exc:
+                    source_tree_error = exc
+                    entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+                except Exception as exc:
+                    entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+                else:
+                    command = [shellcheck, "-s", "bash", "--format=json", "-x",
+                               "--rcfile=" + str(root / ".shellcheckrc"), relative]
+                    display = [str(shellcheck), "-s", "bash", "--format=json", "-x",
+                               "--rcfile=" + str(rc_source), target]
+                    try:
+                        if record is not None:
+                            start = dict(index=index, target=relative, group_count=len(entry["group"]))
+                            progress_record(dict(type="target_start", **start))
+                            emit("target_start", start)  # Flush evidence and live sink before Popen.
+                        measured = measure(command, cwd=root, cap=cap, timeout=timeout)
+                        measured = scrub_stub_paths(measured, root)
+                        measured["command"] = display
+                        entry["measurement"] = measured
+                        entry["errors"].extend(measured["errors"])
+                        if measured["status"] not in (0, 1):
+                            entry["errors"].append("tool failure: status is not 0/1")
+                        if measured["stderr"]:
+                            entry["errors"].append("unexpected stderr")
+                        try:
+                            def reject_constant(value):
+                                raise ValueError("non-JSON constant: " + value)
+                            rows = json.loads(measured["stdout"], parse_constant=reject_constant)
+                            required = {"file", "line", "column", "endLine", "endColumn", "level", "code", "message"}
+                            if not isinstance(rows, list) or any(
+                                    not isinstance(row, dict) or not required <= row.keys() for row in rows):
+                                raise ValueError("unexpected diagnostic shape")
+                            for row in rows:
+                                row["file"] = real_diagnostic_file(row["file"], root)
+                                if row["file"] not in allowed:
+                                    raise ValueError("unexpected diagnostic path")
+                            entry["group_diagnostics"] = rows
+                            entry["target_diagnostics"] = [row for row in rows if row["file"] == target]
+                            if measured["status"] in (0, 1) and measured["status"] != int(bool(rows)):
+                                entry["errors"].append("group status disagrees with diagnostics")
+                        except (ValueError, TypeError) as exc:
+                            entry["errors"].append(f"invalid JSON diagnostics: {exc}")
+                    except EvidenceFailure:
+                        raise
+                    except Exception as exc:
+                        entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+                    finally:
+                        try:
+                            restore_source(root, relative, stubbed)
+                        except SourceTreeFailure as exc:
+                            source_tree_error = exc
+                            entry["errors"].append(
+                                f"target wrapper failure: {type(exc).__name__}: {exc}")
+            except EvidenceFailure:
+                raise
+            except Exception as exc:
+                entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+            report["target_diagnostics"].extend(entry["target_diagnostics"])
+            entry["status"] = 2 if entry["errors"] else int(bool(entry["target_diagnostics"]))
+            emit("target", entry)
+    finally:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
     declarations = [d for t in report["targets"] for d in t["sources"]]
     report["source_counts"] = dict(
         declarations=len(declarations), in_manifest=sum(d["in_manifest"] for d in declarations),
@@ -406,19 +465,30 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
 
 def main(manifest=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--list-production-files", action="store_true",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--report", type=Path)
     parser.add_argument("--progress", action="store_true",
                         help="flush bounded sanitized JSON progress to stdout (full evidence stays in --report)")
     parser.add_argument("--shellcheck", default="shellcheck", help="ShellCheck CLI path (version must match the required pin unless --allow-unpinned is given)")
     parser.add_argument("--allow-unpinned", action="store_true",
                         help="allow any installed ShellCheck version for local runs; the required pinned path stays strict")
     if manifest is None:
-        parser.add_argument("files", nargs="+")
+        parser.add_argument("files", nargs="*")
     parser.add_argument("--timeout", type=float, default=os.environ.get(TIMEOUT_ENV, TIMEOUT),
                         help=f"seconds per child (default: 300; env: {TIMEOUT_ENV})")
     parser.add_argument("--output-cap", type=int, default=os.environ.get(OUTPUT_CAP_ENV, OUTPUT_CAP),
                         help=f"bytes per child stream (default: 8388608; env: {OUTPUT_CAP_ENV})")
     args = parser.parse_args()
+    if args.list_production_files:
+        if manifest is not None or args.report is not None or (manifest is None and args.files):
+            parser.error("--list-production-files takes no other arguments")
+        print("\n".join(production_manifest()))
+        return 0
+    if args.report is None:
+        parser.error("--report is required")
+    if manifest is None and not args.files:
+        parser.error("at least one file is required")
     if not 0 < args.timeout < float("inf") or args.output_cap < 1:
         parser.error("timeout must be finite and positive; output cap must be positive")
     try:

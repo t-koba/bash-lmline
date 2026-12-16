@@ -64,19 +64,15 @@ class RunnerTests(unittest.TestCase):
             return Counter(json.dumps(row, sort_keys=True) for row in rows)
         self.assertEqual(multiset(actual), multiset(expected))
 
-    def test_manifest_matches_shell_harness_without_running_it(self):
-        harness = (runner.ROOT / "tests/test_shellcheck.sh").read_text()
-        invocation = harness.split("shellcheck_inputs=(\n", 1)[1].split("\n)", 1)[0]
-        # Evaluate only the literal argument list, not any harness functions.
-        for line in invocation.splitlines():
-            self.assertRegex(line, r'^  "\$repo_dir(?:/[-a-zA-Z0-9_./]+"|"/[-a-zA-Z0-9_./*]+)$')
-        result = subprocess.run(["bash", "-c", 'repo_dir=$1; inputs=(\n' + invocation +
-                                 '\n); printf "%s\\0" "${inputs[@]}"',
-                                 "manifest-test", str(runner.ROOT)], capture_output=True, check=True)
-        actual = result.stdout.decode().rstrip("\0").split("\0")
+    def test_production_manifest_is_unique_and_covers_declared_sources(self):
         manifest = list(map(runner.canonical, runner.production_manifest()))
-        self.assertEqual(actual, manifest)
+        listed = subprocess.run(
+            [sys.executable, str(runner.ROOT / "tools/shellcheck-per-file/runner.py"),
+             "--list-production-files"], capture_output=True, text=True, check=True)
+        self.assertEqual(listed.stdout.splitlines(), runner.production_manifest())
+        self.assertTrue(manifest)
         self.assertEqual(len(set(manifest)), len(manifest))
+        self.assertTrue(all(Path(path).is_file() for path in manifest))
         declarations = [(p, d) for p in manifest for d in runner.sources(p, set(manifest))]
         # Declared /dev/null boundaries are explicit lint stops; every other
         # declaration must resolve inside the production manifest.
@@ -162,8 +158,8 @@ class RunnerTests(unittest.TestCase):
             self.assertFalse(any(row["code"] == 2154 and "shared_value" in row["message"]
                                  for row in entry["target_diagnostics"]))
 
-        root, first_relative, _, names = runner.mirror_sources(
-            first, set(baseline["manifest"]), None)
+        root, _, names = runner.stage_sources(set(baseline["manifest"]), None)
+        first_relative, _ = runner.activate_source(root, first)
         try:
             second_relative = Path(second).resolve().relative_to(runner.ROOT).as_posix()
             second_mirror = root / second_relative
@@ -216,6 +212,9 @@ if current == rel_target:
 else:
  assert current == rel_peer
  assert (cwd / rel_peer).read_bytes() == Path({dependency!r}).read_bytes()
+ target_lines = (cwd / rel_target).read_text().splitlines()
+ assert sum(line.startswith("# source annotation stubbed") for line in target_lines) == 1
+ assert not any("shellcheck source=" in line for line in target_lines)
 assert (cwd / ".shellcheckrc").read_bytes() == Path({str(runner.ROOT / ".shellcheckrc")!r}).read_bytes()
 assert "-x" in args
 inputs = [arg for arg in args if not arg.startswith("-") and arg != "bash"]
@@ -226,7 +225,9 @@ Path({str(calls)!r}).write_text(json.dumps(dict(cwd=str(cwd), args=args)))
 print("[]")
 ''')
         records = []
-        report = runner.run([target, dependency], fake, timeout=20, record=records.append)
+        with mock.patch.object(runner, "stage_sources", wraps=runner.stage_sources) as stage:
+            report = runner.run([target, dependency], fake, timeout=20, record=records.append)
+        self.assertEqual(stage.call_count, 1)
         self.assertTrue(report["complete"], report)
         entry = report["targets"][0]
         self.assertEqual(entry["group"], [target])
@@ -238,6 +239,7 @@ print("[]")
         self.assertEqual(inputs, [target])
         call = json.loads(calls.read_text())
         self.assertNotEqual(call["cwd"], str(runner.ROOT))
+        self.assertFalse(Path(call["cwd"]).exists())
         self.assertNotIn(call["cwd"], json.dumps(report, sort_keys=True))
         self.assertNotIn(call["cwd"], "".join(runner.progress_record(r) for r in records))
 
@@ -649,11 +651,12 @@ print("[]")
         harness = (runner.ROOT / "tests/test_shellcheck.sh").read_text()
         functions = harness.split("# Global suppressions are a ratchet", 1)[1]
         functions = "# Global suppressions are a ratchet" + functions.split("# With no arguments", 1)[0]
-        route = harness.split("# Keep one literal manifest for both paths", 1)[1]
-        route = "# Keep one literal manifest for both paths" + route
-        start = route.index("shellcheck_inputs=(\n")
-        end = route.index("\n)", start) + 2
-        route = route[:start] + "shellcheck_inputs=(" + shlex.join(files) + ")" + route[end:]
+        marker = "# runner.py owns the ordered production source list used by both lint paths."
+        route = harness.split(marker, 1)[1]
+        route = marker + route
+        start = route.index("shellcheck_inputs=()")
+        end = route.index("# The runner creates its report exclusively", start)
+        route = route[:start] + "shellcheck_inputs=(" + shlex.join(files) + ")\n" + route[end:]
         if pinned:
             runner_extra = []
         else:
