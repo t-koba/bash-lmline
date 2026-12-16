@@ -3331,17 +3331,47 @@ function glued_password(s, start, prefix, preserve_user,   p, c, end, head) {
   mask_end = end
   return 1
 }
-# Stream half-open ranges [p,end) with uniform shell context. Words split
-# at quote edges and escapes so a classifier can take ownership mid-word.
-# The clipboard walk recovers at physical records; group balancing follows
-# multiline quotes. Comments remain searchable, including quoted examples.
-function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
+# Stream half-open ranges [p,end) with uniform shell context. A command-word
+# cursor adds nested, outer-quote, and pattern modes so words, expansions,
+# quotes, and escapes stay explicit without changing the clipboard walk.
+# Record recovery and multiline group balancing retain their separate scopes.
+function shell_expansion_end(s, p, limit,   c, n, e) {
+  c = scan_slice(s, p, 1)
+  if (c == "`") {
+    e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
+    return auth_shell_quote_closed && e < limit ? e + 1 : 0
+  }
+  if (c != "$") return 0
+  n = scan_slice(s, p + 1, 1)
+  if (n == "(" || n == "{") {
+    e = subst_end(s, p + 1)
+    return e && e < limit ? e + 1 : 0
+  }
+  if (n ~ /[A-Za-z_]/) {
+    e = p + 2
+    while (e < limit && scan_slice(s, e, 1) ~ /[A-Za-z0-9_]/) e++
+    return e
+  }
+  return n ~ /[0-9@#?$!_*-]/ ? p + 2 : 0
+}
+function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev, x) {
   c = scan_slice(s, p, 1)
   q = t["quote"]
+  nextc = scan_slice(s, p + 1, 1)
   e = p + 1
   if (t["escape"]) {
     t["escape"] = 0
     kind = "escaped"
+  } else if (t["outer_quote"] != "" && c == t["outer_quote"]) {
+    kind = "outer"
+  } else if (t["nested_double"] && c == "\\" && nextc == "\"" && (q == "" || q == "\"" || q == "\\\"")) {
+    kind = "quote"
+    t["quote"] = q ? "" : "\\\""
+    e = p + 2
+  } else if (t["word_pattern"] && q != sq && c == "\\" && (nextc == "$" || nextc == "`")) {
+    x = shell_expansion_end(s, p + 1, limit)
+    kind = x ? "expansion" : "unclosed_expansion"
+    e = x ? x : limit
   } else if (c == "\\" && (q == "" || q == "\"" || q == "`" || t["escape_all"])) {
     step = auth_continuation(s, p, q)
     kind = step ? "continuation" : "escape"
@@ -3356,24 +3386,49 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
     kind = "newline"
     t["quote"] = ""
     t["comment"] = 0
+  } else if (t["word_pattern"] && q == "" && c == "$" && nextc == sq) {
+    kind = "ansi_quote"
+    t["quote"] = sq
+    e = p + 2
+  } else if (t["word_pattern"] && q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
+    x = shell_expansion_end(s, p, limit)
+    kind = x ? "expansion" : "unclosed_expansion"
+    e = x ? x : limit
   } else if (q) {
     kind = "quoted"
     while (e < limit) {
       c = scan_slice(s, e, 1)
-      if (c == q || ((q == "\"" || q == "`" || t["escape_all"]) && c == "\\") || (records && c ~ /[\r\n]/)) break
+      nextc = scan_slice(s, e + 1, 1)
+      if (c == q || (t["outer_quote"] != "" && c == t["outer_quote"]) ||
+          ((q == "\"" || q == "`" || t["escape_all"]) && c == "\\") ||
+          (t["nested_double"] && c == "\\" && nextc == "\"" && q == "\\\"") ||
+          (t["word_pattern"] && q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) ||
+          (records && c ~ /[\r\n]/)) break
       e++
     }
-  } else if (c ~ /[;|&(){}<>\r\n]/) {
+  } else if ((t["word_pattern"] && c ~ /[;|&()<>\r\n]/) || (!t["word_pattern"] && c ~ /[;|&(){}<>\r\n]/)) {
     kind = "operator"
-    while (e < limit && scan_slice(s, e, 1) ~ /[;|&(){}<>]/) e++
+    while (e < limit) {
+      c = scan_slice(s, e, 1)
+      if ((t["word_pattern"] && c ~ /[;|&()<>]/) || (!t["word_pattern"] && c ~ /[;|&(){}<>]/)) e++
+      else break
+    }
   } else if (c ~ /[[:space:]]/) {
     kind = "space"
     while (e < limit && scan_slice(s, e, 1) ~ /[ \t]/) e++
   } else {
-    if (c == "#" && (p == 1 || scan_slice(s, p - 1, 1) ~ /[[:space:];|&(){}<>]/)) t["comment"] = 1
+    prev = p > 1 ? scan_slice(s, p - 1, 1) : ""
+    if (c == "#" && (p == 1 || (t["word_pattern"] ? prev ~ /[[:space:];|&()<>]/ : prev ~ /[[:space:];|&(){}<>]/))) t["comment"] = 1
     kind = t["comment"] ? "comment" : "word"
     if (t["backtick"]) {
       while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"'`]/) e++
+    } else if (t["word_pattern"]) {
+      while (e < limit) {
+        c = scan_slice(s, e, 1)
+        nextc = scan_slice(s, e + 1, 1)
+        if (c ~ /[[:space:];|&()<>\\"']/ || c == "`" || (c == "$" && (nextc == sq || nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) break
+        e++
+      }
     } else {
       while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"']/) e++
     }
@@ -3385,11 +3440,12 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
 # results; scanning those again at every depth would be quadratic. Source
 # offsets survive frame reuse, but view starts and incoming shell context
 # affect transitions. Key every shell_span input mode; never reuse across a
-# clipped end or a different quote, escape, backtick, comment, or record mode.
+# clipped end or a different quote, escape, parent boundary, nested mode,
+# word-pattern mode, comment, backtick, or record mode.
 # The index lives for this one AWK run.
 function indexed_span(s, p, limit, t, records,   base, key, e) {
   base = view_first[s] - 1
-  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP (records + 0)
+  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP t["outer_quote"] SUBSEP (t["nested_double"] + 0) SUBSEP (t["word_pattern"] + 0) SUBSEP (records + 0)
   if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
     t["kind"] = idx_kind[key]
     t["quote"] = idx_quote[key]
@@ -4010,27 +4066,50 @@ function credential_leading_end(s, p, rule, in_s, in_d, nested_double,   e, name
 # evaluate expansions: use them only to reject a plausible but uncertain match.
 # Unquoted bracket globs and valid brace expansions are consumed as uncertain
 # units without reading the filesystem.
-function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, outer, c, nextc, e, ansi, wild, uncertain, literal, pattern, cc, depth, class_content, has_comma, has_range) {
+function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, outer, c, nextc, e, span_end, span_kind, quote_before, ansi, wild, uncertain, literal, pattern, cc, depth, class_content, has_comma, has_range, t) {
   command_literal = command_pattern = ""
   outer = in_s ? sq : (in_d ? "\"" : "")
+  t["quote"] = ""
+  t["comment"] = 0
+  t["escape"] = 0
+  t["escape_all"] = 0
+  t["backtick"] = 0
+  t["outer_quote"] = outer
+  t["nested_double"] = in_d || nested_double
+  t["word_pattern"] = 1
+  span_end = 0
   for (; p < limit; p++) {
+    if (p >= span_end) {
+      quote_before = q = t["quote"]
+      t["escape_all"] = ansi + 0
+      span_end = indexed_span(s, p, limit, t, 0)
+      span_kind = t["kind"]
+      if (span_kind == "space" || span_kind == "operator" || span_kind == "newline" || span_kind == "comment" || span_kind == "outer") break
+      if (span_kind == "continuation") return 0
+      if (span_kind == "unclosed_expansion") { credential_invalid = 1; return 0 }
+      if (span_kind == "quote") {
+        q = t["quote"]
+        if (quote_before == sq && q == "") ansi = 0
+        p = span_end - 1
+        continue
+      }
+      if (span_kind == "ansi_quote") {
+        q = t["quote"]
+        ansi = 1
+        p = span_end - 1
+        continue
+      }
+      if (span_kind == "expansion") {
+        wild = ".*"
+        uncertain = 1
+        if (wild != ".*" || substr(pattern, length(pattern) - 1) != ".*") pattern = pattern wild
+        p = span_end - 1
+        continue
+      }
+    }
     c = scan_slice(s, p, 1)
-    if (c == "\n" || c == "\r" || c == outer) break
     nextc = p + 1 < limit ? scan_slice(s, p + 1, 1) : ""
-    if (q == "" && c ~ /[ \t;&|()<>]/) break
-    if ((in_d || nested_double) && c == "\\" && nextc == "\"" && (q == "" || q == "\\\"")) {
-      q = q == "" ? "\\\"" : ""
-      p++
-      continue
-    }
-    if (c == q) { q = ""; ansi = 0; continue }
-    if (q == "" && (c == sq || c == "\"" || (c == "$" && nextc == sq))) {
-      ansi = (c == "$")
-      q = ansi ? sq : c
-      p += ansi
-      continue
-    }
-    # The enclosing double-quoted text can escape an inner expansion marker.
+    # A single-quoted nested view keeps escaped expansion markers literal.
     if ((in_d || nested_double) && c == "\\" && nextc ~ /[$`]/) {
       c = nextc
       p++
@@ -4050,19 +4129,6 @@ function credential_command_word(s, p, limit, in_s, in_d, nested_double,   q, ou
       } else if (q == "" || index("\"\\$`", nextc)) c = nextc
       else return 0
       p++
-    } else if (q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
-      wild = ".*"
-      if (c == "`" || nextc == "(" || nextc == "{") {
-        if (c == "`") {
-          e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
-          if (!auth_shell_quote_closed) e = 0
-        } else e = subst_end(s, p + 1)
-        p = e && e < limit ? e : limit - 1
-      } else {
-        p++
-        if (nextc ~ /[A-Za-z_]/)
-          while (p + 1 < limit && scan_slice(s, p + 1, 1) ~ /[A-Za-z_0-9]/) p++
-      }
     } else if (q == "" && (c == "*" || c == "?")) {
       wild = c == "*" ? ".*" : "."
     } else if (q == "" && c == "[") {
