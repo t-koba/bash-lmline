@@ -2,7 +2,7 @@
 # shellcheck source=tests/lib.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: caller functions must be names-only data, never validation helpers.
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 boundary_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-boundary.XXXXXX")

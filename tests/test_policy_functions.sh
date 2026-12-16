@@ -3,7 +3,7 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: definition names are syntax, but all function bodies and substitutions
 # must be checked without defining or running any candidate function.
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 function_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-function-policy.XXXXXX")

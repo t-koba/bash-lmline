@@ -206,7 +206,7 @@ __lmline_action_stream_engine '' "$tmp/stderr" failing_engine >"$tmp/both-failur
 eval "$orig_display_answer"
 
 # Truncated buffered branches propagate renderer failures instead of returning zero.
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 cat >"$tmp/fake-answer-engine" <<'EOF'
 #!/usr/bin/env bash

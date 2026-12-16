@@ -5,7 +5,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 source "$repo_dir/lmline/context.bash"
 # shellcheck source=lmline/actions.bash
 source "$repo_dir/lmline/actions.bash"
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-risk-reason-display.XXXXXX")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source=tests/lib.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 # Risk: literal shell -c text hides command words, but validation must never

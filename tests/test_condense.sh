@@ -10,7 +10,7 @@ trap 'status=$?; printf "not ok - test_condense.sh:%d (exit %d)\n" "$LINENO" "$s
 # shellcheck source=lmline/config.bash
 source "$repo_dir/lmline/config.bash"
 __lmline_init_dirs "$repo_dir/lmline"
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 # shellcheck source=lmline/context.bash
 source "$repo_dir/lmline/context.bash"

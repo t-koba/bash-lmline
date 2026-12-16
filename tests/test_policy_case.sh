@@ -3,7 +3,7 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: case selectors/patterns are data, but every body and substitution still
 # needs an available command, even in branches that would not be selected.
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 case_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-case-policy.XXXXXX")

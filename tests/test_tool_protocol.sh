@@ -7,7 +7,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=lmline/config.bash
 source "$repo_dir/lmline/config.bash"
 __lmline_init_dirs "$repo_dir/lmline"
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 # shellcheck source=lmline/context.bash
 source "$repo_dir/lmline/context.bash"

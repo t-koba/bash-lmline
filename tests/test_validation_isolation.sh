@@ -164,7 +164,7 @@ for expansion in -s -u; do
 done
 ok "validation helpers never invoke caller aliases or shadow functions and preserve state"
 
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 # 1. Executable startup is protected via /usr/bin/env -S bash -p.

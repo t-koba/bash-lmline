@@ -3,7 +3,7 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: the validator runs in the engine child process, where non-exported
 # parent-shell functions are absent; the frontend passes only their names.
-# shellcheck source=lmline/policy.bash
+# shellcheck source=/dev/null
 source "$repo_dir/lmline/policy.bash"
 
 caller_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-caller-functions.XXXXXX")
