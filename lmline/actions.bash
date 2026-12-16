@@ -3354,6 +3354,34 @@ function shell_expansion_end(s, p, limit,   c, n, e) {
   }
   return n ~ /[0-9@#?$!_*-]/ ? p + 2 : 0
 }
+# Resolve balanced constructs through the source index when available;
+# rewritten views use the same structural fallback on their own bytes.
+function shell_nested_span_end(s, p, limit, first, backtick,   e, R, e_global) {
+  if (backtick) {
+    if (first) {
+      R = first + p - 1
+      if (R in G_tick) {
+        e_global = G_tick[R]
+        if (!e_global) return 0
+        e = e_global - first + 2
+        return e <= limit ? e : 0
+      }
+    }
+    e = auth_shell_quote_end(s, p + 1, "`", 1, 0, 1)
+    return auth_shell_quote_closed && e < limit ? e + 1 : 0
+  }
+  if (first) {
+    R = first + p - 1
+    if (R in G_match) {
+      e_global = G_match[R]
+      if (!e_global) return 0
+      e = e_global - first + 2
+      return e <= limit ? e : 0
+    }
+  }
+  e = subst_end(s, p)
+  return e && e < limit ? e + 1 : 0
+}
 function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev, x) {
   c = scan_slice(s, p, 1)
   q = t["quote"]
@@ -3372,7 +3400,7 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
     x = shell_expansion_end(s, p + 1, limit)
     kind = x ? "expansion" : "unclosed_expansion"
     e = x ? x : limit
-  } else if (c == "\\" && (q == "" || q == "\"" || q == "`" || t["escape_all"])) {
+  } else if (c == "\\" && (q == "" || q == "\"" || q == "`" || t["escape_all"] || t["ansi_quote"])) {
     step = auth_continuation(s, p, q)
     kind = step ? "continuation" : "escape"
     if (e == limit) t["escape"] = 1
@@ -3382,13 +3410,40 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
   } else if ((c == sq || c == "\"" || (t["backtick"] && c == "`")) && (!q || c == q)) {
     kind = "quote"
     t["quote"] = q ? "" : c
+    if (q && t["ansi_quote"]) t["ansi_quote"] = 0
   } else if (records && (c == "\r" || c == "\n")) {
     kind = "newline"
     t["quote"] = ""
     t["comment"] = 0
+  } else if (t["segment_mode"] && q == "" && c == "$" && nextc == sq) {
+    kind = "ansi_quote"
+    t["quote"] = sq
+    t["ansi_quote"] = 1
+    e = p + 2
+  } else if (t["segment_mode"] && q != sq && c == "`") {
+    x = shell_nested_span_end(s, p, limit, t["first"], 1)
+    kind = x ? "expansion" : "unclosed_expansion"
+    e = x ? x : limit
+  } else if (t["segment_mode"] && q != sq && c == "$" && nextc == "(") {
+    x = shell_nested_span_end(s, p + 1, limit, t["first"], 0)
+    kind = x ? "expansion" : "unclosed_expansion"
+    e = x ? x : limit
+  } else if (t["segment_mode"] && q == "" && (c == "<" || c == ">") && nextc == "(") {
+    x = shell_nested_span_end(s, p + 1, limit, t["first"], 0)
+    kind = x ? "expansion" : "unclosed_expansion"
+    e = x ? x : limit
+  } else if (t["segment_mode"] && q == "" && c == "(") {
+    x = shell_nested_span_end(s, p, limit, t["first"], 0)
+    kind = x ? "group" : "unclosed_group"
+    e = x ? x : limit
+  } else if (t["segment_mode"] && q == "" && (c ~ /[;|&)]/ || c ~ /[\r\n]/)) {
+    kind = "segment_boundary"
+  } else if (t["segment_mode"] && q == "" && c ~ /[{}<>]/) {
+    kind = "operator"
   } else if (t["word_pattern"] && q == "" && c == "$" && nextc == sq) {
     kind = "ansi_quote"
     t["quote"] = sq
+    t["ansi_quote"] = 1
     e = p + 2
   } else if (t["word_pattern"] && q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
     x = shell_expansion_end(s, p, limit)
@@ -3400,9 +3455,10 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
       c = scan_slice(s, e, 1)
       nextc = scan_slice(s, e + 1, 1)
       if (c == q || (t["outer_quote"] != "" && c == t["outer_quote"]) ||
-          ((q == "\"" || q == "`" || t["escape_all"]) && c == "\\") ||
+          ((q == "\"" || q == "`" || t["escape_all"] || t["ansi_quote"]) && c == "\\") ||
           (t["nested_double"] && c == "\\" && nextc == "\"" && q == "\\\"") ||
           (t["word_pattern"] && q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) ||
+          (t["segment_mode"] && q != sq && (c == "`" || (c == "$" && nextc == "("))) ||
           (records && c ~ /[\r\n]/)) break
       e++
     }
@@ -3418,7 +3474,7 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
     while (e < limit && scan_slice(s, e, 1) ~ /[ \t]/) e++
   } else {
     prev = p > 1 ? scan_slice(s, p - 1, 1) : ""
-    if (c == "#" && (p == 1 || (t["word_pattern"] ? prev ~ /[[:space:];|&()<>]/ : prev ~ /[[:space:];|&(){}<>]/))) t["comment"] = 1
+    if (!t["segment_mode"] && c == "#" && (p == 1 || (t["word_pattern"] ? prev ~ /[[:space:];|&()<>]/ : prev ~ /[[:space:];|&(){}<>]/))) t["comment"] = 1
     kind = t["comment"] ? "comment" : "word"
     if (t["backtick"]) {
       while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"'`]/) e++
@@ -3430,7 +3486,12 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
         e++
       }
     } else {
-      while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"']/) e++
+      while (e < limit) {
+        c = scan_slice(s, e, 1)
+        nextc = scan_slice(s, e + 1, 1)
+        if (c ~ /[[:space:];|&(){}<>\\"']/ || (t["segment_mode"] && c == "$" && nextc == "(")) break
+        e++
+      }
     }
   }
   t["kind"] = kind
@@ -3439,17 +3500,17 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
 # Index only spans actually visited. Rewritten sources link opaque child
 # results; scanning those again at every depth would be quadratic. Source
 # offsets survive frame reuse, but view starts and incoming shell context
-# affect transitions. Key every shell_span input mode; never reuse across a
-# clipped end or a different quote, escape, parent boundary, nested mode,
-# word-pattern mode, comment, backtick, or record mode.
+# affect transitions. Key every shell_span mode, including segment offsets,
+# and never reuse across a clipped end or different quote/escape context.
 # The index lives for this one AWK run.
 function indexed_span(s, p, limit, t, records,   base, key, e) {
   base = view_first[s] - 1
-  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP t["outer_quote"] SUBSEP (t["nested_double"] + 0) SUBSEP (t["word_pattern"] + 0) SUBSEP (records + 0)
+  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["ansi_quote"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP t["outer_quote"] SUBSEP (t["nested_double"] + 0) SUBSEP (t["word_pattern"] + 0) SUBSEP (t["segment_mode"] + 0) SUBSEP (t["first"] + 0) SUBSEP (records + 0)
   if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
     t["kind"] = idx_kind[key]
     t["quote"] = idx_quote[key]
     t["comment"] = idx_comment[key]
+    t["ansi_quote"] = idx_ansi[key]
     return idx_end[key] - base
   }
   e = shell_span(s, p, limit, t, records)
@@ -3458,6 +3519,7 @@ function indexed_span(s, p, limit, t, records,   base, key, e) {
     idx_kind[key] = t["kind"]
     idx_quote[key] = t["quote"]
     idx_comment[key] = t["comment"]
+    idx_ansi[key] = t["ansi_quote"] + 0
   }
   return e
 }
@@ -4343,66 +4405,20 @@ function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, 
   }
   return 0
 }
-function credential_segment_end(s, pos, first, shell_in_s, shell_in_d,   i, c, q, ansi, e, R, e_global) {
-  q = shell_in_s ? sq : (shell_in_d ? "\"" : "")
-  ansi = 0
-  for (i = pos; i <= view_size[s]; i++) {
-    c = scan_slice(s, i, 1)
-    if (q != "") {
-      if (c == "\\" && (q == "\"" || ansi)) { i++; continue }
-      if (c == q) { q = ""; ansi = 0 }
-      continue
-    }
-    if (c == "\\") { i++; continue }
-    if (c == "$" && scan_slice(s, i + 1, 1) == sq) { q = sq; ansi = 1; i++; continue }
-    if (c == "\"" || c == sq) { q = c; continue }
-    if ((c == "$" || c == "<" || c == ">") && scan_slice(s, i + 1, 1) == "(") {
-      if (first) {
-        R = first + i
-        if (R in G_match) {
-          e_global = G_match[R]
-          if (!e_global) return i
-          e = e_global - first + 1
-          i = e
-          continue
-        }
-      }
-      e = subst_end(s, i + 1)
-      if (e) { i = e; continue }
-      return i
-    }
-    if (c == "`") {
-      if (first) {
-        R = first + i - 1
-        if (R in G_tick) {
-          e_global = G_tick[R]
-          if (!e_global) return i
-          e = e_global - first + 1
-          i = e
-          continue
-        }
-      }
-      e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
-      if (!auth_shell_quote_closed) e = 0
-      if (e) { i = e; continue }
-      return i
-    }
-    if (c == "(") {
-      if (first) {
-        R = first + i - 1
-        if (R in G_match) {
-          e_global = G_match[R]
-          if (!e_global) return i
-          e = e_global - first + 1
-          i = e
-          continue
-        }
-      }
-      e = subst_end(s, i)
-      if (e) { i = e; continue }
-      return i
-    }
-    if (c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "\n" || c == "\r") return i
+# Use shared quote/escape/group spans to find the current top-level command end.
+function credential_segment_end(s, pos, first, shell_in_s, shell_in_d,   p, e, t, kind) {
+  t["quote"] = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+  t["comment"] = 0
+  t["escape"] = 0
+  t["escape_all"] = 0
+  t["ansi_quote"] = 0
+  t["backtick"] = 0
+  t["segment_mode"] = 1
+  t["first"] = first + 0
+  for (p = pos; p <= view_size[s]; p = e) {
+    e = indexed_span(s, p, view_size[s] + 1, t, 0)
+    kind = t["kind"]
+    if (kind == "segment_boundary" || kind == "unclosed_expansion" || kind == "unclosed_group") return p
   }
   return view_size[s] + 1
 }
