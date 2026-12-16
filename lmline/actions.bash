@@ -1191,14 +1191,17 @@ function emit_escaped_auth_value(s, prefix, p, strict_json,   q, open_len, e, op
   if (!open_len) return 0
   q = auth_escaped_quote
   e = auth_escaped_quote_end(s, p, q, open_len, strict_json, "", 0)
+  if (!auth_escaped_closed) {
+    credential_invalid = 1
+    hit_text = ""
+    hit_end = e
+    return 1
+  }
   opening = scan_slice(s, p, open_len)
-  hit_text = prefix opening "***REDACTED***"
-  if (auth_escaped_closed) {
-    closing = auth_escaped_close_len == 1 ? q : scan_slice(s, auth_escaped_close_start, 1) q
-    hit_text = hit_text closing
-    hit_end = auth_escaped_close_start + auth_escaped_close_len
-  } else hit_end = e
-  if (auth_escaped_closed && !strict_json && auth_same_line(s, p, hit_end)) auth_extend_glued_tail(s, 2)
+  closing = auth_escaped_close_len == 1 ? q : scan_slice(s, auth_escaped_close_start, 1) q
+  hit_text = prefix opening "***REDACTED***" closing
+  hit_end = auth_escaped_close_start + auth_escaped_close_len
+  if (!strict_json && auth_same_line(s, p, hit_end)) auth_extend_glued_tail(s, 2)
   return 1
 }
 function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_len, scheme_start, scheme_end, scheme, e, p, c, ch, opening, closing) {
@@ -1225,14 +1228,17 @@ function emit_escaped_scheme_auth(s, prefix, quote_pos, strict_json,   q, open_l
   p = skip_spaces(s, scheme_end)
   if (p >= view_size[s]) return 0
   e = auth_escaped_quote_end(s, quote_pos, q, open_len, strict_json, "", 0)
+  if (!auth_escaped_closed) {
+    credential_invalid = 1
+    hit_text = ""
+    hit_end = e
+    return 1
+  }
   opening = scan_slice(s, quote_pos, open_len)
-  hit_text = prefix opening scheme scan_slice(s, scheme_end, p - scheme_end) "***REDACTED***"
-  if (auth_escaped_closed) {
-    closing = auth_escaped_close_len == 1 ? q : scan_slice(s, auth_escaped_close_start, 1) q
-    hit_text = hit_text closing
-    hit_end = auth_escaped_close_start + auth_escaped_close_len
-  } else hit_end = e
-  if (auth_escaped_closed && !strict_json && auth_same_line(s, quote_pos, hit_end)) auth_extend_glued_tail(s, 2)
+  closing = auth_escaped_close_len == 1 ? q : scan_slice(s, auth_escaped_close_start, 1) q
+  hit_text = prefix opening scheme scan_slice(s, scheme_end, p - scheme_end) "***REDACTED***" closing
+  hit_end = auth_escaped_close_start + auth_escaped_close_len
+  if (!strict_json && auth_same_line(s, quote_pos, hit_end)) auth_extend_glued_tail(s, 2)
   return 1
 }
 function try_pem(s, pos, quote,   rest, epos) {

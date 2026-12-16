@@ -990,6 +990,11 @@ expect_stable_redaction 'escaped-quoted key value owns glued comma tail' \
 expect_stable_redaction 'escaped-quoted authorization owns glued comma tail' \
   'Authorization: \"Bearer abc\",-SYNTH' \
   'Authorization: \"Bearer ***REDACTED***\",***REDACTED***'
+expect_redaction_failure 'unterminated escaped authorization fails closed before shell tail loss' \
+  'curl -H Authorization:\"Bearer SYNTHAUTHBAD tail; echo KEEPAUTHBAD'
+expect_stable_redaction 'outer quote bounds unterminated escaped authorization' \
+  'curl -H "Authorization: \"Bearer SYNTHAUTHOUTER tail"; echo KEEPAUTHOUTER' \
+  'curl -H "Authorization: \"Bearer ***REDACTED***"; echo KEEPAUTHOUTER'
 expect_stable_redaction 'escaped-quoted value in JSON braces keeps following piece' \
   '{"token":\"abc\",-SYNTH}' \
   '{"token":"***REDACTED***",-SYNTH}'
