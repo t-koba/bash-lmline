@@ -79,7 +79,10 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(actual, manifest)
         self.assertEqual(len(set(manifest)), len(manifest))
         declarations = [(p, d) for p in manifest for d in c.sources(p, set(manifest))]
-        self.assertTrue(all(d["in_manifest"] for _, d in declarations))
+        # Declared /dev/null boundaries are explicit lint stops; every other
+        # declaration must resolve inside the production manifest.
+        self.assertTrue(all(d["in_manifest"] or d["source"] == "/dev/null"
+                            for _, d in declarations))
 
     def test_chain_relative_absolute_duplicates_and_null(self):
         a, b, d = [str(self.root / name) for name in ("a.sh", "b.sh", "c.sh")]
