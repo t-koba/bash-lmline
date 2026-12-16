@@ -3385,17 +3385,19 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
 # results; scanning those again at every depth would be quadratic. Source
 # offsets survive frame reuse, but a view start can change # recognition,
 # and a classifier jump can change the incoming shell context. Never reuse
-# a transition across a clipped end. The index lives for this one AWK run.
-function indexed_span(s, p, limit, t,   base, key, e) {
+# a transition across a clipped end, or across record-aware and multiline
+# quote modes: the mode is part of the key and passed through explicitly.
+# The index lives for this one AWK run.
+function indexed_span(s, p, limit, t, records,   base, key, e) {
   base = view_first[s] - 1
-  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0)
+  key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (records + 0)
   if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
     t["kind"] = idx_kind[key]
     t["quote"] = idx_quote[key]
     t["comment"] = idx_comment[key]
     return idx_end[key] - base
   }
-  e = shell_span(s, p, limit, t, 1)
+  e = shell_span(s, p, limit, t, records)
   if (e < limit && t["kind"] != "escaped") {
     idx_end[key] = base + e
     idx_kind[key] = t["kind"]
@@ -3411,7 +3413,7 @@ function redaction_span(s, p, limit, t, in_s, in_d, comment, generic,   e, kind)
   t["quote"] = in_s ? sq : (in_d ? "\"" : "")
   t["comment"] = comment
   t["start"] = p
-  e = indexed_span(s, p, limit, t)
+  e = indexed_span(s, p, limit, t, 1)
   kind = t["kind"]
   if (kind == "newline" || (kind == "continuation" && e - p == 2)) auth_sensitive_chain = 0
   t["skip"] = kind == "newline" || kind == "continuation" || (kind == "space" && !generic)
@@ -3427,7 +3429,9 @@ function shell_group_depth(s, pos, opener,   p, i, e, c, t, paren_depth, brace_d
     t["escape"] = group_esc[s]
   }
   for (; p < pos; p = e) {
-    e = shell_span(s, p, pos, t)
+    # Multiline quotes span records here, unlike the record-aware walk:
+    # keep the multiline mode in the shared transition cache.
+    e = indexed_span(s, p, pos, t, 0)
     if (t["kind"] != "operator") continue
     for (i = p; i < e; i++) {
       c = scan_slice(s, i, 1)
@@ -5989,7 +5993,7 @@ function build_gmatch(s,   n, p, e, t, q, kind, i, c, level, opens, open_pos, do
   boundary = 1
   for (p = 1; p <= n; p = e) {
     q = t["quote"]
-    e = indexed_span(s, p, n + 1, t)
+    e = indexed_span(s, p, n + 1, t, 1)
     kind = t["kind"]
     if (kind == "newline") t["quote"] = q
     # Only an unquoted shell separator starts a new word for grouping.

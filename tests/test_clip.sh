@@ -2723,6 +2723,22 @@ expect_idempotent_shell 'idempotent quoted glued -u in command substitution' \
   'x=$(curl -uuser:"SYNTHIDEMCMD2"); echo KEEPIDEMCMD2' SYNTHIDEMCMD2 KEEPIDEMCMD2
 expect_idempotent_shell 'idempotent quoted glued -u in grouped braces' \
   '{ curl -uuser:"SYNTHIDEMBR1"; }; echo KEEPIDEMBR1' SYNTHIDEMBR1 KEEPIDEMBR1
+# Group depth follows the shared multiline shell spans: delimiters inside a
+# multiline quote or a comment do not move the depth, so the surrounding
+# group structure and the command tail survive byte-identical.
+multiline_group_fixtures=(
+  $'echo "(a\nb)"; (curl -uuser:SYNTHMG1); echo KEEPMG1'
+  $'echo \'(a\nb)\'; (curl -uuser:SYNTHMG2); echo KEEPMG2'
+  $'echo "{a\nb}"; { curl -uuser:SYNTHMG3; }; echo KEEPMG3'
+  $'# ) } comment\n(curl -uuser:SYNTHMG4); echo KEEPMG4'
+)
+multiline_group_secrets=(SYNTHMG1 SYNTHMG2 SYNTHMG3 SYNTHMG4)
+multiline_group_tails=(KEEPMG1 KEEPMG2 KEEPMG3 KEEPMG4)
+for case_index in "${!multiline_group_fixtures[@]}"; do
+  expect_idempotent_shell "multiline group $case_index" \
+    "${multiline_group_fixtures[$case_index]}" \
+    "${multiline_group_secrets[$case_index]}" "${multiline_group_tails[$case_index]}"
+done
 # Backslash-escaped delimiters stay inside a glued password.
 expect_exact 'glued -u escaped delimiter' 'curl -uuser:SYNTHESC1\;SYNTHESC2 https://x' \
   'curl -uuser:***REDACTED*** https://x'
