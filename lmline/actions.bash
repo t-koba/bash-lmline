@@ -4358,34 +4358,35 @@ function contains_credential_command(s, start, end, nested_double,   text, p, be
   }
   return 0
 }
-function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, flag, token, q, ansi) {
+function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, token, span_end, t) {
   if (rule_last_arg[rule] || rule_scoped_pos[rule]) return 1
+  # This walk only skips this segment's raw quote region; nested_double is
+  # caller context and is handled by the command scanner.
+  t["quote"] = ""
+  t["ansi_quote"] = 0
   while (i < end) {
     if (credential_pos_key_end(rule, s, i, 0, 0, nested_double)) return 1
     c = scan_slice(s, i, 1)
     if (c ~ /[[:space:]]/) { i++; continue }
     if (!helm_quoted_flag_is_value(s, i, rule, 0, 0, nested_double) &&
         credential_quoted_flag(s, i, rule, 0, 0, nested_double)) return 1
+    e = 0
     if (c == "$" && scan_slice(s, i + 1, 1) == sq) {
-      q = sq
-      i += 2
-      while (i < end) {
-        c = scan_slice(s, i, 1)
-        if (c == "\\") { i += 2; continue }
-        if (c == q) { i++; break }
-        i++
-      }
-      continue
+      t["quote"] = sq
+      t["ansi_quote"] = 1
+      e = i + 2
+    } else if (c == "\"" || c == sq) {
+      t["quote"] = c
+      t["ansi_quote"] = 0
+      e = i + 1
     }
-    if (c == "\"" || c == sq) {
-      q = c
-      i++
-      while (i < end) {
-        c = scan_slice(s, i, 1)
-        if (q == "\"" && c == "\\") { i += 2; continue }
-        if (c == q) { i++; break }
-        i++
+    if (e) {
+      while (e < end && t["quote"] != "") {
+        span_end = indexed_span(s, e, end, t, 0)
+        if (span_end <= e) return 1
+        e = span_end
       }
+      i = e
       continue
     }
     if (c != "-") { i++; continue }
