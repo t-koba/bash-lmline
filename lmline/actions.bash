@@ -2344,7 +2344,22 @@ function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_
   }
   return 0
 }
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break, guard_records,   e, c) {
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break, guard_records,   e, c, limit, t, span_end, kind) {
+  if ((q == "\"" || q == sq) && !stop_blanks && outer == "" && stop_chars == "" && !escape_lf_break && !guard_records && !(q == sq && escape_all)) {
+    auth_shell_quote_closed = 0
+    limit = view_size[s] + 1
+    t["quote"] = q; t["escape"] = 0; t["comment"] = 0
+    e = p
+    while (e < limit) {
+      span_end = shell_span(s, e, limit, t, !multiline)
+      kind = t["kind"]
+      if (kind == "quote") { auth_shell_quote_closed = 1; return e }
+      if (kind == "newline") return e
+      if (kind == "continuation" && span_end - e == 3 && !multiline) return e + 2
+      e = span_end
+    }
+    return limit
+  }
   auth_shell_quote_closed = 0
   for (e = p; e <= view_size[s]; e++) {
     c = scan_slice(s, e, 1)
