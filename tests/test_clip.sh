@@ -1244,6 +1244,18 @@ expect_exact 'generic password keeps an escaped comma in its value' \
 expect_exact 'generic password masks a simple variable expansion' \
   'otherctl --password $SYNTH_TOKEN; echo KEEP_VARIABLE' \
   'otherctl --password ***REDACTED***; echo KEEP_VARIABLE'
+expect_exact 'generic password masks double-quoted LF continuation value' \
+  $'otherctl --password "SYNTH_DQ_LF\\\nTAIL_DQ_LF"; echo KEEP_DQ_LF' \
+  'otherctl --password "***REDACTED***"; echo KEEP_DQ_LF'
+expect_exact 'generic password masks double-quoted CRLF continuation value' \
+  $'otherctl --password "SYNTH_DQ_CRLF\\\r\nTAIL_DQ_CRLF"; echo KEEP_DQ_CRLF' \
+  'otherctl --password "***REDACTED***"; echo KEEP_DQ_CRLF'
+expect_exact 'generic password masks nested quoted substitution value' \
+  'otherctl --password "$(printf "SYNTH_NESTED_QUOTE")"; echo KEEP_NESTED_QUOTE' \
+  'otherctl --password "***REDACTED***"; echo KEEP_NESTED_QUOTE'
+expect_exact 'generic password masks multiline single-quoted value' \
+  $'otherctl --password \'SYNTH_SQ_LF\\\nTAIL_SQ_LF\'; echo KEEP_SQ_LF' \
+  "otherctl --password '***REDACTED***'; echo KEEP_SQ_LF"
 expect_exact 'generic password with LF continuation masks its complete value' \
   $'curl --password SYNTH_CONT_LF\\\nTAIL_CONT_LF; echo KEEP_CONT_LF' \
   'curl --password ***REDACTED***; echo KEEP_CONT_LF'

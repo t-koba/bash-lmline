@@ -5526,20 +5526,13 @@ function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, span_
   }
   if (scan_slice(s, j, 1) == "\"" || scan_slice(s, j, 1) == sq) {
     q = scan_slice(s, j, 1)
-    e = j + 1
-    while (e <= view_size[s]) {
-      c = scan_slice(s, e, 1)
-      if (c == q) break
-      if (q == "\"" && c == "\\") {
-        if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-        e += 2
-        continue
-      }
-      e++
-    }
-    if (e > view_size[s]) { credential_invalid = 1; return 0 }
+    span_limit = view_size[s] + 1
+    t["quote"] = ""; t["segment_mode"] = 1; t["word_pattern"] = 1
+    e = indexed_span(s, j, span_limit, t, 0)
+    while (e < span_limit && t["quote"] != "") e = indexed_span(s, e, span_limit, t, 0)
+    if (t["quote"] != "") { credential_invalid = 1; return 0 }
     hit_text = scan_slice(s, pos, j - pos) q "***REDACTED***" q
-    hit_end = e + 1
+    hit_end = e
     return 1
   }
   # Shared spans own shell grammar; reject non-flat constructs rather than
