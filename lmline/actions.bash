@@ -5510,7 +5510,7 @@ function credential_pos_key_end(rule, s, pos, in_s, in_d, nested_double,   w, e,
   w = tolow(scan_slice(s, pos, e - pos))
   return e > pos && index(rule_pos[rule], "," w ",") ? e : 0
 }
-function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, span_end, span_kind, span_limit, comma_at, t) {
+function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, span_end, span_kind, span_limit, comma_at, records, t) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev != "" && prev !~ /[[:space:];,&|()]/) return 0
@@ -5530,6 +5530,24 @@ function try_password_flag(s, pos, policy_rule,   prev, j, c, q, e, nextc, span_
     t["quote"] = ""; t["segment_mode"] = 1; t["word_pattern"] = 1
     e = indexed_span(s, j, span_limit, t, 0)
     while (e < span_limit && t["quote"] != "") e = indexed_span(s, e, span_limit, t, 0)
+    if (t["quote"] != "") { credential_invalid = 1; return 0 }
+    while (e < span_limit) {
+      c = scan_slice(s, e, 1)
+      records = t["quote"] == "" ? 1 : 0
+      span_end = indexed_span(s, e, span_limit, t, records)
+      span_kind = t["kind"]
+      if (span_kind == "space" || span_kind == "newline" || span_kind == "segment_boundary") break
+      if (span_kind == "operator") {
+        if (c == "<" || c == ">") break
+        credential_invalid = 1
+        return 0
+      }
+      if (span_kind == "group" || span_kind == "unclosed_group" || span_kind == "unclosed_expansion") {
+        credential_invalid = 1
+        return 0
+      }
+      e = span_end
+    }
     if (t["quote"] != "") { credential_invalid = 1; return 0 }
     hit_text = scan_slice(s, pos, j - pos) q "***REDACTED***" q
     hit_end = e

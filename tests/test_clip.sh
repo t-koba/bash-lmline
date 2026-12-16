@@ -1250,6 +1250,9 @@ expect_exact 'generic password masks double-quoted LF continuation value' \
 expect_exact 'generic password masks double-quoted CRLF continuation value' \
   $'otherctl --password "SYNTH_DQ_CRLF\\\r\nTAIL_DQ_CRLF"; echo KEEP_DQ_CRLF' \
   'otherctl --password "***REDACTED***"; echo KEEP_DQ_CRLF'
+expect_exact 'generic password masks adjacent quoted and unquoted segments' \
+  'otherctl --password "SYNTH_PART"SYNTH_SUFFIX"SYNTH_MORE"; echo KEEP_ADJACENT' \
+  'otherctl --password "***REDACTED***"; echo KEEP_ADJACENT'
 expect_exact 'generic password masks nested quoted substitution value' \
   'otherctl --password "$(printf "SYNTH_NESTED_QUOTE")"; echo KEEP_NESTED_QUOTE' \
   'otherctl --password "***REDACTED***"; echo KEEP_NESTED_QUOTE'
@@ -1265,6 +1268,7 @@ expect_exact 'generic password with CRLF continuation masks its complete value' 
 unsafe_password_fixtures=(
   'otherctl --password "SYNTH_UNCLOSED_DQ; echo KEEP_DQ'
   "otherctl --password 'SYNTH_UNCLOSED_SQ; echo KEEP_SQ"
+  'otherctl --password "SYNTH_PART"suffix"UNFINISHED; echo KEEP_ADJACENT_UNCLOSED'
   'curl --password $(printf SYNTH_SUBST); echo KEEP'
   'curl --password `printf SYNTH_BACKTICK`; echo KEEP'
   'curl --password <(printf SYNTH_PROCESS_IN); echo KEEP'
