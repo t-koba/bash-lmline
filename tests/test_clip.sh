@@ -638,6 +638,9 @@ expect_stable_redaction 'empty https authority still masks' \
 expect_stable_redaction 'bare comma authority still masks' \
   'foo,//user:SYNTHBARE@host' \
   'foo,//user:***REDACTED***@host'
+expect_stable_redaction 'second URL authority after comma masks userinfo' \
+  'curl https://first.example/a,https://second.example:SYNTHURLSECOND@evil.example/path; echo KEEPCOMMAURL' \
+  'curl https://first.example/a,https://second.example:***REDACTED***@evil.example/path; echo KEEPCOMMAURL'
 expect_idempotent_shell 'bare comma authority idempotent' 'foo,//user:SYNTHBARE@host' 'SYNTHBARE' '***REDACTED***@host'
 expect_stable_redaction 'empty authority comma stays masked' \
   'echo \"x://,//user:SYNTHEMPTYMAL@host\"' \
