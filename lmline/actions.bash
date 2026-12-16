@@ -607,33 +607,46 @@ function auth_continuation(s, p, q,   ch) {
   if (ch == "\r") return (scan_slice(s, p + 2, 1) == "\n" ? 3 : 2)
   return 0
 }
-function auth_quoted_scan_end(s, e, q,   ch) {
+function auth_quoted_scan_end(s, e, q,   limit, t, span_end, kind) {
+  limit = view_size[s] + 1
+  t["quote"] = q; t["escape"] = 0; t["comment"] = 0
+  t["escape_all"] = 1; t["backtick"] = (q == "`")
   while (e <= view_size[s]) {
-    ch = scan_slice(s, e, 1)
-    if (ch == "\\") {
+    span_end = shell_span(s, e, limit, t, 1)
+    kind = t["kind"]
+    if (kind == "quote") break
+    if (kind == "newline") break
+    if (kind == "continuation") break
+    if (kind == "escape" || kind == "escaped") {
+      if (span_end - e == 1) return limit + 1
       if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
-      e += 2
+      e = span_end
       continue
     }
-    if (ch == "\n" || ch == "\r" || ch == q) break
-    e++
+    e = span_end
   }
   return e
 }
-function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, fallback, fallback_breaks) {
-  for (e = p + 1; e <= view_size[s]; e++) {
-    ch = scan_slice(s, e, 1)
-    if (ch == q) {
-      if (pasted && q != sq && scan_slice(s, e - 1, 1) == "\\" && e > p + 1) continue
+function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, f, limit, t, span_end, kind, step, fallback, fallback_breaks, fc) {
+  fallback = 0
+  limit = view_size[s] + 1
+  t["quote"] = q; t["escape"] = 0; t["comment"] = 0
+  t["escape_all"] = !literal; t["backtick"] = (q == "`")
+  e = p + 1
+  while (e <= view_size[s]) {
+    span_end = shell_span(s, e, limit, t, 1)
+    kind = t["kind"]
+    if (kind == "quote") {
+      if (pasted && q != sq && scan_slice(s, e - 1, 1) == "\\" && e > p + 1) {
+        t["quote"] = q
+        e = span_end
+        continue
+      }
       break
     }
-    if (ch == "\n" || ch == "\r") break
-    if (fallback_ops && !fallback && ch ~ /[;,&|<>()]/) {
-      fallback = e
-      fallback_breaks = auth_breaks
-    }
-    step = auth_continuation(s, e, q)
-    if (step) {
+    if (kind == "newline") break
+    if (kind == "continuation") {
+      step = span_end - e
       # A fresh Authorization field on the next line is a clipboard record,
       # not part of an unfinished quoted field.
       if (tolow(scan_slice(s, e + step, 14)) ~ /^authorization[:=]$/) {
@@ -641,9 +654,33 @@ function auth_quote_end(s, p, q, literal, fallback_ops, pasted,   e, ch, step, f
         break
       }
       auth_breaks = auth_breaks scan_slice(s, e, step)
-      e += step - 1
-    } else if (ch == "\\" && (!literal || q != sq) &&
-               scan_slice(s, e + 1, 1) !~ /[\r\n]/) e++
+      e = span_end
+      continue
+    }
+    if (kind == "escape" || kind == "escaped") {
+      if (span_end - e == 1) {
+        e = limit + 1
+        break
+      }
+      if (q == sq && (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) {
+        e++
+        break
+      }
+      e = span_end
+      continue
+    }
+    if (kind == "quoted") {
+      for (f = e; f < span_end; f++) {
+        fc = scan_slice(s, f, 1)
+        if (fallback_ops && !fallback && fc ~ /[;,&|<>()]/) {
+          fallback = f
+          fallback_breaks = auth_breaks
+        }
+      }
+      e = span_end
+      continue
+    }
+    e = span_end
   }
   auth_quote_open = (scan_slice(s, e, 1) != q)
   if (auth_quote_open && fallback) {
@@ -2344,39 +2381,51 @@ function emit_escaped_key_segments(s, val_start, prefix, strict_json,   p, open_
   }
   return 0
 }
-function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break, guard_records,   e, c, limit, t, span_end, kind) {
-  if ((q == "\"" || q == sq) && !stop_blanks && outer == "" && stop_chars == "" && !escape_lf_break && !guard_records && !(q == sq && escape_all)) {
-    auth_shell_quote_closed = 0
-    limit = view_size[s] + 1
-    t["quote"] = q; t["escape"] = 0; t["comment"] = 0
-    e = p
-    while (e < limit) {
-      span_end = shell_span(s, e, limit, t, !multiline)
-      kind = t["kind"]
-      if (kind == "quote") { auth_shell_quote_closed = 1; return e }
-      if (kind == "newline") return e
-      if (kind == "continuation" && span_end - e == 3 && !multiline) return e + 2
-      e = span_end
-    }
-    return limit
-  }
+function auth_shell_quote_end(s, p, q, multiline, stop_blanks, escape_all, outer, stop_chars, escape_lf_break, guard_records,   e, c, f, limit, t, span_end, kind) {
   auth_shell_quote_closed = 0
-  for (e = p; e <= view_size[s]; e++) {
-    c = scan_slice(s, e, 1)
-    if (!multiline && (c == "\n" || c == "\r")) return e
-    if (guard_records && c == "\n" && starts_record(s, e + 1)) return e
-    if (c == "\\") {
-      if (escape_lf_break && (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) return e
-      if (escape_all || q == "\"") { e++; continue }
+  limit = view_size[s] + 1
+  t["quote"] = q; t["escape"] = 0; t["comment"] = 0
+  t["escape_all"] = escape_all; t["backtick"] = (q == "`")
+  e = p
+  while (e < limit) {
+    span_end = shell_span(s, e, limit, t, !multiline)
+    kind = t["kind"]
+    if (kind == "quote") { auth_shell_quote_closed = 1; return e }
+    if (kind == "newline") {
+      if (!multiline) return e
+      if (guard_records && scan_slice(s, e, 1) == "\n" && starts_record(s, e + 1)) return e
+      e = span_end
+      continue
     }
-    if (c == q || (outer != "" && c == outer)) {
-      if (c == q) auth_shell_quote_closed = 1
-      return e
+    if (kind == "continuation") {
+      if (escape_lf_break) return e
+      if (span_end - e == 3 && !multiline) return e + 2
+      e = span_end
+      continue
     }
-    if (stop_chars != "" && index(stop_chars, c)) return e
-    if (stop_blanks && (c == " " || c == "\t")) return e
+    if (kind == "escape" || kind == "escaped") {
+      if (escape_lf_break && scan_slice(s, e, 1) == "\\" &&
+          (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r")) return e
+      e = span_end
+      continue
+    }
+    if (kind == "quoted") {
+      for (f = e; f < span_end; f++) {
+        c = scan_slice(s, f, 1)
+        if (!multiline && (c == "\n" || c == "\r")) return f
+        if (guard_records && c == "\n" && starts_record(s, f + 1)) return f
+        if (escape_lf_break && c == "\\" && (scan_slice(s, f + 1, 1) == "\n" || scan_slice(s, f + 1, 1) == "\r")) return f
+        if (c == q) { auth_shell_quote_closed = 1; return f }
+        if (outer != "" && c == outer) return f
+        if (stop_chars != "" && index(stop_chars, c)) return f
+        if (stop_blanks && (c == " " || c == "\t")) return f
+      }
+      e = span_end
+      continue
+    }
+    e = span_end
   }
-  return view_size[s] + 1
+  return limit
 }
 # First escaped-quote close (odd slash run + q + boundary) in [p, end), or 0.
 # A value inside an escaped span ends there even though the plain-quote
@@ -3293,14 +3342,14 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
   if (t["escape"]) {
     t["escape"] = 0
     kind = "escaped"
-  } else if (c == "\\" && q != sq) {
+  } else if (c == "\\" && (q == "" || q == "\"" || q == "`" || t["escape_all"])) {
     step = auth_continuation(s, p, q)
     kind = step ? "continuation" : "escape"
     if (e == limit) t["escape"] = 1
     else e = p + (step && records ? step : 2)
     if (e > limit) e = limit
     if (step == 2) t["comment"] = 0
-  } else if ((c == sq || c == "\"") && (!q || c == q)) {
+  } else if ((c == sq || c == "\"" || (t["backtick"] && c == "`")) && (!q || c == q)) {
     kind = "quote"
     t["quote"] = q ? "" : c
   } else if (records && (c == "\r" || c == "\n")) {
@@ -3311,7 +3360,7 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
     kind = "quoted"
     while (e < limit) {
       c = scan_slice(s, e, 1)
-      if (c == q || (q != sq && c == "\\") || (records && c ~ /[\r\n]/)) break
+      if (c == q || ((q == "\"" || q == "`" || t["escape_all"]) && c == "\\") || (records && c ~ /[\r\n]/)) break
       e++
     }
   } else if (c ~ /[;|&(){}<>\r\n]/) {
@@ -3323,7 +3372,11 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step) {
   } else {
     if (c == "#" && (p == 1 || scan_slice(s, p - 1, 1) ~ /[[:space:];|&(){}<>]/)) t["comment"] = 1
     kind = t["comment"] ? "comment" : "word"
-    while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"']/) e++
+    if (t["backtick"]) {
+      while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"'`]/) e++
+    } else {
+      while (e < limit && scan_slice(s, e, 1) !~ /[[:space:];|&(){}<>\\"']/) e++
+    }
   }
   t["kind"] = kind
   return e
