@@ -1254,6 +1254,47 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp
   __lmline_prev_widget
   [[ "$READLINE_LINE" == "echo two" ]]
 ' _ "$repo_dir" || fail "rewrite candidate cycling"
+cat >"$widget_tmp/engine-selector-multiline" <<'EOF'
+#!/usr/bin/env bash
+printf 'lmline-candidate: low\tno matching risk rule\tmultiline\ttouch %s\\necho first-script-tail\n' "$WIDGET_SELECTOR_MARKER_ONE"
+printf 'lmline-candidate: low\tno matching risk rule\tmultiline\ttouch %s\\necho second-script-tail\n' "$WIDGET_SELECTOR_MARKER_TWO"
+EOF
+chmod +x "$widget_tmp/engine-selector-multiline"
+cat >"$widget_tmp/selector-second" <<'EOF'
+#!/usr/bin/env bash
+mapfile -t rows
+[[ ${#rows[@]} == 2 ]] || exit 1
+printf '%s\n' "${rows[1]}"
+EOF
+chmod +x "$widget_tmp/selector-second"
+cat >"$widget_tmp/selector-invalid" <<'EOF'
+#!/usr/bin/env bash
+printf 'not-a-candidate\twrong row\n'
+EOF
+chmod +x "$widget_tmp/selector-invalid"
+widget_selector_expected=$(printf 'touch %s\necho second-script-tail' "$widget_tmp/selector-second-executed")
+LMLINE_CONFIG_DIR="$widget_tmp/config-selector-multiline" LMLINE_ASYNC=0 \
+  LMLINE_ENGINE="$widget_tmp/engine-selector-multiline" LMLINE_HISTORY_DIR="$widget_tmp/history-selector-multiline" \
+  LMLINE_SELECTOR="$widget_tmp/selector-second" \
+  WIDGET_SELECTOR_MARKER_ONE="$widget_tmp/selector-first-executed" \
+  WIDGET_SELECTOR_MARKER_TWO="$widget_tmp/selector-second-executed" \
+  WIDGET_SELECTOR_EXPECTED="$widget_selector_expected" \
+  WIDGET_SELECTOR_INVALID="$widget_tmp/selector-invalid" \
+  bash --norc -e -i -c '
+    source "$1/lmline/init.bash"
+    READLINE_LINE="# choose second multiline script"
+    READLINE_POINT=${#READLINE_LINE}
+    __lmline_generate_widget >"$widget_tmp/selector-multiline.out" 2>"$widget_tmp/selector-multiline.err"
+    [[ "$READLINE_LINE" == "$WIDGET_SELECTOR_EXPECTED" ]]
+    [[ ! -e "$WIDGET_SELECTOR_MARKER_ONE" && ! -e "$WIDGET_SELECTOR_MARKER_TWO" ]]
+    LMLINE_SELECTOR="$WIDGET_SELECTOR_INVALID"
+    READLINE_LINE="# reject unmatched selector"
+    READLINE_POINT=${#READLINE_LINE}
+    __lmline_generate_widget >"$widget_tmp/selector-invalid.out" 2>"$widget_tmp/selector-invalid.err"
+    [[ "$READLINE_LINE" == "# reject unmatched selector" ]]
+    grep -q "selector returned an unknown candidate; line unchanged" "$widget_tmp/selector-invalid.err"
+    [[ ! -e "$WIDGET_SELECTOR_MARKER_ONE" && ! -e "$WIDGET_SELECTOR_MARKER_TWO" ]]
+  ' _ "$repo_dir" || fail "Bash selector maps multiline rows to the exact candidate"
 cat >"$widget_tmp/engine-async" <<'EOF'
 #!/usr/bin/env bash
 sleep 0.3

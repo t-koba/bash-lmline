@@ -1791,7 +1791,7 @@ for permissions and how to remove a damaged store that cannot be cleared.
 
 ```bash
 lmline config set LMLINE_ASYNC 1
-lmline config set LMLINE_SELECTOR fzf
+lmline config set LMLINE_SELECTOR 'fzf --with-nth=2..'
 lmline config set LMLINE_STREAM 1
 lmline config set LMLINE_CACHE_TTL 300
 lmline config set LMLINE_CACHE_MAX_ENTRIES 128
@@ -1812,7 +1812,13 @@ portable async arithmetic; invalid values use the default of 60 seconds.
 notice at the next prompt (via `PROMPT_COMMAND` / `precmd`).
 
 `LMLINE_SELECTOR` is Bash-only. It is split on whitespace and executed as a
-command argv array when more than one candidate is available.
+command argv array when more than one candidate is available. The selector
+receives one physical row per candidate: `lmline-candidate:N<TAB>DISPLAY`;
+backslashes, tabs, and line breaks in the display are escaped so multiline
+commands remain one row. The selector must return one unchanged row; lmline
+uses its ID to insert the original command. A nonempty response that does not
+match a row is rejected, leaving the current line unchanged. For fzf, use
+`fzf --with-nth=2..` to hide the ID field.
 
 `LMLINE_STREAM=1` streams `explain` and `clip` responses on the `chat` format. Tool rounds still run
 between streamed provider responses. Other formats use buffered requests.
