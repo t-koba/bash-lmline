@@ -1247,7 +1247,7 @@ grep -q '^date is ' <<<"$cli_pipeline_explain_out" || fail "cli explain covers x
 grep -q '^awk is ' <<<"$cli_pipeline_explain_out" || fail "cli explain covers long pipeline"
 LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
-  LMLINE_SELECTOR=definitely-not-a-selector
+  LMLINE_SELECTOR=
   READLINE_LINE=""
   READLINE_POINT=0
   __lmline_rewrite_widget >"$widget_tmp/rewrite-empty.out" 2>"$widget_tmp/rewrite-empty.err"
@@ -1256,14 +1256,20 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp
   READLINE_POINT=${#READLINE_LINE}
   __lmline_rewrite_widget >"$widget_tmp/rewrite.out" 2>"$widget_tmp/rewrite.err"
   [[ "$READLINE_LINE" == "echo one" ]]
-  grep -q "selector unavailable" "$widget_tmp/rewrite.err"
   __lmline_next_widget
   [[ "$READLINE_LINE" == "echo two" ]]
   __lmline_next_widget
   [[ "$READLINE_LINE" == "echo old" ]]
   __lmline_prev_widget
   [[ "$READLINE_LINE" == "echo two" ]]
-' _ "$repo_dir" || fail "rewrite candidate cycling"
+  LMLINE_SELECTOR=definitely-not-a-selector
+  READLINE_LINE="echo old"
+  READLINE_POINT=3
+  unavailable_point=$READLINE_POINT
+  __lmline_rewrite_widget >"$widget_tmp/rewrite-unavailable.out" 2>"$widget_tmp/rewrite-unavailable.err"
+  [[ "$READLINE_LINE" == "echo old" && "$READLINE_POINT" == "$unavailable_point" ]]
+  grep -q "selector unavailable" "$widget_tmp/rewrite-unavailable.err"
+' _ "$repo_dir" || fail "rewrite candidate cycling and selector failure"
 cat >"$widget_tmp/engine-selector-multiline" <<'EOF'
 #!/usr/bin/env bash
 printf 'lmline-candidate: low\tno matching risk rule\tmultiline\ttouch %s\\necho first-script-tail\n' "$WIDGET_SELECTOR_MARKER_ONE"
@@ -1282,14 +1288,31 @@ cat >"$widget_tmp/selector-invalid" <<'EOF'
 printf 'not-a-candidate\twrong row\n'
 EOF
 chmod +x "$widget_tmp/selector-invalid"
+cat >"$widget_tmp/selector-nochoice" <<'EOF'
+#!/usr/bin/env bash
+mapfile -t rows
+case "${WIDGET_SELECTOR_ACTION:-cancel}" in
+  cancel) exit 130 ;;
+  empty) exit 0 ;;
+  original)
+    last=$((${#rows[@]} - 1))
+    printf '%s\n' "${rows[$last]}"
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$widget_tmp/selector-nochoice"
 widget_selector_expected=$(printf 'touch %s\necho second-script-tail' "$widget_tmp/selector-second-executed")
+widget_selector_first_expected=$(printf 'touch %s\necho first-script-tail' "$widget_tmp/selector-first-executed")
 LMLINE_CONFIG_DIR="$widget_tmp/config-selector-multiline" LMLINE_ASYNC=0 \
   LMLINE_ENGINE="$widget_tmp/engine-selector-multiline" LMLINE_HISTORY_DIR="$widget_tmp/history-selector-multiline" \
   LMLINE_SELECTOR="$widget_tmp/selector-second" \
   WIDGET_SELECTOR_MARKER_ONE="$widget_tmp/selector-first-executed" \
   WIDGET_SELECTOR_MARKER_TWO="$widget_tmp/selector-second-executed" \
   WIDGET_SELECTOR_EXPECTED="$widget_selector_expected" \
+  WIDGET_SELECTOR_EXPECTED_FIRST="$widget_selector_first_expected" \
   WIDGET_SELECTOR_INVALID="$widget_tmp/selector-invalid" \
+  WIDGET_SELECTOR_NOCHOICE="$widget_tmp/selector-nochoice" \
   bash --norc -e -i -c '
     source "$1/lmline/init.bash"
     READLINE_LINE="# choose second multiline script"
@@ -1300,9 +1323,34 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-selector-multiline" LMLINE_ASYNC=0 \
     LMLINE_SELECTOR="$WIDGET_SELECTOR_INVALID"
     READLINE_LINE="# reject unmatched selector"
     READLINE_POINT=${#READLINE_LINE}
+    invalid_point=$READLINE_POINT
     __lmline_generate_widget >"$widget_tmp/selector-invalid.out" 2>"$widget_tmp/selector-invalid.err"
-    [[ "$READLINE_LINE" == "# reject unmatched selector" ]]
+    [[ "$READLINE_LINE" == "# reject unmatched selector" && "$READLINE_POINT" == "$invalid_point" ]]
     grep -q "selector returned an unknown candidate; line unchanged" "$widget_tmp/selector-invalid.err"
+    LMLINE_SELECTOR="$WIDGET_SELECTOR_NOCHOICE"
+    export WIDGET_SELECTOR_ACTION=cancel
+    READLINE_LINE="echo original"
+    READLINE_POINT=4
+    no_choice_point=$READLINE_POINT
+    __lmline_rewrite_widget >"$widget_tmp/selector-cancel.out" 2>"$widget_tmp/selector-cancel.err"
+    [[ "$READLINE_LINE" == "echo original" && "$READLINE_POINT" == "$no_choice_point" ]]
+    grep -q "selector cancelled or failed; line unchanged" "$widget_tmp/selector-cancel.err"
+    __lmline_next_widget
+    [[ "$READLINE_LINE" == "$WIDGET_SELECTOR_EXPECTED_FIRST" ]]
+    export WIDGET_SELECTOR_ACTION=empty
+    READLINE_LINE="echo original"
+    READLINE_POINT=2
+    no_choice_point=$READLINE_POINT
+    __lmline_rewrite_widget >"$widget_tmp/selector-empty.out" 2>"$widget_tmp/selector-empty.err"
+    [[ "$READLINE_LINE" == "echo original" && "$READLINE_POINT" == "$no_choice_point" ]]
+    grep -q "selector returned no candidate; line unchanged" "$widget_tmp/selector-empty.err"
+    export WIDGET_SELECTOR_ACTION=original
+    READLINE_LINE="echo original"
+    READLINE_POINT=1
+    no_choice_point=$READLINE_POINT
+    __lmline_rewrite_widget >"$widget_tmp/selector-original.out" 2>"$widget_tmp/selector-original.err"
+    [[ "$READLINE_LINE" == "echo original" && "$READLINE_POINT" == "$no_choice_point" ]]
+    grep -q "original line retained" "$widget_tmp/selector-original.err"
     [[ ! -e "$WIDGET_SELECTOR_MARKER_ONE" && ! -e "$WIDGET_SELECTOR_MARKER_TWO" ]]
   ' _ "$repo_dir" || fail "Bash selector maps multiline rows to the exact candidate"
 cat >"$widget_tmp/engine-async" <<'EOF'

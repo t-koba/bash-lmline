@@ -1814,9 +1814,12 @@ notice at the next prompt (via `PROMPT_COMMAND` / `precmd`).
 command argv array when more than one candidate is available. The selector
 receives one physical row per candidate: `lmline-candidate:N<TAB>DISPLAY`;
 backslashes, tabs, and line breaks in the display are escaped so multiline
-commands remain one row. The selector must return one unchanged row; lmline
-uses its ID to insert the original command. A nonempty response that does not
-match a row is rejected, leaving the current line unchanged. For fzf, use
+commands remain one row. Return one unchanged row to choose that candidate.
+Without a configured selector, lmline chooses the first suggestion; a
+configured selector that is unavailable, cancels, returns no row, or returns
+an unknown row leaves the current line and cursor unchanged. When the selector
+runs in rewrite mode, the original line appears alongside suggestions; choosing
+it retains the original buffer and cursor. For fzf, use
 `fzf --with-nth=2..` to hide the ID field.
 
 `LMLINE_STREAM=1` streams `explain` and `clip` responses on the `chat` format. Tool rounds still run

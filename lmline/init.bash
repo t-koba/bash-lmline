@@ -855,35 +855,39 @@ __lmline_select_candidate() {
     read -r -a selector_words <<<"$LMLINE_SELECTOR"
     if ((${#selector_words[@]})); then
       if ! command -v "${selector_words[0]}" >/dev/null 2>&1; then
-        __lmline_hint show "${LMLINE_PS0}selector unavailable: ${selector_words[0]}; using first candidate"
-      else
-        for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
-          candidate_display=${__LMLINE_CANDIDATES[$i]}
-          candidate_display=${candidate_display//\\/\\\\}
-          candidate_display=${candidate_display//$'\t'/\\t}
-          candidate_display=${candidate_display//$'\n'/\\n}
-          selector_records+=("lmline-candidate:$((i + 1))"$'\t'"$candidate_display")
-        done
-        if selected=$(printf '%s\n' "${selector_records[@]}" | "${selector_words[@]}"); then
-          if [[ -n "$selected" ]]; then
-            if [[ "$selected" != *$'\n'* ]]; then
-              for ((i = 0; i < ${#selector_records[@]}; i++)); do
-                if [[ "${selector_records[$i]}" == "$selected" ]]; then
-                  printf '%s\n' "$i"
-                  return 0
-                fi
-              done
-            fi
-            return 1
-          fi
-          __lmline_hint show "${LMLINE_PS0}selector returned no candidate; using first candidate"
-        else
-          __lmline_hint show "${LMLINE_PS0}selector failed; using first candidate"
-        fi
+        __lmline_hint show "${LMLINE_PS0}selector unavailable: ${selector_words[0]}; line unchanged"
+        return 1
       fi
+      for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
+        candidate_display=${__LMLINE_CANDIDATES[$i]}
+        candidate_display=${candidate_display//\\/\\\\}
+        candidate_display=${candidate_display//$'\t'/\\t}
+        candidate_display=${candidate_display//$'\n'/\\n}
+        selector_records+=("lmline-candidate:$((i + 1))"$'\t'"$candidate_display")
+      done
+      if ! selected=$(printf '%s\n' "${selector_records[@]}" | "${selector_words[@]}"); then
+        __lmline_hint show "${LMLINE_PS0}selector cancelled or failed; line unchanged"
+        return 1
+      fi
+      if [[ -z "$selected" ]]; then
+        __lmline_hint show "${LMLINE_PS0}selector returned no candidate; line unchanged"
+        return 1
+      fi
+      if [[ "$selected" != *$'\n'* ]]; then
+        for ((i = 0; i < ${#selector_records[@]}; i++)); do
+          if [[ "${selector_records[$i]}" == "$selected" ]]; then
+            printf 'selected\t%s\n' "$i"
+            return 0
+          fi
+        done
+      fi
+      __lmline_hint show "${LMLINE_PS0}selector returned an unknown candidate; line unchanged"
+      return 1
     fi
+    __lmline_hint show "${LMLINE_PS0}selector configuration is invalid; line unchanged"
+    return 1
   fi
-  printf '0\n'
+  printf 'default\t0\n'
 }
 
 __lmline_load_candidates() {
@@ -900,27 +904,42 @@ __lmline_load_candidates() {
 }
 
 __lmline_complete_generation() {
-  local selected selected_index i
+  local selection selection_kind selected_index selected i
   if ((${#__LMLINE_CANDIDATES[@]} == 0)); then
     __lmline_hint final "${LMLINE_PS0}no candidate"
     return 0
   fi
-  if ! selected_index=$(__lmline_select_candidate) ||
+  if ! selection=$(__lmline_select_candidate); then
+    # In rewrite mode the unchanged line is still a cycling candidate; keep
+    # next/prev anchored to it without applying anything.
+    for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
+      if [[ "${__LMLINE_CANDIDATES[$i]}" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+        __LMLINE_INDEX=$i
+        break
+      fi
+    done
+    return 0
+  fi
+  IFS=$'\t' read -r selection_kind selected_index <<<"$selection"
+  if [[ "$selection_kind" != default && "$selection_kind" != selected ]] ||
      [[ ! $selected_index =~ ^(0|[1-9][0-9]*)$ ]] ||
      (( selected_index >= ${#__LMLINE_CANDIDATES[@]} )); then
     __lmline_hint final "${LMLINE_PS0}selector returned an unknown candidate; line unchanged"
     return 0
   fi
-  __LMLINE_SHOW_CANDIDATE_COUNT=1
-  __LMLINE_INDEX=$selected_index
   selected=${__LMLINE_CANDIDATES[$selected_index]}
-  # In rewrite mode the original line is appended as a cycling target only;
-  # prefer a real suggestion for the first insertion.
   if [[ "$selected" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+    if [[ "$selection_kind" == selected ]]; then
+      __LMLINE_INDEX=$selected_index
+      __LMLINE_SHOW_CANDIDATE_COUNT=0
+      __lmline_hint final "${LMLINE_PS0}original line retained"
+      return 0
+    fi
+    # Automatic defaulting prefers a rewrite; the original remains a cycling target.
     selected=""
     for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
       if [[ "${__LMLINE_CANDIDATES[$i]}" != "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
-        __LMLINE_INDEX=$i
+        selected_index=$i
         selected=${__LMLINE_CANDIDATES[$i]}
         break
       fi
@@ -934,6 +953,8 @@ __lmline_complete_generation() {
       return 0
     fi
   fi
+  __LMLINE_SHOW_CANDIDATE_COUNT=1
+  __LMLINE_INDEX=$selected_index
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 
