@@ -106,6 +106,7 @@ timeout_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-fix-timeout.XXXXXX")
 bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_SELECTOR_MARKER"; printf local; }
   __lmline_risk_level() { printf low; }
@@ -154,6 +155,7 @@ cap_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-fix-output-cap.XXXXXX")
 bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_SELECTOR_MARKER"; printf local; }
   __lmline_risk_level() { printf low; }
@@ -204,6 +206,7 @@ reload_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-fix-reload-budget.XXXXXX")
 bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   LMLINE_FIX_TIMEOUT=12
   LMLINE_FIX_MAX_OUTPUT=12000
   __lmline_reload_settings_if_changed() {

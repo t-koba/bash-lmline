@@ -48,6 +48,7 @@ sandbox=(env -i HOME="$work/home" ZDOTDIR="$work/home" PATH="$work/bin:$PATH" TE
   LMLINE_CACHE_TTL=60 LMLINE_EXEC_BACKEND=local LMLINE_INCLUDE_GIT_CONTEXT=0)
 cat >"$work/bash-client" <<'BASH'
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 shopt -s expand_aliases
 alias lmline-demo-alias='printf SYNTHETIC_ALIAS_VALUE >"$ALIAS_FIXTURE_ROOT/executed"'
 [[ $(__lmline_candidate_rejection_reason 'lmline-demo-alias') == ok ]]
@@ -165,6 +166,7 @@ fi
 printf '%s\n' lmline_alias_disabled_probe lmline-missing-expansion >"$work/suggested-expansion"
 cat >"$work/bash-client-expansion" <<'BASH'
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 export LMLINE_SUGGESTED_COMMANDS_FILE="$ALIAS_FIXTURE_ROOT/suggested-expansion"
 shopt -s expand_aliases
 alias lmline_alias_disabled_probe='printf SYNTHETIC_DISABLED_MARKER >"$ALIAS_FIXTURE_ROOT/executed-expansion"'

@@ -23,46 +23,27 @@ fi
 # functions while enumerating. Any shadow that would affect loaded widget code
 # fails closed without changing caller functions, aliases, or options. Other
 # arbitrary function shadows and keyword aliases are not claimed here.
-__LMLINE_INIT_SHADOWS=
-__LMLINE_INIT_STATUS=0
-__LMLINE_INIT_SHADOWS=$(
+__lmline_guard_module_load() (
   [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
-  (
-    \unset -f command || \exit 1
-    if \command builtin declare -F builtin >/dev/null 2>&1; then
-      \command builtin printf 'builtin\n'
-    fi
-    if \command builtin declare -F shopt >/dev/null 2>&1; then
-      \command builtin printf 'shopt\n'
-    fi
-  ) || \exit 1
-  (
+  # Probe command before removing it, with builtin unshadowed in a child.
+  __LMLINE_INIT_SHADOWS=$(
     \unset -f builtin || \exit 1
     if \builtin declare -F command >/dev/null 2>&1; then
-      \builtin printf 'command\n'
+      \builtin printf command
     fi
   ) || \exit 1
-) || __LMLINE_INIT_STATUS=$?
-if (( __LMLINE_INIT_STATUS != 0 )) && [[ -z $__LMLINE_INIT_SHADOWS ]]; then
-  # Fail closed if the names-only probe could not run safely.
-  __LMLINE_INIT_SHADOWS=
-  __LMLINE_INIT_STATUS=
-  \return 0
-fi
-if [[ -n $__LMLINE_INIT_SHADOWS ]]; then
-  # Warn from a POSIX child after removing only a command shadow there. The
-  # actual `command builtin printf` bypasses caller builtin/printf functions.
-  # If command itself is readonly, suppress the warning but still fail closed.
-  (
-    [[ -o posix ]] || POSIXLY_CORRECT=1 || \exit 1
-    \unset -f command || \exit 1
+  \unset -f command || \exit 1
+  for __lmline_probe_name in builtin shopt; do
+    if \command builtin declare -F "$__lmline_probe_name" >/dev/null 2>&1; then
+      __LMLINE_INIT_SHADOWS+="${__LMLINE_INIT_SHADOWS:+ }$__lmline_probe_name"
+    fi
+  done
+  if [[ -n $__LMLINE_INIT_SHADOWS ]]; then
     \command builtin printf 'lmline: refusing to load with caller function shadow(s): %s; remove the function or start a clean shell before sourcing init.bash.\n' "$__LMLINE_INIT_SHADOWS" >&2
-  ) || (( 1 ))
-  __LMLINE_INIT_SHADOWS=
-  __LMLINE_INIT_STATUS=
-  \return 0
-fi
-\command builtin unset -v __LMLINE_INIT_SHADOWS __LMLINE_INIT_STATUS
+    \exit 1
+  fi
+)
+\__lmline_guard_module_load || \return 0
 
 if ! \command -v bind >/dev/null 2>&1; then
   \command printf 'lmline: bash readline builtin "bind" is unavailable in this shell.\n' >&2
@@ -130,13 +111,36 @@ __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
 : "${LMLINE_FIX_ALLOW_MEDIUM:=0}"
 : "${LMLINE_PS0:=🍋‍🟩 }"
 
+__lmline_source_runtime() {
+  # shellcheck source=lmline/context.bash
+  source "$__LMLINE_DIR/context.bash" || return 1
+  # shellcheck source=lmline/policy.bash
+  source "$__LMLINE_DIR/policy.bash" || return 1
+  # shellcheck source=lmline/actions.bash
+  source "$__LMLINE_DIR/actions.bash"
+}
 
-# shellcheck source=lmline/context.bash
-source "$__LMLINE_DIR/context.bash"
-# shellcheck source=lmline/policy.bash
-source "$__LMLINE_DIR/policy.bash"
-# shellcheck source=lmline/actions.bash
-source "$__LMLINE_DIR/actions.bash"
+# Parse once in the interactive shell, not in a widget's subshell or job.
+# Re-sourcing init invalidates the runtime, including after an install change.
+__LMLINE_RUNTIME_READY=0
+__lmline_load_runtime() {
+  [[ $__LMLINE_RUNTIME_READY == 1 ]] && return 0
+  __lmline_guard_module_load || return 1
+  local __lmline_restore_aliases=0 loaded=0
+  if command builtin shopt -q expand_aliases; then
+    command builtin shopt -u expand_aliases || return 1
+    __lmline_restore_aliases=1
+  fi
+  if __lmline_source_runtime; then
+    loaded=1
+  fi
+  if (( __lmline_restore_aliases )); then
+    command builtin shopt -s expand_aliases || return 1
+  fi
+  __LMLINE_RUNTIME_READY=$loaded
+  (( loaded ))
+}
+
 # shellcheck source=lmline/history-search.bash
 source "$__LMLINE_DIR/history-search.bash"
 
@@ -998,6 +1002,7 @@ __lmline_generate_or_rewrite() {
     __lmline_hint final "${LMLINE_PS0}no command to rewrite"
     return 0
   fi
+  __lmline_load_runtime || return 0
   __lmline_begin_request "$mode" "$original"
   if [[ "${LMLINE_ASYNC:-0}" == 1 ]]; then
     __lmline_generate_async_widget "$original" "$mode" "$READLINE_POINT"
@@ -1025,6 +1030,7 @@ __lmline_fix_widget() {
     __lmline_hint final "${LMLINE_PS0}no command to fix"
     return 0
   }
+  __lmline_load_runtime || return 0
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix.XXXXXX") || return 1
   __lmline_begin_request "fix" "$original"
   __LMLINE_ENGINE_OUTPUT=""
@@ -1067,6 +1073,7 @@ __lmline_prev_widget() {
 
 __lmline_explain_widget() {
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+  __lmline_load_runtime || return 0
   local target
   target=${READLINE_LINE:-${__LMLINE_CANDIDATES[$__LMLINE_INDEX]-}}
   __lmline_print_explanation "$LMLINE_ENGINE" bash "$target" "${#target}" "$LMLINE_PS0" >&2 || return 0
@@ -1074,6 +1081,7 @@ __lmline_explain_widget() {
 
 __lmline_clip_widget() {
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+  __lmline_load_runtime || return 0
   __lmline_print_clip "$LMLINE_ENGINE" bash "" "$LMLINE_PS0" >&2 || return 0
 }
 
@@ -1153,6 +1161,6 @@ if ! builtin alias lmline-bindings &>/dev/null && ! builtin type -t lmline-bindi
 fi
 
 if (( __LMLINE_INIT_RESTORE_ALIASES )); then
-  \command builtin shopt -s expand_aliases
+  \command builtin shopt -s expand_aliases || \command return 1
 fi
 \command builtin unset -v __LMLINE_INIT_RESTORE_ALIASES

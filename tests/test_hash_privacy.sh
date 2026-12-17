@@ -57,6 +57,7 @@ if [[ $2 == ordinary ]]; then
 fi
 before=$(declare -Fx)
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 LMLINE_SUGGESTED_COMMANDS_FILE=$HASH_TEST_DIR/list
 LMLINE_PROJECT_MARKERS_FILE=$HASH_TEST_DIR/list
 if [[ $2 == blocked ]]; then
@@ -350,6 +351,7 @@ chmod +x "$hash_tmp/bin/awk"
 cat >"$hash_tmp/batch-check.bash" <<'CHECK'
 set -e
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 LMLINE_SUGGESTED_COMMANDS_FILE=$HASH_TEST_DIR/list
 LMLINE_PROJECT_MARKERS_FILE=$HASH_TEST_DIR/markers
 export HASH_TEST_BATCH=1

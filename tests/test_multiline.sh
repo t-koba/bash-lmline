@@ -267,6 +267,7 @@ ok "plain format frames multi-line as fenced block"
 cat > "$tmp/bash_front.bash" <<'BASHFRONT'
 source "$1/lmline/policy.bash"
 source "$1/lmline/init.bash" >/dev/null 2>&1
+__lmline_load_runtime || exit 1
 export LMLINE_RECORD_SUGGESTIONS=0
 raw=$'echo fone\necho ftwo\n'
 enc=$(__lmline_encode_candidate_for_protocol "$raw")

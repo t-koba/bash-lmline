@@ -14,6 +14,10 @@ alias_before=$(alias command)
 caller_function() { printf '%s' caller; }
 
 source "$1/lmline/init.bash"
+if declare -F __lmline_print_explanation >/dev/null; then exit 1; fi
+READLINE_LINE=
+__lmline_explain_widget
+declare -F __lmline_print_explanation >/dev/null
 
 [[ ! -e "$HOME/command-alias-ran" ]] || { echo 'command alias ran during startup' >&2; exit 1; }
 [[ $(shopt -p expand_aliases || :) == "shopt $2 expand_aliases" ]]
@@ -73,7 +77,7 @@ esac
 ! declare -F __lmline_record_suggestion >/dev/null || { echo 'suggestion helper should not be loaded' >&2; exit 1; }
 [[ -z ${LMLINE_MODEL-} ]] || { echo 'should not have set model' >&2; exit 1; }
 [[ -z $(trap -p EXIT) ]] || { echo 'should not have installed an EXIT trap' >&2; exit 1; }
-[[ -z ${__LMLINE_INIT_SHADOWS-} && -z ${__LMLINE_INIT_STATUS-} ]] || { echo 'bootstrap temps leaked' >&2; exit 1; }
+[[ -z ${__LMLINE_INIT_SHADOWS-} ]] || { echo 'bootstrap temps leaked' >&2; exit 1; }
 BASH
 
 for shadow in builtin command shopt; do
@@ -109,10 +113,20 @@ source "$1/lmline/init.bash"
 [[ $(alias builtin) == "$alias_before" && $(caller_function) == caller ]]
 [[ ${LMLINE_MODEL-} == startup-test ]]
 declare -F __lmline_generate_widget >/dev/null
+
+# A shadow installed after startup must not let aliases rewrite deferred modules.
+command() { :; }
+alias source='echo loaded >>"$HOME/source-marker"; source'
+READLINE_LINE='echo unchanged'
+options=$BASHOPTS:$SHELLOPTS
+__lmline_explain_widget
+[[ ! -e $HOME/source-marker && $READLINE_LINE == 'echo unchanged' ]]
+[[ $BASHOPTS:$SHELLOPTS == "$options" ]]
+if declare -F __lmline_print_explanation >/dev/null; then exit 1; fi
 BASH
 
 env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
   LMLINE_CONFIG_DIR="$work/config" \
   bash --noprofile --norc -i "$work/builtin-alias.bash" "$repo_dir" \
   >"$work/builtin-alias.log" 2>&1 || { cat "$work/builtin-alias.log" >&2; fail "Bash startup with builtin alias"; }
-ok "Bash startup ignores the caller builtin alias and preserves alias state"
+ok "Bash ignores the builtin alias and refuses deferred loads after command is shadowed"

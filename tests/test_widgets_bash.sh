@@ -103,6 +103,7 @@ cat >"$widget_tmp/stdin-hash-check.bash" <<'CHECK'
 set -e
 trap 'printf "stdin-hash-check: line %s status %s\n" "$LINENO" "$?" >&2' ERR
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 # Protect the exact numeric status snapshot used by the failure-only replay
 # without wrapping or changing the real producer/hasher call sites.
 __lmline_test_capture_producer_failure() { printf 'probe\n'; return 7; }
@@ -429,6 +430,7 @@ chmod +x "$widget_tmp/function-names/privacy-bin/sha256sum"
 cat >"$widget_tmp/function-names/protected-name-check.bash" <<'EOF'
 set -e
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 inherited_names=$(__lmline_collect_exported_functions)
 [[ $'\n'$inherited_names$'\n' == *$'\n'foo%bar$'\n'* ]]
 if __lmline_async_caller_names_key generate >/dev/null 2>&1; then
@@ -440,6 +442,7 @@ EOF
 cat >"$widget_tmp/function-names/protected-name-collision-check.bash" <<'EOF'
 set -e
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 foo%bar() { :; }
 for helper in __lmline_async_caller_names_key __lmline_path_key; do
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
@@ -451,12 +454,14 @@ EOF
 cat >"$widget_tmp/function-names/protected-malformed-name-check.bash" <<'EOF'
 set -e
 source "$1/lmline/init.bash"
+__lmline_load_runtime || exit 1
 if __lmline_path_key >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
 [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
 EOF
 LMLINE_CONFIG_DIR="$widget_tmp/config-hash" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   (
     export PATH="$2/hash-bin" LMLINE_MODEL=first
     a=$(__lmline_async_settings_key)
@@ -513,6 +518,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config" \
   PATH="$widget_tmp/function-names/privacy-bin:$PATH" \
   bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   lmline_function_hash_privacy_probe() { :; }
   export -f lmline_function_hash_privacy_probe
   first=$(__lmline_async_caller_names_key)
@@ -564,6 +570,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/request-key/config" \
   PATH="$widget_tmp/request-key/privacy-bin:$PATH" \
   bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   lmline_request_hash_privacy_probe() { :; }
   export -f lmline_request_hash_privacy_probe
   # Positive control: the fake hasher must really see inherited entries.
@@ -664,6 +671,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/request-key-collisions/config" \
   PATH="$widget_tmp/request-key/privacy-bin:$PATH" \
   bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   mkdir -p "$LMLINE_TEST_REQUEST_KEY_DIR"
   lmline_request_hash_privacy_probe() { :; }
   export -f lmline_request_hash_privacy_probe
@@ -715,6 +723,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
   PATH="$widget_tmp/request-key/privacy-bin:$PATH" \
   bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   mkdir -p "$LMLINE_TEST_REQUEST_KEY_DIR"
   cd "$2/function-names/git"
   lmline_sibling_hash_privacy_probe() { :; }
@@ -840,6 +849,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
   collision_err="printf \"async collision line=%d state=%s helper=%d status=%d\\n\" \$LINENO \$state \$i \$? >&2"
   trap "$collision_err" ERR
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   lmline_function_hash_privacy_probe() { :; }
   export -f lmline_function_hash_privacy_probe
   # A shadowed export silently doing nothing reproduces the original leak;
@@ -1634,6 +1644,7 @@ EOF
 chmod +x "$widget_tmp/engine-markers"
 LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/config-markers" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-markers" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   cd "$LMLINE_TEST_MARKERS_DIR"
   trap '\''for n in one two absent; do ( exec 3<>"$LMLINE_TEST_MARKERS_DIR/$n.gate"; printf "release\n" >&3 ) 2>/dev/null || true; done; __lmline_async_cleanup'\'' EXIT
   LMLINE_USER_RULES_DIR=$PWD/rules LMLINE_DEFAULTS_DIR=$PWD/defaults LMLINE_PROJECT_MARKERS_FILE=$PWD/list
@@ -1759,6 +1770,7 @@ EOF
 chmod +x "$widget_tmp/engine-git"
 LMLINE_TEST_GIT_DIR="$widget_tmp/git-probe" LMLINE_TEST_NEWLINE_REPO="$newline_repo" LMLINE_CONFIG_DIR="$widget_tmp/config-git" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-git" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   cd "$LMLINE_TEST_GIT_DIR/repo"
   cleanup_git_probe() {
     for n in one two; do ( exec 3<>"$LMLINE_TEST_GIT_DIR/$n.gate"; printf "release\n" >&3 ) 2>/dev/null || true; done
@@ -1863,6 +1875,7 @@ EOF
 chmod +x "$widget_tmp/engine-suggested"
 LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp/config-suggested" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-suggested" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/list
   export LMLINE_SUGGESTED_COMMANDS_FILE
   cleanup_suggested_probe() {
@@ -1967,6 +1980,7 @@ EOF
 chmod +x "$widget_tmp/engine-availability"
 LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widget_tmp/config-availability" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-availability" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_AVAILABILITY_DIR/list
   export PATH="$LMLINE_TEST_AVAILABILITY_DIR/bin:$PATH"
   cleanup_availability_probe() {
@@ -2111,6 +2125,7 @@ EOF
 chmod +x "$widget_tmp/engine-model"
 LMLINE_TEST_MODEL_DIR="$widget_tmp/model-change" LMLINE_CONFIG_DIR="$widget_tmp/config-model" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-model" LMLINE_MODEL=model-one bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   # Framing distinguishes embedded newlines, empty/unset values, and settings
   # that the engine actually inherits; overwritten name transports are ignored.
   export LMLINE_TEST_A="$(printf "one\nLMLINE_TEST_B=two")"
@@ -2211,6 +2226,7 @@ EOF
 chmod +x "$widget_tmp/uname-change/bin/uname" "$widget_tmp/engine-uname"
 LMLINE_TEST_UNAME_DIR="$widget_tmp/uname-change" LMLINE_CONFIG_DIR="$widget_tmp/config-uname" LMLINE_ASYNC=1 LMLINE_STATUS_MODE=silent LMLINE_ENGINE="$widget_tmp/engine-uname" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   export PATH="$LMLINE_TEST_UNAME_DIR/bin:$PATH"
   export LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_INCLUDE_GIT_CONTEXT=0
   export LMLINE_INCLUDE_PROJECT_CONTEXT=0 LMLINE_INCLUDE_SUGGESTED_COMMANDS=0
@@ -2351,6 +2367,7 @@ chmod +x "$widget_tmp/engine-cwd"
 cwd_change_dir=$(cd "$widget_tmp/cwd-change" && pwd -P)
 LMLINE_TEST_CWD_DIR="$cwd_change_dir" LMLINE_CONFIG_DIR="$widget_tmp/config-cwd" LMLINE_ASYNC=1 LMLINE_STATUS_MODE=silent LMLINE_ENGINE="$widget_tmp/engine-cwd" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   LMLINE_INCLUDE_GIT_CONTEXT=0
   LMLINE_INCLUDE_PROJECT_CONTEXT=0
   cleanup_cwd_probe() {
@@ -2468,6 +2485,7 @@ for context_case in mixed lower; do
 done
 LMLINE_TEST_CONTEXT_DIR="$widget_tmp/context-nocasematch" LMLINE_CONFIG_DIR="$widget_tmp/config-nocasematch" LMLINE_ASYNC=1 LMLINE_STATUS_MODE=silent LMLINE_ENGINE="$widget_tmp/engine-context" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   LMLINE_INCLUDE_SUGGESTED_COMMANDS=0
   LMLINE_INCLUDE_PROJECT_CONTEXT=0
   LMLINE_INCLUDE_CWD_CONTEXT=0
@@ -2544,6 +2562,7 @@ cp "$widget_tmp/engine-change/engine-one" "$widget_tmp/engine-change/engine-two"
 chmod +x "$widget_tmp/engine-change/engine-one" "$widget_tmp/engine-change/engine-two"
 LMLINE_TEST_ENGINE_DIR="$widget_tmp/engine-change" LMLINE_CONFIG_DIR="$widget_tmp/config-engine-change" LMLINE_ASYNC=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
   export -n LMLINE_ENGINE LMLINE_GENERATE_BACKEND LMLINE_REWRITE_BACKEND
   LMLINE_ENGINE=$LMLINE_TEST_ENGINE_DIR/engine-one
   LMLINE_GENERATE_BACKEND=engine LMLINE_REWRITE_BACKEND=engine

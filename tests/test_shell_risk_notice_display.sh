@@ -13,6 +13,7 @@ run_bash_notice() {
     LMLINE_TEST_REASON="$reason" NOTICE_OUT="$output" INSERTED_OUT="$inserted" \
     bash --norc -i -c '
       source "$1/lmline/init.bash"
+      __lmline_load_runtime || exit 1
       __lmline_set_line() { printf "%s" "$1" >"$INSERTED_OUT"; }
       __lmline_record_suggestion() { return 0; }
       __lmline_candidate_notice() { printf "%s\\n" "$1" >"$NOTICE_OUT"; }

@@ -54,6 +54,7 @@ expected_lmline_dir=$(cd -P -- "$path_link" && pwd -P)
 mkdir -p "$reload_tmp/path-init-config"
 LMLINE_CONFIG_DIR="$reload_tmp/path-init-config" bash --norc -ic '
   source "$1/init.bash"
+  __lmline_load_runtime || exit 1
   [[ "$__LMLINE_DIR" == "$2" && "$__LMLINE_CONTEXT_DIR" == "$2" && \
     "$__LMLINE_POLICY_DIR" == "$2" && "$__LMLINE_ACTIONS_DIR" == "$2" ]]
 ' _ "$path_link" "$expected_lmline_dir" >/dev/null 2>&1 || fail "Bash init reuses its canonical source root"
@@ -389,6 +390,7 @@ for bash_widget in fix explain clip; do
   LMLINE_CONFIG_DIR="$widget_cfg" bash --norc -e -i -c '
     cd "$2" || exit 1
     source "$1/lmline/init.bash"
+    __lmline_load_runtime || exit 1
     __lmline_run_internal_job() { return 3; }
     __lmline_print_explanation() { return 0; }
     __lmline_print_clip() { return 0; }

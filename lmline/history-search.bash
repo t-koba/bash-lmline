@@ -547,6 +547,7 @@ __lmline_history_search_widget() {
     esac
     return 0
   }
+  __lmline_load_runtime || return 0
   __lmline_history_search_disclosure "$__LMLINE_HISTORY_SEARCH_N" "$__LMLINE_HISTORY_SEARCH_MAXB" || return 0
   preview=0
   __lmline_history_search_confirm offer || preview=$?
