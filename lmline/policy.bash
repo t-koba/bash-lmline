@@ -2196,7 +2196,9 @@ __lmline_risk_substitution_payload_remove() {
 __lmline_risk_recursive_remove() {
   local cmd=$1 depth=${2:-0} segment word base
   local count cmd_index raw_index index subst_body backtick_body argument
-  __lmline_risk_join_line_continuations "$cmd" cmd
+  if [[ $cmd == *\\$'\n'* ]]; then
+    __lmline_risk_join_line_continuations "$cmd" cmd
+  fi
   local -a words raw_words
   (( depth < 4 )) || return 1
   # Quotes and escapes can separate the letters of a literal rm command.
@@ -3613,7 +3615,9 @@ __lmline_risk_match_inner() {
   fi
   # The heredoc scanner removes inert bodies first, so continuation joining
   # only changes shell syntax that the structural scans need to parse.
-  __lmline_risk_join_line_continuations "$expanded" expanded
+  if [[ $expanded == *\\$'\n'* ]]; then
+    __lmline_risk_join_line_continuations "$expanded" expanded
+  fi
   heredoc_payloads=
   if ((${#__LMLINE_RISK_HEREDOC_PAYLOADS[@]})); then
     heredoc_payloads=$(printf '%s\n' "${__LMLINE_RISK_HEREDOC_PAYLOADS[@]}")
@@ -3640,7 +3644,9 @@ __lmline_risk_match_inner() {
   # A shell runs its -c argument as a command string. Judge those strings
   # with these same rules at a bounded depth, including strings supplied by a
   # substitution in command position.
-  if (( depth < 3 )); then
+  # Both shell -c helpers emit only from an option cluster carrying a
+  # literal c after a hyphen; otherwise they have nothing to scan.
+  if (( depth < 3 )) && [[ $expanded == *-* && $expanded == *c* ]]; then
     nested_match=$(__lmline_risk_nested_best "$depth" < <(
       __lmline_risk_shell_c_command_strings_in "$expanded"
       __lmline_risk_shell_c_substitution_payloads "$expanded"
@@ -3731,7 +3737,11 @@ __lmline_risk_match_inner() {
       neutral_alt=$(__lmline_risk_neutralize_flags_after_double_dash "$decoded_alt")
       signal_alt=$(__lmline_risk_map_segments "$neutral_alt" __lmline_risk_canonicalize_kill_signal)
     fi
-    canon=$(__lmline_canonicalize_for_risk <<<"$signal_alt" | tr -s '[:space:]' ' ')
+    if __lmline_risk_plain_words "$signal_alt" && [[ $signal_alt != *'  '* && $signal_alt != *$'\t'* ]]; then
+      canon=" $signal_alt "
+    else
+      canon=$(__lmline_canonicalize_for_risk <<<"$signal_alt" | tr -s '[:space:]' ' ')
+    fi
     canon=${canon# }
     canon=${canon% }
     canon=" $canon "
