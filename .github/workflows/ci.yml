@@ -48,7 +48,7 @@ jobs:
       - name: Run tests (Ubuntu)
         id: run_tests_ubuntu
         if: runner.os == 'Linux'
-        run: bash tests/run.sh --skip-shellcheck --jobs 3
+        run: bash tests/run.sh --skip-shellcheck --jobs 2
       - name: Run tests (macOS)
         id: run_tests_macos
         if: runner.os == 'macOS'
