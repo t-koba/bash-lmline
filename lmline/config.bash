@@ -627,13 +627,17 @@ __lmline_report_data_file_error() {
 }
 
 __lmline_resolve_data_file() {
-  local label=$1 explicit=$2 user_file=$3 default_file=$4 raw=${5:-0} path
+  local label=$1 explicit=$2 user_file=$3 default_file=$4 raw=${5:-0} outvar=${6:-} path
   if [[ -n "$explicit" ]]; then
     [[ -r "$explicit" ]] || {
       __lmline_report_data_file_error "$label" 'file is not readable' "$explicit" "$raw"
       return 1
     }
-    printf '%s\n' "$explicit"
+    if [[ -n "$outvar" ]]; then
+      printf -v "$outvar" '%s' "$explicit"
+    else
+      printf '%s\n' "$explicit"
+    fi
     return 0
   fi
   for path in "$user_file" "$default_file"; do
@@ -642,7 +646,11 @@ __lmline_resolve_data_file() {
       __lmline_report_data_file_error "$label" 'file is not readable' "$path" "$raw"
       return 1
     }
-    printf '%s\n' "$path"
+    if [[ -n "$outvar" ]]; then
+      printf -v "$outvar" '%s' "$path"
+    else
+      printf '%s\n' "$path"
+    fi
     return 0
   done
   __lmline_report_data_file_error "$label" 'default file is missing or unreadable' "$default_file" "$raw"
@@ -674,15 +682,21 @@ __lmline_clipboard_provider_names() {
 }
 
 __lmline_read_list_file() {
-  local file=${1-} line
-  [[ -n "$file" && -r "$file" ]] || return 0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line=${line%%#*}
-    line=${line#"${line%%[![:space:]]*}"}
-    line=${line%"${line##*[![:space:]]}"}
-    [[ -n "$line" ]] && printf '%s\n' "$line"
-  done <"$file"
+  local file=${1-} outvar=${2-} line content=""
+  if [[ -n "$file" && -r "$file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line=${line%%#*}
+      line=${line#"${line%%[![:space:]]*}"}
+      line=${line%"${line##*[![:space:]]}"}
+      [[ -n "$line" ]] && content+="$line"$'\n'
+    done <"$file"
+  fi
   # The final predicate is a filter, not a read result. A file ending in a
   # comment or blank line must still report a complete, successful scan.
+  if [[ -n "$outvar" ]]; then
+    printf -v "$outvar" '%s' "${content%$'\n'}"
+  elif [[ -n "$content" ]]; then
+    printf '%s\n' "${content%$'\n'}"
+  fi
   return 0
 }

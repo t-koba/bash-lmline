@@ -49,11 +49,11 @@ __lmline_word_is_policy_skip() {
     *) return 1 ;;
   esac
   if [[ -z "${__LMLINE_SHELL_SYNTAX_WORDS_CACHE_SET:-}" ]]; then
-    file=$(__lmline_resolve_data_file shell_syntax_words \
+    __lmline_resolve_data_file shell_syntax_words \
       "${LMLINE_SHELL_SYNTAX_WORDS_FILE:-}" \
       "$LMLINE_USER_RULES_DIR/shell_syntax_words.txt" \
-      "$LMLINE_DEFAULTS_DIR/shell_syntax_words.txt") || return 1
-    __LMLINE_SHELL_SYNTAX_WORDS_CACHE=$(__lmline_read_list_file "$file")
+      "$LMLINE_DEFAULTS_DIR/shell_syntax_words.txt" 0 file || return 1
+    __lmline_read_list_file "$file" __LMLINE_SHELL_SYNTAX_WORDS_CACHE
     __LMLINE_SHELL_SYNTAX_WORDS_CACHE_SET=1
   fi
   [[ $'\n'"$__LMLINE_SHELL_SYNTAX_WORDS_CACHE"$'\n' == *$'\n'"$word"$'\n'* ]]
@@ -66,11 +66,11 @@ __lmline_word_is_policy_skip() {
 __lmline_word_is_shell() {
   local word=$1 file
   if [[ -z "${__LMLINE_SHELL_WORDS_CACHE_SET:-}" ]]; then
-    file=$(__lmline_resolve_data_file shell_words \
+    __lmline_resolve_data_file shell_words \
       "${LMLINE_SHELL_WORDS_FILE:-}" \
       "$LMLINE_USER_RULES_DIR/shell_words.txt" \
-      "$LMLINE_DEFAULTS_DIR/shell_words.txt") || return 1
-    __LMLINE_SHELL_WORDS_CACHE=$(__lmline_read_list_file "$file")
+      "$LMLINE_DEFAULTS_DIR/shell_words.txt" 0 file || return 1
+    __lmline_read_list_file "$file" __LMLINE_SHELL_WORDS_CACHE
     __LMLINE_SHELL_WORDS_CACHE_SET=1
   fi
   [[ $'\n'"$__LMLINE_SHELL_WORDS_CACHE"$'\n' == *$'\n'"$word"$'\n'* ]]
@@ -128,11 +128,11 @@ __lmline_word_is_command_prefix() {
   # shell structure, not a user-configurable command vocabulary.
   [[ $word == '{' ]] && return 0
   if [[ -z "${__LMLINE_COMMAND_PREFIX_WORDS_CACHE_SET:-}" ]]; then
-    file=$(__lmline_resolve_data_file command_prefix_words \
+    __lmline_resolve_data_file command_prefix_words \
       "${LMLINE_COMMAND_PREFIX_WORDS_FILE:-}" \
       "$LMLINE_USER_RULES_DIR/command_prefix_words.txt" \
-      "$LMLINE_DEFAULTS_DIR/command_prefix_words.txt") || return 1
-    __LMLINE_COMMAND_PREFIX_WORDS_CACHE=$(__lmline_read_list_file "$file")
+      "$LMLINE_DEFAULTS_DIR/command_prefix_words.txt" 0 file || return 1
+    __lmline_read_list_file "$file" __LMLINE_COMMAND_PREFIX_WORDS_CACHE
     __LMLINE_COMMAND_PREFIX_WORDS_CACHE_SET=1
   fi
   [[ $'\n'"$__LMLINE_COMMAND_PREFIX_WORDS_CACHE"$'\n' == *$'\n'"$word"$'\n'* ]]
@@ -3686,10 +3686,10 @@ __lmline_risk_match_inner() {
     brace_capped=1
   fi
   [[ -n $alts_str ]] || alts_str=$expanded
-  file=$(__lmline_resolve_data_file risk_patterns \
+  __lmline_resolve_data_file risk_patterns \
     "${LMLINE_RISK_PATTERNS_FILE:-}" \
     "$LMLINE_USER_RULES_DIR/risk_patterns.tsv" \
-    "$LMLINE_DEFAULTS_DIR/risk_patterns.tsv") || return 1
+    "$LMLINE_DEFAULTS_DIR/risk_patterns.tsv" 0 file || return 1
   # Whether the shipped rules are in force, decided once: the scan below
   # reads the file, so the file itself is not named inside the scan.
   shipped_defaults=0
