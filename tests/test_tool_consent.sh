@@ -217,7 +217,7 @@ mode=generate
 tools_file=$payload_tmp/tools
 messages_file=$payload_tmp/messages.json
 printf '[]\n' >"$messages_file"
-LMLINE_TOOL_COMMAND_RUN=1
+export LMLINE_TOOL_COMMAND_RUN=1
 jq -cn '{id:"model-command",type:"function",function:{name:"command_run",arguments:"{\"command\":\"printf provider-selected\"}"}}' >"$tool_calls_file"
 __lmline_execute_tool_round 2>"$payload_tmp/provider-command.err" || fail "provider command request did not complete refusal"
 [[ ! -e "$command_run_marker" ]] || fail "provider command request reached execution backend"

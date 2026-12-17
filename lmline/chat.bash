@@ -1229,7 +1229,7 @@ __lmline_execute_tool_round() {
 }
 
 __lmline_tool_output() {
-  local name=$1 args_json=$2 commands_arg query path command_line invalid_reason='' command_limit
+  local name=$1 args_json=$2 commands_arg query path invalid_reason='' command_limit
   if ! __lmline_tool_enabled "$name"; then
     printf 'tool disabled by configuration: %s\n' "$name"
     return 0
