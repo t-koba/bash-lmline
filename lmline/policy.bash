@@ -3665,7 +3665,9 @@ __lmline_risk_match_inner() {
     if __lmline_risk_generated_script_source "$alt"; then
       generated_found=1
     fi
-    if __lmline_risk_recursive_remove "$alt"; then
+    # The highest structural risk wins; a high result from an already-judged
+    # nested payload cannot be raised or replaced by recursive-remove scanning.
+    if (( struct_rank < 3 )) && __lmline_risk_recursive_remove "$alt"; then
       removal_found=1
     fi
     # Reduce command names first, then decode and canonicalize each segment:
