@@ -3589,7 +3589,7 @@ __lmline_risk_match() {
 }
 
 __lmline_risk_match_inner() {
-  local __lmline_alias_risk_enabled='' cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file line level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
+  local __lmline_alias_risk_enabled='' cmd=$1 target_shell=${2:-bash} depth=${3:-0} expanded heredoc_payloads file level pattern reason alt bare_alt decoded_alt operand_alt neutral_alt signal_alt canon alts_str
   local brace_capped=0 best_level="" best_reason="" piped_found=0 generated_found=0 history_found=0 alias_status
   local removal_found=0 removal_reason="recursive remove"
   local shipped_defaults=0
@@ -3745,10 +3745,9 @@ __lmline_risk_match_inner() {
     canon=${canon# }
     canon=${canon% }
     canon=" $canon "
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      [[ -z "$line" || "$line" == \#* ]] && continue
-      IFS=$'\t' read -r level pattern reason <<<"$line"
-      [[ -n "$level" && -n "$pattern" ]] || continue
+    while IFS=$'\t' read -r level pattern reason || [[ -n "$level$pattern$reason" ]]; do
+      [[ -z "$level" || "$level" == \#* ]] && continue
+      [[ -n "$pattern" ]] || continue
       case "$level" in high|medium|low) ;; *) continue ;; esac
       # SC2053: a policy rule pattern is a glob and must stay unquoted.
       # shellcheck disable=SC2053
