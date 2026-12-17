@@ -3665,7 +3665,7 @@ function shell_closer_count(s, pos, closer,   count, i, e, c, t, key, orig, prev
   closer_cache_first[key] = view_first[s]
   return count
 }
-function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user, paren_depth, brace_depth) {
+function emit_masked(s, start, q, prefix, subst_word, shell_in_s,   j, k, c, n, end, user, paren_depth, brace_depth) {
   mask_end = 0
   mask_out = ""
   if (q == "\"" || q == sq) {
@@ -3726,6 +3726,12 @@ function emit_masked(s, start, q, prefix, subst_word,   j, k, c, n, end, user, p
     n = scan_slice(s, k, 2)
     if (n == "$(" || n == "${") break
     c = scan_slice(s, k, 1)
+    if (shell_in_s && c == "\\") { k++; continue }
+    if (shell_in_s && c == sq) {
+      mask_out = prefix user ":***REDACTED***"
+      mask_end = k
+      return 1
+    }
     if (c == ")" && paren_depth > 0 && shell_closer_count(s, k, ")") <= paren_depth) break
     if (c == "}" && brace_depth > 0 && shell_closer_count(s, k, "}") <= brace_depth) break
     if (c == "`" || c ~ /[[:space:]]/ || index("'\"\\;,&|<>({", c)) break
@@ -3899,7 +3905,7 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
       if (attached_char == ":" && !attached_colon) attached_colon = attached_pos
     }
     if (attached_eq && (!attached_colon || attached_eq < attached_colon)) return 0
-    if (emit_masked(line, p, c, scan_slice(line, i, flag), 1)) { hit_text = mask_out; hit_end = mask_end; return 1 }
+    if (emit_masked(line, p, c, scan_slice(line, i, flag), 1, shell_in_s)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
   }
   if (c == "=") {
@@ -3922,7 +3928,7 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
     }
     if (quote_first_user_password(line, start, prefix)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     if (quoted_password(line, start, prefix)) { hit_text = mask_out; hit_end = mask_end; return 1 }
-    if (emit_masked(line, start, q, prefix)) { hit_text = mask_out; hit_end = mask_end; return 1 }
+    if (emit_masked(line, start, q, prefix, 0, shell_in_s)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     if (glued_password(line, start, prefix)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     if (is_curl_command(line, i) && emit_option_value(line, start, prefix)) return 1
     return 0
@@ -3930,15 +3936,15 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
   if (c ~ /[[:space:]]/) {
     for (start = p; scan_slice(line, start, 1) ~ /[[:space:]]/; start++) {}
     if (emit_escaped_user_value(line, start, scan_slice(line, i, start - i))) return 1
-    if (emit_masked(line, start, scan_slice(line, start, 1), scan_slice(line, i, start - i))) { hit_text = mask_out; hit_end = mask_end; return 1 }
+    if (emit_masked(line, start, scan_slice(line, start, 1), scan_slice(line, i, start - i), 0, shell_in_s)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
   }
   if (c == "\"" || c == sq) {
-    if (emit_masked(line, p, c, scan_slice(line, i, flag))) { hit_text = mask_out; hit_end = mask_end; return 1 }
+    if (emit_masked(line, p, c, scan_slice(line, i, flag), 0, shell_in_s)) { hit_text = mask_out; hit_end = mask_end; return 1 }
     return 0
   }
   if (emit_escaped_user_value(line, p, scan_slice(line, i, flag))) return 1
-  if (emit_masked(line, p, c, scan_slice(line, i, flag), 1)) { hit_text = mask_out; hit_end = mask_end; return 1 }
+  if (emit_masked(line, p, c, scan_slice(line, i, flag), 1, shell_in_s)) { hit_text = mask_out; hit_end = mask_end; return 1 }
   return 0
 }
 function try_user(s, pos, shell_in_s, shell_in_d,   prev) {

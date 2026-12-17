@@ -2622,6 +2622,27 @@ for case_index in "${!glued_u_fixtures[@]}"; do
   expect_exact "idempotent glued -u argument $case_index" "${glued_u_expected[$case_index]}" \
     "${glued_u_expected[$case_index]}"
 done
+# A backslash is literal inside a shell single quote; it cannot escape the
+# closing quote or make the following operator/tail part of the credential.
+single_quote_secret_head='SYNTH'
+single_quote_secret_tail='QUOTE'
+single_quote_secret="${single_quote_secret_head}${single_quote_secret_tail}"
+single_quote_u_fixtures=(
+  "echo 'curl -u user:${single_quote_secret}\\'; echo KEEPSINGLEQUOTE"
+  "echo 'curl -u user:${single_quote_secret}\\'tail; echo KEEPSINGLESUFFIX"
+)
+single_quote_u_expected=(
+  "echo 'curl -u user:***REDACTED***'; echo KEEPSINGLEQUOTE"
+  "echo 'curl -u user:***REDACTED***'tail; echo KEEPSINGLESUFFIX"
+)
+for case_index in "${!single_quote_u_fixtures[@]}"; do
+  actual=$(redact_clip_line "${single_quote_u_fixtures[$case_index]}") || fail 'single-quoted curl credential redaction failed'
+  [[ $actual == "${single_quote_u_expected[$case_index]}" ]] || fail 'single-quoted curl credential output mismatch'
+  [[ $actual != *"$single_quote_secret"* ]] || fail 'single-quoted curl credential leaked'
+  printf '%s\n' "$actual" | bash -n 2>/dev/null || fail 'single-quoted curl output is not valid shell'
+  twice=$(redact_clip_line "$actual") || fail 'single-quoted curl second pass failed'
+  [[ $twice == "$actual" ]] || fail 'single-quoted curl second pass changed output'
+done
 # Glued -u passwords assembled from bare and quoted pieces are masked whole.
 glued_mixed_fixtures=(
   'curl -uuser:MYQ1 https://x'
