@@ -229,7 +229,7 @@ for batch in mixed rejected; do
   if [[ "$batch" == mixed ]]; then
     [[ $(buffer) == "$safe" && $(dump) == "$safe"$'\n'"$rtl"$'\n'"echo safe-two" ]]
     if [[ "$shell" == bash ]]; then
-      [[ $(cat "$LMLINE_TEST_MENU_FILE") == "$safe"$'\n'"$rtl"$'\n'"echo safe-two" ]]
+      [[ $(cat "$LMLINE_TEST_MENU_FILE") == $'lmline-candidate:1\t'"$safe"$'\nlmline-candidate:2\t'"$rtl"$'\nlmline-candidate:3\techo safe-two' ]]
     fi
   else
     [[ $(buffer) == "$original" && $(cursor) == 3 ]]
