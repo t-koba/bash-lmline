@@ -3522,8 +3522,24 @@ __lmline_risk_nested_best() {
 # The direct scan preserves the body-free HEREDOC_DATA before the inner
 # command substitution, so joined data never becomes a command. No eval or
 # execution.
+# Word-list caches are shell variables inherited by child shells. Seed them in
+# the classification shell before any scan forks, so nested and command
+# substitution checks share one read instead of each reloading the files.
+# An unavailable list stays uncached and is reported by the real lookup.
+__lmline_risk_preload_word_lists() {
+  [[ -n ${__LMLINE_SHELL_WORDS_CACHE_SET:-} ]] || __lmline_word_is_shell '' 2>/dev/null || true
+  [[ -n ${__LMLINE_COMMAND_PREFIX_WORDS_CACHE_SET:-} ]] || __lmline_word_is_command_prefix '' 2>/dev/null || true
+}
+
 __lmline_risk_match() {
   local cmd=${1-} target_shell=${2:-bash} depth=${3:-0}
+  # Keep the seeded caches scoped to this classification when the caller
+  # runs it directly, so a later call observes changed configuration.
+  local __LMLINE_SHELL_WORDS_CACHE_SET=${__LMLINE_SHELL_WORDS_CACHE_SET-}
+  local __LMLINE_SHELL_WORDS_CACHE=${__LMLINE_SHELL_WORDS_CACHE-}
+  local __LMLINE_COMMAND_PREFIX_WORDS_CACHE_SET=${__LMLINE_COMMAND_PREFIX_WORDS_CACHE_SET-}
+  local __LMLINE_COMMAND_PREFIX_WORDS_CACHE=${__LMLINE_COMMAND_PREFIX_WORDS_CACHE-}
+  __lmline_risk_preload_word_lists
   if [[ $cmd != *$'\n'* ]]; then
     __lmline_risk_match_inner "$cmd" "$target_shell" "$depth"
     return

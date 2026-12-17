@@ -1501,15 +1501,32 @@ grep -q 'probe ran' <(sed -n '/^### prog$/,$p' "$probe_tmp/out.txt") || fail "a 
 # The shell list has one owner, and a user can add a program to it.
 shell_words_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-shell-words.XXXXXX")
 printf 'myshell\n' >"$shell_words_tmp/shell_words.txt"
+printf 'myrunner\n' >"$shell_words_tmp/command_prefix_words.txt"
+: >"$shell_words_tmp/no-shell-words.txt"
+: >"$shell_words_tmp/no-command-prefix-words.txt"
+: >"$shell_words_tmp/empty.tsv"
 cat >"$shell_words_tmp/check.sh" <<'SHELL_WORDS_CHECK'
 set -euo pipefail
 source "$1/lmline/context.bash"
 source "$1/lmline/actions.bash"
 source "$1/lmline/policy.bash"
 [[ $(__lmline_risk_level "myshell -c \"rm -fr /\"") == high ]]
+# Word-list caches are scoped to one scan: direct calls see changed overrides.
+LMLINE_RISK_PATTERNS_FILE="$2/empty.tsv" LMLINE_SHELL_WORDS_FILE="$2/shell_words.txt" \
+  __lmline_risk_match 'myshell -c "rm -fr /"' >"$2/shell-first"
+[[ $(<"$2/shell-first") == $'high\trecursive remove' ]]
+LMLINE_RISK_PATTERNS_FILE="$2/empty.tsv" LMLINE_SHELL_WORDS_FILE="$2/no-shell-words.txt" \
+  __lmline_risk_match 'myshell -c "rm -fr /"' >"$2/shell-second"
+[[ ! -s "$2/shell-second" ]]
+LMLINE_RISK_PATTERNS_FILE="$2/empty.tsv" LMLINE_COMMAND_PREFIX_WORDS_FILE="$2/command_prefix_words.txt" \
+  __lmline_risk_match 'myrunner rm -fr /' >"$2/prefix-first"
+[[ $(<"$2/prefix-first") == $'high\trecursive remove' ]]
+LMLINE_RISK_PATTERNS_FILE="$2/empty.tsv" LMLINE_COMMAND_PREFIX_WORDS_FILE="$2/no-command-prefix-words.txt" \
+  __lmline_risk_match 'myrunner rm -fr /' >"$2/prefix-second"
+[[ ! -s "$2/prefix-second" ]]
 SHELL_WORDS_CHECK
 LMLINE_USER_RULES_DIR="$shell_words_tmp" LMLINE_DEFAULTS_DIR="$repo_dir/lmline/defaults" \
-  bash "$shell_words_tmp/check.sh" "$repo_dir" || fail "a user shell list is not honored"
+  bash "$shell_words_tmp/check.sh" "$repo_dir" "$shell_words_tmp" || fail "a user shell list is not honored"
 rm -rf "$shell_words_tmp"
 
 ok "policy and context"
