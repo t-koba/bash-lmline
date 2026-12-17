@@ -129,6 +129,18 @@ expect_stable_redaction 'auth escaped single-quote adjacent with space stays one
 expect_stable_redaction 'auth escaped adjacent then blank keeps following word' \
   'Authorization: Bearer=\"fixture-a\" plain; echo keep' \
   'Authorization: Bearer=\"***REDACTED***\" plain; echo keep'
+# An escaped quote opener at EOF remains masked at every backslash parity.
+dangling_auth_prefix='Authorization: Bearer=\"'
+dangling_auth_secret='SYNTH'
+dangling_auth_suffix=
+for slash_count in 0 1 2 3; do
+  fixture="${dangling_auth_prefix}${dangling_auth_secret}${dangling_auth_suffix}"
+  expected="${dangling_auth_prefix}***REDACTED***"
+  expect_exact "escaped Authorization at EOF with $slash_count trailing backslashes" \
+    "$fixture" "$expected" raw
+  dangling_auth_suffix="${dangling_auth_suffix}\\"
+done
+expect_exact 'escaped Authorization EOF mask is idempotent' "$expected" "$expected" raw
 expect_stable_redaction 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
   'echo a;\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
