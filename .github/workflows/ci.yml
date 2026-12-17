@@ -13,9 +13,10 @@ jobs:
       matrix:
         # Pin the Linux release so `ubuntu-latest` image transitions cannot
         # silently change the system dependencies available to the full suite.
-        # macOS owns the full pinned ShellCheck lint because Ubuntu's release-asset
-        # download has been intermittently unavailable; Ubuntu skips only that lint
-        # while retaining the suppression-ratchet check.
+        # Keep the full pinned ShellCheck lint on macOS because Ubuntu's release-asset
+        # download has been intermittently unavailable. Run it independently of the
+        # test matrix so it does not serialize after the macOS suite; both test jobs
+        # retain the suppression-ratchet check.
         os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     permissions:
@@ -53,17 +54,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           export PATH="$(brew --prefix)/bin:$PATH"
-          LMLINE_REQUIRE_SHELLCHECK=1 bash tests/run.sh --jobs 2
-      - name: Retain ShellCheck diagnostics
-        if: ${{ always() && runner.os == 'macOS' && steps.run_tests_macos.outcome != 'success' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: shellcheck-per-file-evidence
-          path: |
-            ${{ runner.temp }}/lmline-shellcheck-per-file.*/manifest.jsonl
-            ${{ runner.temp }}/lmline-shellcheck-per-file.*/measurement.log
-          if-no-files-found: ignore
-          retention-days: 7
+          bash tests/run.sh --skip-shellcheck --jobs 2
       - name: Retry PTY test after a macOS suite failure for diagnostics
         if: ${{ always() && steps.run_tests_macos.outcome == 'failure' && runner.os == 'macOS' }}
         run: |
@@ -74,6 +65,42 @@ jobs:
             bash tests/test_pty.sh || status=$?
           done
           exit "$status"
+
+  shellcheck:
+    name: Pinned ShellCheck
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Install Bash (macOS)
+        run: |
+          for attempt in 1 2 3; do
+            if brew install bash; then
+              exit 0
+            fi
+            if (( attempt < 3 )); then
+              sleep $((attempt * 10))
+            fi
+          done
+          exit 1
+      - name: Run pinned ShellCheck lint
+        id: run_shellcheck
+        run: |
+          export PATH="$(brew --prefix)/bin:$PATH"
+          LMLINE_REQUIRE_SHELLCHECK=1 bash tests/test_shellcheck.sh
+      - name: Retain ShellCheck diagnostics
+        if: ${{ always() && runner.os == 'macOS' && steps.run_shellcheck.outcome != 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: shellcheck-per-file-evidence
+          path: |
+            ${{ runner.temp }}/lmline-shellcheck-per-file.*/manifest.jsonl
+            ${{ runner.temp }}/lmline-shellcheck-per-file.*/measurement.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   bash_4_2:
     name: Bash 4.2 minimum

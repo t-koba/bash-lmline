@@ -620,21 +620,29 @@ print("[]")
                 self.assertEqual(live, "".join(runner.progress_record(r) for r in records))
                 self.assertNotIn(marker, result.stderr)
                 workflow = (runner.ROOT / ".github/workflows/ci.yml").read_text()
-                upload = workflow.split("      - name: Retain ShellCheck diagnostics\n", 1)[1]
+                shellcheck_job = workflow.split("  shellcheck:\n", 1)[1].split(
+                    "\n  bash_4_2:", 1)[0]
+                upload = shellcheck_job.split(
+                    "      - name: Retain ShellCheck diagnostics\n", 1)[1]
                 upload = upload.split("      - name:", 1)[0]
                 self.assertIn("  workflow_dispatch:\n", workflow)
+                self.assertIn("runs-on: macos-latest", shellcheck_job)
+                self.assertIn(
+                    "LMLINE_REQUIRE_SHELLCHECK=1 bash tests/test_shellcheck.sh", shellcheck_job)
+                self.assertNotIn("tests/run.sh", shellcheck_job)
                 self.assertIn("always() && runner.os == 'macOS'", upload)
-                self.assertIn("steps.run_tests_macos.outcome != 'success'", upload)
+                self.assertIn("steps.run_shellcheck.outcome != 'success'", upload)
+                self.assertNotIn("steps.run_tests_macos", upload)
                 ubuntu = workflow.split("      - name: Run tests (Ubuntu)\n", 1)[1].split(
                     "      - name: Run tests (macOS)\n", 1)[0]
                 macos = workflow.split("      - name: Run tests (macOS)\n", 1)[1].split(
-                    "      - name: Retain ShellCheck diagnostics\n", 1)[0]
+                    "  shellcheck:\n", 1)[0]
                 self.assertIn("if: runner.os == 'Linux'", ubuntu)
                 self.assertIn("run: bash tests/run.sh --skip-shellcheck", ubuntu)
                 self.assertNotIn("LMLINE_REQUIRE_SHELLCHECK=1", ubuntu)
                 self.assertIn("if: runner.os == 'macOS'", macos)
-                self.assertIn("LMLINE_REQUIRE_SHELLCHECK=1 bash tests/run.sh", macos)
-                self.assertNotIn("--skip-shellcheck", macos)
+                self.assertIn("bash tests/run.sh --skip-shellcheck --jobs 2", macos)
+                self.assertNotIn("LMLINE_REQUIRE_SHELLCHECK=1", macos)
                 self.assertIn("${{ runner.temp }}/lmline-shellcheck-per-file.*/manifest.jsonl", upload)
                 self.assertNotIn("lmline-shellcheck-diagnostics.log", upload)
                 # The exact upload glob covers every newly retained report.
