@@ -3502,6 +3502,11 @@ __lmline_risk_nested_best() {
       best_rank=$rank
       best_level=$level
       best_reason=${match#*$'\t'}
+      # High is the ceiling; later payloads cannot change the risk or the
+      # first high-risk reason.
+      if (( best_rank == 3 )); then
+        break
+      fi
     fi
   done
   if [[ -n $best_level ]]; then
