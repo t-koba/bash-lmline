@@ -4946,19 +4946,22 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       nested_rule = credential_command_rule(s, i, 0, 0, nested_double)
       # A same-rule match is this frame's own rule seeing its command name
       # again as an operand: the outer frame already applies the identical
-      # rule to the rest of the segment, so splicing would only rescan the
-      # tail at every operand (quadratic on long lines). Genuine nested
-      # commands use a different rule and still splice below.
+      # rule to the rest of the segment. Reuse that segment's boundary, and
+      # cache a negative nested-rule flag scan: later candidates have only a
+      # smaller suffix, so they cannot add a flag that was absent before.
       if (nested_rule && nested_rule != cur_rule) {
-        nested_end = credential_segment_end(s, i, (frame[d, "is_root"] ? view_first[d] : 0), shell_in_s, shell_in_d)
-        if (credential_segment_has_flag(s, credential_prefix_start ? credential_prefix_start : credential_match_end, nested_end, nested_rule, nested_double)) {
-          redact_push(d, i, nested_end - i, nested_double)
-          frame[d, "pos"] = i
-          text_append(result, out_seg)
-          frame[d, "splice"] = nested_end
-          frame[d, "splice_len"] = credential_match_end - i
-          frame[d, "splice_leading"] = credential_prefix_start != 0
-          return 0
+        nested_end = orig_end
+        if (frame[d, "nested_no_flag_end", nested_rule] != nested_end) {
+          if (credential_segment_has_flag(s, credential_prefix_start ? credential_prefix_start : credential_match_end, nested_end, nested_rule, nested_double)) {
+            redact_push(d, i, nested_end - i, nested_double)
+            frame[d, "pos"] = i
+            text_append(result, out_seg)
+            frame[d, "splice"] = nested_end
+            frame[d, "splice_len"] = credential_match_end - i
+            frame[d, "splice_leading"] = credential_prefix_start != 0
+            return 0
+          }
+          frame[d, "nested_no_flag_end", nested_rule] = nested_end
         }
       }
     }
@@ -6168,7 +6171,9 @@ function redact_clear_blocks(d,   i, pos) {
   }
   delete blk_count[d]
 }
-function redact_pop(d,   f) {
+function redact_pop(d,   f, r) {
+  if (frame[d, "cred"])
+    for (r = 1; r <= rule_count; r++) delete frame[d, "nested_no_flag_end", r]
   for (f in frame_fields) delete frame[d, frame_fields[f]]
   delete group_scan_pos[d]
   delete group_paren[d]

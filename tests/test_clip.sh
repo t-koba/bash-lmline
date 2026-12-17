@@ -1958,7 +1958,7 @@ expect_exact 'operand union masks four distinct command credentials' \
   "$seq456_four_chain" \
   "docker login redis-cli aws configure set openssl enc -p ***REDACTED*** -a ***REDACTED*** -K ***REDACTED*** aws_secret_access_key ***REDACTED***; echo KEEPCHAIN4"
 # A long operand run stays bounded: the union is built once and further
-# boundaries are suppressed, so this line finishes quickly.
+# boundaries are suppressed, while exact masks and the shell tail are retained.
 perf_head='SYNTH'
 perf_tail='PERF'
 perf_secret="${perf_head}${perf_tail}"
@@ -1970,8 +1970,12 @@ for perf_i in $(seq 1 400); do
 done
 perf_line="${perf_line} -p ${perf_secret}; echo KEEPPERF"
 perf_expected="${perf_expected} -p ***REDACTED***; echo KEEPPERF"
+perf_start=$SECONDS
 expect_exact 'bounded operand scan masks tail after many operands' \
   "$perf_line" "$perf_expected"
+# This portable bound catches a return to per-operand suffix scans.
+perf_elapsed=$((SECONDS - perf_start))
+(( perf_elapsed < 4 )) || fail "bounded operand scan took ${perf_elapsed}s, exceeds 4s bound"
 wrapper_as_operand='openssl enc -k SECRET_A ssh -K SECRET_B; echo KEEPW'
 expect_exact 'wrapper word as operand keeps outer credential flags' "$wrapper_as_operand" \
   "openssl enc -k ***REDACTED*** ssh -K ***REDACTED***; echo KEEPW"
