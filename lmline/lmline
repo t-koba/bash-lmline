@@ -2446,8 +2446,14 @@ case "$cmd" in
     [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help risk; exit 0; }
     [[ $# -gt 0 ]] || { usage; exit 2; }
     source_support_files
-    risk=$(__lmline_risk_level "$*") || exit 1
-    reason=$(__lmline_risk_reason "$*") || exit 1
+    risk_match=$(__lmline_risk_match "$*") || exit 1
+    if [[ -n $risk_match ]]; then
+      risk=${risk_match%%$'\t'*}
+      reason=${risk_match#*$'\t'}
+    else
+      risk=low
+      reason='no matching risk rule'
+    fi
     printf 'risk=%s\nreason=%s\n' "$risk" "$reason"
     ;;
   help)

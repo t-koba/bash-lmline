@@ -1875,7 +1875,11 @@ printf "%s\n" \
 )
 rm -rf "$unapproved_project"
 risk_cli_out=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" risk "rm -rf build") || fail "risk cli command"
-grep -q "risk=high" <<<"$risk_cli_out" || fail "risk cli"
+grep -q '^risk=high$' <<<"$risk_cli_out" || fail "risk cli level"
+grep -q '^reason=recursive remove$' <<<"$risk_cli_out" || fail "risk cli reason"
+safe_risk_cli_out=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" risk "echo hello") || fail "safe risk cli command"
+grep -q '^risk=low$' <<<"$safe_risk_cli_out" || fail "safe risk cli level"
+grep -q '^reason=no matching risk rule$' <<<"$safe_risk_cli_out" || fail "safe risk cli reason"
 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^## suggested_commands$" || fail "context cli"
 ! LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^## available_commands$" || fail "context cli sent full command list"
 ! LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^## files$" || fail "context cli sent file list"
@@ -1914,7 +1918,9 @@ mkdir -p "$empty_suggestions_dir"
 risk_dir="$cfg_tmp/risk"
 mkdir -p "$risk_dir"
 printf 'high\t*deploy production*\tcustom deployment pattern\n' >"$risk_dir/risk_patterns.tsv"
-LMLINE_CONFIG_DIR="$risk_dir" "$repo_dir/lmline/lmline" risk "deploy production now" | grep -q "reason=custom deployment pattern" || fail "custom risk patterns"
+custom_risk_cli_out=$(LMLINE_CONFIG_DIR="$risk_dir" "$repo_dir/lmline/lmline" risk "deploy production now") || fail "custom risk patterns command"
+grep -q '^risk=high$' <<<"$custom_risk_cli_out" || fail "custom risk level"
+grep -q '^reason=custom deployment pattern$' <<<"$custom_risk_cli_out" || fail "custom risk reason"
 if LMLINE_SUGGESTED_COMMANDS_FILE="$cfg_tmp/missing-suggested-commands.txt" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" >"$cfg_tmp/missing-suggestions.out" 2>"$cfg_tmp/missing-suggestions.err"; then
   fail "missing explicit suggested commands file failed open"
 fi
