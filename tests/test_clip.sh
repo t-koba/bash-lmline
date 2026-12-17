@@ -543,6 +543,14 @@ expect_masked() {
   expect_absent "$label" "$secret" <<<"$actual"
   grep -Fq -- "$tail" <<<"$actual" || fail "$label: lost the command tail"
 }
+# Masked-tail and exact-output checks share one redaction pass when both apply.
+expect_masked_exact() {
+  local label=$1 fixture=$2 secret=$3 tail=$4 expected=$5 actual
+  actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
+  [[ $actual == "$expected" ]] || fail "$label: redacted output mismatch"
+  expect_absent "$label" "$secret" <<<"$actual"
+  grep -Fq -- "$tail" <<<"$actual" || fail "$label: lost the command tail"
+}
 # A forced operational grep error must be rejected without printing content.
 if (
   calls=0
@@ -1074,17 +1082,13 @@ sshpass_separated="sshpass -p ${sp2} ssh host; echo ${sk2}"
 sshpass_double="sshpass -p \"${sp3}\" ssh host; echo ${sk3}"
 sshpass_single="sshpass -p '${sp4}' ssh host; echo ${sk4}"
 sshpass_long="sshpass --password=${sp5} ssh host; echo ${sk5}"
-expect_masked 'sshpass attached password' "$sshpass_attached" "$sp1" "$sk1"
-expect_exact 'sshpass attached password output' "$sshpass_attached" \
+expect_masked_exact 'sshpass attached password' "$sshpass_attached" "$sp1" "$sk1" \
   "sshpass -p***REDACTED*** ssh host; echo ${sk1}"
-expect_masked 'sshpass separated password' "$sshpass_separated" "$sp2" "$sk2"
-expect_exact 'sshpass separated password output' "$sshpass_separated" \
+expect_masked_exact 'sshpass separated password' "$sshpass_separated" "$sp2" "$sk2" \
   "sshpass -p ***REDACTED*** ssh host; echo ${sk2}"
-expect_masked 'sshpass double-quoted password' "$sshpass_double" "$sp3" "$sk3"
-expect_exact 'sshpass double-quoted password output' "$sshpass_double" \
+expect_masked_exact 'sshpass double-quoted password' "$sshpass_double" "$sp3" "$sk3" \
   "sshpass -p \"***REDACTED***\" ssh host; echo ${sk3}"
-expect_masked 'sshpass single-quoted password' "$sshpass_single" "$sp4" "$sk4"
-expect_exact 'sshpass single-quoted password output' "$sshpass_single" \
+expect_masked_exact 'sshpass single-quoted password' "$sshpass_single" "$sp4" "$sk4" \
   "sshpass -p '***REDACTED***' ssh host; echo ${sk4}"
 expect_masked 'sshpass long option password' "$sshpass_long" "$sp5" "$sk5"
 sp6="${sshpass_word}${sshpass_tail}8"
@@ -1132,35 +1136,25 @@ sshpass_verbose_attached="sshpass -v -p${sp17} ssh host; echo ${sk17}"
 sshpass_verbose_separated="sshpass -v -p ${sp18} ssh host; echo ${sk18}"
 sshpass_spaced_double_control="sshpass -p \"${sp19}\" ssh host; echo ${sk19}"
 sshpass_psql_control="sshpass -p${sp20} ssh host; psql -p 5432"
-expect_masked 'sshpass glued double password' "$sshpass_glued_double" "$sp12" "$sk12"
-expect_exact 'sshpass glued double password output' "$sshpass_glued_double" \
+expect_masked_exact 'sshpass glued double password' "$sshpass_glued_double" "$sp12" "$sk12" \
   "sshpass -p\"***REDACTED***\" ssh host; echo ${sk12}"
-expect_masked 'sshpass glued single password' "$sshpass_glued_single" "$sp13" "$sk13"
-expect_exact 'sshpass glued single password output' "$sshpass_glued_single" \
+expect_masked_exact 'sshpass glued single password' "$sshpass_glued_single" "$sp13" "$sk13" \
   "sshpass -p'***REDACTED***' ssh host; echo ${sk13}"
-expect_masked 'sshpass glued single angle password' "$sshpass_glued_single_angle" "$sp14" "$sk14"
-expect_exact 'sshpass glued single angle password output' "$sshpass_glued_single_angle" \
+expect_masked_exact 'sshpass glued single angle password' "$sshpass_glued_single_angle" "$sp14" "$sk14" \
   "sshpass -p'***REDACTED***' ssh host; echo ${sk14}"
-expect_masked 'sshpass glued double angle password' "$sshpass_glued_double_angle" "$sp21" "$sk21"
-expect_exact 'sshpass glued double angle password output' "$sshpass_glued_double_angle" \
+expect_masked_exact 'sshpass glued double angle password' "$sshpass_glued_double_angle" "$sp21" "$sk21" \
   "sshpass -p\"***REDACTED***\" ssh host; echo ${sk21}"
-expect_masked 'sshpass glued double space password' "$sshpass_glued_double_space" "$sp15" "$sk15"
-expect_exact 'sshpass glued double space password output' "$sshpass_glued_double_space" \
+expect_masked_exact 'sshpass glued double space password' "$sshpass_glued_double_space" "$sp15" "$sk15" \
   "sshpass -p\"***REDACTED***\" ssh host; echo ${sk15}"
-expect_masked 'sshpass glued single space password' "$sshpass_glued_single_space" "$sp16" "$sk16"
-expect_exact 'sshpass glued single space password output' "$sshpass_glued_single_space" \
+expect_masked_exact 'sshpass glued single space password' "$sshpass_glued_single_space" "$sp16" "$sk16" \
   "sshpass -p'***REDACTED***' ssh host; echo ${sk16}"
-expect_masked 'sshpass verbose attached password' "$sshpass_verbose_attached" "$sp17" "$sk17"
-expect_exact 'sshpass verbose attached password output' "$sshpass_verbose_attached" \
+expect_masked_exact 'sshpass verbose attached password' "$sshpass_verbose_attached" "$sp17" "$sk17" \
   "sshpass -v -p***REDACTED*** ssh host; echo ${sk17}"
-expect_masked 'sshpass verbose separated password' "$sshpass_verbose_separated" "$sp18" "$sk18"
-expect_exact 'sshpass verbose separated password output' "$sshpass_verbose_separated" \
+expect_masked_exact 'sshpass verbose separated password' "$sshpass_verbose_separated" "$sp18" "$sk18" \
   "sshpass -v -p ***REDACTED*** ssh host; echo ${sk18}"
-expect_masked 'sshpass spaced double control' "$sshpass_spaced_double_control" "$sp19" "$sk19"
-expect_exact 'sshpass spaced double control output' "$sshpass_spaced_double_control" \
+expect_masked_exact 'sshpass spaced double control' "$sshpass_spaced_double_control" "$sp19" "$sk19" \
   "sshpass -p \"***REDACTED***\" ssh host; echo ${sk19}"
-expect_masked 'sshpass psql control masks only sshpass' "$sshpass_psql_control" "$sp20" "psql -p 5432"
-expect_exact 'sshpass psql control output' "$sshpass_psql_control" \
+expect_masked_exact 'sshpass psql control masks only sshpass' "$sshpass_psql_control" "$sp20" "psql -p 5432" \
   "sshpass -p***REDACTED*** ssh host; psql -p 5432"
 sp22="${sshpass_word}${sshpass_tail}22"
 sk22="KEEP${sshpass_tail}22"
@@ -1979,14 +1973,11 @@ perf_elapsed=$((SECONDS - perf_start))
 wrapper_as_operand='openssl enc -k SECRET_A ssh -K SECRET_B; echo KEEPW'
 expect_exact 'wrapper word as operand keeps outer credential flags' "$wrapper_as_operand" \
   "openssl enc -k ***REDACTED*** ssh -K ***REDACTED***; echo KEEPW"
-expect_masked 'sshpass ANSI-C quoted password' "$sshpass_ansi" "$sp23" "$sk23"
-expect_exact 'sshpass ANSI-C quoted password output' "$sshpass_ansi" \
+expect_masked_exact 'sshpass ANSI-C quoted password' "$sshpass_ansi" "$sp23" "$sk23" \
   "sshpass -p\$'***REDACTED***' ssh host; echo ${sk23}"
-expect_masked 'sshpass spaced ANSI-C password' "$sshpass_ansi_spaced" "$sp24" "$sk24"
-expect_exact 'sshpass spaced ANSI-C password output' "$sshpass_ansi_spaced" \
+expect_masked_exact 'sshpass spaced ANSI-C password' "$sshpass_ansi_spaced" "$sp24" "$sk24" \
   "sshpass -p \$'***REDACTED***' ssh host; echo ${sk24}"
-expect_masked 'sshpass comma password' "$sshpass_comma" "$sp25" "$sk25"
-expect_exact 'sshpass comma password output' "$sshpass_comma" \
+expect_masked_exact 'sshpass comma password' "$sshpass_comma" "$sp25" "$sk25" \
   "sshpass -p ***REDACTED*** ssh host; echo ${sk25}"
 expect_exact 'mkdir -p suffix is not a password' \
   'mkdir -pKEEPTTT6; echo KEEPTTT6' 'mkdir -pKEEPTTT6; echo KEEPTTT6'
@@ -2002,8 +1993,7 @@ sp27="${sshpass_word}${sshpass_tail}27"
 sk27="KEEP${sshpass_tail}27"
 sshpass_two_semicolons="sshpass -p ${sp26} ssh host; sshpass -p ${sp27} ssh host2; echo ${sk27}"
 expect_masked 'first sshpass password in shell chain' "$sshpass_two_semicolons" "$sp26" "$sk27"
-expect_masked 'second sshpass password in shell chain' "$sshpass_two_semicolons" "$sp27" "$sk27"
-expect_exact 'both sshpass passwords in shell chain' "$sshpass_two_semicolons" \
+expect_masked_exact 'second sshpass password in shell chain' "$sshpass_two_semicolons" "$sp27" "$sk27" \
   "sshpass -p ***REDACTED*** ssh host; sshpass -p ***REDACTED*** ssh host2; echo ${sk27}"
 sshpass_two_and="sshpass -p ${sp26} ssh host && sshpass -p ${sp27} ssh host2; echo ${sk27}"
 expect_masked 'first sshpass password after and' "$sshpass_two_and" "$sp26" "$sk27"
@@ -2013,31 +2003,26 @@ sk28="KEEP${sshpass_tail}28"
 sp29="${sshpass_word}${sshpass_tail}29"
 sk29="KEEP${sshpass_tail}29"
 sshpass_prompt_option="sshpass -P \"pass -p word\" -p ${sp28} ssh host; echo ${sk28}"
-expect_masked 'sshpass password after quoted prompt option' "$sshpass_prompt_option" "$sp28" "$sk28"
-expect_exact 'sshpass quoted prompt option output' "$sshpass_prompt_option" \
+expect_masked_exact 'sshpass password after quoted prompt option' "$sshpass_prompt_option" "$sp28" "$sk28" \
   "sshpass -P \"pass -p word\" -p ***REDACTED*** ssh host; echo ${sk28}"
 sshpass_proxy_option="sshpass -o \"ProxyCommand=nc -p 1234\" -p ${sp29} ssh host; echo ${sk29}"
-expect_masked 'sshpass password after quoted proxy option' "$sshpass_proxy_option" "$sp29" "$sk29"
-expect_exact 'sshpass quoted proxy option output' "$sshpass_proxy_option" \
+expect_masked_exact 'sshpass password after quoted proxy option' "$sshpass_proxy_option" "$sp29" "$sk29" \
   "sshpass -o \"ProxyCommand=nc -p 1234\" -p ***REDACTED*** ssh host; echo ${sk29}"
 sp30="${sshpass_word}${sshpass_tail}30"
 sk30="KEEP${sshpass_tail}30"
 sp31="${sshpass_word}${sshpass_tail}31"
 sk31="KEEP${sshpass_tail}31"
 sshpass_ansi_escaped="sshpass -p \$'AB\\'${sp30}' ssh host; echo ${sk30}"
-expect_masked 'sshpass ANSI-C escaped-quote password' "$sshpass_ansi_escaped" "$sp30" "$sk30"
-expect_exact 'sshpass ANSI-C escaped-quote password output' "$sshpass_ansi_escaped" \
+expect_masked_exact 'sshpass ANSI-C escaped-quote password' "$sshpass_ansi_escaped" "$sp30" "$sk30" \
   "sshpass -p \$'***REDACTED***' ssh host; echo ${sk30}"
 sshpass_dq_escaped="sshpass -p \"AB\\\"${sp31}\" ssh host; echo ${sk31}"
-expect_masked 'sshpass double-quoted escaped-quote password' "$sshpass_dq_escaped" "$sp31" "$sk31"
-expect_exact 'sshpass double-quoted escaped-quote password output' "$sshpass_dq_escaped" \
+expect_masked_exact 'sshpass double-quoted escaped-quote password' "$sshpass_dq_escaped" "$sp31" "$sk31" \
   "sshpass -p \"***REDACTED***\" ssh host; echo ${sk31}"
 
 sp32="${sshpass_word}${sshpass_tail}32"
 sk32="KEEP${sshpass_tail}32"
 sshpass_outer_quote="bash -c \"sshpass -p ${sp32}\" ; echo ${sk32}"
-expect_masked 'sshpass password before closing outer quote' "$sshpass_outer_quote" "$sp32" "$sk32"
-expect_exact 'sshpass closing outer quote output' "$sshpass_outer_quote" \
+expect_masked_exact 'sshpass password before closing outer quote' "$sshpass_outer_quote" "$sp32" "$sk32" \
   "bash -c \"sshpass -p ***REDACTED***\" ; echo ${sk32}"
 
 # Command-name case and clustered short options stay in the masked family.
@@ -2053,17 +2038,13 @@ sshpass_upper="SSHPASS -p ${sp33} ssh host; echo ${sk33}"
 sshpass_mixed="Sshpass -p ${sp34} ssh host; echo ${sk34}"
 sshpass_cluster="sshpass -vp ${sp35} ssh host; echo ${sk35}"
 sshpass_cluster_attached="sshpass -vp${sp36} ssh host; echo ${sk36}"
-expect_masked 'uppercase sshpass password' "$sshpass_upper" "$sp33" "$sk33"
-expect_exact 'uppercase sshpass output' "$sshpass_upper" \
+expect_masked_exact 'uppercase sshpass password' "$sshpass_upper" "$sp33" "$sk33" \
   "SSHPASS -p ***REDACTED*** ssh host; echo ${sk33}"
-expect_masked 'mixed-case sshpass password' "$sshpass_mixed" "$sp34" "$sk34"
-expect_exact 'mixed-case sshpass output' "$sshpass_mixed" \
+expect_masked_exact 'mixed-case sshpass password' "$sshpass_mixed" "$sp34" "$sk34" \
   "Sshpass -p ***REDACTED*** ssh host; echo ${sk34}"
-expect_masked 'clustered sshpass password' "$sshpass_cluster" "$sp35" "$sk35"
-expect_exact 'clustered sshpass output' "$sshpass_cluster" \
+expect_masked_exact 'clustered sshpass password' "$sshpass_cluster" "$sp35" "$sk35" \
   "sshpass -vp ***REDACTED*** ssh host; echo ${sk35}"
-expect_masked 'clustered attached sshpass password' "$sshpass_cluster_attached" "$sp36" "$sk36"
-expect_exact 'clustered attached sshpass output' "$sshpass_cluster_attached" \
+expect_masked_exact 'clustered attached sshpass password' "$sshpass_cluster_attached" "$sp36" "$sk36" \
   "sshpass -vp***REDACTED*** ssh host; echo ${sk36}"
 
 # Escaped quotes after a generic scheme stay masked with their tails intact.
@@ -4266,35 +4247,25 @@ openssl_input_url="openssl enc -in ${openssl_url} -out output.txt; echo KEEPURL1
 openssl_input_url_attached="openssl enc -in=${openssl_url} -out=output.txt; echo KEEPURL2"
 aws_key="aws configure set aws_secret_access_key ${a1}; echo KEEP148"
 
-expect_masked 'docker attached password' "$docker_attached" "$d1" 'echo KEEP141'
-expect_exact 'docker attached password output' "$docker_attached" \
+expect_masked_exact 'docker attached password' "$docker_attached" "$d1" 'echo KEEP141' \
   "docker login -p***REDACTED*** --username alice; echo KEEP141"
-expect_masked 'docker separated password' "$docker_separated" "$d2" 'echo KEEP142'
-expect_exact 'docker separated password output' "$docker_separated" \
+expect_masked_exact 'docker separated password' "$docker_separated" "$d2" 'echo KEEP142' \
   "docker login -p ***REDACTED*** --username alice; echo KEEP142"
-expect_masked 'docker long quoted password' "$docker_quoted" "$d3" 'echo KEEP143'
-expect_exact 'docker long quoted password output' "$docker_quoted" \
+expect_masked_exact 'docker long quoted password' "$docker_quoted" "$d3" 'echo KEEP143' \
   "docker login --password \"***REDACTED***\" --username alice; echo KEEP143"
-expect_masked 'docker long separated password' "$docker_long" "$d4" 'echo KEEP144'
-expect_exact 'docker long separated password output' "$docker_long" \
+expect_masked_exact 'docker long separated password' "$docker_long" "$d4" 'echo KEEP144' \
   "docker login --password ***REDACTED*** --username alice; echo KEEP144"
-expect_masked 'redis password keeps later port' "$redis_port" "$r1" '6379'
-expect_exact 'redis password output' "$redis_port" \
+expect_masked_exact 'redis password keeps later port' "$redis_port" "$r1" '6379' \
   "redis-cli -a ***REDACTED*** -p 6379; echo KEEP145"
-expect_masked 'openssl enc key' "$openssl_key" "$o1" 'echo KEEP146'
-expect_exact 'openssl enc key output' "$openssl_key" \
+expect_masked_exact 'openssl enc key' "$openssl_key" "$o1" 'echo KEEP146' \
   "openssl enc -aes-256-cbc -k ***REDACTED*** -in input.txt; echo KEEP146"
-expect_masked 'openssl longest-match flag' "$openssl_long" "$o2" 'echo KEEP147'
-expect_exact 'openssl longest-match flag output' "$openssl_long" \
+expect_masked_exact 'openssl longest-match flag' "$openssl_long" "$o2" 'echo KEEP147' \
   "openssl enc -passin ***REDACTED*** -aes-256-cbc; echo KEEP147"
-expect_masked 'openssl input URL password' "$openssl_input_url" "$openssl_url_pass" '-out output.txt'
-expect_exact 'openssl input URL structure' "$openssl_input_url" \
+expect_masked_exact 'openssl input URL password' "$openssl_input_url" "$openssl_url_pass" '-out output.txt' \
   "openssl enc -in ${openssl_url_masked} -out output.txt; echo KEEPURL1"
-expect_masked 'openssl attached input URL password' "$openssl_input_url_attached" "$openssl_url_pass" '-out=output.txt'
-expect_exact 'openssl attached input URL structure' "$openssl_input_url_attached" \
+expect_masked_exact 'openssl attached input URL password' "$openssl_input_url_attached" "$openssl_url_pass" '-out=output.txt' \
   "openssl enc -in=${openssl_url_masked} -out=output.txt; echo KEEPURL2"
-expect_masked 'aws positional key' "$aws_key" "$a1" 'echo KEEP148'
-expect_exact 'aws positional key output' "$aws_key" \
+expect_masked_exact 'aws positional key' "$aws_key" "$a1" 'echo KEEP148' \
   "aws configure set aws_secret_access_key ***REDACTED***; echo KEEP148"
 
 expect_idempotent_shell 'docker attached idempotent' "$docker_attached" "$d1" 'echo KEEP141'
@@ -4332,23 +4303,17 @@ openssl_operand="openssl enc -aes-256-cbc input.txt -k ${op6} -K ${op7}; echo KE
 aws_multi="aws configure set --profile dev aws_secret_access_key ${op8} aws_access_key_id ${op9}; echo KEEP157"
 shell_wrapped="bash -c \"docker login registry.example.invalid -p ${op10}; echo KEEP158\""
 
-expect_masked 'docker registry operand keeps later password masked' "$docker_operand" "$op1" 'echo KEEP153'
-expect_exact 'docker registry operand output' "$docker_operand" \
+expect_masked_exact 'docker registry operand keeps later password masked' "$docker_operand" "$op1" 'echo KEEP153' \
   "docker login registry.example.invalid -p ***REDACTED***; echo KEEP153"
-expect_masked 'docker repeated password second value masked' "$docker_repeat" "$op3" 'echo KEEP154'
-expect_exact 'docker repeated password output' "$docker_repeat" \
+expect_masked_exact 'docker repeated password second value masked' "$docker_repeat" "$op3" 'echo KEEP154' \
   "docker login -p '***REDACTED***' -p '***REDACTED***'; echo KEEP154"
-expect_masked 'redis operand keeps later password masked' "$redis_operand" "$op5" '6379'
-expect_exact 'redis operand output' "$redis_operand" \
+expect_masked_exact 'redis operand keeps later password masked' "$redis_operand" "$op5" '6379' \
   "redis-cli key1 -a ***REDACTED*** -p 6379 -a ***REDACTED***; echo KEEP155"
-expect_masked 'openssl operand keeps later key masked' "$openssl_operand" "$op7" 'echo KEEP156'
-expect_exact 'openssl operand output' "$openssl_operand" \
+expect_masked_exact 'openssl operand keeps later key masked' "$openssl_operand" "$op7" 'echo KEEP156' \
   "openssl enc -aes-256-cbc input.txt -k ***REDACTED*** -K ***REDACTED***; echo KEEP156"
-expect_masked 'aws profile option keeps later keys masked' "$aws_multi" "$op9" 'echo KEEP157'
-expect_exact 'aws profile option output' "$aws_multi" \
+expect_masked_exact 'aws profile option keeps later keys masked' "$aws_multi" "$op9" 'echo KEEP157' \
   "aws configure set --profile dev aws_secret_access_key ***REDACTED*** aws_access_key_id ***REDACTED***; echo KEEP157"
-expect_masked 'quoted command keeps inner credential masked' "$shell_wrapped" "$op10" 'echo KEEP158'
-expect_exact 'quoted command output' "$shell_wrapped" \
+expect_masked_exact 'quoted command keeps inner credential masked' "$shell_wrapped" "$op10" 'echo KEEP158' \
   "bash -c \"docker login registry.example.invalid -p ***REDACTED***; echo KEEP158\""
 
 expect_idempotent_shell 'docker operand idempotent' "$docker_operand" "$op1" 'echo KEEP153'
@@ -4655,8 +4620,8 @@ done
 frame_url_pass='ZZSECRETZZ'
 frame_redis_url="redis://alice:${frame_url_pass}@host:6379/0"
 frame_redis_masked='redis://alice:***REDACTED***@host:6379/0'
-expect_masked 'redis URL password inside frame' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "$frame_url_pass" 'echo KEEPFRAMEURL'
-expect_exact 'redis URL structure inside frame' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "redis-cli -u ${frame_redis_masked} ping; echo KEEPFRAMEURL"
+expect_masked_exact 'redis URL password inside frame' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "$frame_url_pass" 'echo KEEPFRAMEURL' \
+  "redis-cli -u ${frame_redis_masked} ping; echo KEEPFRAMEURL"
 expect_exact 'redis URL quoted structure inside frame' "redis-cli -u \"${frame_redis_url}\" ping; echo KEEPFRAMEURLQ" "redis-cli -u \"${frame_redis_masked}\" ping; echo KEEPFRAMEURLQ"
 expect_idempotent_shell 'redis URL inside frame idempotent' "redis-cli -u ${frame_redis_url} ping; echo KEEPFRAMEURL" "$frame_url_pass" 'echo KEEPFRAMEURL'
 frame_https_url="https://alice:${frame_url_pass}@host:443/path"
@@ -4671,16 +4636,16 @@ frame_gh_b='p_'
 frame_gh_body='abcdefghijklmnopqrstuvwxyz0123456789ABCD'
 frame_gh_token="${frame_gh_a}${frame_gh_b}${frame_gh_body}"
 frame_gh_masked="${frame_gh_a}${frame_gh_b}***REDACTED***"
-expect_masked 'redis token operand inside frame' "redis-cli ${frame_gh_token} ping; echo KEEPFRAMETOK1" "$frame_gh_token" 'echo KEEPFRAMETOK1'
-expect_exact 'redis token operand output' "redis-cli ${frame_gh_token} ping; echo KEEPFRAMETOK1" "redis-cli ${frame_gh_masked} ping; echo KEEPFRAMETOK1"
-expect_masked 'docker token operand inside frame' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "$frame_gh_token" 'echo KEEPFRAMETOK2'
-expect_exact 'docker token operand output' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "docker login -u alice ${frame_gh_masked}; echo KEEPFRAMETOK2"
-expect_masked 'helm token operand inside frame' "helm registry login registry.example.invalid -u alice ${frame_gh_token}; echo KEEPFRAMETOK3" "$frame_gh_token" 'echo KEEPFRAMETOK3'
-expect_exact 'helm token operand output' "helm registry login registry.example.invalid -u alice ${frame_gh_token}; echo KEEPFRAMETOK3" "helm registry login registry.example.invalid -u alice ${frame_gh_masked}; echo KEEPFRAMETOK3"
-expect_masked 'aws token operand inside frame' "aws configure set region ${frame_gh_token}; echo KEEPFRAMETOK4" "$frame_gh_token" 'echo KEEPFRAMETOK4'
-expect_exact 'aws token operand output' "aws configure set region ${frame_gh_token}; echo KEEPFRAMETOK4" "aws configure set region ${frame_gh_masked}; echo KEEPFRAMETOK4"
-expect_masked 'sshpass token operand inside frame' "sshpass -p SECRETFRAMETOK5 ssh host ${frame_gh_token}; echo KEEPFRAMETOK5" "$frame_gh_token" 'echo KEEPFRAMETOK5'
-expect_exact 'sshpass token operand output' "sshpass -p SECRETFRAMETOK5 ssh host ${frame_gh_token}; echo KEEPFRAMETOK5" "sshpass -p ***REDACTED*** ssh host ${frame_gh_masked}; echo KEEPFRAMETOK5"
+expect_masked_exact 'redis token operand inside frame' "redis-cli ${frame_gh_token} ping; echo KEEPFRAMETOK1" "$frame_gh_token" 'echo KEEPFRAMETOK1' \
+  "redis-cli ${frame_gh_masked} ping; echo KEEPFRAMETOK1"
+expect_masked_exact 'docker token operand inside frame' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "$frame_gh_token" 'echo KEEPFRAMETOK2' \
+  "docker login -u alice ${frame_gh_masked}; echo KEEPFRAMETOK2"
+expect_masked_exact 'helm token operand inside frame' "helm registry login registry.example.invalid -u alice ${frame_gh_token}; echo KEEPFRAMETOK3" "$frame_gh_token" 'echo KEEPFRAMETOK3' \
+  "helm registry login registry.example.invalid -u alice ${frame_gh_masked}; echo KEEPFRAMETOK3"
+expect_masked_exact 'aws token operand inside frame' "aws configure set region ${frame_gh_token}; echo KEEPFRAMETOK4" "$frame_gh_token" 'echo KEEPFRAMETOK4' \
+  "aws configure set region ${frame_gh_masked}; echo KEEPFRAMETOK4"
+expect_masked_exact 'sshpass token operand inside frame' "sshpass -p SECRETFRAMETOK5 ssh host ${frame_gh_token}; echo KEEPFRAMETOK5" "$frame_gh_token" 'echo KEEPFRAMETOK5' \
+  "sshpass -p ***REDACTED*** ssh host ${frame_gh_masked}; echo KEEPFRAMETOK5"
 expect_idempotent_shell 'docker token inside frame idempotent' "docker login -u alice ${frame_gh_token}; echo KEEPFRAMETOK2" "$frame_gh_token" 'echo KEEPFRAMETOK2'
 # Bare provider-token lines mask the credential body and keep the leading
 # word. Every token is assembled from parts at runtime so no secret-shaped
@@ -4710,8 +4675,8 @@ expect_redaction_output 'google api key masks credential body' \
   "$clip_ggl_token" "$clip_ggl_masked"
 frame_kv_key='MY_SECRET'
 frame_kv_val='SYNTHFRAMEKV1234567890'
-expect_masked 'docker key-value inside frame' "docker login ${frame_kv_key}=${frame_kv_val}; echo KEEPFRAMEKV" "$frame_kv_val" 'echo KEEPFRAMEKV'
-expect_exact 'docker key-value output' "docker login ${frame_kv_key}=${frame_kv_val}; echo KEEPFRAMEKV" "docker login ${frame_kv_key}=***REDACTED***; echo KEEPFRAMEKV"
+expect_masked_exact 'docker key-value inside frame' "docker login ${frame_kv_key}=${frame_kv_val}; echo KEEPFRAMEKV" "$frame_kv_val" 'echo KEEPFRAMEKV' \
+  "docker login ${frame_kv_key}=***REDACTED***; echo KEEPFRAMEKV"
 expect_exact 'docker keep username stays intact' 'docker login -u alice -p SECRETKEEP6 registry.example.invalid; echo KEEPFRAMEKEEP2' 'docker login -u alice -p ***REDACTED*** registry.example.invalid; echo KEEPFRAMEKEEP2'
 expect_exact 'aws non-credential region stays intact' 'aws configure set region us-east-1; echo KEEPFRAMEREGION' 'aws configure set region us-east-1; echo KEEPFRAMEREGION'
 # Attached keep values still see the safe general classifiers: provider
@@ -4747,22 +4712,22 @@ short_keep_sk_masked="${short_keep_sk}${short_keep_dash}${short_keep_sk_head}***
 expect_redaction_output 'docker short attached ordinary username stays intact' \
   'docker login -upat registry; echo KEEPSHORT1' \
   'docker login -upat registry; echo KEEPSHORT1'
-expect_masked 'docker short attached access key masked' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "$short_keep_aws" 'KEEPSHORT2'
-expect_exact 'docker short attached access key output' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2"
+expect_masked_exact 'docker short attached access key masked' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "$short_keep_aws" 'KEEPSHORT2' \
+  "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2"
 expect_exact 'docker short attached access key second pass' "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2" "docker login -u${short_keep_aws_masked} registry; echo KEEPSHORT2"
-expect_masked 'docker short attached token masked' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "$short_keep_sk_token" 'KEEPSHORT3'
-expect_exact 'docker short attached token output' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
+expect_masked_exact 'docker short attached token masked' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "$short_keep_sk_token" 'KEEPSHORT3' \
+  "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
 expect_exact 'docker short attached token second pass' "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
 expect_redaction_output 'docker separated ordinary username stays intact' \
   'docker login -u pat registry; echo KEEPSHORT4' \
   'docker login -u pat registry; echo KEEPSHORT4'
-expect_masked 'docker separated access key masked' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "$short_keep_aws" 'KEEPSHORT5'
-expect_exact 'docker separated access key output' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "docker login -u ${short_keep_aws_masked} registry; echo KEEPSHORT5"
+expect_masked_exact 'docker separated access key masked' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "$short_keep_aws" 'KEEPSHORT5' \
+  "docker login -u ${short_keep_aws_masked} registry; echo KEEPSHORT5"
 expect_redaction_output 'docker long ordinary username stays intact' \
   'docker login --username=pat registry; echo KEEPSHORT6' \
   'docker login --username=pat registry; echo KEEPSHORT6'
-expect_masked 'docker long access key masked' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "$short_keep_aws" 'KEEPSHORT7'
-expect_exact 'docker long access key output' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "docker login --username=${short_keep_aws_masked} registry; echo KEEPSHORT7"
+expect_masked_exact 'docker long access key masked' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "$short_keep_aws" 'KEEPSHORT7' \
+  "docker login --username=${short_keep_aws_masked} registry; echo KEEPSHORT7"
 expect_exact 'docker attached password stays masked' \
   'docker login -pSYNTHSHORTPASS1 registry; echo KEEPSHORTCLUSTER1' \
   'docker login -p***REDACTED*** registry; echo KEEPSHORTCLUSTER1'
