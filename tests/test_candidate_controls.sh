@@ -251,7 +251,7 @@ for shell in bash zsh; do
   [[ "$shell" != bash ]] || shell_flags=(--norc -e -i)
   for locale in "${locales[@]}"; do
     LC_ALL=$locale LMLINE_HISTORY_DIR="$tmp/history-$shell" LMLINE_CONFIG_DIR="$tmp/config-$shell" LMLINE_ENGINE="$tmp/engine" \
-      LMLINE_ASYNC=0 LMLINE_SPINNER=0 LMLINE_SELECTOR="$tmp/selector" \
+      LMLINE_ASYNC=0 LMLINE_SPINNER=0 LMLINE_RECORD_SUGGESTIONS=1 LMLINE_SELECTOR="$tmp/selector" \
       LMLINE_TEST_PROTOCOL_FILE="$tmp/protocol-$shell" LMLINE_TEST_MENU_FILE="$tmp/menu-$shell" \
       "$shell" "${shell_flags[@]}" -c 'source "$1" "$2" "$3" "$4"' _ \
         "$tmp/widget-test" "$repo_dir" "$tmp" "$shell" \

@@ -736,8 +736,8 @@ __lmline_history_log_ready() {
 
 __lmline_record_suggestion() {
   [[ $1 == history-search ]] && return 0
-  # Only an exact 0 disables recording; empty and other values keep it on.
-  [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
+  # Only an exact 1 enables recording; unset, empty and other values skip it.
+  [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
   # BASHPID tracks the actual process; $$ stays the parent shell PID in subshells.
   local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes append_status=0 writer_pid=${BASHPID:-$$}
   # Bash 4.2+ printf %T avoids two external date processes. Keep the normal

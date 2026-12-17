@@ -1072,7 +1072,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-copilot-token" LMLINE_ASYNC=0 LMLINE_ENGIN
   ! grep -q "candidate-truncated" "$widget_tmp/copilot-token.err"
 ' _ "$repo_dir" || fail "a copilot token does not mark the candidate truncated"
 # The suggestion log holds the user own command lines, so it stays user-only.
-TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-mode" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-mode" bash --norc -e -i -c '
+TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-mode" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-mode" LMLINE_RECORD_SUGGESTIONS=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash"
   tz_before=$TZ
   __lmline_record_suggestion "generate" "# say one" "echo one"
@@ -1100,7 +1100,7 @@ TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-mode" LMLINE_ASYNC=
   [[ $(ls -ld "$target" | cut -c2-10) == rwxrwxrwx ]]
   [[ ! -e "$link/suggestions.log" ]]
 ' _ "$repo_dir" || fail "the suggestion log keeps UTC records, refuses a symlinked directory and keeps user-only permissions"
-LMLINE_CONFIG_DIR="$widget_tmp/config-date-function" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-date-function" bash --norc -e -i -c '
+LMLINE_CONFIG_DIR="$widget_tmp/config-date-function" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-date-function" LMLINE_RECORD_SUGGESTIONS=1 bash --norc -e -i -c '
   date() { printf custom-date; }
   source "$1/lmline/init.bash"
   __lmline_record_suggestion "generate" "original" "candidate"
@@ -1113,14 +1113,14 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-date-function" LMLINE_ENGINE="$widget_tmp/
 mkdir -p "$widget_tmp/bin-readonly-tz"
 printf '#!/bin/sh\nprintf "2030-01-02T03:04:05Z\\n"\n' >"$widget_tmp/bin-readonly-tz/date"
 chmod +x "$widget_tmp/bin-readonly-tz/date"
-PATH="$widget_tmp/bin-readonly-tz:$PATH" TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-readonly-tz" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-readonly-tz" bash --norc -e -i -c '
+PATH="$widget_tmp/bin-readonly-tz:$PATH" TZ=America/Los_Angeles LMLINE_CONFIG_DIR="$widget_tmp/config-readonly-tz" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-readonly-tz" LMLINE_RECORD_SUGGESTIONS=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash"
   readonly TZ
   __lmline_record_suggestion "generate" "original" "candidate"
   "$1/lmline/lmline" history show | grep -q "^timestamp=2030-01-02T03:04:05Z$"
   [[ $TZ == America/Los_Angeles ]]
 ' _ "$repo_dir" || fail "readonly TZ retains a UTC suggestion timestamp"
-LMLINE_CONFIG_DIR="$widget_tmp/config-mkdir-function" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-mkdir-function" bash --norc -e -i -c '
+LMLINE_CONFIG_DIR="$widget_tmp/config-mkdir-function" LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history-mkdir-function" LMLINE_RECORD_SUGGESTIONS=1 bash --norc -e -i -c '
   source "$1/lmline/init.bash"
   mkdir -p "$LMLINE_HISTORY_DIR"
   mkdir_calls=0

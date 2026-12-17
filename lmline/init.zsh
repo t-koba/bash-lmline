@@ -1268,8 +1268,8 @@ __lmline_zsh_history_log_ready() {
 
 __lmline_zsh_record_suggestion() {
   [[ $1 == history-search ]] && return 0
-  # Only an exact 0 disables recording; empty and other values keep it on.
-  [[ ${LMLINE_RECORD_SUGGESTIONS:-1} == 0 ]] && return 0
+  # Only an exact 1 enables recording; unset, empty and other values skip it.
+  [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
   # zsh's $$ stays the main shell PID in a subshell; load sysparams only there.
   local mode=$1 original=$2 candidate=$3 id timestamp record bytes append_status=0 writer_pid=$$
   if (( ${ZSH_SUBSHELL:-0} > 0 )); then

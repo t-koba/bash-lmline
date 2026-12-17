@@ -361,6 +361,7 @@ check_concurrent_records() (
       writer_env=(HISTORY_WAIT="$dir/wait-$n")
     fi
     LMLINE_HISTORY_DIR="$dir" LMLINE_CONFIG_DIR="$dir-config" LMLINE_BIND_KEYS=0 \
+      LMLINE_RECORD_SUGGESTIONS=1 \
       with_history_fault exec env "${writer_env[@]}" "$shell" "${flags[@]}" -c '
         source "$1/lmline/init.$2"
         if [[ $2 == bash ]]; then record=__lmline_record_suggestion; else record=__lmline_zsh_record_suggestion; fi
@@ -418,6 +419,7 @@ if command -v zsh >/dev/null; then
   escaped=$(zsh -f -c 'print -r -- ${(q)1}' _ "$original") ||
     fail "zsh quoting helper failed"
   LMLINE_CONFIG_DIR=$tmp/config-escapes-zsh LMLINE_HISTORY_DIR=$escapes_dir LMLINE_BIND_KEYS=0 \
+    LMLINE_RECORD_SUGGESTIONS=1 \
     zsh -f -e -i -c 'source "$1/lmline/init.zsh"; __lmline_zsh_record_suggestion generate "$2" "$3"' \
     _ "$repo_dir" "$original" candidate-plain >"$tmp/escapes-zsh.out" 2>&1 ||
     fail "zsh escaped suggestion writer failed"
@@ -466,12 +468,17 @@ fi
 ORIGINAL_WRITER
 
 private_record() {
-  local shell=$1 history_dir=$2 record_suggestions=${3-1} expected_status=${4:-0} status=0
+  local shell=$1 history_dir=$2 record_suggestions=${3-} expected_status=${4:-0} status=0
   local flags=(-f -e -i)
+  local -a record_env
   [[ $shell != bash ]] || flags=(--norc -e -i)
-  PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_PRIVATE=1 \
+  if (( $# >= 3 )); then
+    record_env=(LMLINE_RECORD_SUGGESTIONS="$record_suggestions")
+  else
+    record_env=(-u LMLINE_RECORD_SUGGESTIONS)
+  fi
+  env "${record_env[@]}" PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_PRIVATE=1 \
     LMLINE_CONFIG_DIR="$tmp/config-private-$shell" LMLINE_HISTORY_DIR="$history_dir" LMLINE_BIND_KEYS=0 \
-    LMLINE_RECORD_SUGGESTIONS="$record_suggestions" \
     "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/private-writer" "$repo_dir" "$shell" \
     >"$tmp/private-$shell.out" 2>&1 || status=$?
   [[ $status == "$expected_status" ]] ||
@@ -484,6 +491,7 @@ original_apply_record() {
   [[ $shell != bash ]] || flags=(--norc -e -i)
   PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_PRIVATE=1 \
     LMLINE_CONFIG_DIR="$tmp/config-original-$shell" LMLINE_HISTORY_DIR="$history_dir" LMLINE_BIND_KEYS=0 \
+    LMLINE_RECORD_SUGGESTIONS=1 \
     "$shell" "${flags[@]}" -c 'source "$@"' _ "$tmp/original-writer" "$repo_dir" "$shell" \
     >"$tmp/original-$shell.out" 2>&1 || fail "$shell kept-original rewrite writer failed"
 }
@@ -498,7 +506,7 @@ for shell in bash zsh; do
   mkdir -m 700 "$history_dir"
   : >"$history_dir/suggestions.log"
   chmod 666 "$history_dir/suggestions.log"
-  private_record "$shell" "$history_dir"
+  private_record "$shell" "$history_dir" 1
   grep -q '^candidate=candidate-private$' <(committed_history "$history_dir") ||
     fail "$shell did not record after tightening a loose log"
   [[ $(private_mode "$history_dir/suggestions.log") == 600 ]] ||
@@ -523,7 +531,7 @@ for shell in bash zsh; do
   # A legitimate relative directory beginning with a dash must not be parsed
   # as an option by the directory utilities in either shell.
   dash_dir="-history-$shell"
-  (cd "$tmp" && private_record "$shell" "$dash_dir") ||
+  (cd "$tmp" && private_record "$shell" "$dash_dir" 1) ||
     fail "$shell private writer failed in dash-leading history directory"
   grep -q '^candidate=candidate-private$' <(committed_history "$tmp/$dash_dir") ||
     fail "$shell did not record in a dash-leading history directory"
@@ -557,7 +565,7 @@ for shell in bash zsh; do
   ancestor_link="$tmp/private-ancestor-link-$shell"
   mkdir -m 700 "$ancestor_real"
   ln -s "$ancestor_real" "$ancestor_link"
-  private_record "$shell" "$ancestor_link/history"
+  private_record "$shell" "$ancestor_link/history" 1
   grep -q '^candidate=candidate-private$' <(committed_history "$ancestor_real/history") ||
     fail "$shell did not record through a linked ancestor"
   [[ $(private_mode "$ancestor_real/history") == 700 ]] ||
@@ -693,29 +701,36 @@ if grep -Fxq 'id=id-0193' <<<"$large_show" || grep -Fxq 'id=id-0201' <<<"$large_
 fi
 ok "history show finds the seven newest records behind a large trailing fragment"
 
-# Opt-out must be exact: only 0 stops recording. Empty or other non-0 values
-# must keep today's behavior.
+# Recording is opt-in and must be exact: only 1 records. Truly unset defaults
+# off, and empty, false, 00, or any other non-1 value also stay off.
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null; then
-    printf 'skip - %s suggestion history opt-out (shell unavailable)\n' "$shell"
+    printf 'skip - %s suggestion history opt-in (shell unavailable)\n' "$shell"
     continue
   fi
 
-  history_dir="$tmp/opt-out-$shell"
+  history_dir="$tmp/opt-in-default-$shell"
   mkdir -m 700 "$history_dir"
-  private_record "$shell" "$history_dir" 0
+  private_record "$shell" "$history_dir"
   [[ ! -e "$history_dir/suggestions.log" ]] ||
-    fail "$shell recorded a suggestion with LMLINE_RECORD_SUGGESTIONS=0"
-  ok "$shell skips suggestion history when recording is disabled"
+    fail "$shell recorded a suggestion with LMLINE_RECORD_SUGGESTIONS unset"
+  ok "$shell skips suggestion history by default when recording is unset"
 
-  for value in '' false 00; do
-    history_dir="$tmp/keep-recording-$shell-${value:-empty}"
+  history_dir="$tmp/opt-in-enabled-$shell"
+  mkdir -m 700 "$history_dir"
+  private_record "$shell" "$history_dir" 1
+  grep -q '^candidate=candidate-private$' <(committed_history "$history_dir") ||
+    fail "$shell did not record for LMLINE_RECORD_SUGGESTIONS=1"
+  ok "$shell records suggestion history when LMLINE_RECORD_SUGGESTIONS=1"
+
+  for value in '' 0 false 00; do
+    history_dir="$tmp/opt-in-disabled-$shell-${value:-empty}"
     mkdir -m 700 "$history_dir"
     private_record "$shell" "$history_dir" "$value"
-    grep -q '^candidate=candidate-private$' <(committed_history "$history_dir") ||
-      fail "$shell stopped recording for LMLINE_RECORD_SUGGESTIONS='$value'"
+    [[ ! -e "$history_dir/suggestions.log" ]] ||
+      fail "$shell recorded a suggestion for LMLINE_RECORD_SUGGESTIONS='$value'"
   done
-  ok "$shell keeps recording unless the opt-out is exactly 0"
+  ok "$shell keeps suggestion history off unless the opt-in is exactly 1"
 done
 
 # No history reader may follow a symlinked log: the writer refuses to create

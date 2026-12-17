@@ -105,9 +105,10 @@ time. `lmline history show` displays the seven most recent entries;
 with a displayed ID to remove one uniquely matching active record. Missing or
 duplicate IDs fail without a change. Use `lmline history clear` to remove all
 retained suggestions. Neither command displays saved command text, and both
-serialize with readers and writers under the history lock. Set
-`LMLINE_RECORD_SUGGESTIONS=0` (exact value) to stop recording; this does not
-delete existing history, and clearing does not stop future recording.
+serialize with readers and writers under the history lock. Recording is
+opt-in: only `LMLINE_RECORD_SUGGESTIONS=1` (exact value) records accepted
+suggestions. Turning it off does not delete existing history; clearing history
+does not change the recording setting.
 
 Neither forgetting nor clearing guarantees physical erasure. Filesystem
 snapshots, journals, backups, or storage media may retain old bytes.

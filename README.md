@@ -102,8 +102,8 @@ Perl 5 with core Fcntl support for flock and O_NOFOLLOW
 If Perl is unavailable, lmline still delivers live responses and inserts selected
 commands, but skips the response cache and cannot save or display suggestion
 history. Filesystems without the required locking support cannot save cache
-entries or use suggestion history. Set `LMLINE_RECORD_SUGGESTIONS=0` to disable
-recording explicitly.
+entries or use suggestion history. Recording accepted suggestions is opt-in:
+set `LMLINE_RECORD_SUGGESTIONS=1` to enable it.
 
 Bundled engine:
 
@@ -1782,7 +1782,7 @@ complete, or replaced legacy log never uses a stale backup. After root
 publication, lmline empties the legacy log and removes its backup. Do not mix
 old and updated history writers in the same directory.
 
-Set `LMLINE_RECORD_SUGGESTIONS=0` to stop recording; no other value disables it.
+Set `LMLINE_RECORD_SUGGESTIONS=1` to record accepted suggestions; no other value enables it.
 An empty `LMLINE_HISTORY_DIR` uses the default path. See [Security](SECURITY.md)
 for permissions and how to remove a damaged store that cannot be cleared.
 
@@ -1994,7 +1994,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
 | `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | suggestion history directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
 | `LMLINE_HISTORY_MAX_BYTES` | `4194304` | maximum suggestion history bytes; a positive decimal integer up to `999999999999999` overrides the default, while invalid, zero, or larger values use the default. On save, retain the newest complete records that fit; skip a new record larger than this bound. |
-| `LMLINE_RECORD_SUGGESTIONS` | `1` | record accepted suggestions in local suggestion history; only exactly `0` disables recording (unset, empty, or any other value keeps it enabled). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
+| `LMLINE_RECORD_SUGGESTIONS` | `0` | record accepted suggestions in local suggestion history; only exactly `1` enables recording (unset, empty, or any other value keeps it off). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
 | `LMLINE_DEFAULTS_DIR` | installed defaults | packaged data-file defaults |
 | `LMLINE_USER_RULES_DIR` | `$LMLINE_CONFIG_DIR` | user override directory for data files |
 

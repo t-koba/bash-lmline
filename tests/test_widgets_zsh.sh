@@ -1893,7 +1893,7 @@ EOF
   ' _ "$repo_dir" || fail "zsh engine failure is surfaced"
   printf '#!/usr/bin/env bash\nprintf "lmline-status: m=zsh-model; tok=80/8/88\\n" >&2\nprintf "lmline-candidate: low\\tno matching risk rule\\t-\\techo zsh-one\\nlmline-candidate: low\\tno matching risk rule\\t-\\techo zsh-two\\n"\n' >"$zsh_tmp/engine"
   chmod +x "$zsh_tmp/engine"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config4" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine" zsh -efic '
+  LMLINE_CONFIG_DIR="$zsh_tmp/config4" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_RECORD_SUGGESTIONS=1 zsh -efic '
     source "$1/lmline/init.zsh"
     BUFFER=""
     CURSOR=0
@@ -1915,7 +1915,7 @@ EOF
     "$1/lmline/lmline" history show | grep -q "^candidate="
   ' _ "$repo_dir" || fail "zsh rewrite candidate cycling"
   # The suggestion log holds the user own command lines, so it stays user-only.
-  LMLINE_CONFIG_DIR="$zsh_tmp/config" LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_HISTORY_DIR="$zsh_tmp/history-mode" zsh -efic '
+  LMLINE_CONFIG_DIR="$zsh_tmp/config" LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_HISTORY_DIR="$zsh_tmp/history-mode" LMLINE_RECORD_SUGGESTIONS=1 zsh -efic '
     source "$1/lmline/init.zsh"
     __lmline_zsh_record_suggestion "generate" "# say one" "echo one"
     [[ -f "$LMLINE_HISTORY_DIR/suggestions.log" ]]
@@ -1924,7 +1924,7 @@ EOF
   ' _ "$repo_dir" || fail "the zsh suggestion log stays user-only"
   printf '#!/usr/bin/env bash\nprintf "lmline-candidate: medium\\twrites to a file or descriptor\\t-\\techo hi > out.txt\\n"\n' >"$zsh_tmp/engine-medium"
   chmod +x "$zsh_tmp/engine-medium"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-medium" LMLINE_ENGINE="$zsh_tmp/engine-medium" LMLINE_HISTORY_DIR="$zsh_tmp/history-medium" zsh -efic '
+  LMLINE_CONFIG_DIR="$zsh_tmp/config-medium" LMLINE_ENGINE="$zsh_tmp/engine-medium" LMLINE_HISTORY_DIR="$zsh_tmp/history-medium" LMLINE_RECORD_SUGGESTIONS=1 zsh -efic '
     source "$1/lmline/init.zsh"
     BUFFER="# medium"
     CURSOR=${#BUFFER}
@@ -2213,7 +2213,7 @@ __lmline_zsh_preview_accept_word || exit 95
 [[ ! -e "$_noexec_marker" ]] || exit 97
 ZSH_EOF
   LMLINE_CONFIG_DIR="$zsh_tmp/config-preview-word" LMLINE_HISTORY_DIR="$zsh_tmp/history-preview-word" LMLINE_ASYNC=0 LMLINE_PROJECT_CONFIG=0 \
-    zsh -efic 'source "$1/lmline/init.zsh"; source "$2/preview-word-test.zsh"' _ "$repo_dir" "$zsh_tmp" || fail "zsh preview incremental word acceptance"
+    LMLINE_RECORD_SUGGESTIONS=1 zsh -efic 'source "$1/lmline/init.zsh"; source "$2/preview-word-test.zsh"' _ "$repo_dir" "$zsh_tmp" || fail "zsh preview incremental word acceptance"
   [[ ! -e "$zsh_tmp/preview-word-noexec-marker" ]] || fail "zsh preview word acceptance executed a candidate"
   ok "zsh preview incremental word acceptance"
   zsh_fix_marker="$zsh_tmp/fix-disabled-marker"
