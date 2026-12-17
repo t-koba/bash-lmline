@@ -1209,6 +1209,14 @@ expect_exact 'kubectl in a single-quoted command keeps the inner and outer tails
 expect_exact 'kubectl in a double-quoted command keeps the following quoted word' \
   'docker login "sudo kubectl --context demo --token=\"SYNTH TOKEN\" --password SYNTH_PASS" "PAYLOAD"; echo KEEP' \
   'docker login "sudo kubectl --context demo --token=***REDACTED*** --password ***REDACTED***" "PAYLOAD"; echo KEEP'
+# Nested substitution punctuation is part of the quoted command's credential
+# value; masking must preserve the outer argument, following word and tail.
+quoted_substitution_credential='docker login "sudo kubectl --token=PRE$(echo SYNTH_NESTED_TOKEN)POST" "PAYLOAD"; echo KEEP'
+expect_exact 'quoted kubectl credential with substitution preserves outer words' \
+  "$quoted_substitution_credential" \
+  'docker login "sudo kubectl --token=***REDACTED***" "PAYLOAD"; echo KEEP'
+expect_idempotent_shell 'quoted kubectl credential with substitution' \
+  "$quoted_substitution_credential" 'SYNTH_NESTED_TOKEN' 'echo KEEP'
 expect_exact 'kubectl in a shell argument masks a separated escaped-quoted value' \
   'bash -c "kubectl --token \"SYNTH TOKEN\" get pods; echo INNER" "PAYLOAD"; echo KEEP' \
   'bash -c "kubectl --token ***REDACTED*** get pods; echo INNER" "PAYLOAD"; echo KEEP'
