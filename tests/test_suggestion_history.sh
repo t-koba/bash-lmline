@@ -820,6 +820,7 @@ if [[ $3 == rewrite ]]; then
   original=$candidate
 fi
 if [[ $2 == bash ]]; then
+  __lmline_load_runtime || exit 1
   __LMLINE_CANDIDATES=("$candidate")
   __LMLINE_CANDIDATE_RISKS=(low)
   __LMLINE_CANDIDATE_REASONS=(-)
