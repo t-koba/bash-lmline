@@ -48,13 +48,13 @@ jobs:
       - name: Run tests (Ubuntu)
         id: run_tests_ubuntu
         if: runner.os == 'Linux'
-        run: bash tests/run.sh --skip-shellcheck --jobs 2
+        run: bash tests/run.sh --skip-shellcheck --jobs 3
       - name: Run tests (macOS)
         id: run_tests_macos
         if: runner.os == 'macOS'
         run: |
           export PATH="$(brew --prefix)/bin:$PATH"
-          bash tests/run.sh --skip-shellcheck --jobs 2
+          bash tests/run.sh --skip-shellcheck --jobs 3
       - name: Retry PTY test after a macOS suite failure for diagnostics
         if: ${{ always() && steps.run_tests_macos.outcome == 'failure' && runner.os == 'macOS' }}
         run: |
