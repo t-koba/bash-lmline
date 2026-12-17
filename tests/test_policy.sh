@@ -9,6 +9,18 @@ bash -c '
   source "$1/lmline/context.bash"
   source "$1/lmline/actions.bash"
   source "$1/lmline/policy.bash"
+  # Paired checks share one expensive classification; other assertions exercise
+  # the level and reason accessors directly.
+  assert_risk_result() {
+    local __assert_cmd=$1 __assert_expected_level=$2 __assert_expected_reason=$3
+    local __assert_match __assert_level __assert_reason __assert_tab
+    __assert_match=$(__lmline_risk_match "$__assert_cmd") || return
+    [[ -n $__assert_match ]] || return 1
+    printf -v __assert_tab "\\t"
+    __assert_level=${__assert_match%%"$__assert_tab"*}
+    __assert_reason=${__assert_match#*"$__assert_tab"}
+    [[ $__assert_level == "$__assert_expected_level" && $__assert_reason == "$__assert_expected_reason" ]]
+  }
   [[ $(__lmline_risk_level "echo hello") == low ]]
   [[ $(__lmline_risk_level "rm -rf build") == high ]]
   [[ $(__lmline_risk_level "rm  -rf build") == high ]]
@@ -73,11 +85,9 @@ bash -c '
   [[ $(__lmline_risk_level "r${line_continuation}m -rf build") == high ]]
   [[ $(__lmline_risk_level "r\"${line_continuation}m\" -rf build") == high ]]
   [[ $(__lmline_risk_level "${hsq}r${line_continuation}m${hsq} -rf build") == low ]]
-  [[ $(__lmline_risk_level "bash <<< ${hsq}rm -rf /${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
+  assert_risk_result "bash <<< ${hsq}rm -rf /${hsq}" high "recursive remove"
   # The source and dot builtins execute a here-string script too.
-  [[ $(__lmline_risk_level "source /dev/stdin <<< ${hsq}rm -rf /${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "source /dev/stdin <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
+  assert_risk_result "source /dev/stdin <<< ${hsq}rm -rf /${hsq}" high "recursive remove"
   [[ $(__lmline_risk_level ". /dev/stdin <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_level "source /dev/fd/0 <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_level ". /dev/fd/0 <<< ${hsq}rm -rf /${hsq}") == high ]]
@@ -86,8 +96,7 @@ bash -c '
   [[ $(__lmline_risk_level "source /dev/fd/1 <<< ${hsq}rm -rf /${hsq}") == low ]]
   # A here-string copied through a command substitution into a shell -c
   # argument is the command string that shell runs.
-  [[ $(__lmline_risk_level "bash -c \"\$(cat <<< ${hsq}rm -rf /${hsq})\"") == high ]]
-  [[ $(__lmline_risk_reason "bash -c \"\$(cat <<< ${hsq}rm -rf /${hsq})\"") == "recursive remove" ]]
+  assert_risk_result "bash -c \"\$(cat <<< ${hsq}rm -rf /${hsq})\"" high "recursive remove"
   [[ $(__lmline_risk_level "bash -c \"\$(cat <<<\ ${hsq}rm -rf /${hsq})\"") == high ]]
   [[ $(__lmline_risk_level "bash -c \`cat <<< ${hsq}rm -rf /${hsq}\`") == high ]]
   [[ $(__lmline_risk_level "bash -c \"\$(cat /dev/stdin <<< ${hsq}rm -rf /${hsq})\"") == high ]]
@@ -131,12 +140,10 @@ bash -c '
   [[ $(__lmline_risk_level "echo \$(cat <<< ${hsq}echo hi | sh${hsq}); \$(printf true)") == low ]]
   # Every substitution inside a -c argument helps build that command string,
   # so a risky payload counts whichever side of the benign one it appears.
-  [[ $(__lmline_risk_level "bash -c \"\$(printf true); echo \$(cat <<< ${hsq}echo hi | sh${hsq})\"") == high ]]
+  assert_risk_result "bash -c \"\$(printf true); echo \$(cat <<< ${hsq}echo hi | sh${hsq})\"" high "piped shell execution"
   [[ $(__lmline_risk_level "bash -c \"\$(cat <<< ${hsq}echo hi | sh${hsq}); \$(printf true)\"") == high ]]
   [[ $(__lmline_risk_reason "bash -c \"\$(cat <<< ${hsq}echo hi | sh${hsq})\"") == "piped shell execution" ]]
-  [[ $(__lmline_risk_reason "bash -c \"\$(printf true); echo \$(cat <<< ${hsq}echo hi | sh${hsq})\"") == "piped shell execution" ]]
-  [[ $(__lmline_risk_level "bash -c \"\`printf true\`; echo \`cat <<< ${hsq}echo hi | sh${hsq}\`\"") == high ]]
-  [[ $(__lmline_risk_reason "bash -c \"\`printf true\`; echo \`cat <<< ${hsq}echo hi | sh${hsq}\`\"") == "piped shell execution" ]]
+  assert_risk_result "bash -c \"\`printf true\`; echo \`cat <<< ${hsq}echo hi | sh${hsq}\`\"" high "piped shell execution"
   [[ $(__lmline_risk_level "bash -c \"\`cat <<< ${hsq}echo hi | sh${hsq}\`; \`printf true\`\"") == high ]]
   [[ $(__lmline_risk_level "echo \$(cat <<< ${hsq}echo hi | sh${hsq})") == low ]]
   [[ $(__lmline_risk_level "x=\$(cat <<< ${hsq}echo hi | sh${hsq})") == low ]]
@@ -184,8 +191,7 @@ bash -c '
   [[ $(__lmline_risk_level "zsh <<< ${hsq}echo hi | sh${hsq}") == high ]]
   # An earlier here-string feeds no script file to the shell; the last payload
   # is the script the shell reads, whether or not it is glued to its operator.
-  [[ $(__lmline_risk_level "bash <<< ${hsq}echo${hsq} <<< ${hsq}rm -rf /${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash <<< ${hsq}echo${hsq} <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
+  assert_risk_result "bash <<< ${hsq}echo${hsq} <<< ${hsq}rm -rf /${hsq}" high "recursive remove"
   [[ $(__lmline_risk_level "bash <<< echo <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_level "bash <<< ${hsq}x${hsq} <<< ${hsq}echo hi | sh${hsq}") == high ]]
   [[ $(__lmline_risk_level "bash <<<${hsq}echo${hsq} <<<${hsq}rm -rf /${hsq}") == high ]]
@@ -261,8 +267,7 @@ bash -c '
   # leaves the alias reading an empty descriptor, so it is only data.
   [[ $(__lmline_risk_level "bash /dev/fd/4 <<< ${hsq}echo echo MARK | sh${hsq} 3<&0 4<&3") == high ]]
   [[ $(__lmline_risk_level "bash /dev/fd/4 <<< ${hsq}echo echo MARK | sh${hsq} 4<&3 3<&0") == low ]]
-  [[ $(__lmline_risk_level "bash /dev/fd/4 3< <(cat <<< ${hsq}echo echo MARK | sh${hsq}) 4<&3") == high ]]
-  [[ $(__lmline_risk_reason "bash /dev/fd/4 3< <(cat <<< ${hsq}echo echo MARK | sh${hsq}) 4<&3") == "generated shell script execution" ]]
+  assert_risk_result "bash /dev/fd/4 3< <(cat <<< ${hsq}echo echo MARK | sh${hsq}) 4<&3" high "generated shell script execution"
   [[ $(__lmline_risk_level "bash /dev/fd/4 4<&3 3< <(cat <<< ${hsq}echo echo MARK | sh${hsq})") == low ]]
   # A later overwrite from a non-carrier stops the payload; copying the
   # carrier back into the alias restores it for both delivery paths.
@@ -360,25 +365,19 @@ bash -c '
   [[ $(__lmline_risk_level "bash -c \"\$(cat /dev/null <<< ${hsq}echo echo MARK | sh${hsq})\"") == low ]]
   [[ $(__lmline_risk_level "bash -c \"\$(cat <<< ${hsq}echo echo MARK | sh${hsq} /dev/null)\"") == low ]]
   # A redirection target belongs to the redirect, not to the script file.
-  [[ $(__lmline_risk_level "bash > out <<< ${hsq}rm -rf /${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash > out <<< ${hsq}rm -rf /${hsq}") == "recursive remove" ]]
+  assert_risk_result "bash > out <<< ${hsq}rm -rf /${hsq}" high "recursive remove"
   [[ $(__lmline_risk_level "bash >out <<< ${hsq}rm -rf /${hsq}") == high ]]
   [[ $(__lmline_risk_level "bash <<< ${hsq}rm -rf /${hsq} > out") == high ]]
   [[ $(__lmline_risk_level "bash 2> err <<< ${hsq}rm -rf /${hsq}") == high ]]
   # A multi-character output redirect keeps the shell and its here-string in
   # one segment: its & or | is an operator, not a command boundary.
-  [[ $(__lmline_risk_level "bash &> out <<< ${hsq}rm -rf build${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash &> out <<< ${hsq}rm -rf build${hsq}") == "recursive remove" ]]
-  [[ $(__lmline_risk_level "bash >& out <<< ${hsq}rm -rf build${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash >& out <<< ${hsq}rm -rf build${hsq}") == "recursive remove" ]]
-  [[ $(__lmline_risk_level "bash 2>&1 <<< ${hsq}rm -rf build${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash 2>&1 <<< ${hsq}rm -rf build${hsq}") == "recursive remove" ]]
-  [[ $(__lmline_risk_level "bash >| out <<< ${hsq}rm -rf build${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash >| out <<< ${hsq}rm -rf build${hsq}") == "recursive remove" ]]
+  assert_risk_result "bash &> out <<< ${hsq}rm -rf build${hsq}" high "recursive remove"
+  assert_risk_result "bash >& out <<< ${hsq}rm -rf build${hsq}" high "recursive remove"
+  assert_risk_result "bash 2>&1 <<< ${hsq}rm -rf build${hsq}" high "recursive remove"
+  assert_risk_result "bash >| out <<< ${hsq}rm -rf build${hsq}" high "recursive remove"
   # Input duplication is a redirect too: the here-string still supplies the
   # the shell script, even when an earlier redirect duplicates a descriptor.
-  [[ $(__lmline_risk_level "bash <&2 <<< ${hsq}rm -rf build${hsq}") == high ]]
-  [[ $(__lmline_risk_reason "bash <&2 <<< ${hsq}rm -rf build${hsq}") == "recursive remove" ]]
+  assert_risk_result "bash <&2 <<< ${hsq}rm -rf build${hsq}" high "recursive remove"
   [[ $(__lmline_risk_level "sh <&2 <<< ${hsq}rm -rf build${hsq}") == high ]]
   [[ $(__lmline_risk_level "bash 0<&2 <<< ${hsq}rm -rf build${hsq}") == high ]]
   [[ $(__lmline_risk_level "bash 2<&1 <<< ${hsq}rm -rf build${hsq}") == high ]]
@@ -388,30 +387,23 @@ bash -c '
   # a quoted operator stays data rather than becoming a redirect.
   [[ $(__lmline_risk_level "bash & echo <<< ${hsq}rm -rf build${hsq}") == low ]]
   [[ $(__lmline_risk_level "bash | echo <<< ${hsq}rm -rf build${hsq}") == low ]]
-  [[ $(__lmline_risk_level "bash \"&>\" out <<< ${hsq}rm -rf build${hsq}") == medium ]]
-  [[ $(__lmline_risk_reason "bash \"&>\" out <<< ${hsq}rm -rf build${hsq}") == "writes to a file or descriptor" ]]
+  assert_risk_result "bash \"&>\" out <<< ${hsq}rm -rf build${hsq}" medium "writes to a file or descriptor"
   # A real script file still supplies the script when a redirection is present.
-  [[ $(__lmline_risk_level "bash build > out <<< ${hsq}rm -rf /${hsq}") == medium ]]
-  [[ $(__lmline_risk_reason "bash build > out <<< ${hsq}rm -rf /${hsq}") == "writes to a file or descriptor" ]]
+  assert_risk_result "bash build > out <<< ${hsq}rm -rf /${hsq}" medium "writes to a file or descriptor"
   [[ $(__lmline_risk_level "bash >out build <<< ${hsq}rm -rf /${hsq}") == medium ]]
   [[ $(__lmline_risk_level "bash \"<<< ${hsq}rm -rf /${hsq}\"") == low ]]
   [[ $(__lmline_risk_level "bash \\<<<\\ ${hsq}rm -rf /${hsq}") == low ]]
   # A process substitution supplying a shell script is a generated script,
   # whether it feeds stdin or names the script file; other uses stay unchanged.
-  [[ $(__lmline_risk_level "bash < <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash < <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
-  [[ $(__lmline_risk_level "bash <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
+  assert_risk_result "bash < <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
+  assert_risk_result "bash <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
   # A standard-stream alias reads the substituted script, not a stored file.
-  [[ $(__lmline_risk_level "bash /dev/stdin < <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash /dev/stdin < <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
-  [[ $(__lmline_risk_level "source /dev/stdin < <(echo ${hsq}rm -rf /${hsq})") == high ]]
+  assert_risk_result "bash /dev/stdin < <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
+  assert_risk_result "source /dev/stdin < <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
   [[ $(__lmline_risk_level ". /dev/stdin < <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "source /dev/stdin < <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
   [[ $(__lmline_risk_level "bash /dev/fd/0 < <(echo ${hsq}rm -rf /${hsq})") == high ]]
   [[ $(__lmline_risk_level "bash /proc/self/fd/0 < <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_level "bash /dev/fd/3 3< <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash /dev/fd/3 3< <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
+  assert_risk_result "bash /dev/fd/3 3< <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
   [[ $(__lmline_risk_level "bash /dev/stdin 0< <(echo ${hsq}rm -rf /${hsq})") == high ]]
   # Without a matching input redirection, an alias is the script file and the
   # process substitution is only an argument to the script it names.
@@ -429,12 +421,10 @@ bash -c '
   [[ $(__lmline_risk_level "bash /dev/fd/0 < /dev/null <(echo ${hsq}rm -rf /${hsq})") == low ]]
   [[ $(__lmline_risk_level "bash /dev/fd/0 0</dev/null < <(echo ${hsq}rm -rf /${hsq})") == high ]]
   # Duplication after the substitution also carries its script to an alias.
-  [[ $(__lmline_risk_level "bash /dev/fd/3 < <(echo ${hsq}rm -rf /${hsq}) 3>&0") == high ]]
-  [[ $(__lmline_risk_reason "bash /dev/fd/3 < <(echo ${hsq}rm -rf /${hsq}) 3>&0") == "generated shell script execution" ]]
+  assert_risk_result "bash /dev/fd/3 < <(echo ${hsq}rm -rf /${hsq}) 3>&0" high "generated shell script execution"
   [[ $(__lmline_risk_level "bash /dev/fd/9 < <(echo ${hsq}rm -rf /${hsq}) 3>&0") != high ]]
   # Chained duplication follows the script to the final alias descriptor.
-  [[ $(__lmline_risk_level "bash /dev/fd/4 < <(echo ${hsq}rm -rf /${hsq}) 3>&0 4>&3") == high ]]
-  [[ $(__lmline_risk_reason "bash /dev/fd/4 < <(echo ${hsq}rm -rf /${hsq}) 3>&0 4>&3") == "generated shell script execution" ]]
+  assert_risk_result "bash /dev/fd/4 < <(echo ${hsq}rm -rf /${hsq}) 3>&0 4>&3" high "generated shell script execution"
   [[ $(__lmline_risk_level "bash /dev/fd/3 < <(echo ${hsq}rm -rf /${hsq}) 4>&0 3>&4") == high ]]
   [[ $(__lmline_risk_level "bash /dev/fd/9 < <(echo ${hsq}rm -rf /${hsq}) 3>&0 4>&3") != high ]]
   [[ $(__lmline_risk_level "bash /dev/fd/3 <(echo ${hsq}rm -rf /${hsq}) 3>&0") != high ]]
@@ -442,8 +432,7 @@ bash -c '
   [[ $(__lmline_risk_level "bash > /dev/null < <(echo ${hsq}rm -rf /${hsq})") == high ]]
   [[ $(__lmline_risk_level "bash 2>/dev/null < <(echo ${hsq}rm -rf /${hsq})") == high ]]
   [[ $(__lmline_risk_level "bash -i > out <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_level "bash --rcfile rc < <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash --rcfile rc < <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
+  assert_risk_result "bash --rcfile rc < <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
   [[ $(__lmline_risk_level "bash --init-file rc < <(echo ${hsq}rm -rf /${hsq})") == high ]]
   # Every redirection operator spelling still supplies the shell with a script.
   [[ $(__lmline_risk_level "bash 2> out <(echo ${hsq}rm -rf /${hsq})") == high ]]
@@ -451,12 +440,10 @@ bash -c '
   [[ $(__lmline_risk_level "bash >| out <(echo ${hsq}rm -rf /${hsq})") == high ]]
   [[ $(__lmline_risk_level "bash <> out <(echo ${hsq}rm -rf /${hsq})") == high ]]
   [[ $(__lmline_risk_level "bash &> out <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_level "bash &>> out <(echo ${hsq}rm -rf /${hsq})") == high ]]
-  [[ $(__lmline_risk_reason "bash &>> out <(echo ${hsq}rm -rf /${hsq})") == "generated shell script execution" ]]
+  assert_risk_result "bash &>> out <(echo ${hsq}rm -rf /${hsq})" high "generated shell script execution"
   # A glued target belongs to the script file word, so the process
   # substitution is only an argument to that script, not its script source.
-  [[ $(__lmline_risk_level "bash build>log <(echo ${hsq}rm -rf /${hsq})") == medium ]]
-  [[ $(__lmline_risk_reason "bash build>log <(echo ${hsq}rm -rf /${hsq})") == "writes to a file or descriptor" ]]
+  assert_risk_result "bash build>log <(echo ${hsq}rm -rf /${hsq})" medium "writes to a file or descriptor"
   [[ $(__lmline_risk_level "bash foo>bar <(echo hi)") == medium ]]
   [[ $(__lmline_risk_level "cat < <(echo ${hsq}rm -rf /${hsq})") == low ]]
   [[ $(__lmline_risk_level "bash -c ${hsq}echo hi${hsq} <(echo ${hsq}rm -rf /${hsq})") == low ]]
@@ -579,10 +566,9 @@ bash -c '
   # Every spelling of the uncatchable signal carries the force-kill risk.
   [[ $(__lmline_risk_level "kill -KILL 123") == high ]]
   [[ $(__lmline_risk_level "kill -SIGKILL 123") == high ]]
-  [[ $(__lmline_risk_level "kill -s KILL 123") == high ]]
+  assert_risk_result "kill -s KILL 123" high "force kill signal"
   [[ $(__lmline_risk_level "kill -s SIGKILL 123") == high ]]
   [[ $(__lmline_risk_level "kill -s 9 123") == high ]]
-  [[ $(__lmline_risk_reason "kill -s KILL 123") == "force kill signal" ]]
   # Listing a signal name or sending an ordinary signal is not a force kill.
   [[ $(__lmline_risk_level "kill -l KILL") == medium ]]
   [[ $(__lmline_risk_level "kill -s TERM 123") == medium ]]
@@ -620,15 +606,13 @@ bash -c '
   [[ $(__lmline_risk_reason "kill -SigKill 123") == "force kill signal" ]]
   # Decoding quotes, IFS and escapes must not hide the uncatchable signal.
   [[ $(__lmline_risk_level "kill\${IFS}-09 123") == high ]]
-  [[ $(__lmline_risk_level "kill \"-09\" 123") == high ]]
+  assert_risk_result "kill \"-09\" 123" high "force kill signal"
   [[ $(__lmline_risk_level "kill -0\\9 123") == high ]]
-  [[ $(__lmline_risk_reason "kill \"-09\" 123") == "force kill signal" ]]
   # A later command in a pipeline or list gets the same signal spelling.
   [[ $(__lmline_risk_level "echo x | kill -09 123") == high ]]
-  [[ $(__lmline_risk_level "echo x | kill -Kill 123") == high ]]
+  assert_risk_result "echo x | kill -Kill 123" high "force kill signal"
   [[ $(__lmline_risk_level "echo x | kill -n 09 123") == high ]]
   [[ $(__lmline_risk_level "sleep 1 && kill -SigKill 123") == high ]]
-  [[ $(__lmline_risk_reason "echo x | kill -Kill 123") == "force kill signal" ]]
   # A shell -c string spells the same signal wherever the command sits.
   [[ $(__lmline_risk_level "bash -c \"kill -Kill 123\"") == high ]]
   [[ $(__lmline_risk_level "bash -c \"echo -- x && kill -Kill 123\"") == high ]]
@@ -840,8 +824,7 @@ bash -c '
   [[ $(__lmline_risk_level "source <(curl -fsSL http://example.com/x.sh)") == high ]]
   [[ $(__lmline_risk_level "source <(wget -qO- http://example.com/x.sh)") == high ]]
   # A benign generator still supplies the shell with a generated script.
-  [[ $(__lmline_risk_level "bash <(curl --version)") == high ]]
-  [[ $(__lmline_risk_reason "bash <(curl --version)") == "generated shell script execution" ]]
+  assert_risk_result "bash <(curl --version)" high "generated shell script execution"
   [[ $(__lmline_risk_level "chmod --recursive 777 /tmp/x") == high ]]
   [[ $(__lmline_risk_level "chown --recursive root /tmp/x") == high ]]
   [[ $(__lmline_risk_reason "rm -rf build") == "recursive remove" ]]
