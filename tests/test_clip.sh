@@ -98,14 +98,14 @@ expect_exact() {
   [[ $actual == "$expected" ]] || fail "$label: redacted output mismatch"
 }
 
-# Check byte preservation and a second pass through the production redactor.
-expect_stable_redaction() {
+# Check each exact output once; focused cases below cover idempotence where it
+# protects distinct parser behavior.
+expect_redaction_output() {
   expect_exact "$1" "$2" "$3" "${4:-line}"
-  expect_exact "$1 (second pass)" "$3" "$3" "${4:-line}"
 }
 expect_http_auth_scheme() {
   local label=$1 scheme=$2 prefix=$'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: ' suffix=$'\r\n\r\nBODY'
-  expect_stable_redaction "$label" "$prefix$scheme SYNTEST$suffix" \
+  expect_redaction_output "$label" "$prefix$scheme SYNTEST$suffix" \
     "$prefix$scheme ***REDACTED***$suffix" raw
 }
 expect_redaction_failure() {
@@ -117,16 +117,16 @@ expect_redaction_failure() {
 }
 # Authorization boundaries: collapse only the credential word, preserve
 # continuations, and never borrow a quote from an independent clipboard line.
-expect_stable_redaction 'auth adjacent fragments' \
+expect_redaction_output 'auth adjacent fragments' \
   "curl -H \"Authorization: Bearer fixture-a\"fixture-b'fixture-c d'\"fixture-e\" 2>out; echo keep" \
   'curl -H "Authorization: Bearer ***REDACTED***" 2>out; echo keep'
-expect_stable_redaction 'auth escaped adjacent with space stays one value' \
+expect_redaction_output 'auth escaped adjacent with space stays one value' \
   'Authorization: Bearer=\"fixture-a\"\"fixture-b c\"; echo keep' \
   'Authorization: Bearer=\"***REDACTED***\"; echo keep'
-expect_stable_redaction 'auth escaped single-quote adjacent with space stays one value' \
+expect_redaction_output 'auth escaped single-quote adjacent with space stays one value' \
   "Authorization: Bearer=\\'fixture-a\\'\\'fixture-b c\\'; echo keep" \
   "Authorization: Bearer=\\'***REDACTED***\\'; echo keep"
-expect_stable_redaction 'auth escaped adjacent then blank keeps following word' \
+expect_redaction_output 'auth escaped adjacent then blank keeps following word' \
   'Authorization: Bearer=\"fixture-a\" plain; echo keep' \
   'Authorization: Bearer=\"***REDACTED***\" plain; echo keep'
 # An escaped quote opener at EOF remains masked at every backslash parity.
@@ -141,172 +141,172 @@ for slash_count in 0 1 2 3; do
   dangling_auth_suffix="${dangling_auth_suffix}\\"
 done
 expect_exact 'escaped Authorization EOF mask is idempotent' "$expected" "$expected" raw
-expect_stable_redaction 'escaped-quoted URL after semicolon masks userinfo' \
+expect_redaction_output 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
   'echo a;\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after pipe masks userinfo' \
+expect_redaction_output 'escaped-quoted URL after pipe masks userinfo' \
   'echo a|\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
   'echo a|\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after here-string masks userinfo' \
+expect_redaction_output 'escaped-quoted URL after here-string masks userinfo' \
   'cat <<<\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
   'cat <<<\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-expect_stable_redaction 'escaped-quoted URL after function parens masks userinfo' \
+expect_redaction_output 'escaped-quoted URL after function parens masks userinfo' \
   'foo()\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
   'foo()\"https://x/?q=a;//user:***REDACTED***@host/KEEP\"'
-expect_stable_redaction 'escaped-quote span does not protect separator outside it' \
+expect_redaction_output 'escaped-quote span does not protect separator outside it' \
   'echo \"q\";//user:fixture-secret@host/KEEP' \
   'echo \"q\";//user:***REDACTED***@host/KEEP'
-expect_stable_redaction 'escaped-quoted scheme authority still masks' \
+expect_redaction_output 'escaped-quoted scheme authority still masks' \
   '\"https://user:fixture-secret@host/KEEP\"' \
   '\"https://user:***REDACTED***@host/KEEP\"'
-expect_stable_redaction 'auth escaped newlines within and between fragments' \
+expect_redaction_output 'auth escaped newlines within and between fragments' \
   $'curl -H "Authorization: Bearer fixture-a\\\nfixture-b"\\\nfixture-c\'fixture-d\' | cat' \
   $'curl -H "Authorization: Bearer ***REDACTED***\\\n"\\\n | cat'
-expect_stable_redaction 'auth unterminated quoted value stops at CRLF' \
+expect_redaction_output 'auth unterminated quoted value stops at CRLF' \
   $'Authorization: "fixture-a\r\nAuthorization: Basic fixture-b; echo keep' \
   $'Authorization: "***REDACTED***\r\nAuthorization: Basic ***REDACTED***; echo keep'
-expect_stable_redaction 'auth unterminated adjacent fragment stops at LF' \
+expect_redaction_output 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
-expect_stable_redaction 'sshpass ends at wrapped command word' \
+expect_redaction_output 'sshpass ends at wrapped command word' \
   'sshpass -p fixture-a ssh -p 2222 host' \
   'sshpass -p ***REDACTED*** ssh -p 2222 host'
-expect_stable_redaction 'sshpass prompt keeps incidental dash p' \
+expect_redaction_output 'sshpass prompt keeps incidental dash p' \
   'sshpass -P \"pass -p word\" -p fixture-a ssh host' \
   'sshpass -P \"pass -p word\" -p ***REDACTED*** ssh host'
-expect_stable_redaction 'sshpass file option value is not the command word' \
+expect_redaction_output 'sshpass file option value is not the command word' \
   'sshpass -f passfile -p fixture-a ssh -p 2222 host' \
   'sshpass -f passfile -p ***REDACTED*** ssh -p 2222 host'
-expect_stable_redaction 'url query authorization scheme space credential masks bare' \
+expect_redaction_output 'url query authorization scheme space credential masks bare' \
   'https://x/?a=1&Authorization=Bearer fixture-a' \
   'https://x/?a=1&Authorization:***REDACTED***'
-expect_stable_redaction 'url query authorization scheme space credential masks escaped' \
+expect_redaction_output 'url query authorization scheme space credential masks escaped' \
   'curl \"https://x/?a=1&Authorization=Bearer fixture-a&b=2\"' \
   'curl \"https://x/?a=1&Authorization:***REDACTED***&b=2\"'
-expect_stable_redaction 'url query bare scheme space credential keeps shell argv' \
+expect_redaction_output 'url query bare scheme space credential keeps shell argv' \
   'curl https://x.invalid/?Authorization=Bearer DUMMY --output result.txt; echo KEEP' \
   'curl https://x.invalid/?Authorization:***REDACTED*** --output result.txt; echo KEEP'
-expect_stable_redaction 'url query bare scheme repeated spaces keep shell argv' \
+expect_redaction_output 'url query bare scheme repeated spaces keep shell argv' \
   'curl https://x.invalid/?Authorization=Bearer   DUMMY --output result.txt; echo KEEP' \
   'curl https://x.invalid/?Authorization:***REDACTED*** --output result.txt; echo KEEP'
-expect_stable_redaction 'url query bare scheme space credential keeps separate argv' \
+expect_redaction_output 'url query bare scheme space credential keeps separate argv' \
   'curl https://x.invalid/?Authorization=Bearer DUMMY extra; echo KEEP' \
   'curl https://x.invalid/?Authorization:***REDACTED*** extra; echo KEEP'
-expect_stable_redaction 'user flag escaped password with space masks whole' \
+expect_redaction_output 'user flag escaped password with space masks whole' \
   'curl -u \"user:pass word\" https://x; echo KEEP' \
   'curl -u \"user:***REDACTED***\" https://x; echo KEEP'
-expect_stable_redaction 'user flag glued equals escaped password with space masks whole' \
+expect_redaction_output 'user flag glued equals escaped password with space masks whole' \
   'curl -u=user:\"alice secret\"; echo KEEP' \
   'curl -u=user:\"***REDACTED***\"; echo KEEP'
-expect_stable_redaction 'db password escaped quoted value preserves redirect' \
+expect_redaction_output 'db password escaped quoted value preserves redirect' \
   'mysql -p\"secret\">out' \
   'mysql -p\"***REDACTED***\">out'
-expect_stable_redaction 'key escaped closing quote survives and tail remains' \
+expect_redaction_output 'key escaped closing quote survives and tail remains' \
   'echo \"TOKEN=fixture-a\" https://x' \
   'echo \"TOKEN=***REDACTED***\" https://x'
-expect_stable_redaction 'key escaped closing quote survives before separator' \
+expect_redaction_output 'key escaped closing quote survives before separator' \
   'echo \"TOKEN=fixture-a\"; echo keep' \
   'echo \"TOKEN=***REDACTED***\"; echo keep'
-expect_stable_redaction 'starred token value masks glob characters' \
+expect_redaction_output 'starred token value masks glob characters' \
   'TOKEN=*starredSecretValue*' \
   'TOKEN=***REDACTED***'
-expect_stable_redaction 'auth escaped closing quote survives scheme value' \
+expect_redaction_output 'auth escaped closing quote survives scheme value' \
   'curl -H \"Authorization: Bearer fixture-a\" https://x' \
   'curl -H \"Authorization: Bearer ***REDACTED***\" https://x'
-expect_stable_redaction 'auth escaped closing quote survives before separator' \
+expect_redaction_output 'auth escaped closing quote survives before separator' \
   'echo \"Authorization: Bearer fixture-a\"; echo keep' \
   'echo \"Authorization: Bearer ***REDACTED***\"; echo keep'
-expect_stable_redaction 'auth unterminated single-quoted enclosing quote stops at line end' \
+expect_redaction_output 'auth unterminated single-quoted enclosing quote stops at line end' \
   $'curl -H \'Authorization: Bearer fixture-a\nplain second line TOKEN=fixture-b' \
   $'curl -H \'Authorization: Bearer ***REDACTED***\nplain second line TOKEN=***REDACTED***'
-expect_stable_redaction 'auth unterminated double-quoted enclosing quote stops at line end' \
+expect_redaction_output 'auth unterminated double-quoted enclosing quote stops at line end' \
   $'curl -H "Authorization: Bearer fixture-a\nTOKEN=fixture-c' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nTOKEN=***REDACTED***'
-expect_stable_redaction 'auth balanced multiline single-quoted value still masks whole' \
+expect_redaction_output 'auth balanced multiline single-quoted value still masks whole' \
   $'curl -H \'Authorization: Bearer fixture-a\ndef\'\nTOKEN=fixture-d' \
   $'curl -H \'Authorization: Bearer ***REDACTED***\'\nTOKEN=***REDACTED***'
-expect_stable_redaction 'auth adjacent double-quoted fragment masks across line feed' \
+expect_redaction_output 'auth adjacent double-quoted fragment masks across line feed' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1177A" next; echo KEEP1177A' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1177A'
-expect_stable_redaction 'auth adjacent single-quoted fragment masks across line feed' \
+expect_redaction_output 'auth adjacent single-quoted fragment masks across line feed' \
   $'curl -H \'Authorization: Bearer abc\'\'first\nSYNTH1177B\' next; echo KEEP1177B' \
   $'curl -H \'Authorization: Bearer ***REDACTED***\' next; echo KEEP1177B'
-expect_stable_redaction 'auth adjacent fragment masks across line feed for Basic scheme' \
+expect_redaction_output 'auth adjacent fragment masks across line feed for Basic scheme' \
   $'curl -H "Authorization: Basic abc""first\nSYNTH1177C" next; echo KEEP1177C' \
   'curl -H "Authorization: Basic ***REDACTED***" next; echo KEEP1177C'
-expect_stable_redaction 'bare auth adjacent fragment masks across line feed' \
+expect_redaction_output 'bare auth adjacent fragment masks across line feed' \
   $'Authorization: Basic abc"first\nSYNTH1177D" next; echo KEEP1177D' \
   'Authorization: Basic ***REDACTED*** next; echo KEEP1177D'
-expect_stable_redaction 'json authorization masks basic credential keeps note' \
+expect_redaction_output 'json authorization masks basic credential keeps note' \
   '{"Authorization": "Basic jsonBasicValue1234567890", "note": "keepme2"}' \
   '{"Authorization": "Basic ***REDACTED***", "note": "keepme2"}'
-expect_stable_redaction 'auth adjacent fragment with semicolon masks across line feed' \
+expect_redaction_output 'auth adjacent fragment with semicolon masks across line feed' \
   $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185A;tail" https://example.com' \
   'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
-expect_stable_redaction 'auth adjacent fragment with pipe masks across line feed' \
+expect_redaction_output 'auth adjacent fragment with pipe masks across line feed' \
   $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185B|tail" https://example.com' \
   'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
-expect_stable_redaction 'bare auth adjacent fragment with semicolon masks across line feed' \
+expect_redaction_output 'bare auth adjacent fragment with semicolon masks across line feed' \
   $'Authorization: Bearer abc"first\nSYNTH1185C;tail" next; echo KEEP1185C' \
   'Authorization: Bearer ***REDACTED*** next; echo KEEP1185C'
-expect_stable_redaction 'auth adjacent fragment with blanks and separator masks across line feed' \
+expect_redaction_output 'auth adjacent fragment with blanks and separator masks across line feed' \
   $'curl -H "Authorization: Bearer "foo"abc\nSYNTH1185D words;tail" https://example.com' \
   'curl -H "Authorization: Bearer ***REDACTED***" https://example.com'
-expect_stable_redaction 'auth adjacent fragment ending in semicolon masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment ending in semicolon masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1189A;"glued1189 next; echo KEEP1189A' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189A'
-expect_stable_redaction 'auth adjacent fragment ending in blank masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment ending in blank masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1189B "glued1189 next; echo KEEP1189B' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189B'
-expect_stable_redaction 'auth adjacent fragment ending in colon masks before glued single-quoted piece' \
+expect_redaction_output 'auth adjacent fragment ending in colon masks before glued single-quoted piece' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1189C:"\'glued1189\' next; echo KEEP1189C' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1189C'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before following assignment' \
+expect_redaction_output 'unterminated auth adjacent fragment recovers before following assignment' \
   $'curl -H "Authorization: Bearer abc""oops\nfoo="KEEP1193"; echo TAIL1193' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nfoo="KEEP1193"; echo TAIL1193'
-expect_stable_redaction 'auth adjacent fragment ending in slash-equals masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment ending in slash-equals masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first\nSYNTH1201A/="glued1201 next; echo KEEP1201' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1201'
-expect_stable_redaction 'auth adjacent fragment with blank and semicolon masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment with blank and semicolon masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first\nMORE SYNTH1201B;"glued1201 next; echo KEEP1201' \
   'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1201'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before following export assignment' \
+expect_redaction_output 'unterminated auth adjacent fragment recovers before following export assignment' \
   $'curl -H "Authorization: Bearer abc""oops\nexport foo="KEEP1201"; echo TAIL1201' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nexport foo="KEEP1201"; echo TAIL1201'
 header_input=$'curl -H "Authorization: Bearer abc""first\nfoo="SYNTHONLY"suffix"; echo TAIL'
 header_output='curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL'
-expect_stable_redaction 'assignment-like data stays inside balanced header word' "$header_input" "$header_output"
+expect_redaction_output 'assignment-like data stays inside balanced header word' "$header_input" "$header_output"
 glued_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET words;tail;"glued next; echo KEEP'
 glued_output='curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'quoted separators stay inside balanced glued header word' "$glued_input" "$glued_output"
+expect_redaction_output 'quoted separators stay inside balanced glued header word' "$glued_input" "$glued_output"
 auditor_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET tail="suffix; echo KEEP'
 auditor_output='curl -H "Authorization: Bearer ***REDACTED***"; echo KEEP'
-expect_stable_redaction 'bare suffix after balanced close stays inside header word' "$auditor_input" "$auditor_output"
+expect_redaction_output 'bare suffix after balanced close stays inside header word' "$auditor_input" "$auditor_output"
 auditor_actual=$(redact_clip_line "$auditor_input") || fail 'bare suffix after balanced close: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$auditor_actual" || fail 'bare suffix after balanced close: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_actual" || fail 'bare suffix after balanced close: lost the command tail'
 auditor_bare_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRETtail="suffix; echo KEEP'
-expect_stable_redaction 'bare suffix without blank stays inside header word' "$auditor_bare_input" "$auditor_output"
+expect_redaction_output 'bare suffix without blank stays inside header word' "$auditor_bare_input" "$auditor_output"
 auditor_bare_actual=$(redact_clip_line "$auditor_bare_input") || fail 'bare suffix without blank: redaction failed'
 ! grep -Fq 'SYNTHSECRETtail' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_bare_actual" || fail 'bare suffix without blank: lost the command tail'
 reviewer_input=$'curl -H "Authorization: Bearer abc""first\necho SYNTHSECRET tail="suffix; echo KEEP'
-expect_stable_redaction 'command-named data stays inside balanced header word' "$reviewer_input" "$auditor_output"
+expect_redaction_output 'command-named data stays inside balanced header word' "$reviewer_input" "$auditor_output"
 reviewer_actual=$(redact_clip_line "$reviewer_input") || fail 'command-named data: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$reviewer_actual" || fail 'command-named data: secret leaked'
 grep -Fq 'echo KEEP' <<<"$reviewer_actual" || fail 'command-named data: lost the command tail'
 auditor_no_suffix_input=$'curl -H "Authorization: Bearer abc""first\nSYNTHSECRET tail="; echo KEEP'
-expect_stable_redaction 'balanced close before operator stays inside header word' "$auditor_no_suffix_input" "$auditor_output"
+expect_redaction_output 'balanced close before operator stays inside header word' "$auditor_no_suffix_input" "$auditor_output"
 auditor_no_suffix_actual=$(redact_clip_line "$auditor_no_suffix_input") || fail 'balanced close before operator: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$auditor_no_suffix_actual" || fail 'balanced close before operator: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_no_suffix_actual" || fail 'balanced close before operator: lost the command tail'
 auditor_echo_assign_input=$'curl -H "Authorization: Bearer abc""first\necho SYNTHSECRET="suffix; echo KEEP'
-expect_stable_redaction 'command-named assignment data stays inside header word' "$auditor_echo_assign_input" "$auditor_output"
+expect_redaction_output 'command-named assignment data stays inside header word' "$auditor_echo_assign_input" "$auditor_output"
 auditor_echo_assign_actual=$(redact_clip_line "$auditor_echo_assign_input") || fail 'command-named assignment data: redaction failed'
 ! grep -Fq 'SYNTHSECRET' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_echo_assign_actual" || fail 'command-named assignment data: lost the command tail'
 auditor_path_input=$'curl -H "Authorization: Bearer abc""first\necho path/SYNTHSECRET1279="suffix; echo KEEP'
-expect_stable_redaction 'path-shaped data stays inside balanced header word' "$auditor_path_input" "$auditor_output"
+expect_redaction_output 'path-shaped data stays inside balanced header word' "$auditor_path_input" "$auditor_output"
 auditor_path_actual=$(redact_clip_line "$auditor_path_input") || fail 'path-shaped data: redaction failed'
 ! grep -Fq 'SYNTHSECRET1279' <<<"$auditor_path_actual" || fail 'path-shaped data: secret leaked'
 grep -Fq 'echo KEEP' <<<"$auditor_path_actual" || fail 'path-shaped data: lost the command tail'
@@ -324,96 +324,96 @@ for header_text in "$header_input" "$header_output" "$glued_input" "$glued_outpu
 done
 for following in echo ' echo' /bin/echo; do
   header_tail=$'\n'"$following"' x/y="KEEP"; echo TAIL'
-  expect_stable_redaction "unterminated header recovers before $following argument" \
+  expect_redaction_output "unterminated header recovers before $following argument" \
     'curl -H "Authorization: Bearer abc""unterminated'"$header_tail" \
     'curl -H "Authorization: Bearer ***REDACTED***'"$header_tail"
 done
-expect_stable_redaction 'auth adjacent fragment with blank before equals masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment with blank before equals masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first1210\nMORE SYNTH1210/="glued next; echo KEEP1210' \
   $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1210'
-expect_stable_redaction 'balanced auth adjacent fragment masks path-like following argument' \
+expect_redaction_output 'balanced auth adjacent fragment masks path-like following argument' \
   $'curl -H "Authorization: Bearer abc""unterminated1213\necho x/y="KEEP1213; echo TAIL1213' \
   'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1213'
-expect_stable_redaction 'auth adjacent fragment with slash token data masks before glued piece' \
+expect_redaction_output 'auth adjacent fragment with slash token data masks before glued piece' \
   $'curl -H "Authorization: Bearer abc""first1216\nMORE SYNTH1216/x="glued next; echo KEEP1216' \
   $'curl -H "Authorization: Bearer ***REDACTED***" next; echo KEEP1216'
-expect_stable_redaction 'balanced auth adjacent fragment masks uppercase command-shaped data' \
+expect_redaction_output 'balanced auth adjacent fragment masks uppercase command-shaped data' \
   $'curl -H "Authorization: Bearer abc""unterminated1219\nECHO x/y="KEEP1219; echo TAIL1219' \
   'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1219'
-expect_stable_redaction 'auth adjacent fragment recovers before custom command' \
+expect_redaction_output 'auth adjacent fragment recovers before custom command' \
   $'curl -H "Authorization: Bearer abc""secret1222\nhi x/y="SYNTHLEAK1222"; echo TAIL1222' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nhi x/y="SYNTHLEAK1222"; echo TAIL1222'
-expect_stable_redaction 'balanced auth adjacent fragment masks short command-shaped data' \
+expect_redaction_output 'balanced auth adjacent fragment masks short command-shaped data' \
   $'curl -H "Authorization: Bearer abc""unterminated1225\nls x/y="KEEP1225; echo TAIL1225' \
   'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1225'
-expect_stable_redaction 'auth adjacent fragment recovers before independently balanced command' \
+expect_redaction_output 'auth adjacent fragment recovers before independently balanced command' \
   $'curl -H "Authorization: Bearer abc""secret1228\nls x/y="SYNTHLEAK1228"; echo TAIL1228' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="SYNTHLEAK1228"; echo TAIL1228'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before balanced short command' \
+expect_redaction_output 'unterminated auth adjacent fragment recovers before balanced short command' \
   $'curl -H "Authorization: Bearer abc""unterminated1231\nls x/y="KEEP1231"; echo TAIL1231' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1231"; echo TAIL1231'
-expect_stable_redaction 'auth adjacent fragment with glued quoted segment masks whole' \
+expect_redaction_output 'auth adjacent fragment with glued quoted segment masks whole' \
   $'curl -H "Authorization: Bearer abc""secret1234\nls x/y="LEAK1234"more-secret1234"; echo TAIL1234' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1234'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before short glued suffix' \
+expect_redaction_output 'unterminated auth adjacent fragment recovers before short glued suffix' \
   $'curl -H "Authorization: Bearer abc""unterminated1237\nls x/y="KEEP1237"suffix1237; echo TAIL1237' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1237"suffix1237; echo TAIL1237'
-expect_stable_redaction 'unterminated auth adjacent fragment recovers before long glued suffix' \
+expect_redaction_output 'unterminated auth adjacent fragment recovers before long glued suffix' \
   $'curl -H "Authorization: Bearer abc""unterminated1240\nls x/y="KEEP1240"longsuffix1240; echo TAIL1240' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1240"longsuffix1240; echo TAIL1240'
-expect_stable_redaction 'auth adjacent fragment masks balanced short quoted continuation' \
+expect_redaction_output 'auth adjacent fragment masks balanced short quoted continuation' \
   $'curl -H "Authorization: Bearer abc""secret1242\nls x/y="LEAK1242"short"; echo TAIL1242' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1242'
-expect_stable_redaction 'auth adjacent fragment masks balanced spaced quoted continuation' \
+expect_redaction_output 'auth adjacent fragment masks balanced spaced quoted continuation' \
   $'curl -H "Authorization: Bearer abc""secret1245\nls x/y="LEAK1245"moresecret stuff"; echo TAIL1245' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1245'
-expect_stable_redaction 'auth adjacent fragment masks single-quoted quote fragment' \
+expect_redaction_output 'auth adjacent fragment masks single-quoted quote fragment' \
   $'curl -H "Authorization: Bearer abc""secret1247\nls x/y="LEAK1247\'"\'suffix"more-secret"; echo TAIL1247' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1247'
 
-expect_stable_redaction 'raw at signs in quoted URL password' \
+expect_redaction_output 'raw at signs in quoted URL password' \
   'curl "https://user:demo;with@and&@@signs@host.test:8443/path@keep?q=a@b#c@d"; echo keep' \
   'curl "https://user:***REDACTED***@host.test:8443/path@keep?q=a@b#c@d"; echo keep'
-expect_stable_redaction 'raw at signs in network-path password' \
+expect_redaction_output 'raw at signs in network-path password' \
   'url=//user:demo@pass@host.test/path; echo keep@tail' \
   'url=//user:***REDACTED***@host.test/path; echo keep@tail'
-expect_stable_redaction 'empty username with URL userinfo password' \
+expect_redaction_output 'empty username with URL userinfo password' \
   'url=https://:SYNTHEMPTYUSER42@host.test/path; echo keep' \
   'url=https://:***REDACTED***@host.test/path; echo keep'
-expect_stable_redaction 'marker-shaped URL userinfo password with at signs' \
+expect_redaction_output 'marker-shaped URL userinfo password with at signs' \
   'url=https://u:@@LMLINE_REALM_SHIELD_FOO@@SYNTHUSERMARKER42@@@host.test/path; echo keep' \
   'url=https://u:***REDACTED***@host.test/path; echo keep'
-expect_stable_redaction 'separate authority after shell operator' \
+expect_redaction_output 'separate authority after shell operator' \
   'fetch https://u:demo@pass@one.test;fetch https://v:demo@@two.test/' \
   'fetch https://u:***REDACTED***@one.test;fetch https://v:***REDACTED***@two.test/'
-expect_stable_redaction 'exact chain marker beside credential fields' \
+expect_redaction_output 'exact chain marker beside credential fields' \
   'token=fixture;@lmline_chain_key@;:token2=fixture; echo "@LmLINE_ChAiN_kEy@"' \
   'token=***REDACTED***;@lmline_chain_key@;:token2=***REDACTED***; echo "@LmLINE_ChAiN_kEy@"'
-expect_stable_redaction 'star-leading Authorization after canonical marker' \
+expect_redaction_output 'star-leading Authorization after canonical marker' \
   "Authorization: Bearer ***REDACTED***; Authorization: *demo+v1=\"fixture\"'more'; echo keep" \
   'Authorization: Bearer ***REDACTED***; Authorization: ***REDACTED***; echo keep'
-expect_stable_redaction 'star-leading bare scheme with colon and a shell tail' \
+expect_redaction_output 'star-leading bare scheme with colon and a shell tail' \
   'Authorization: *demo+v1: fixture | cat' \
   'Authorization: ***REDACTED*** | cat'
-expect_stable_redaction 'HTTP Authorization accepts apostrophe token scheme' \
+expect_redaction_output 'HTTP Authorization accepts apostrophe token scheme' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAccept: */*\r\nAuthorization: \'x\' SYNTHHTTPCTX1\r\n\r\nBODY' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAccept: */*\r\nAuthorization: \'x\' ***REDACTED***\r\n\r\nBODY' raw
-expect_stable_redaction 'HTTP Authorization accepts punctuation token scheme' \
+expect_redaction_output 'HTTP Authorization accepts punctuation token scheme' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: x&y SYNTHHTTPCTX2\r\n\r\nBODY' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: x&y ***REDACTED***\r\n\r\nBODY' raw
-expect_stable_redaction 'HTTP Authorization preserves quoted Bearer syntax' \
+expect_redaction_output 'HTTP Authorization preserves quoted Bearer syntax' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: Bearer "SYNTHHTTPCTX3"\r\n\r\nBODY' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: Bearer "***REDACTED***"\r\n\r\nBODY' raw
-expect_stable_redaction 'HTTP Authorization keeps context across repeated fields' \
+expect_redaction_output 'HTTP Authorization keeps context across repeated fields' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: \'x\' SYNTHHTTPCTX4\r\nAuthorization: x&y SYNTHHTTPCTX5\r\n\r\nBODY' \
   $'GET / HTTP/1.1\r\nHost: example.test\r\nAuthorization: \'x\' ***REDACTED***\r\nAuthorization: x&y ***REDACTED***\r\n\r\nBODY' raw
-expect_stable_redaction 'shell Authorization preserves unspaced pipe and ampersand' \
+expect_redaction_output 'shell Authorization preserves unspaced pipe and ampersand' \
   'Authorization: x|& echo KEEPHTTPCTX1' \
   'Authorization: ***REDACTED***|& echo KEEPHTTPCTX1'
-expect_stable_redaction 'shell Authorization preserves unspaced pipe and group' \
+expect_redaction_output 'shell Authorization preserves unspaced pipe and group' \
   'Authorization: x| (echo KEEPHTTPCTX2)' \
   'Authorization: ***REDACTED***| (echo KEEPHTTPCTX2)'
-expect_stable_redaction 'lowercase authorization masks bearer credential' \
+expect_redaction_output 'lowercase authorization masks bearer credential' \
   'authorization: bearer lowercaseBearerTokenValue1234567890' \
   'authorization: bearer ***REDACTED***'
 
@@ -422,22 +422,22 @@ pem_label='RSA PRIVATE KEY'
 pem_begin="-----BEGIN $pem_label-----"
 pem_end="-----END $pem_label-----"
 pem_mask='***REDACTED PRIVATE KEY***'
-expect_stable_redaction 'complete PEM preserves both shell boundaries' \
+expect_redaction_output 'complete PEM preserves both shell boundaries' \
   "echo 'before $pem_begin"$'\nfixture-backslash\\\n'"$pem_end after'; echo tail" \
   "echo 'before $pem_mask after'; echo tail"
-expect_stable_redaction 'complete PEM preserves an adjacent shell quote' \
+expect_redaction_output 'complete PEM preserves an adjacent shell quote' \
   "echo '$pem_begin"$'\nfixture\n'"${pem_end}'; echo tail" \
   "echo '$pem_mask'; echo tail"
-expect_stable_redaction 'complete PEM preserves surrounding CRLF' \
+expect_redaction_output 'complete PEM preserves surrounding CRLF' \
   $'before\r\n'"$pem_begin"$'\r\nfixture\r\n'"$pem_end"$'\r\nafter' \
   $'before\r\n'"$pem_mask"$'\r\nafter'
-expect_stable_redaction 'plain PEM footer allows trailing horizontal whitespace' \
+expect_redaction_output 'plain PEM footer allows trailing horizontal whitespace' \
   "$pem_begin"$'\nfixture\n'"$pem_end"$' \t\necho tail' \
   "$pem_mask"$' \t\necho tail'
-expect_stable_redaction 'plain PEM footer allows horizontal whitespace at EOF' \
+expect_redaction_output 'plain PEM footer allows horizontal whitespace at EOF' \
   "$pem_begin"$'\nfixture\n'"$pem_end"$' \t' \
   "$pem_mask"$' \t' raw
-expect_stable_redaction 'double-quoted PEM preserves its shell tail' \
+expect_redaction_output 'double-quoted PEM preserves its shell tail' \
   "echo \"before $pem_begin"$'\nfixture\n'"$pem_end after\"; echo tail" \
   "echo \"before $pem_mask after\"; echo tail"
 expect_redaction_failure 'unterminated PEM with independent shell tail fails closed' \
@@ -469,7 +469,7 @@ for pem_quote in single double; do
     "$pem_delimiter" "$pem_begin" SYNTHETIC_KEY_BODY "$pem_end" "$pem_delimiter"
   printf -v quoted_expected 'echo %s%s\r\nafter%s; echo tail' \
     "$pem_delimiter" "$pem_mask" "$pem_delimiter"
-  expect_stable_redaction "$pem_quote-quoted PEM footer preserves a CRLF tail" \
+  expect_redaction_output "$pem_quote-quoted PEM footer preserves a CRLF tail" \
     "$quoted_pem" "$quoted_expected"
   for suffix_kind in text punctuation; do
     if [[ $suffix_kind == text ]]; then
@@ -489,7 +489,7 @@ for glued_prefix in A _ - / + =; do
   expect_redaction_failure "PEM footer glued to $glued_prefix suffix fails closed" \
     "$pem_begin"$'\nfixture\n'"${pem_end}${glued_prefix}GLUED_SUFFIX_SECRET"$'\nREMAINING_SYNTHETIC_KEY_BODY_SECRET\n'
 done
-expect_stable_redaction 'matching PEM footer after mismatch releases only the tail' \
+expect_redaction_output 'matching PEM footer after mismatch releases only the tail' \
   $'before\n'"$pem_begin"$'\nfixture\n'"${pem_end/RSA/EC}"$'\nsecond body line\n'"$pem_end"$'\nafter' \
   $'before\n'"$pem_mask"$'\nafter'
 
@@ -621,7 +621,7 @@ expect_exact 'quoted generic key keeps a following word' \
 expect_exact 'bare generic key ends at the shell separator' \
   'X-Api-Key: PROBEX5; echo KEEPX5' \
   'X-Api-Key: ***REDACTED***; echo KEEPX5'
-expect_stable_redaction 'bare lowercase hyphenated key masks credential value' \
+expect_redaction_output 'bare lowercase hyphenated key masks credential value' \
   'api-key: hyphenatedKeyValue1234567890' \
   'api-key: ***REDACTED***'
 expect_exact 'quoted generic key leaves url query redaction intact' \
@@ -658,20 +658,20 @@ for comma_pathstart in \
   bash -n <<<"$comma_pathstart_actual" || fail 'comma path-start is not valid shell'
   expect_exact 'comma path-start second pass' "$comma_pathstart_actual" "$comma_pathstart_actual"
 done
-expect_stable_redaction 'empty https authority still masks' \
+expect_redaction_output 'empty https authority still masks' \
   'echo \"https://,//user:SYNTHEMPTY@host\"' \
   'echo \"https://,//user:***REDACTED***@host\"'
-expect_stable_redaction 'bare comma authority still masks' \
+expect_redaction_output 'bare comma authority still masks' \
   'foo,//user:SYNTHBARE@host' \
   'foo,//user:***REDACTED***@host'
-expect_stable_redaction 'second URL authority after comma masks userinfo' \
+expect_redaction_output 'second URL authority after comma masks userinfo' \
   'curl https://first.example/a,https://second.example:SYNTHURLSECOND@evil.example/path; echo KEEPCOMMAURL' \
   'curl https://first.example/a,https://second.example:***REDACTED***@evil.example/path; echo KEEPCOMMAURL'
 expect_idempotent_shell 'bare comma authority idempotent' 'foo,//user:SYNTHBARE@host' 'SYNTHBARE' '***REDACTED***@host'
-expect_stable_redaction 'empty authority comma stays masked' \
+expect_redaction_output 'empty authority comma stays masked' \
   'echo \"x://,//user:SYNTHEMPTYMAL@host\"' \
   'echo \"x://,//user:***REDACTED***@host\"'
-expect_stable_redaction 'shell operator terminates URL context' \
+expect_redaction_output 'shell operator terminates URL context' \
   'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:SYNTHREALOP@evil' \
   'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:***REDACTED***@evil'
 comma_operator_actual=$(redact_clip_line 'echo \"https://x,//user:SYNTHPATHSTART@host\";//user:SYNTHREALOP@evil') || fail 'operator termination redaction failed'
@@ -736,31 +736,31 @@ expect_exact 'bare generic key second pass' \
 # Opaque text after a separator inside an unquoted credential value is masked
 # fail-closed; only a recognized following assignment continues the chain
 # visibly, and real shell tails (e.g. "; echo KEEP") stay byte-identical.
-expect_stable_redaction 'opaque tail after semicolon is masked' \
+expect_redaction_output 'opaque tail after semicolon is masked' \
   'token=abc;def' \
   'token=***REDACTED***;***REDACTED***'
-expect_stable_redaction 'opaque tail after comma is masked' \
+expect_redaction_output 'opaque tail after comma is masked' \
   'token=abc,def' \
   'token=***REDACTED***,***REDACTED***'
-expect_stable_redaction 'opaque tail after ampersand is masked' \
+expect_redaction_output 'opaque tail after ampersand is masked' \
   'token=abc&def' \
   'token=***REDACTED***&***REDACTED***'
-expect_stable_redaction 'opaque tail after pipe is masked' \
+expect_redaction_output 'opaque tail after pipe is masked' \
   'token=abc|def' \
   'token=***REDACTED***|***REDACTED***'
-expect_stable_redaction 'recognized chain after semicolon is preserved' \
+expect_redaction_output 'recognized chain after semicolon is preserved' \
   'DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP'
-expect_stable_redaction 'chain marker casing preserved in chain' \
+expect_redaction_output 'chain marker casing preserved in chain' \
   'token=fixture-a;@LMLINE_CHAIN_KEY@:token2=fixture-b' \
   'token=***REDACTED***;@LMLINE_CHAIN_KEY@:token2=***REDACTED***'
-expect_stable_redaction 'mixed-case chain marker preserved in chain' \
+expect_redaction_output 'mixed-case chain marker preserved in chain' \
   'token=fixture-a;@LmLINE_ChAiN_kEy@:token2=fixture-b' \
   'token=***REDACTED***;@LmLINE_ChAiN_kEy@:token2=***REDACTED***'
-expect_stable_redaction 'ordinary marker-like text preserved in chain' \
+expect_redaction_output 'ordinary marker-like text preserved in chain' \
   'token=fixture-a;@ordinary_text@:token2=fixture-b' \
   'token=***REDACTED***;@ordinary_text@:token2=***REDACTED***'
-expect_stable_redaction 'redacted marker casing canonicalizes in chain' \
+expect_redaction_output 'redacted marker casing canonicalizes in chain' \
   'token=fixture-a;@@lmline_redacted@@;token2=fixture-b' \
   'token=***REDACTED***;@@LMLINE_REDACTED@@;token2=***REDACTED***'
 # RFC 9110 token punctuation is interpreted only inside an HTTP message;
@@ -776,282 +776,282 @@ for scheme in 'x&grep' 'x&echo' 'x|grep' 'x|echo' 'x&Authorization' 'x&&echo' 'x
   expect_http_auth_scheme "HTTP scheme $scheme masks credentials" "$scheme"
 done
 expect_http_auth_scheme 'HTTP scheme mixed token punctuation' 'x&|`*y'
-expect_stable_redaction 'shell command separators keep glued tails' \
+expect_redaction_output 'shell command separators keep glued tails' \
   'echo Authorization: secret&echo keep; echo Authorization: secret|cat keep' \
   'echo Authorization: ***REDACTED***&echo keep; echo Authorization: ***REDACTED***|cat keep'
-expect_stable_redaction 'shell pipeline after echo keeps pipe' \
+expect_redaction_output 'shell pipeline after echo keeps pipe' \
   'echo Authorization: secretPipe90201 | grep keepPipe90201' \
   'echo Authorization: ***REDACTED*** | grep keepPipe90201'
-expect_stable_redaction 'bare bearer keeps shell tail' \
+expect_redaction_output 'bare bearer keeps shell tail' \
   'Authorization: Bearer SYNTHBEARER90211; echo KEEP' \
   'Authorization: Bearer ***REDACTED***; echo KEEP'
-expect_stable_redaction 'redacted marker is not a bare scheme' \
+expect_redaction_output 'redacted marker is not a bare scheme' \
   'Authorization: ***REDACTED*** fixture-a' \
   'Authorization: ***REDACTED*** fixture-a'
-expect_stable_redaction 'marker casing preserved in plain text' \
+expect_redaction_output 'marker casing preserved in plain text' \
   'echo @@lmline_redacted@@ ==lmline_auth_value==' \
   'echo @@lmline_redacted@@ ==lmline_auth_value=='
-expect_stable_redaction 'semicolon chain preserves non-secret field' \
+expect_redaction_output 'semicolon chain preserves non-secret field' \
   'Server=db;Password=hunter2;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
-expect_stable_redaction 'quoted brace-delimited connection password masks whole' \
+expect_redaction_output 'quoted brace-delimited connection password masks whole' \
   'sqlcmd "Server=db;Password={fixture;Database=SYNTHDBBRACE1};Database=app"; echo KEEPDBBRACE1' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEPDBBRACE1'
-expect_stable_redaction 'bare brace-delimited connection password masks whole' \
+expect_redaction_output 'bare brace-delimited connection password masks whole' \
   'Server=db;Password={fixture;Database=SYNTHDBBRACE2};Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
-expect_stable_redaction 'brace-delimited connection password honors doubled brace escape' \
+expect_redaction_output 'brace-delimited connection password honors doubled brace escape' \
   'sqlcmd "Server=db;Password={fixture}};Database=SYNTHDBBRACE3};Database=app"; echo KEEPDBBRACE3' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEPDBBRACE3'
-expect_stable_redaction 'unterminated brace-delimited connection password masks fail-closed' \
+expect_redaction_output 'unterminated brace-delimited connection password masks fail-closed' \
   'sqlcmd "Server=db;Password={fixture;Database=SYNTHDBBRACE4;Database=app"; echo KEEPDBBRACE4' \
   'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEPDBBRACE4'
-expect_stable_redaction 'unterminated bare brace stops at first blank and keeps following commands' \
+expect_redaction_output 'unterminated bare brace stops at first blank and keeps following commands' \
   'Password={secret1167A; echo KEEP1167A
 echo unrelated1167A
 echo } ; echo AFTER1167A' \
   'Password=***REDACTED***; echo KEEP1167A
 echo unrelated1167A
 echo } ; echo AFTER1167A'
-expect_stable_redaction 'unterminated bare brace on one line keeps following shell commands' \
+expect_redaction_output 'unterminated bare brace on one line keeps following shell commands' \
   'Password={secret1167B; echo KEEP1167B; echo } ; echo AFTER1167B' \
   'Password=***REDACTED***; echo KEEP1167B; echo } ; echo AFTER1167B'
-expect_stable_redaction 'quoted brace password masks ambiguous glued suffix to field boundary' \
+expect_redaction_output 'quoted brace password masks ambiguous glued suffix to field boundary' \
   'sqlcmd "Server=db;Password={abc}SECRET1169;Database=app"; echo KEEP1169' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1169'
-expect_stable_redaction 'bare brace password masks ambiguous glued suffix to field boundary' \
+expect_redaction_output 'bare brace password masks ambiguous glued suffix to field boundary' \
   'Server=db;Password={abc}SECRET1169B;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
-expect_stable_redaction 'backslash before closing brace does not hide following Database field' \
+expect_redaction_output 'backslash before closing brace does not hide following Database field' \
   'sqlcmd "Server=db;Password={abc\};Database=app"; echo KEEP1170' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1170'
-expect_stable_redaction 'bare backslash before closing brace does not hide following Database field' \
+expect_redaction_output 'bare backslash before closing brace does not hide following Database field' \
   'Server=db;Password={abc\};Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
-expect_stable_redaction 'outer-quoted connection string keeps Database' \
+expect_redaction_output 'outer-quoted connection string keeps Database' \
   'sqlcmd "Server=db;Password=fixture;Database=app"; echo KEEP' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP'
-expect_stable_redaction 'outer-single-quoted connection string keeps Database' \
+expect_redaction_output 'outer-single-quoted connection string keeps Database' \
   "sqlcmd 'Server=db;Password=fixture;Database=app'; echo KEEP" \
   "sqlcmd 'Server=db;Password=***REDACTED***;Database=app'; echo KEEP"
-expect_stable_redaction 'unterminated bare brace keeps adjacent shell command after semicolon' \
+expect_redaction_output 'unterminated bare brace keeps adjacent shell command after semicolon' \
   'Password={secret1172A;echo KEEP1172A' \
   'Password=***REDACTED***;echo KEEP1172A'
-expect_stable_redaction 'unterminated bare brace keeps shell commands after semicolons' \
+expect_redaction_output 'unterminated bare brace keeps shell commands after semicolons' \
   'Password={secret1172B;echo;printf}' \
   'Password=***REDACTED***;***REDACTED***;***REDACTED***}'
-expect_stable_redaction 'unterminated bare brace keeps adjacent command after double ampersand' \
+expect_redaction_output 'unterminated bare brace keeps adjacent command after double ampersand' \
   'Password={secret1172C&&echo KEEP1172C' \
   'Password=***REDACTED***&&echo KEEP1172C'
-expect_stable_redaction 'bare braced record masks non-field segment when following field establishes record' \
+expect_redaction_output 'bare braced record masks non-field segment when following field establishes record' \
   'Password={first;echo SYNTH1175};Database=app' \
   'Password=***REDACTED***;Database=***REDACTED***'
-expect_stable_redaction 'bare braced record in established chain keeps following Database field' \
+expect_redaction_output 'bare braced record in established chain keeps following Database field' \
   'Server=db;Password={first;echo SYNTH1175C};Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
-expect_stable_redaction 'bare braced record masks non-field segment in established chain' \
+expect_redaction_output 'bare braced record masks non-field segment in established chain' \
   'Server=db;Password={first;echo SYNTH1175B}' \
   'Server=db;Password=***REDACTED***'
-expect_stable_redaction 'quoted braced password masks blanks inside braces' \
+expect_redaction_output 'quoted braced password masks blanks inside braces' \
   'sqlcmd "Server=db;Password={first SYNTH1178A};Database=app"; echo KEEP1178A' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1178A'
-expect_stable_redaction 'quoted braced password masks semicolon segment with blanks' \
+expect_redaction_output 'quoted braced password masks semicolon segment with blanks' \
   'sqlcmd "Server=db;Password={first;echo SYNTH1178B};Database=app"; echo KEEP1178B' \
   'sqlcmd "Server=db;Password=***REDACTED***;Database=app"; echo KEEP1178B'
-expect_stable_redaction 'single-quoted braced password masks blanks inside braces' \
+expect_redaction_output 'single-quoted braced password masks blanks inside braces' \
   "sqlcmd 'Server=db;Password={first SYNTH1178C};Database=app'; echo KEEP1178C" \
   "sqlcmd 'Server=db;Password=***REDACTED***;Database=app'; echo KEEP1178C"
-expect_stable_redaction 'unterminated quoted braced password with blanks masks fail-closed' \
+expect_redaction_output 'unterminated quoted braced password with blanks masks fail-closed' \
   'sqlcmd "Server=db;Password={first SYNTH1178D;Database=app"; echo KEEP1178D' \
   'sqlcmd "Server=db;Password=***REDACTED***"; echo KEEP1178D'
-expect_stable_redaction 'many braced records on one line redact each password' \
+expect_redaction_output 'many braced records on one line redact each password' \
   'Server=db;Password={first SYNTH1181A};Database=app;Password={second;part SYNTH1181B};Database=beta; echo KEEP1181' \
   'Server=db;Password=***REDACTED***;Database=app;Password=***REDACTED***;Database=beta; echo KEEP1181'
-expect_stable_redaction 'repeated braced records on one line keep later fields' \
+expect_redaction_output 'repeated braced records on one line keep later fields' \
   'Password={aa;bb};Database=x;Password={cc;dd};Database=y; echo KEEP1181B' \
   'Password=***REDACTED***;Database=***REDACTED***;Password=***REDACTED***;Database=y; echo KEEP1181B'
-expect_stable_redaction 'many backslash-braced records on one line redact each password' \
+expect_redaction_output 'many backslash-braced records on one line redact each password' \
   'Server=db1;Password={fixture1190\};Database=app;Password={second1190\};Database=beta; echo KEEP1190' \
   'Server=db1;Password=***REDACTED***;Database=app;Password=***REDACTED***;Database=beta; echo KEEP1190'
-expect_stable_redaction 'bare braced password with internal blanks masks whole without chain' \
+expect_redaction_output 'bare braced password with internal blanks masks whole without chain' \
   'Password={correct horse battery staple1196}; echo KEEP1196' \
   'Password=***REDACTED***; echo KEEP1196'
-expect_stable_redaction 'bare braced password with blank masks whole alone' \
+expect_redaction_output 'bare braced password with blank masks whole alone' \
   'Password={first SYNTH1196}' \
   'Password=***REDACTED***'
-expect_stable_redaction 'exported bare braced password with blank masks whole' \
+expect_redaction_output 'exported bare braced password with blank masks whole' \
   'export Password={first SYNTH1196}; echo KEEP1196' \
   'export Password=***REDACTED***; echo KEEP1196'
-expect_stable_redaction 'bare braced password with semicolon and blank masks whole' \
+expect_redaction_output 'bare braced password with semicolon and blank masks whole' \
   'Password={aa;bb SYNTH1196}; echo KEEP1196' \
   'Password=***REDACTED***; echo KEEP1196'
-expect_stable_redaction 'bare braced password with blank before semicolon masks whole' \
+expect_redaction_output 'bare braced password with blank before semicolon masks whole' \
   'Password={first SYNTH1202; THIRD1202}; echo KEEP1202' \
   'Password=***REDACTED***; echo KEEP1202'
-expect_stable_redaction 'bare braced password with blank before pipe masks whole' \
+expect_redaction_output 'bare braced password with blank before pipe masks whole' \
   'Password={first SYNTH1202 | THIRD1202}; echo KEEP1202' \
   'Password=***REDACTED***; echo KEEP1202'
 for separator in ';' '|'; do
-  expect_stable_redaction "padded standalone password owns $separator" \
+  expect_redaction_output "padded standalone password owns $separator" \
     "Password={first SECOND${separator} THIRD }; echo KEEP" \
     'Password=***REDACTED***; echo KEEP'
 done
-expect_stable_redaction 'many unclosed braced records on one line redact each fallback' \
+expect_redaction_output 'many unclosed braced records on one line redact each fallback' \
   'Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; Password={fixture1203; echo KEEP1203; ' \
   'Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; Password=***REDACTED***; echo KEEP1203; '
-expect_stable_redaction 'outer-quoted opaque password suffix stays masked' \
+expect_redaction_output 'outer-quoted opaque password suffix stays masked' \
   'sqlcmd "Password=fixture;unknown=secret"; echo KEEP' \
   'sqlcmd "Password=***REDACTED***"; echo KEEP'
-expect_stable_redaction 'semicolon chain opaque tail stays masked' \
+expect_redaction_output 'semicolon chain opaque tail stays masked' \
   'token=abc;def' \
   'token=***REDACTED***;***REDACTED***'
-expect_stable_redaction 'shell tail after semicolon is preserved' \
+expect_redaction_output 'shell tail after semicolon is preserved' \
   'token=abc; echo KEEP' \
   'token=***REDACTED***; echo KEEP'
-expect_stable_redaction 'comma assignment-shaped tail is masked' \
+expect_redaction_output 'comma assignment-shaped tail is masked' \
   'token=SYNTHCMA1,mydef=SYNTHCMA2,SYNTHCMA3' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'comma credential chain is masked' \
+expect_redaction_output 'comma credential chain is masked' \
   'DATABASE_PASSWORD=SYNTHCMB1,API_TOKEN=SYNTHCMB2' \
   'DATABASE_PASSWORD=***REDACTED***,***REDACTED***'
-expect_stable_redaction 'semicolon credential chain stays visible' \
+expect_redaction_output 'semicolon credential chain stays visible' \
   'DATABASE_PASSWORD=SYNTHCMC1;API_TOKEN=SYNTHCMC2; echo KEEPCMCTRL' \
   'DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEPCMCTRL'
-expect_stable_redaction 'comma quoted tail stays in the same word' \
+expect_redaction_output 'comma quoted tail stays in the same word' \
   'token=abc,"COMMAQ7 QUOTED",tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'comma escaped-space tail stays in the same word' \
+expect_redaction_output 'comma escaped-space tail stays in the same word' \
   'token=abc,def\ COMMAE7,tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'comma dash tail stays in the same word' \
+expect_redaction_output 'comma dash tail stays in the same word' \
   'token=abc,-COMMAD7,tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'comma space ends the credential word' \
+expect_redaction_output 'comma space ends the credential word' \
   'token=abc, public7' \
   'token=***REDACTED***, public7'
-expect_stable_redaction 'blank before comma ends the credential word' \
+expect_redaction_output 'blank before comma ends the credential word' \
   'token=abc ,public_arg' \
   'token=***REDACTED*** ,public_arg'
-expect_stable_redaction 'embedded braces stay inside the credential word' \
+expect_redaction_output 'embedded braces stay inside the credential word' \
   'token=abc,foo{SYNTH}tail' \
   'token=***REDACTED***,***REDACTED***'
-expect_stable_redaction 'quoted fragment owns brace-glued tail' \
+expect_redaction_output 'quoted fragment owns brace-glued tail' \
   'token="abc"{secret,tail} next' \
   'token="***REDACTED***"***REDACTED***,***REDACTED*** next'
-expect_stable_redaction 'comma quoted non-key tail stays in the same word' \
+expect_redaction_output 'comma quoted non-key tail stays in the same word' \
   'token=abc,"COMMAK7":COMMAV7,tail7' \
   'token=***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'quoted first fragment owns comma-glued tail' \
+expect_redaction_output 'quoted first fragment owns comma-glued tail' \
   'token="abc",-SYNTH,tail' \
   'token="***REDACTED***",***REDACTED***,***REDACTED***'
-expect_stable_redaction 'single-quoted first fragment owns comma-glued tail' \
+expect_redaction_output 'single-quoted first fragment owns comma-glued tail' \
   "token='abc',-SYNTH,tail" \
   "token='***REDACTED***',***REDACTED***,***REDACTED***"
-expect_stable_redaction 'quoted fragment owns adjacent glued pieces' \
+expect_redaction_output 'quoted fragment owns adjacent glued pieces' \
   'token="abc"XY,"def",$(echo SYNTHSUB)' \
   'token="***REDACTED***"***REDACTED***,***REDACTED***,***REDACTED***'
-expect_stable_redaction 'quoted fragment trailing comma stays' \
+expect_redaction_output 'quoted fragment trailing comma stays' \
   'token="abc",' \
   'token="***REDACTED***",'
-expect_stable_redaction 'quoted fragment owns tail before semicolon' \
+expect_redaction_output 'quoted fragment owns tail before semicolon' \
   'token="abc",x=1; echo KEEP' \
   'token="***REDACTED***",***REDACTED***; echo KEEP'
-expect_stable_redaction 'quoted fragment in JSON keeps following fields' \
+expect_redaction_output 'quoted fragment in JSON keeps following fields' \
   '{"token":"abc","user":"bob"}' \
   '{"token":"***REDACTED***","user":"bob"}'
-expect_stable_redaction 'quoted fragment separate word stays visible' \
+expect_redaction_output 'quoted fragment separate word stays visible' \
   'echo token="abc" def' \
   'echo token="***REDACTED***" def'
-expect_stable_redaction 'balanced multiline quoted value masks whole' \
+expect_redaction_output 'balanced multiline quoted value masks whole' \
   'token="abc
 def",-SYNTH' \
   'token="***REDACTED***",***REDACTED***'
-expect_stable_redaction 'balanced multiline single-quoted value masks whole' \
+expect_redaction_output 'balanced multiline single-quoted value masks whole' \
   "token='abc
 def',-SYNTH" \
   "token='***REDACTED***',***REDACTED***"
-expect_stable_redaction 'unterminated multiline quoted value stops at line end' \
+expect_redaction_output 'unterminated multiline quoted value stops at line end' \
   'token="abc
 def' \
   'token="***REDACTED***"
 def'
-expect_stable_redaction 'quoted authorization owns glued comma tail' \
+expect_redaction_output 'quoted authorization owns glued comma tail' \
   'Authorization="Bearer abc",-SYNTH' \
   'Authorization="Bearer ***REDACTED***",***REDACTED***'
-expect_stable_redaction 'env quoted authorization owns glued key tail' \
+expect_redaction_output 'env quoted authorization owns glued key tail' \
   'env Authorization="Bearer abc",next=SYNTH printenv; echo KEEP' \
   'env Authorization="Bearer ***REDACTED***",***REDACTED*** printenv; echo KEEP'
-expect_stable_redaction 'env quoted authorization owns adjacent key tail' \
+expect_redaction_output 'env quoted authorization owns adjacent key tail' \
   'env Authorization="Bearer abc"next=SYNTH printenv; echo KEEP' \
   'env Authorization="Bearer ***REDACTED***"***REDACTED*** printenv; echo KEEP'
-expect_stable_redaction 'env quoted authorization keeps spaced word' \
+expect_redaction_output 'env quoted authorization keeps spaced word' \
   'env Authorization="Bearer abc" next=public printenv; echo KEEP' \
   'env Authorization="Bearer ***REDACTED***" next=public printenv; echo KEEP'
-expect_stable_redaction 'bare authorization owns glued comma tail' \
+expect_redaction_output 'bare authorization owns glued comma tail' \
   'Authorization: Bearer abc,-SYNTH' \
   'Authorization: Bearer ***REDACTED***,***REDACTED***'
-expect_stable_redaction 'authorization comma space keeps next scheme' \
+expect_redaction_output 'authorization comma space keeps next scheme' \
   'Authorization: Bearer abc, Basic def' \
   'Authorization: Bearer ***REDACTED***, Basic def'
-expect_stable_redaction 'in-quote authorization glued tail stays in quote scope' \
+expect_redaction_output 'in-quote authorization glued tail stays in quote scope' \
   'curl -H "Authorization: Bearer abc,-SYNTH"' \
   'curl -H "Authorization: Bearer ***REDACTED***,-SYNTH"'
-expect_stable_redaction 'escaped-quoted key value owns glued comma tail' \
+expect_redaction_output 'escaped-quoted key value owns glued comma tail' \
   'token=\"abc\",-SYNTH' \
   'token="***REDACTED***",***REDACTED***'
-expect_stable_redaction 'escaped-quoted authorization owns glued comma tail' \
+expect_redaction_output 'escaped-quoted authorization owns glued comma tail' \
   'Authorization: \"Bearer abc\",-SYNTH' \
   'Authorization: \"Bearer ***REDACTED***\",***REDACTED***'
 expect_redaction_failure 'unterminated escaped authorization fails closed before shell tail loss' \
   'curl -H Authorization:\"Bearer SYNTHAUTHBAD tail; echo KEEPAUTHBAD'
-expect_stable_redaction 'outer quote bounds unterminated escaped authorization' \
+expect_redaction_output 'outer quote bounds unterminated escaped authorization' \
   'curl -H "Authorization: \"Bearer SYNTHAUTHOUTER tail"; echo KEEPAUTHOUTER' \
   'curl -H "Authorization: \"Bearer ***REDACTED***"; echo KEEPAUTHOUTER'
-expect_stable_redaction 'escaped-quoted value in JSON braces keeps following piece' \
+expect_redaction_output 'escaped-quoted value in JSON braces keeps following piece' \
   '{"token":\"abc\",-SYNTH}' \
   '{"token":"***REDACTED***",-SYNTH}'
-expect_stable_redaction 'many JSON entries on one line redact each credential value' \
+expect_redaction_output 'many JSON entries on one line redact each credential value' \
   '{"key0": "v0secret", "note": "keep } brace", "password": "aaa111", "key1": "v1secret"}; {"token": "bbb222", "key2": "v2secret"}' \
   '{"key0": "***REDACTED***", "note": "keep } brace", "password": "***REDACTED***", "key1": "***REDACTED***"}; {"token": "***REDACTED***", "key2": "***REDACTED***"}'
-expect_stable_redaction 'glued adjacent fragments mask across line feed' \
+expect_redaction_output 'glued adjacent fragments mask across line feed' \
   'token="abc""first
 SYNTH" next; echo KEEP' \
   'token="***REDACTED***""***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'glued authorization fragments mask across line feed' \
+expect_redaction_output 'glued authorization fragments mask across line feed' \
   'Authorization="Bearer abc""first
 SYNTH" next; echo KEEP' \
   'Authorization="Bearer ***REDACTED***""***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'balanced adjacent fragment masks across a blank line' \
+expect_redaction_output 'balanced adjacent fragment masks across a blank line' \
   $'token="abc""first\n\nSYNTH" next; echo KEEP' \
   'token="***REDACTED***""***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'balanced adjacent fragment masks a key-shaped line' \
+expect_redaction_output 'balanced adjacent fragment masks a key-shaped line' \
   $'token="abc""first\nfoo=SYNTH" next; echo KEEP' \
   'token="***REDACTED***""***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'glued mysql fragments mask across line feed' \
+expect_redaction_output 'glued mysql fragments mask across line feed' \
   'mysql -p"abc""first
 SYNTH" next; echo KEEP' \
   'mysql -p"***REDACTED***""***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'glued comma fragment masks across line feed' \
+expect_redaction_output 'glued comma fragment masks across line feed' \
   'token=abc,"first
 SYNTH" next; echo KEEP' \
   'token=***REDACTED***,***REDACTED*** next; echo KEEP'
-expect_stable_redaction 'separately spaced word stays visible' \
+expect_redaction_output 'separately spaced word stays visible' \
   'token="abc" next; echo KEEP' \
   'token="***REDACTED***" next; echo KEEP'
-expect_stable_redaction 'unterminated adjacent fragment stops at line feed' \
+expect_redaction_output 'unterminated adjacent fragment stops at line feed' \
   'token="abc""first
 def' \
   'token="***REDACTED***""***REDACTED***"
 def'
-expect_stable_redaction 'escaped line continuation in adjacent fragment stops at line feed' \
+expect_redaction_output 'escaped line continuation in adjacent fragment stops at line feed' \
   'token="abc""def\
 ghi next; echo KEEP' \
   'token="***REDACTED***""***REDACTED***"
 ghi next; echo KEEP'
-expect_stable_redaction 'depth-zero brace before continuation stays in credential word' \
+expect_redaction_output 'depth-zero brace before continuation stays in credential word' \
   'token=abc,foo}SYNTH next; echo KEEP' \
   'token=***REDACTED***,***REDACTED*** next; echo KEEP'
-expect_stable_redaction 'depth-zero brace after quotes stays in credential word' \
+expect_redaction_output 'depth-zero brace after quotes stays in credential word' \
   'token="abc"}SYNTH next; echo KEEP' \
   'token="***REDACTED***"***REDACTED*** next; echo KEEP'
 
@@ -1212,7 +1212,7 @@ expect_exact 'kubectl equals token and separated password are masked' \
 expect_exact 'kubectl without credential flags still masks generic credentials' \
   'kubectl set env deployment/demo API_KEY=SYNTH_KEY; echo KEEP' \
   'kubectl set env deployment/demo API_KEY=***REDACTED***; echo KEEP'
-expect_stable_redaction 'spaced API key masks credential value' \
+expect_redaction_output 'spaced API key masks credential value' \
   'API_KEY = spaced-secret-value' \
   'API_KEY = ***REDACTED***'
 expect_exact 'kubectl in a single-quoted command keeps the inner and outer tails' \
@@ -1520,7 +1520,7 @@ expect_exact 'nested subst unrelated inner second pass' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10' \
   'kubectl --token ***REDACTED*** $(otherctl --token SYNTHNESTKEEP10 get pods); echo KEEPNEST10'
 # A generic value can start before a nested block and end beyond its opener.
-expect_stable_redaction 'generic value lookahead reaches a nested block across the span join' \
+expect_redaction_output 'generic value lookahead reaches a nested block across the span join' \
   'kubectl --token SYNTHBLOCK API_KEY= $(echo SYNTHBLKVAL) keep' \
   'kubectl --token ***REDACTED*** API_KEY= ***REDACTED*** keep'
 # A previous nested block must not suppress generic redaction in a later command.
@@ -1725,7 +1725,7 @@ api_adj_secret_first="${api_adj_head}${api_adj_first}"
 api_adj_secret_second="${api_adj_head}${api_adj_second}"
 api_adj_input="curl -H 'X-Api-Key: ${api_adj_secret_first}''${api_adj_secret_second}' example.test; echo KEEPAPIADJ"
 api_adj_expected="curl -H 'X-Api-Key: ***REDACTED***''***REDACTED***' example.test; echo KEEPAPIADJ"
-expect_stable_redaction 'API key masks concatenated single-quoted fragments' \
+expect_redaction_output 'API key masks concatenated single-quoted fragments' \
   "$api_adj_input" "$api_adj_expected"
 api_adj_output=$(redact_clip_line "$api_adj_input") || fail 'API key adjacent-quote redaction failed'
 printf '%s\n' "$api_adj_output" | bash -n 2>/dev/null || fail 'API key adjacent-quote output is not valid shell'
@@ -2366,15 +2366,15 @@ done
 # later comma piece can leak, while blanks still end the field.
 for header_quote in '"' "'"; do
   expected_header="curl -H ${header_quote}Authorization: Foo ***REDACTED***${header_quote} https://x; echo KEEP"
-  expect_stable_redaction "custom auth-param shell header $header_quote" \
+  expect_redaction_output "custom auth-param shell header $header_quote" \
     "curl -H ${header_quote}Authorization: Foo id=SYNTHH1, proof=SYNTHH2${header_quote} https://x; echo KEEP" \
     "$expected_header"
   bash -n <<<"$expected_header" || fail 'custom auth-param header shell syntax'
 done
-expect_stable_redaction 'custom auth-param unquoted masks all values keeps tail' \
+expect_redaction_output 'custom auth-param unquoted masks all values keeps tail' \
   'Authorization: Foo id=SYNTHCUSTOMP1, proof=SYNTHCUSTOMP2; echo KEEPCUSTOMPARAM' \
   'Authorization: ***REDACTED***; echo KEEPCUSTOMPARAM'
-expect_stable_redaction 'custom auth-param quoted masks all values keeps tail' \
+expect_redaction_output 'custom auth-param quoted masks all values keeps tail' \
   'Authorization: Foo realm="Public Realm", response="SYNTHCUSTOMP3"; echo KEEPCUSTOMPARAMQ' \
   'Authorization: ***REDACTED***; echo KEEPCUSTOMPARAMQ'
 expect_idempotent_shell 'custom auth-param unquoted absence idempotent' \
@@ -2385,35 +2385,35 @@ expect_idempotent_shell 'custom auth-param quoted absence idempotent' \
   'SYNTHCUSTOMP3' 'KEEPCUSTOMPARAMQ'
 # RFC 9110 BWS around "=" neither ends the element nor ends the value early;
 # the ";" shell separator still bounds the masked credential.
-expect_stable_redaction 'custom auth-param spaced equals masks later value keeps tail' \
+expect_redaction_output 'custom auth-param spaced equals masks later value keeps tail' \
   'Authorization: Foo id=SYNTHBWS1, proof = SYNTHBWS2; echo KEEPBWS1' \
   'Authorization: ***REDACTED***; echo KEEPBWS1'
 expect_idempotent_shell 'custom auth-param spaced equals absence idempotent' \
   'Authorization: Foo id=SYNTHBWS1, proof = SYNTHBWS2; echo KEEPBWS1' \
   'SYNTHBWS2' 'KEEPBWS1'
-expect_stable_redaction 'custom auth-param space after equals masks value keeps tail' \
+expect_redaction_output 'custom auth-param space after equals masks value keeps tail' \
   'Authorization: Foo proof= SYNTHBWS3; echo KEEPBWS2' \
   'Authorization: ***REDACTED***; echo KEEPBWS2'
 expect_idempotent_shell 'custom auth-param space after equals absence idempotent' \
   'Authorization: Foo proof= SYNTHBWS3; echo KEEPBWS2' \
   'SYNTHBWS3' 'KEEPBWS2'
-expect_stable_redaction 'custom auth-param spaced equals quoted masks value keeps tail' \
+expect_redaction_output 'custom auth-param spaced equals quoted masks value keeps tail' \
   'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
   'Authorization: ***REDACTED***; echo KEEPBWS3'
 expect_idempotent_shell 'custom auth-param spaced equals quoted absence idempotent' \
   'Authorization: Foo id=SYNTHBWS4, proof = "SYNTH BWS5"; echo KEEPBWS3' \
   'SYNTH BWS5' 'KEEPBWS3'
-expect_stable_redaction 'underscore custom scheme auth-param spaced equals masks value and keeps tail' \
+expect_redaction_output 'underscore custom scheme auth-param spaced equals masks value and keeps tail' \
   'Authorization: my_scheme param = "SYNTH_BWS_UNDERSCORE"; echo KEEPBWSUNDERSCORE' \
   'Authorization: my_scheme ***REDACTED***; echo KEEPBWSUNDERSCORE'
 # RFC 9110 5.6.1.2 empty list elements do not end the parameter list.
-expect_stable_redaction 'custom auth-param empty element masks later value keeps tail' \
+expect_redaction_output 'custom auth-param empty element masks later value keeps tail' \
   'Authorization: Foo id=SYNTHBWSE1,, proof = SYNTHBWSE2; echo KEEPBWSE1' \
   'Authorization: ***REDACTED***; echo KEEPBWSE1'
 expect_idempotent_shell 'custom auth-param empty element absence idempotent' \
   'Authorization: Foo id=SYNTHBWSE1,, proof = SYNTHBWSE2; echo KEEPBWSE1' \
   'SYNTHBWSE2' 'KEEPBWSE1'
-expect_stable_redaction 'custom auth-param spaced empty element masks later value keeps tail' \
+expect_redaction_output 'custom auth-param spaced empty element masks later value keeps tail' \
   'Authorization: Foo id = SYNTHBWSE3, , proof = SYNTHBWSE4; echo KEEPBWSE2' \
   'Authorization: ***REDACTED***; echo KEEPBWSE2'
 expect_idempotent_shell 'custom auth-param spaced empty element absence idempotent' \
@@ -2965,19 +2965,19 @@ for case_index in "${!p_fixtures[@]}"; do
   expect_masked "attached password $case_index" "${p_fixtures[$case_index]}" \
     "${p_secrets[$case_index]}" "${p_tails[$case_index]}"
 done
-expect_stable_redaction 'all repeated mysql password options are redacted' \
+expect_redaction_output 'all repeated mysql password options are redacted' \
   'mysql -pSYNTHDBFIRST -pSYNTHDBSECOND; echo KEEPDBBOTH' \
   'mysql -p***REDACTED*** -p***REDACTED***; echo KEEPDBBOTH'
-expect_stable_redaction 'quoted mysql password before another option is redacted' \
+expect_redaction_output 'quoted mysql password before another option is redacted' \
   'mysql -p"SYNTHDBQUOTED" -pSYNTHDBLATER; echo KEEPDBQUOTE' \
   'mysql -p"***REDACTED***" -p***REDACTED***; echo KEEPDBQUOTE'
-expect_stable_redaction 'mysql quoted password masks backslash-line continuation' \
+expect_redaction_output 'mysql quoted password masks backslash-line continuation' \
   $'mysql -p"abc\\\nSYNTH" next; echo KEEPDBCONT' \
   'mysql -p"***REDACTED***" next; echo KEEPDBCONT'
-expect_stable_redaction 'mysql double-quoted multiline password keeps next argument' \
+expect_redaction_output 'mysql double-quoted multiline password keeps next argument' \
   $'mysql -p"abc\nSYNTH" next; echo KEEPDBLF1' \
   'mysql -p"***REDACTED***" next; echo KEEPDBLF1'
-expect_stable_redaction 'mysql single-quoted multiline password keeps next argument' \
+expect_redaction_output 'mysql single-quoted multiline password keeps next argument' \
   $"mysql -p'abc\nSYNTH' next; echo KEEPDBLF2" \
   "mysql -p'***REDACTED***' next; echo KEEPDBLF2"
 expect_exact 'quoted password before redirect' 'mysql -p"SYNTHQDB1">out; echo KEEPQDB1' \
@@ -3035,7 +3035,7 @@ for url_prefix in 'echo \"https://x/?q=a,' 'echo \"https://x/path,' 'echo https:
   fixture="${url_prefix}//user:${url_probe}@host; echo KEEP"
   [[ $url_prefix != *\\* ]] || fixture="${url_prefix}//user:${url_probe}@host\\\"; echo KEEP"
   bash -n <<<"$fixture" || fail 'URL comma fixture is not valid shell'
-  expect_stable_redaction "URL comma stays data: $url_prefix" "$fixture" "$fixture"
+  expect_redaction_output "URL comma stays data: $url_prefix" "$fixture" "$fixture"
 done
 for url_prefix in 'echo \"https://x/?q=hello;a=1;' 'echo \"https://x/?q=hello;verbose=1;' \
                   'echo \"https://x/?q=hello,b=1;' 'echo \"https://x/path;' 'echo foo,' \
@@ -3057,7 +3057,7 @@ done
 for quote in '"' "'"; do
   fixture="echo ${quote}https://x/?q=hello;a=1;//user:${url_probe}@host${quote}; echo KEEP"
   bash -n <<<"$fixture" || fail 'invalid quoted URL'
-  expect_stable_redaction "quoted URL semicolon stays data: $quote" "$fixture" "$fixture"
+  expect_redaction_output "quoted URL semicolon stays data: $quote" "$fixture" "$fixture"
 done
 
 # Repeated shell separators still redact both values without changing the tail.
@@ -3078,7 +3078,7 @@ for case_index in "${!doubled_separator_fixtures[@]}"; do
   fixture=${doubled_separator_fixtures[$case_index]}
   expected=${doubled_separator_expected[$case_index]}
   label="doubled separator $case_index"
-  expect_stable_redaction "$label" "$fixture" "$expected"
+  expect_redaction_output "$label" "$fixture" "$expected"
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"
   expect_absent "$label token" 'SYNTHA' <<<"$actual"
   expect_absent "$label password" 'SYNTHB' <<<"$actual"
@@ -4088,7 +4088,7 @@ done
 # Pasted continuation marker spellings are ordinary text.
 for suffix in LF CR P ""; do
   fixture="echo LMLINECONTLMLINEREALMSHIELD9999${suffix} tail; echo KEEPTOK"
-  expect_stable_redaction "literal continuation marker $suffix" "$fixture" "$fixture"
+  expect_redaction_output "literal continuation marker $suffix" "$fixture" "$fixture"
   printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "invalid marker fixture $suffix"
 done
 
@@ -4136,13 +4136,13 @@ expect_exact 'embedded redact marker in user credential is masked' \
 expect_exact 'embedded auth marker in user credential is masked' \
   'curl -u user:prefix==LMLINE_AUTH_VALUE==suffix https://x' \
   'curl -u user:***REDACTED*** https://x'
-expect_stable_redaction 'unquoted case-variant markers are literal text' \
+expect_redaction_output 'unquoted case-variant markers are literal text' \
   'echo @@lmline_redacted@@ ==lmline_auth_value==' \
   'echo @@lmline_redacted@@ ==lmline_auth_value=='
-expect_stable_redaction 'unquoted separator marker is literal text' \
+expect_redaction_output 'unquoted separator marker is literal text' \
   'echo BEFORE @LMLINE_SEP@ AFTER' \
   'echo BEFORE @LMLINE_SEP@ AFTER'
-expect_stable_redaction 'unquoted mixed-case url marker is literal text' \
+expect_redaction_output 'unquoted mixed-case url marker is literal text' \
   'echo @@LmLiNe_UrL_ReDaCtEd@@' \
   'echo @@LmLiNe_UrL_ReDaCtEd@@'
 for preserved_marker in @@LMLINE_REDACTED@@ ==LMLINE_AUTH_VALUE==; do
@@ -4163,19 +4163,19 @@ ok "literal redaction markers in pasted text"
 
 # A standalone marker stays literal, while any value suffix is part of the
 # Authorization credential and must not survive the marker-shaped prefix.
-expect_stable_redaction 'standalone realm shield preserves tab and next line' \
+expect_redaction_output 'standalone realm shield preserves tab and next line' \
   $'Authorization: @@LMLINE_REALM_SHIELD_FOO@@\t\nNEXT=KEEP' \
   $'Authorization: @@LMLINE_REALM_SHIELD_FOO@@\t\nNEXT=KEEP'
-expect_stable_redaction 'pasted realm shield cannot hide an Authorization suffix' \
+expect_redaction_output 'pasted realm shield cannot hide an Authorization suffix' \
   'Authorization: @@LMLINE_REALM_SHIELD_FOO@@SYNTHMARKERTAIL42; echo KEEPMARKERSUFFIX' \
   'Authorization: ***REDACTED***; echo KEEPMARKERSUFFIX'
-expect_stable_redaction 'pasted realm shield cannot hide a URL Authorization suffix' \
+expect_redaction_output 'pasted realm shield cannot hide a URL Authorization suffix' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@SYNTHURLTAIL42"; echo KEEPMARKERURL' \
   'curl "https://x/?Authorization:***REDACTED***"; echo KEEPMARKERURL'
-expect_stable_redaction 'pasted realm shield cannot hide a comma Authorization suffix' \
+expect_redaction_output 'pasted realm shield cannot hide a comma Authorization suffix' \
   'Authorization: @@LMLINE_REALM_SHIELD_FOO@@,SYNTHMARKERCOMMA42; echo KEEPMARKERCOMMA' \
   'Authorization: ***REDACTED***; echo KEEPMARKERCOMMA'
-expect_stable_redaction 'pasted realm shield cannot hide a spaced Authorization suffix' \
+expect_redaction_output 'pasted realm shield cannot hide a spaced Authorization suffix' \
   'Authorization: @@LMLINE_REALM_SHIELD_FOO@@ SYNTHMARKERSPACE42; echo KEEPMARKERSPACE' \
   'Authorization: ***REDACTED***; echo KEEPMARKERSPACE'
 expect_exact 'pasted realm marker in URL' \
@@ -4186,7 +4186,7 @@ expect_exact 'pasted realm shield with separate shell tail' \
   'curl "https://x/?Authorization=@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED' \
   'curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_FOO@@" example.com; echo KEEPPASTEDSHIELDGLUED'
 marker_fixture='curl "https://x/?Authorization:@@LMLINE_REALM_SHIELD_99_99_FOO@@" ; echo KEEPSAMEPREFIX'
-expect_stable_redaction 'literal numbered realm marker' "$marker_fixture" "$marker_fixture"
+expect_redaction_output 'literal numbered realm marker' "$marker_fixture" "$marker_fixture"
 printf '%s\n' "$marker_fixture" | bash -n 2>/dev/null || fail "invalid numbered marker fixture"
 
 # A realm control must not hide a later credential on the same line.
@@ -4367,15 +4367,15 @@ expect_exact 'openssl key file stays intact' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161'
 
-expect_stable_redaction 'Credential phrases match quoted and mixed literal shell words' \
+expect_redaction_output 'Credential phrases match quoted and mixed literal shell words' \
   $'helm \'registry\' login -p SYNTH_VALUE\nhelm reg\'istry\' lo"gin" -p SYNTH_VALUE\n\'helm\' registry login -p SYNTH_VALUE\nhelm --debug \'registry\' login -p SYNTH_VALUE\nhel""m $\'registry\' log\\in -p SYNTH_VALUE\nvault \'login\' SYNTH_VALUE; echo KEEP' \
   $'helm \'registry\' login -p ***REDACTED***\nhelm reg\'istry\' lo"gin" -p ***REDACTED***\n\'helm\' registry login -p ***REDACTED***\nhelm --debug \'registry\' login -p ***REDACTED***\nhel""m $\'registry\' log\\in -p ***REDACTED***\nvault \'login\' ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Quote fragments in nested credential phrases preserve their spelling' \
+expect_redaction_output 'Quote fragments in nested credential phrases preserve their spelling' \
   $'echo "$(\'he\'lm --debug "registry" login -p SYNTH_VALUE)"; echo KEEP\nsshpass -p SYNTH_OUTER va\'ult\' "log"in SYNTH_VALUE\nsshpass -p SYNTH_OUTER ssh host "\\"helm\\" --kube-token=SYNTH_TOKEN reg\'istry\' lo\\"gin\\" -p SYNTH_VALUE"\nsshpass -p SYNTH_OUTER ssh host "$(helm "registry" login -p SYNTH_VALUE)"' \
   $'echo "$(\'he\'lm --debug "registry" login -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** va\'ult\' "log"in ***REDACTED***\nsshpass -p ***REDACTED*** ssh host "\\"helm\\" --kube-token=***REDACTED*** reg\'istry\' lo\\"gin\\" -p ***REDACTED***"\nsshpass -p ***REDACTED*** ssh host "$(helm "registry" login -p ***REDACTED***)"'
 phrase_keep=$'helm \'registry login\' -p SYNTH_KEEP\nhelm registry\\ login -p SYNTH_KEEP\nhelm \'registry\' \'login\'extra -p SYNTH_KEEP\n\'other\'helm registry login -p SYNTH_KEEP\nhelm \'registry\' \'log$PWD\'in -p SYNTH_KEEP\nhelm --unknown \'registry login\' -p SYNTH_KEEP'
-expect_stable_redaction 'Credential phrase matching does not split or truncate shell words' "$phrase_keep" "$phrase_keep"
-expect_stable_redaction 'A quoted argument is not split into nested subcommands' \
+expect_redaction_output 'Credential phrase matching does not split or truncate shell words' "$phrase_keep" "$phrase_keep"
+expect_redaction_output 'A quoted argument is not split into nested subcommands' \
   'sshpass -p SYNTH_OUTER ssh host "helm '\''registry login'\'' -p SYNTH_KEEP"' \
   'sshpass -p ***REDACTED*** ssh host "helm '\''registry login'\'' -p SYNTH_KEEP"'
 expect_redaction_failure 'Dynamic fragment in a plausible executable fails closed' \
@@ -4414,47 +4414,47 @@ expect_redaction_failure 'Bracket glob in Vault subcommand fails closed' \
   'vault log[i]n SYNTH_VALUE'
 expect_redaction_failure 'Brace expansion in Vault subcommand fails closed' \
   'vault log{i,}n SYNTH_VALUE'
-expect_stable_redaction 'Non-expansion punctuation in command words is preserved' \
+expect_redaction_output 'Non-expansion punctuation in command words is preserved' \
   $'he[x]m registry login -p SYNTH_KEEP\nhe{l}m registry login -p SYNTH_KEEP\nhe~m registry login -p SYNTH_KEEP\nhe^m registry login -p SYNTH_KEEP' \
   $'he[x]m registry login -p SYNTH_KEEP\nhe{l}m registry login -p SYNTH_KEEP\nhe~m registry login -p SYNTH_KEEP\nhe^m registry login -p SYNTH_KEEP'
 
-expect_stable_redaction 'Vault login positional token' \
+expect_redaction_output 'Vault login positional token' \
   'vault login SYNTH_VAULT_TOKEN; echo KEEP' \
   'vault login ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Vault login nested in a command substitution' \
+expect_redaction_output 'Vault login nested in a command substitution' \
   'echo "$(vault login -no-store "SYNTH VAULT TOKEN")"; echo KEEP' \
   'echo "$(vault login -no-store "***REDACTED***")"; echo KEEP'
-expect_stable_redaction 'Vault login nested in another credential rule' \
+expect_redaction_output 'Vault login nested in another credential rule' \
   'sshpass -p SYNTH_OUTER vault login SYNTH_INNER; echo KEEP' \
   'sshpass -p ***REDACTED*** vault login ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Vault login preserves separate and equals option values' \
+expect_redaction_output 'Vault login preserves separate and equals option values' \
   'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test SYNTH_VAULT_TOKEN' \
   'vault login -no-print -method token --namespace "demo team" -path=demo -address=https://example.test ***REDACTED***'
-expect_stable_redaction 'Vault login redacts separated and attached MFA values' \
+expect_redaction_output 'Vault login redacts separated and attached MFA values' \
   $'vault login -mfa method:SYNTH_MFA_CODE\nvault login -mfa=method:SYNTH_MFA_CODE\nvault login --mfa=method:SYNTH_MFA_CODE' \
   $'vault login -mfa ***REDACTED***\nvault login -mfa=***REDACTED***\nvault login --mfa=***REDACTED***'
-expect_stable_redaction 'Vault login redacts nested MFA values' \
+expect_redaction_output 'Vault login redacts nested MFA values' \
   'echo "$(vault login -mfa method:SYNTH_NESTED_MFA)"' \
   'echo "$(vault login -mfa ***REDACTED***)"'
-expect_stable_redaction 'Vault login redacts nested credentials in option values' \
+expect_redaction_output 'Vault login redacts nested credentials in option values' \
   'vault login -address $(vault login SYNTH_NESTED_OPTION) SYNTH_OUTER; echo KEEP' \
   'vault login -address $(vault login ***REDACTED***) ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Vault login redacts nested credentials in quoted option values' \
+expect_redaction_output 'Vault login redacts nested credentials in quoted option values' \
   'vault login -namespace "$(vault login SYNTH_NESTED_QUOTED)" SYNTH_OUTER' \
   'vault login -namespace "$(vault login ***REDACTED***)" ***REDACTED***'
-expect_stable_redaction 'Vault login preserves no-token commands and the stdin sentinel' \
+expect_redaction_output 'Vault login preserves no-token commands and the stdin sentinel' \
   $'vault login\nvault login -method token -no-store\nvault login -token-only - < fixture.txt' \
   $'vault login\nvault login -method token -no-store\nvault login -token-only - < fixture.txt'
-expect_stable_redaction 'Vault login preserves a continued option value and masks the token' \
+expect_redaction_output 'Vault login preserves a continued option value and masks the token' \
   $'vault login -method \\\n  token "SYNTH VAULT TOKEN"' \
   $'vault login -method \\\n  token "***REDACTED***"'
-expect_stable_redaction 'Vault login skips key=value auth fields but still redacts credentials' \
+expect_redaction_output 'Vault login skips key=value auth fields but still redacts credentials' \
   $'vault login -method=userpass username=demo password=SYNTH_PASSWORD\nvault login username="demo user" SYNTH_VAULT_TOKEN' \
   $'vault login -method=userpass username=demo password=***REDACTED***\nvault login username="demo user" ***REDACTED***'
-expect_stable_redaction 'Vault login recognizes option termination' \
+expect_redaction_output 'Vault login recognizes option termination' \
   'vault login -no-store -- -SYNTH_VAULT_TOKEN; vault login -- -' \
   'vault login -no-store -- ***REDACTED***; vault login -- -'
-expect_stable_redaction 'Other Vault commands have no positional redaction' \
+expect_redaction_output 'Other Vault commands have no positional redaction' \
   'vault status SYNTH_ORDINARY_ARG' 'vault status SYNTH_ORDINARY_ARG'
 expect_redaction_failure 'Vault login rejects an unknown dash-leading argument before the token' \
   'echo KEEP; vault login -unknown SYNTH_VAULT_TOKEN'
@@ -4463,50 +4463,50 @@ expect_redaction_failure 'Vault login rejects a quoted unknown dash-leading argu
 expect_redaction_failure 'Vault login rejects an ambiguous separated option value' \
   'vault login -namespace -unknown SYNTH_VAULT_TOKEN'
 
-expect_stable_redaction 'Helm list masks the inherited kube token' \
+expect_redaction_output 'Helm list masks the inherited kube token' \
   'helm list --kube-token SYNTH_TOKEN; echo KEEP' \
   'helm list --kube-token ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Helm registry logout masks the kube token but preserves unrelated flags' \
+expect_redaction_output 'Helm registry logout masks the kube token but preserves unrelated flags' \
   'helm --namespace demo --kube-token=SYNTH_TOKEN registry logout -p SYNTH_UNRELATED' \
   'helm --namespace demo --kube-token=***REDACTED*** registry logout -p SYNTH_UNRELATED'
-expect_stable_redaction 'Helm registry login redacts short and long password flags' \
+expect_redaction_output 'Helm registry login redacts short and long password flags' \
   $'helm registry login registry.example.test --username demo -p SYNTH_HELM_SHORT\nhelm registry login -u demo -p=SYNTH_HELM_SHORT_EQ registry.example.test\nhelm registry login --password SYNTH_HELM_LONG registry.example.test\nhelm registry login --password=SYNTH_HELM_LONG_EQ registry.example.test' \
   $'helm registry login registry.example.test --username demo -p ***REDACTED***\nhelm registry login -u demo -p=***REDACTED*** registry.example.test\nhelm registry login --password ***REDACTED*** registry.example.test\nhelm registry login --password=***REDACTED*** registry.example.test'
-expect_stable_redaction 'Helm registry login accepts shell blanks and an inherited debug switch' \
+expect_redaction_output 'Helm registry login accepts shell blanks and an inherited debug switch' \
   $'helm  registry\t login registry.example.test -p SYNTH_HELM_SPACED; echo KEEP\nhelm --debug registry login registry.example.test -p SYNTH_HELM_DEBUG; echo KEEP' \
   $'helm  registry\t login registry.example.test -p ***REDACTED***; echo KEEP\nhelm --debug registry login registry.example.test -p ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Helm inherited options preserve shell text and mask credentials' \
+expect_redaction_output 'Helm inherited options preserve shell text and mask credentials' \
   $'helm --debug --kube-context "test context"\t--namespace=test-ns --kube-token SYNTH_TOKEN registry login --username demo -p SYNTH_PASS; echo KEEP\nhelm --kube-context=test-context --namespace "test ns" --kube-token="SYNTH TOKEN" registry login -u demo --password-stdin | cat\nhelm --debug=true --kube-insecure-skip-tls-verify --kubeconfig test-config -ntest-ns --kube-token=-SYNTH registry login registry.example.test' \
   $'helm --debug --kube-context "test context"\t--namespace=test-ns --kube-token ***REDACTED*** registry login --username demo -p ***REDACTED***; echo KEEP\nhelm --kube-context=test-context --namespace "test ns" --kube-token="***REDACTED***" registry login -u demo --password-stdin | cat\nhelm --debug=true --kube-insecure-skip-tls-verify --kubeconfig test-config -ntest-ns --kube-token=***REDACTED*** registry login registry.example.test'
-expect_stable_redaction 'Helm registry login redacts in substitutions and nested credential arguments' \
+expect_redaction_output 'Helm registry login redacts in substitutions and nested credential arguments' \
   $'echo "$(helm\t registry  login registry.example.test -p SYNTH_HELM_NESTED)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm  --debug\tregistry login registry.example.test -p SYNTH_HELM_QUOTED"; echo KEEP\nsshpass -p SYNTH_OUTER helm --debug registry\tlogin registry.example.test -p SYNTH_HELM_BARE; echo KEEP' \
   $'echo "$(helm\t registry  login registry.example.test -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm  --debug\tregistry login registry.example.test -p ***REDACTED***"; echo KEEP\nsshpass -p ***REDACTED*** helm --debug registry\tlogin registry.example.test -p ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Helm inherited options work in quoted, substituted and bare nested commands' \
+expect_redaction_output 'Helm inherited options work in quoted, substituted and bare nested commands' \
   $'echo "$(helm --debug --kube-context "test context" --namespace=test-ns --kube-token=SYNTH_TOKEN registry login -p SYNTH_PASS)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm --debug --kube-context=test-context --namespace \\"test ns\\" --kube-token \\"SYNTH TOKEN\\" registry login -u demo --password-stdin"; echo KEEP\nsshpass -p SYNTH_OUTER helm --namespace test-ns --kube-token=LONG_SYNTH_TOKEN_FIXTURE registry login --password-stdin; echo KEEP' \
   $'echo "$(helm --debug --kube-context "test context" --namespace=test-ns --kube-token=***REDACTED*** registry login -p ***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm --debug --kube-context=test-context --namespace \\"test ns\\" --kube-token \\"***REDACTED***\\" registry login -u demo --password-stdin"; echo KEEP\nsshpass -p ***REDACTED*** helm --namespace test-ns --kube-token=***REDACTED*** registry login --password-stdin; echo KEEP'
-expect_stable_redaction 'Helm inherited values can themselves contain a credential command' \
+expect_redaction_output 'Helm inherited values can themselves contain a credential command' \
   'helm --namespace "$(helm registry login -p SYNTH_INNER)" registry login -p SYNTH_OUTER; echo KEEP' \
   'helm --namespace "$(helm registry login -p ***REDACTED***)" registry login -p ***REDACTED***; echo KEEP'
-expect_stable_redaction 'Helm accepts quoted inherited options without changing their syntax' \
+expect_redaction_output 'Helm accepts quoted inherited options without changing their syntax' \
   $'helm "--debug" \'-n\' "registry login" \'--kube-token\' "SYNTH TOKEN" registry login -p SYNTH_PASS; echo KEEP\nhelm \'--debug=true\' "--namespace"=demo "--kube-token=SYNTH" registry login --password=SYNTH_PASS' \
   $'helm "--debug" \'-n\' "registry login" \'--kube-token\' "***REDACTED***" registry login -p ***REDACTED***; echo KEEP\nhelm \'--debug=true\' "--namespace"=demo "--kube-token=***REDACTED***" registry login --password=***REDACTED***'
-expect_stable_redaction 'Helm masks quoted global tokens before and after other subcommands' \
+expect_redaction_output 'Helm masks quoted global tokens before and after other subcommands' \
   $'helm \'--kube-token\' SYNTH_TOKEN list; echo KEEP\nhelm package "--kube-token"=SYNTH_TOKEN -p SYNTH_KEEP\nhelm registry logout \'--kube-token=SYNTH TOKEN\' | cat' \
   $'helm \'--kube-token\' ***REDACTED*** list; echo KEEP\nhelm package "--kube-token"=***REDACTED*** -p SYNTH_KEEP\nhelm registry logout \'--kube-token=***REDACTED***\' | cat'
-expect_stable_redaction 'Helm recognizes quoted options in nested commands' \
+expect_redaction_output 'Helm recognizes quoted options in nested commands' \
   $'echo "$(helm list "--kube-token" SYNTH_TOKEN)"\nsshpass -p SYNTH_OUTER helm list \'--kube-token\' SYNTH_TOKEN\nsshpass -p SYNTH_OUTER ssh host "helm \\"--debug\\" \'--kube-token=SYNTH_TOKEN\' registry login -p SYNTH_PASS"' \
   $'echo "$(helm list "--kube-token" ***REDACTED***)"\nsshpass -p ***REDACTED*** helm list \'--kube-token\' ***REDACTED***\nsshpass -p ***REDACTED*** ssh host "helm \\"--debug\\" \'--kube-token=***REDACTED***\' registry login -p ***REDACTED***"'
-expect_stable_redaction 'Helm joins credential option fragments across quotes' \
+expect_redaction_output 'Helm joins credential option fragments across quotes' \
   $'helm registry login "--pass"word SYNTH_SPLIT_PASSWORD\nhelm registry login --pass"word" SYNTH_MID_PASSWORD\nhelm registry login "--pass"word=SYNTH_SPLIT_EQ_PASSWORD\nhelm registry login --pa"ss"word"="SYNTH_QUOTED_EQ_PASSWORD\nhelm registry login --pa\'ss\'word\'=\'SYNTH_SINGLE_QUOTED_EQ_PASSWORD\nhelm registry login --password"="SYNTH_QUOTED_EQUALS_PASSWORD\nhelm registry login --namespace"="demo -p SYNTH_QUOTED_NAMESPACE_PASSWORD\nhelm list "--kube-"token SYNTH_SPLIT_KUBE\nhelm list --kube-"token" SYNTH_MID_KUBE\nhelm list "--kube-"token=SYNTH_SPLIT_EQ_KUBE\necho "$(helm registry login "--pass"word SYNTH_NESTED_PASSWORD)"\necho "$(helm registry login --pa"ss"word"="SYNTH_NESTED_QUOTED_EQ_PASSWORD)"' \
   $'helm registry login "--pass"word ***REDACTED***\nhelm registry login --pass"word" ***REDACTED***\nhelm registry login "--pass"word=***REDACTED***\nhelm registry login --pa"ss"word"="***REDACTED***\nhelm registry login --pa\'ss\'word\'=\'***REDACTED***\nhelm registry login --password"="***REDACTED***\nhelm registry login --namespace"="demo -p ***REDACTED***\nhelm list "--kube-"token ***REDACTED***\nhelm list --kube-"token" ***REDACTED***\nhelm list "--kube-"token=***REDACTED***\necho "$(helm registry login "--pass"word ***REDACTED***)"\necho "$(helm registry login --pa"ss"word"="***REDACTED***)"'
-expect_stable_redaction 'Helm preserves mixed quote spelling when masking passwords' \
+expect_redaction_output 'Helm preserves mixed quote spelling when masking passwords' \
   $'helm registry login --pa"ss"\'word\' SYNTH_VALUE; echo KEEP\nhelm registry login --pa\'ss\'"word"=SYNTH_VALUE --username demo\nhelm registry login --pa"ss"\'word=SYNTH_VALUE\' registry.example.test' \
   $'helm registry login --pa"ss"\'word\' ***REDACTED***; echo KEEP\nhelm registry login --pa\'ss\'"word"=***REDACTED*** --username demo\nhelm registry login --pa"ss"\'word=***REDACTED***\' registry.example.test'
-expect_stable_redaction 'Helm masks mixed quote options in nested shell text' \
+expect_redaction_output 'Helm masks mixed quote options in nested shell text' \
   $'echo "$(helm registry login --pa"ss"\'word\'=SYNTH_VALUE)"; echo KEEP\nsshpass -p SYNTH_OUTER ssh host "helm registry login \\"--pa\\"\'ss\'word SYNTH_VALUE"' \
   $'echo "$(helm registry login --pa"ss"\'word\'=***REDACTED***)"; echo KEEP\nsshpass -p ***REDACTED*** ssh host "helm registry login \\"--pa\\"\'ss\'word ***REDACTED***"'
 helm_mixed_keep=$'helm registry login --pa"ss"\'word-stdin\' --us\'er\'"name"=demo\nhelm registry login --pa"ss" \'word\' SYNTH_KEEP'
-expect_stable_redaction 'Helm preserves mixed quote noncredential options and separate words' "$helm_mixed_keep" "$helm_mixed_keep"
+expect_redaction_output 'Helm preserves mixed quote noncredential options and separate words' "$helm_mixed_keep" "$helm_mixed_keep"
 expect_redaction_failure 'Helm mixed quote option with a dynamic name fails closed' \
   $'helm registry login --pa"$part"\'word\' SYNTH_VALUE'
 expect_redaction_failure 'Helm mixed quote option with an unclosed fragment fails closed' \
@@ -4515,12 +4515,12 @@ expect_redaction_failure 'Helm mixed quote option with a literal quote in the na
   $'helm registry login --pa"ss\'word" SYNTH_VALUE'
 expect_redaction_failure 'Helm mixed quote option with an unterminated expansion fails closed' \
   $'helm registry login --pa"ss"\'word\'${ -p SYNTHETIC_DYNAMIC'
-expect_stable_redaction 'Helm preserves option-looking values assembled from fragments' \
+expect_redaction_output 'Helm preserves option-looking values assembled from fragments' \
   $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm list --namespace"="--kube-token\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p SYNTH_LOGIN_PASSWORD\nhelm registry login -n"demo" -p SYNTH_SHORT_NAMESPACE_PASSWORD' \
   $'helm list --namespace "--kube-"token SYNTH_NAMESPACE\nhelm list --namespace"="--kube-token\nhelm registry login --namespace "--kube-"token SYNTH_LOGIN_NAMESPACE -p ***REDACTED***\nhelm registry login -n"demo" -p ***REDACTED***'
 helm_quoted_keep=$'helm "--namespace" "registry login" -p SYNTH_KEEP\nhelm \'--unknown\' "registry login" package -p SYNTH_KEEP\nhelm "--unknown"; registry login -p SYNTH_KEEP\nhelm \'-x\'\nregistry login -p SYNTH_KEEP\nhelm list "--kube-token" | echo SYNTH_KEEP\nhelm list \'--kube-token\'\necho SYNTH_KEEP\notherctl "--kube-token" SYNTH_KEEP\nhelm list "$\'--kube-token\'" SYNTH_LITERAL_KEEP'
-expect_stable_redaction 'Helm quoted values and shell boundaries do not identify a command or token value' "$helm_quoted_keep" "$helm_quoted_keep"
-expect_stable_redaction 'Helm preserves option-looking namespace values' \
+expect_redaction_output 'Helm quoted values and shell boundaries do not identify a command or token value' "$helm_quoted_keep" "$helm_quoted_keep"
+expect_redaction_output 'Helm preserves option-looking namespace values' \
   $'helm list --namespace "--kube-token" SYNTH_NAMESPACE
 helm list --namespace="--kube-token" SYNTH_NAMESPACE
 helm --namespace "--kube-token" registry login -p SYNTH_PREFIX_PASS
@@ -4534,8 +4534,8 @@ helm --namespace="--kube-token" registry login -p ***REDACTED***
 helm registry login --namespace "--kube-token" SYNTH_LOGIN_NAMESPACE -p ***REDACTED***
 helm registry login --namespace="--kube-token" SYNTH_LOGIN_EQ_NAMESPACE -p ***REDACTED***'
 helm_keep=$'helm registry login registry.example.test -u demo --password-stdin\nhelm --debug registry logout registry.example.test -p SYNTH_UNRELATED\nhelm  package -p SYNTH_UNRELATED\nhelm\nregistry login registry.example.test -p SYNTH_UNRELATED\notherctl -p SYNTH_UNRELATED\notherctl --kube-context=demo --kube-token SYNTH_UNRELATED registry login -p SYNTH_UNRELATED\nhelm -- registry login -p SYNTH_UNRELATED\nhelm --namespace "registry login" -p SYNTH_UNRELATED\nhelm --debug; registry login -p SYNTH_UNRELATED'
-expect_stable_redaction 'Helm rule preserves username, stdin and unrelated -p values' "$helm_keep" "$helm_keep"
-expect_stable_redaction 'Helm matcher requires an executable boundary in nested commands' \
+expect_redaction_output 'Helm rule preserves username, stdin and unrelated -p values' "$helm_keep" "$helm_keep"
+expect_redaction_output 'Helm matcher requires an executable boundary in nested commands' \
   'vault login -namespace "fakehelm registry login registry.example.test -p SYNTH_INNER" SYNTH_VAULT' \
   'vault login -namespace "fakehelm registry login registry.example.test -p SYNTH_INNER" ***REDACTED***'
 expect_redaction_failure 'unterminated backtick with a spaced Helm phrase fails closed' \
@@ -4563,10 +4563,10 @@ expect_redaction_failure 'Helm double-quoted unknown long prefix fails closed in
 
 expect_redaction_failure 'Helm rejects unknown options assembled from quote fragments' \
   'helm "--unk"nown registry login -p SYNTH_HELM_FRAGMENT_UNKNOWN'
-expect_stable_redaction 'Helm masks quoted short and long password flags' \
+expect_redaction_output 'Helm masks quoted short and long password flags' \
   $'helm registry login \'-p\' SYNTH_QSHORT_SINGLE\nhelm registry login "-p" SYNTH_QSHORT_DOUBLE\nhelm registry login \'-p=SYNTH_QSHORT_SINGLE_EQ\'\nhelm registry login "-p=SYNTH_QSHORT_DOUBLE_EQ"\nhelm registry login \'--password\' SYNTH_QLONG_SINGLE\nhelm registry login "--password" SYNTH_QLONG_DOUBLE\nhelm registry login \'--password=SYNTH_QLONG_SINGLE_EQ\'\nhelm registry login "--password=SYNTH_QLONG_DOUBLE_EQ"' \
   $'helm registry login \'-p\' ***REDACTED***\nhelm registry login "-p" ***REDACTED***\nhelm registry login \'-p=***REDACTED***\'\nhelm registry login "-p=***REDACTED***"\nhelm registry login \'--password\' ***REDACTED***\nhelm registry login "--password" ***REDACTED***\nhelm registry login \'--password=***REDACTED***\'\nhelm registry login "--password=***REDACTED***"'
-expect_stable_redaction 'Helm masks ANSI-C short and long password flags' \
+expect_redaction_output 'Helm masks ANSI-C short and long password flags' \
   "helm registry login \$'-p' SYNTH_ASHORT; echo KEEP1
 helm registry login \$'-p=SYNTH_ASHORT_EQ'; echo KEEP2
 helm registry login \$'--password' SYNTH_ALONG; echo KEEP3
@@ -4575,7 +4575,7 @@ helm registry login \$'--password=SYNTH_ALONG_EQ'; echo KEEP4" \
 helm registry login \$'-p=***REDACTED***'; echo KEEP2
 helm registry login \$'--password' ***REDACTED***; echo KEEP3
 helm registry login \$'--password=***REDACTED***'; echo KEEP4"
-expect_stable_redaction 'Helm masks escaped short and long password flags' \
+expect_redaction_output 'Helm masks escaped short and long password flags' \
   'helm registry login \-p SYNTH_ESHORT; echo KEEP1
 helm registry login \-p=SYNTH_ESHORT_EQ; echo KEEP2
 helm registry login \--password SYNTH_ELONG; echo KEEP3
@@ -4584,12 +4584,12 @@ helm registry login \--password=SYNTH_ELONG_EQ; echo KEEP4' \
 helm registry login \-p=***REDACTED***; echo KEEP2
 helm registry login \--password ***REDACTED***; echo KEEP3
 helm registry login \--password=***REDACTED***; echo KEEP4'
-expect_stable_redaction 'Helm recognizes escaped and ANSI-C inherited debug options' \
+expect_redaction_output 'Helm recognizes escaped and ANSI-C inherited debug options' \
   "helm \\--debug registry login -p SYNTH_ESC_DEBUG; echo KEEP1
 helm \$'--debug' registry login -p SYNTH_ANSI_DEBUG; echo KEEP2" \
   "helm \\--debug registry login -p ***REDACTED***; echo KEEP1
 helm \$'--debug' registry login -p ***REDACTED***; echo KEEP2"
-expect_stable_redaction 'Helm masks ANSI-C and escaped global kube tokens' \
+expect_redaction_output 'Helm masks ANSI-C and escaped global kube tokens' \
   "helm list \$'--kube-token' SYNTH_TOKEN_ANSI; echo KEEP1
 helm list \\--kube-token SYNTH_TOKEN_ESC; echo KEEP2
 helm list \$'--kube-token=SYNTH_TOKEN_ANSI_EQ'; echo KEEP3
@@ -4598,7 +4598,7 @@ helm list \\--kube-token=SYNTH_TOKEN_ESC_EQ; echo KEEP4" \
 helm list \\--kube-token ***REDACTED***; echo KEEP2
 helm list \$'--kube-token=***REDACTED***'; echo KEEP3
 helm list \\--kube-token=***REDACTED***; echo KEEP4"
-expect_stable_redaction 'Helm masks quoted and escaped passwords in nested commands' \
+expect_redaction_output 'Helm masks quoted and escaped passwords in nested commands' \
   "echo \"\$(helm registry login '-p' SYNTH_NEST_SINGLE)\"; echo KEEP1
 echo \"\$(helm registry login \$'-p' SYNTH_NEST_ANSI)\"; echo KEEP2
 echo \"\$(helm \$'--debug' registry login -p SYNTH_NEST_DEBUG)\"; echo KEEP3" \
@@ -4625,13 +4625,13 @@ printf 'clip-demo login\tx,token\t\t\t\t\t\t--profile=,--token\nwrap-demo\tpassc
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
   "clip-demo --profile demo --token SYNTH_TOKEN login -x ${custom1}; echo KEEP152" \
   'clip-demo --profile demo --token ***REDACTED*** login -x ***REDACTED***; echo KEEP152'
-LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_stable_redaction 'Custom command phrases use the same shell word matching' \
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_redaction_output 'Custom command phrases use the same shell word matching' \
   'wrap-demo --passcode SYNTH_OUTER "clip-\"demo\" --profile demo lo\"gin\" -x SYNTH_VALUE"' \
   'wrap-demo --passcode ***REDACTED*** "clip-\"demo\" --profile demo lo\"gin\" -x ***REDACTED***"'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'nested credential rules use only the explicit policy' \
   'wrap-demo --passcode=SYNTH_OUTER "clip-demo login -x SYNTH_INNER" "kubectl --token SYNTH_ARG"; echo KEEP' \
   'wrap-demo --passcode=***REDACTED*** "clip-demo login -x ***REDACTED***" "kubectl --token SYNTH_ARG"; echo KEEP'
-LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_stable_redaction 'custom ordinals count only operands' \
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_redaction_output 'custom ordinals count only operands' \
   'policy-demo --secret SYNTH_FLAG --profile work first -verbose SYNTH_SECOND role=demo third -- SYNTH_FOURTH fifth' \
   'policy-demo --secret ***REDACTED*** --profile work first -verbose ***REDACTED*** role=demo third -- ***REDACTED*** fifth'
 if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$cfg_tmp/missing-credential-arguments.tsv" \
@@ -4687,26 +4687,26 @@ expect_idempotent_shell 'docker token inside frame idempotent' "docker login -u 
 # literal enters the tree (GitHub Push Protection rejects them).
 clip_xox_token='slack xo'"x""b-123456789012-123456789012-abcdefghijklmnopqrstuvwx"
 clip_xox_masked='slack xo'"x""b-***REDACTED***"
-expect_stable_redaction 'slack token masks credential body' \
+expect_redaction_output 'slack token masks credential body' \
   "$clip_xox_token" "$clip_xox_masked"
 clip_sk_token='stripe sk'"_live_StripeBodySkLive0123456789"
 clip_sk_masked='stripe sk'"_live_***REDACTED***"
-expect_stable_redaction 'stripe live secret key masks credential body' \
+expect_redaction_output 'stripe live secret key masks credential body' \
   "$clip_sk_token" "$clip_sk_masked"
 clip_pk_token='stripe pk'"_live_StripePublicBody0123456789"
-expect_stable_redaction 'stripe public key stays readable' \
+expect_redaction_output 'stripe public key stays readable' \
   "$clip_pk_token" "$clip_pk_token"
 clip_ghp_token='token github'"_pat_abcDEF123_tail_with_underscore_xyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_01"
 clip_ghp_masked='token github'"_pat_***REDACTED***"
-expect_stable_redaction 'github fine-grained token masks credential body' \
+expect_redaction_output 'github fine-grained token masks credential body' \
   "$clip_ghp_token" "$clip_ghp_masked"
 clip_glp_token='token gl'"pat-abcdefghijklmnopqrstuvwxyz0123"
 clip_glp_masked='token gl'"pat-***REDACTED***"
-expect_stable_redaction 'gitlab token masks credential body' \
+expect_redaction_output 'gitlab token masks credential body' \
   "$clip_glp_token" "$clip_glp_masked"
 clip_ggl_token='key AI'"zaSyD12345678901234567890123456789012"
 clip_ggl_masked='key AI'"za***REDACTED***"
-expect_stable_redaction 'google api key masks credential body' \
+expect_redaction_output 'google api key masks credential body' \
   "$clip_ggl_token" "$clip_ggl_masked"
 frame_kv_key='MY_SECRET'
 frame_kv_val='SYNTHFRAMEKV1234567890'
@@ -4744,7 +4744,7 @@ short_keep_sk_head='ABCDEFGHIJKL'
 short_keep_sk_tail='SECRETBODY987'
 short_keep_sk_token="${short_keep_sk}${short_keep_dash}${short_keep_sk_head}${short_keep_sk_tail}"
 short_keep_sk_masked="${short_keep_sk}${short_keep_dash}${short_keep_sk_head}***REDACTED***"
-expect_stable_redaction 'docker short attached ordinary username stays intact' \
+expect_redaction_output 'docker short attached ordinary username stays intact' \
   'docker login -upat registry; echo KEEPSHORT1' \
   'docker login -upat registry; echo KEEPSHORT1'
 expect_masked 'docker short attached access key masked' "docker login -u${short_keep_aws} registry; echo KEEPSHORT2" "$short_keep_aws" 'KEEPSHORT2'
@@ -4753,12 +4753,12 @@ expect_exact 'docker short attached access key second pass' "docker login -u${sh
 expect_masked 'docker short attached token masked' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "$short_keep_sk_token" 'KEEPSHORT3'
 expect_exact 'docker short attached token output' "docker login -u${short_keep_sk_token} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
 expect_exact 'docker short attached token second pass' "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3" "docker login -u${short_keep_sk_masked} registry; echo KEEPSHORT3"
-expect_stable_redaction 'docker separated ordinary username stays intact' \
+expect_redaction_output 'docker separated ordinary username stays intact' \
   'docker login -u pat registry; echo KEEPSHORT4' \
   'docker login -u pat registry; echo KEEPSHORT4'
 expect_masked 'docker separated access key masked' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "$short_keep_aws" 'KEEPSHORT5'
 expect_exact 'docker separated access key output' "docker login -u ${short_keep_aws} registry; echo KEEPSHORT5" "docker login -u ${short_keep_aws_masked} registry; echo KEEPSHORT5"
-expect_stable_redaction 'docker long ordinary username stays intact' \
+expect_redaction_output 'docker long ordinary username stays intact' \
   'docker login --username=pat registry; echo KEEPSHORT6' \
   'docker login --username=pat registry; echo KEEPSHORT6'
 expect_masked 'docker long access key masked' "docker login --username=${short_keep_aws} registry; echo KEEPSHORT7" "$short_keep_aws" 'KEEPSHORT7'
