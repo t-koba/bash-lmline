@@ -16,9 +16,6 @@
 : "${LMLINE_TOOL_MODE:=auto}"
 : "${LMLINE_TOOL_GIT_STATUS_LINES:=80}"
 : "${LMLINE_TOOL_FILE_EXCERPT_LINES:=80}"
-: "${LMLINE_TOOL_COMMAND_RUN_TIMEOUT:=3}"
-: "${LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT:=12000}"
-: "${LMLINE_TOOL_COMMAND_RUN_MAX_RISK:=medium}"
 
 __LMLINE_CONTEXT_DIR=${BASH_SOURCE[0]%/*}
 [[ $__LMLINE_CONTEXT_DIR == "${BASH_SOURCE[0]}" ]] && __LMLINE_CONTEXT_DIR=.
@@ -376,14 +373,6 @@ file_excerpt path=<relative path> [query=<literal text>]
   Output: bounded untrusted file metadata and excerpt lines.
 EOF
   fi
-  if __lmline_tool_enabled command_run; then
-    cat <<'EOF'
-command_run command=<single shell command>
-  Local action: execute one bounded command line through the configured execution backend.
-  Input: a single shell command. With the local backend, only configured low-risk command names and limited shell syntax are accepted.
-  Output: backend, exit status, and bounded untrusted stdout/stderr.
-EOF
-  fi
 }
 
 __lmline_tool_enabled() {
@@ -395,13 +384,12 @@ __lmline_tool_enabled() {
     files) var=LMLINE_TOOL_FILES ;;
     git_status) var=LMLINE_TOOL_GIT_STATUS ;;
     file_excerpt) var=LMLINE_TOOL_FILE_EXCERPT ;;
-    command_run) var=LMLINE_TOOL_COMMAND_RUN ;;
     *) return 1 ;;
   esac
   # Default-off tools require affirmative opt-in: only the exact value `1`
   # enables them. Unset, empty, documented false values, and any other
   # value fail closed.
-  if [[ "$name" == command_info || "$name" == git_status || "$name" == file_excerpt || "$name" == command_run ]]; then
+  if [[ "$name" == command_info || "$name" == git_status || "$name" == file_excerpt ]]; then
     value=${!var-}
     [[ "$value" == 1 ]]
     return
@@ -870,62 +858,6 @@ __lmline_local_literal_rejection_reason() {
   __lmline_local_words_rejection_reason "${words[@]}"
 }
 
-__lmline_risk_within_max() {
-  local risk=$1 max=$2
-  case "$max" in
-    low) [[ "$risk" == low ]] ;;
-    medium) [[ "$risk" == low || "$risk" == medium ]] ;;
-    high) [[ "$risk" == low || "$risk" == medium || "$risk" == high ]] ;;
-    *) return 1 ;;
-  esac
-}
-
-__lmline_command_run_common_rejection_reason() {
-  local command_line=$1
-  [[ -n "${command_line//[[:space:]]/}" ]] || { printf 'empty_command\n'; return 0; }
-  [[ "$command_line" != *$'\n'* && "$command_line" != *$'\r'* ]] || { printf 'multiline\n'; return 0; }
-  if [[ "$command_line" == *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]]; then
-    printf 'control_character\n'
-    return 0
-  fi
-  __lmline_require_policy_support || { printf 'policy_unavailable\n'; return 0; }
-  bash -n -c "$command_line" >/dev/null 2>&1 || { printf 'shell_syntax\n'; return 0; }
-  printf 'ok\n'
-}
-
-__lmline_command_run_local_rejection_reason() {
-  local command_line=$1 risk common
-  # The execution backend is a fresh shell, not the editing shell.
-  local __LMLINE_CALLER_ALIASES=""
-  common=$(__lmline_command_run_common_rejection_reason "$command_line")
-  [[ "$common" == ok ]] || { printf '%s\n' "$common"; return 0; }
-  __lmline_require_policy_support || { printf 'policy_unavailable\n'; return 0; }
-  case "$command_line" in
-    *'`'*|*'$('*|*'${'*|*'<('*|*'>('*|*'<'*|*'>'*|*';'*|*'&'*|*'||'*|*'('*|*')'*|*'{'*|*'}'*)
-      printf 'unsupported_shell_syntax\n'
-      return 0
-      ;;
-  esac
-  risk=$(__lmline_risk_level "$command_line") || { printf 'policy_unavailable\n'; return 0; }
-  [[ "$risk" == low ]] || { printf 'risk_not_low\n'; return 0; }
-  __lmline_validate_candidate "$command_line" || { printf 'candidate_rejected:%s\n' "$(__lmline_candidate_rejection_reason "$command_line")"; return 0; }
-  __lmline_local_literal_rejection_reason "$command_line"
-}
-
-__lmline_command_run_sandbox_rejection_reason() {
-  local command_line=$1 max_risk=${LMLINE_TOOL_COMMAND_RUN_MAX_RISK:-medium} risk common
-  case "$max_risk" in
-    low|medium|high) ;;
-    *) printf 'invalid_max_risk\n'; return 0 ;;
-  esac
-  common=$(__lmline_command_run_common_rejection_reason "$command_line")
-  [[ "$common" == ok ]] || { printf '%s\n' "$common"; return 0; }
-  __lmline_require_policy_support || { printf 'policy_unavailable\n'; return 0; }
-  risk=$(__lmline_risk_level "$command_line") || { printf 'policy_unavailable\n'; return 0; }
-  __lmline_risk_within_max "$risk" "$max_risk" || { printf 'risk_above_max:%s\n' "$risk"; return 0; }
-  printf 'ok\n'
-}
-
 __lmline_run_local_capture() {
   local command_line=$1 timeout_s=$2 stdout_file=$3 stderr_file=$4 status=0
   __lmline_timeout_run "$timeout_s" bash -lc "$command_line" >"$stdout_file" 2>"$stderr_file" || status=$?
@@ -956,89 +888,6 @@ __lmline_run_command_capture_with_backend() {
       ;;
   esac
 }
-
-__lmline_tool_command_run() {
-  local command_line=${1-} timeout_s max_output
-  local timeout_raw=${LMLINE_TOOL_COMMAND_RUN_TIMEOUT-}
-  local max_output_raw=${LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT-}
-  local rejection tmp status stdout_bytes stderr_bytes backend
-  if [[ -z "$timeout_raw" ]]; then
-    timeout_s=3
-  elif [[ "$timeout_raw" =~ ^[1-9][0-9]*$ ]]; then
-    timeout_s=$timeout_raw
-  else
-    printf 'allowed=0\nreason=invalid_timeout\n'
-    return 0
-  fi
-  if [[ -z "$max_output_raw" ]]; then
-    max_output=12000
-  elif [[ "$max_output_raw" =~ ^[1-9][0-9]*$ ]]; then
-    max_output=$max_output_raw
-  else
-    printf 'allowed=0\nreason=invalid_max_output\n'
-    return 0
-  fi
-  if ! backend=$(__lmline_select_exec_backend); then
-    printf 'allowed=0\n'
-    case "$backend" in
-      off) printf 'reason=execution_disabled\n' ;;
-      microsandbox) printf 'reason=microsandbox_unavailable\n' ;;
-      invalid) printf 'reason=invalid_execution_backend\n' ;;
-      *) printf 'reason=execution_backend_unavailable\n' ;;
-    esac
-    return 0
-  fi
-  case "$backend" in
-    local) rejection=$(__lmline_command_run_local_rejection_reason "$command_line") ;;
-    microsandbox) rejection=$(__lmline_command_run_sandbox_rejection_reason "$command_line") ;;
-    *) rejection=execution_backend_unavailable ;;
-  esac
-  if [[ "$rejection" != ok ]]; then
-    printf 'allowed=0\n'
-    printf 'backend=%s\n' "$backend"
-    printf 'reason=%s\n' "$rejection"
-    return 0
-  fi
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-command-run.XXXXXX") || {
-    printf 'allowed=0\nreason=tempdir_failed\n'
-    return 0
-  }
-  if ! __lmline_run_command_capture_with_backend "$backend" "$command_line" "$timeout_s" "$tmp/stdout" "$tmp/stderr"; then
-    printf 'allowed=0\n'
-    printf 'backend=%s\n' "$backend"
-    printf 'reason=%s\n' "${__LMLINE_EXEC_ERROR:-execution_failed}"
-    if [[ -s "$tmp/stderr" ]]; then
-      __lmline_tool_data_block "STDERR" "$((max_output / 80 + 1))" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}" <"$tmp/stderr"
-    fi
-    rm -rf "$tmp"
-    return 0
-  fi
-  status=$__LMLINE_EXEC_STATUS
-  if ! __lmline_condense_file "$tmp/stdout" "$max_output" ||
-    ! __lmline_condense_file "$tmp/stderr" "$max_output"; then
-    rm -rf "$tmp"
-    return 1
-  fi
-  stdout_bytes=$(wc -c <"$tmp/stdout" 2>/dev/null | tr -d '[:space:]')
-  stderr_bytes=$(wc -c <"$tmp/stderr" 2>/dev/null | tr -d '[:space:]')
-  printf 'allowed=1\n'
-  printf 'backend=%s\n' "$backend"
-  printf 'exit_status=%s\n' "$status"
-  case "$status" in 124|137|143) printf 'timed_out=1\n' ;; *) printf 'timed_out=0\n' ;; esac
-  printf 'stdout_bytes=%s\n' "${stdout_bytes:-0}"
-  printf 'stderr_bytes=%s\n' "${stderr_bytes:-0}"
-  printf 'stdout_truncated_to_bytes=%s\n' "$max_output"
-  printf 'stderr_truncated_to_bytes=%s\n' "$max_output"
-  if [[ -s "$tmp/stdout" ]]; then
-    __lmline_tool_data_block "STDOUT" "$((max_output / 80 + 1))" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}" <"$tmp/stdout"
-  fi
-  if [[ -s "$tmp/stderr" ]]; then
-    __lmline_tool_data_block "STDERR" "$((max_output / 80 + 1))" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}" <"$tmp/stderr"
-  fi
-  rm -rf "$tmp"
-}
-
-# Command summarization for explain/context output
 
 __lmline_collect_files() {
   local excludes_file exclude
@@ -1749,7 +1598,6 @@ __lmline_context_settings_key() (
       LMLINE_TOOL_FILES \
       LMLINE_TOOL_GIT_STATUS \
       LMLINE_TOOL_FILE_EXCERPT \
-      LMLINE_TOOL_COMMAND_RUN \
       LMLINE_TOOL_GIT_STATUS_LINES \
       LMLINE_TOOL_INFO_LINE_BYTES \
       LMLINE_SUGGESTED_COMMANDS_FILE \

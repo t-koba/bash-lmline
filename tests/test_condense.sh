@@ -182,33 +182,6 @@ cmp -s "$cond_tmp/invalid-config-large" "$cond_tmp/invalid-config-expected" ||
 grep -Fq "lmline: condense_priority_patterns file is not readable: $missing_patterns_file" "$cond_tmp/condense-error" ||
   fail "file condensation preserves resolver diagnostic"
 
-# The command_run tool must propagate both the failure and resolver message,
-# rather than reporting a successful tool result with uncondensed output.
-tool_args=$(jq -cn --arg command "printf '%1000s\\n' x" '{command:$command}')
-# The condensation configuration is resolved before the output size is
-# looked at, so a broken configuration fails the tool whatever the command
-# produced.
-if LMLINE_EXEC_BACKEND=local LMLINE_TOOL_COMMAND_RUN=1 \
-  LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT=100 \
-  LMLINE_CONDENSE_PATTERNS_FILE="$missing_patterns_file" \
-  __lmline_tool_output command_run "$tool_args" \
-  >"$cond_tmp/tool-output" 2>"$cond_tmp/tool-error"; then
-  fail "command_run propagates condensation failure"
-fi
-empty_args=$(jq -cn --arg command "true" '{command:$command}')
-if LMLINE_EXEC_BACKEND=local LMLINE_TOOL_COMMAND_RUN=1 \
-  LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT=100 \
-  LMLINE_CONDENSE_PATTERNS_FILE="$missing_patterns_file" \
-  __lmline_tool_output command_run "$empty_args" \
-  >"$cond_tmp/tool-empty-output" 2>"$cond_tmp/tool-empty-error"; then
-  fail "command_run propagates condensation failure without output"
-fi
-grep -Fq "lmline: condense_priority_patterns file is not readable: $missing_patterns_file" "$cond_tmp/tool-error" ||
-  fail "command_run preserves resolver diagnostic"
-if grep -q '^allowed=1$' "$cond_tmp/tool-output"; then
-  fail "command_run does not report allowed success after condensation failure"
-fi
-
 # The integrated clipboard action must stop before calling the engine when
 # configured condensation cannot resolve its patterns.
 mkdir -p "$cond_tmp/clip"

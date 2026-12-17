@@ -301,7 +301,7 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   export LMLINE_TEST_MARKER="$2/marker" LMLINE_TEST_REAL_ENGINE="$1/lmline/engine"
   export LMLINE_FIX_BACKEND=engine LMLINE_EXEC_BACKEND=off
-  export LMLINE_TOOL_MODE=auto LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_COMMAND_RUN=1
+  export LMLINE_TOOL_MODE=auto LMLINE_TOOL_COMMAND_INFO=1
   export LMLINE_API_FORMAT=chat LMLINE_AUTH_MODE=api-key LMLINE_CACHE_TTL=0 LMLINE_CONFIG_DIR="$2/config"
   export LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_API_KEY_FILE=""
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -325,8 +325,8 @@ grep -q -- --no-local-tools "$clip_tmp/clip-args" || fail "clipboard fix omits -
 ! jq -e '[.tools[]?.function.name] | index("command_info")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises command_info"
 ! jq -e '[.tools[]?.function.name] | index("command_run")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises command_run"
 jq -e '.tools | map(.function.name) | index("command_info")' "$clip_tmp/normal-payload.json" >/dev/null || fail "rerun payload omits command_info"
-jq -e '.tools | map(.function.name) | index("command_run")' "$clip_tmp/normal-payload.json" >/dev/null || fail "rerun payload omits command_run"
-ok "clipboard fix disables local tools while rerun keeps opt-ins"
+! jq -e '.tools | map(.function.name) | index("command_run")' "$clip_tmp/normal-payload.json" >/dev/null || fail "rerun payload advertises command_run"
+ok "clipboard and normal fix requests never advertise command execution"
 
 rm -rf "$clip_tmp"
 ok "fix clipboard mode"

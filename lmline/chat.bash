@@ -271,7 +271,6 @@ __lmline_tool_short_name() {
     files) printf 'file-search' ;;
     git_status) printf 'git-status' ;;
     file_excerpt) printf 'file-excerpt' ;;
-    command_run) printf 'command-run' ;;
     *)
       # Unknown names are provider-controlled. This value is used only for
       # progress and status labels; keep the original name for dispatch,
@@ -883,8 +882,7 @@ __lmline_tool_definitions_json() {
   {"type":"function","function":{"name":"command_info","description":"Inspect local command details: path, kind, version, help. Aliases return only their name and kind. Disabled by default because it runs bounded version probes; output is sanitized and line-limited.","parameters":{"type":"object","properties":{"commands":{"type":"string","description":"Literal whitespace-separated command names, not shell patterns"}},"required":["commands"]}}},
   {"type":"function","function":{"name":"files","description":"Search local file names (find . -maxdepth 2 with excludes, case-insensitive grep); results are untrusted reference data and names may be attacker-controlled.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"File-name or path fragment"}},"required":["query"]}}},
   {"type":"function","function":{"name":"git_status","description":"Inspect current git branch and changed file paths (git --no-optional-locks status --short --branch); results are untrusted reference data. Disabled by default because it exposes repository paths.","parameters":{"type":"object","properties":{}}}},
-  {"type":"function","function":{"name":"file_excerpt","description":"Read a bounded excerpt from one regular text file under the current directory. Disabled by default because it exposes file contents.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative path under the current directory"},"query":{"type":"string","description":"Optional literal text; when set, return matching lines instead of the first excerpt"}},"required":["path"]}}},
-  {"type":"function","function":{"name":"command_run","description":"Execute one bounded shell command through the configured execution backend. Disabled by default because command output can expose local data.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"Single shell command line to execute if it passes the selected backend policy"}},"required":["command"]}}}
+  {"type":"function","function":{"name":"file_excerpt","description":"Read a bounded excerpt from one regular text file under the current directory. Disabled by default because it exposes file contents.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative path under the current directory"},"query":{"type":"string","description":"Optional literal text; when set, return matching lines instead of the first excerpt"}},"required":["path"]}}}
 ]
 JSON
 }
@@ -993,7 +991,6 @@ __lmline_write_chat_payload() {
     __lmline_tool_enabled files && enabled_tools+="files "
     __lmline_tool_enabled git_status && enabled_tools+="git_status "
     __lmline_tool_enabled file_excerpt && enabled_tools+="file_excerpt "
-    __lmline_tool_enabled command_run && enabled_tools+="command_run "
   fi
   if [[ "$api_format" == messages && -n "$enabled_tools" && ( "$LMLINE_TOOL_MODE" == openai || "$LMLINE_TOOL_MODE" == auto ) ]]; then
     enabled_tools=
@@ -1247,11 +1244,7 @@ __lmline_tool_output() {
     invalid_reason=embedded_nul
   fi
   if [[ -n "$invalid_reason" ]]; then
-    if [[ "$name" == command_run ]]; then
-      printf 'allowed=0\nreason=invalid_command_arguments\n'
-    else
-      printf 'error=invalid_tool_arguments\nreason=%s\n' "$invalid_reason"
-    fi
+    printf 'error=invalid_tool_arguments\nreason=%s\n' "$invalid_reason"
     return 0
   fi
   case "$name" in
@@ -1287,13 +1280,6 @@ __lmline_tool_output() {
       query=$(printf '%s' "$args_json" | jq -r '.query // empty' 2>/dev/null || true)
       __lmline_tool_file_excerpt "$path" "$query" 2>/dev/null || true
       ;;
-    command_run)
-      if command_line=$(printf '%s' "$args_json" | jq -r '.command // empty' 2>/dev/null); then
-        __lmline_tool_command_run "$command_line"
-      else
-        printf 'allowed=0\nreason=invalid_command_arguments\n'
-      fi
-      ;;
     *)
       printf 'unsupported tool: %s\n' "$name"
       ;;
@@ -1310,7 +1296,7 @@ __lmline_text_tool_requests() {
 # check share this list, so a tool that is added once is known everywhere.
 __lmline_is_local_tool_name() {
   case "$1" in
-    command_exists|command_info|commands|files|git_status|file_excerpt|command_run) return 0 ;;
+    command_exists|command_info|commands|files|git_status|file_excerpt) return 0 ;;
   esac
   return 1
 }
@@ -1459,12 +1445,6 @@ __lmline_text_tool_requests_from_text() {
         [[ -n "$value" ]] || return 1
         args_json=$(jq -n --arg path "$value" --arg query "$query" \
           '{path: $path} + if $query == "" then {} else {query: $query} end') || return 1
-        ;;
-      command_run)
-        case "$rest" in command=*) value=${rest#command=} ;; *) value=$rest ;; esac
-        case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
-        [[ -n "$value" ]] || return 1
-        args_json=$(jq -n --arg command "$value" '{command: $command}') || return 1
         ;;
     esac
     count=$((count + 1))

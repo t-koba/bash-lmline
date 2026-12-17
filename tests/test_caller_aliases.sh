@@ -94,7 +94,6 @@ REJECT
     check_wrapper_alias command-not-found 'time lmline_synthetic_argument' zsh || exit 1
   fi
 )
-[[ $(__lmline_command_run_local_rejection_reason 'lmline-demo-alias') == candidate_rejected:command-not-found ]]
 # The suggested list and discovery tools may carry the name, not its value.
 __lmline_tool_commands lmline-demo-alias
 __lmline_tool_command_exists lmline-demo-alias

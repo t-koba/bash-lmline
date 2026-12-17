@@ -117,7 +117,7 @@ Zsh enumerates keys in its function and ordinary alias tables (gated on the
 `aliases` option). The same
 names-only data is used for synchronous and asynchronous generation, fix
 candidates and Copilot validation. It is not loaded into the shell that reruns
-a failed command for fix or executes an opt-in `command_run` request.
+a failed command for fix or returns results from enabled reference tools.
 
 The validator matches exact lines within its bounded literal command alphabet.
 A slash-containing word skips executable-path lookup only for a matching

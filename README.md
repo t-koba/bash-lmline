@@ -1,29 +1,15 @@
 # lmline
 
-`lmline` is a Bash/zsh line editor helper. It asks an OpenAI-compatible chat
+`lmline` is a Bash/zsh line-editing helper. It asks an OpenAI-compatible chat
 completion endpoint for command candidates and inserts the selected candidate
 into the current shell line buffer. Single-line candidates arrive as plain
 lines; multi-line scripts arrive as fenced ```sh blocks with each block one
-candidate. It does not press Enter: generated candidates are inserted without
-executing them, multi-line scripts included. It never executes a candidate
-on its own; the paths that run a command are `Ctrl-x Ctrl-f` (fix) in its
-default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode, which
-explicitly re-runs the current line once through `LMLINE_EXEC_BACKEND` to
-capture failure evidence (`LMLINE_EXEC_BACKEND=off` disables it; with
-`LMLINE_FIX_CONTEXT_SOURCE=clipboard` fix reads the clipboard instead and
-runs nothing), the opt-in
-`command_run` tool, and `lmline sandbox run`, all of which the user invokes or
-enables and all of which are risk-gated (see Candidate Handling and
-SECURITY.md). One more path may run a program without user invocation, but only
-with explicit opt-in `LMLINE_TOOL_COMMAND_INFO=1`: the `command_info` tool may
-run an allowlisted model-named external program from `PATH` with the fixed
-`--version` flag under a short timeout. The command must be listed in the
-configured `local_commands.txt` file (or its `LMLINE_LOCAL_COMMANDS_FILE`
-override); a fixed list of macOS commands that do not accept the flag is not
-probed (see SECURITY.md).
-
-The bundled engine is `lmline/engine`. A replacement set with `LMLINE_ENGINE`
-must implement [docs/engine-protocol.md](docs/engine-protocol.md).
+candidate. Candidates are inserted without pressing Enter, and generated
+commands are never executed. Execution is limited to explicit user actions:
+`Ctrl-x Ctrl-f` runs the current line after the keypress, and
+`lmline sandbox run -- COMMAND` runs a command the user supplied in
+microsandbox. The opt-in `command_info` tool runs only bounded, allowlisted
+version probes. See Candidate Handling and SECURITY.md.
 
 ## Install
 
@@ -140,7 +126,7 @@ bypasses the shebang, so startup hooks run before the later protected re-exec.
 ```text
 git         Git root, branch, and Git-root project config
 find        file-name context for the files tool
-timeout     bounded command-info probes, fix execution, and local command_run
+timeout     bounded command-info probes and fix execution
 sha256sum   cache/request keys; falls back to shasum, then cksum
 sed/awk/sort/uniq
             context formatting and CLI display helpers
@@ -1151,7 +1137,7 @@ Cycling with `Ctrl-x Ctrl-n` / `Ctrl-x Ctrl-p` shows the current position
 truncated candidates and the preserved original (rewrite mode) are flagged in
 the same indicator.
 
-`Ctrl-x Ctrl-f` is the only key binding that can execute the current line; the other execution paths are the opt-in `command_run` tool, `lmline sandbox run`, and the opt-in `command_info` version probe (see intro and SECURITY.md).
+`Ctrl-x Ctrl-f` is the only key binding that can execute the current line; the other execution paths are the explicit `lmline sandbox run` command and the opt-in bounded `command_info` version probe (see intro and SECURITY.md).
 In its default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode it re-runs the line once
 through the selected execution backend.
 With the local backend, it refuses high-risk commands and medium-risk commands
@@ -1575,32 +1561,9 @@ higher of the matched rule and the highest structural level wins. A
 replacement file overrides shipped patterns: a matching rule wins and
 structural fallbacks apply only when no rule matched.
 
-`local_commands.txt` lists command names allowed by `command_run` when the
-selected execution backend is `local`, and by `command_info` for external
-`--version` probes. `command_info` still requires its explicit opt-in; an
-unlisted command or unavailable allowlist is never probed. The list is shared:
-adding a command also makes it eligible for local `command_run` when that
-separate tool is enabled; its risk and syntax checks still apply. The local
-backend also requires a low risk result and rejects redirection, command
-substitution, background jobs,
-command-list separators, absolute paths, parent-directory paths, and selected
-write-capable options. Pipelines are allowed only when every segment's first
-word is a configured command name; leading environment assignments and wrappers
-are not skipped to find an allowlisted command.
-
-Local command operands support literal unquoted text, single/double-quoted
-text (including spaces and empty arguments), and adjacent quote fragments.
-Path and action checks use the resulting words after quote removal, including
-values of assignment-style operands such as `--file='relative name'`.
-Literal backslash escapes follow Bash's unquoted and double-quoted rules;
-single-quoted backslashes remain literal. Unquoted glob characters (`*`, `?`,
-`[`), unquoted `#`, dollar signs, unquoted tildes, and tilde-prefixed decoded
-words/assignment values are refused rather than expanded or interpreted as
-comments. The shell operators, substitution syntax, and braces listed above
-remain refused even inside quotes. These are lexical restrictions, not
-filesystem isolation: local commands still run in the host environment (for example, a relative
-symlink can refer outside the working directory). Use microsandbox when
-isolation is needed.
+`local_commands.txt` lists command names allowed by `command_info` for external
+`--version` probes. `command_info` requires its explicit opt-in; an unlisted
+command or unavailable allowlist is never probed.
 
 </details>
 
@@ -1662,11 +1625,10 @@ search above). Tools can expose extra local facts only when enabled and only whe
 the model calls them. `command_info` is disabled by default because it may run
 a bounded `--version` probe for an allowlisted model-named external program on
 `PATH` and return its output to the model; a fixed list of macOS commands is
-not probed (see SECURITY.md). `file_excerpt` is disabled by default because it reads
-bounded file content. `command_run` is disabled by default because it executes a command
-through the selected backend and sends bounded stdout/stderr back to the model.
-`git_status`, `command_info`, `file_excerpt`, and `command_run` require exact
-`1` to enable; unset, empty, and any other value leave them disabled.
+not probed (see SECURITY.md). `file_excerpt` is disabled by default because it reads bounded file content.
+Suggestion tools provide reference data only; provider tool calls and stale settings
+never enable model-selected shell execution. `git_status`, `command_info`, and `file_excerpt` require exact `1`
+to enable; unset, empty, and any other value leave them disabled.
 `Ctrl-x Ctrl-v` sends redacted clipboard text because that action is
 explicitly about the clipboard. `Ctrl-x Ctrl-f` sends the captured stdout,
 stderr, exit status, and execution backend from the command it runs, or, with
@@ -1693,7 +1655,6 @@ lmline config set LMLINE_TOOL_COMMAND_INFO 1
 lmline config set LMLINE_TOOL_FILES 1
 lmline config set LMLINE_TOOL_GIT_STATUS 1
 lmline config set LMLINE_TOOL_FILE_EXCERPT 1
-lmline config set LMLINE_TOOL_COMMAND_RUN 1
 lmline config set LMLINE_EXEC_BACKEND auto
 lmline config set LMLINE_INCLUDE_SHELL_CONTEXT 1
 lmline config set LMLINE_INCLUDE_CWD_CONTEXT 1
@@ -1714,7 +1675,6 @@ lmline config set LMLINE_TOOL_MODE none
 lmline config set LMLINE_TOOL_COMMAND_INFO 0
 lmline config set LMLINE_TOOL_GIT_STATUS 0
 lmline config set LMLINE_TOOL_FILE_EXCERPT 0
-lmline config set LMLINE_TOOL_COMMAND_RUN 0
 lmline config set LMLINE_EXEC_BACKEND off
 lmline config set LMLINE_INCLUDE_SHELL_CONTEXT 0
 lmline config set LMLINE_INCLUDE_CWD_CONTEXT 0
@@ -1903,20 +1863,20 @@ git_status      git --no-optional-locks status --short --branch,
                 disabled by default
 file_excerpt    bounded excerpt from one text file under the current directory,
                 disabled by default
-command_run     bounded command execution through LMLINE_EXEC_BACKEND,
-                disabled by default
 ```
 
-All local tool results are untrusted reference data, including command names,
-filenames, repository status, and paths. The engine marks these results in
-bounded delimiter blocks; the markers do not execute or validate their contents.
+Suggestion tools provide reference data only; a provider response cannot execute
+model-selected commands. Run a command explicitly with `lmline sandbox run -- COMMAND`;
+that path requires microsandbox and never falls back to local execution. Tool results
+remain untrusted reference data, including command names, filenames, repository
+status, and paths.
 
 </details>
 
 ## Output Condensation
 
 Captured output that exceeds its byte budget (fix-mode stdout/stderr,
-`command_run` tool results, clipboard text, long command help) is condensed
+clipboard text, long command help) is condensed
 instead of being cut at an arbitrary byte:
 
 - the head and the tail of the output are both kept when space permits
@@ -1934,7 +1894,7 @@ budget; if even an omission marker cannot fit, the body may be empty. For
 clipboard input, the budget applies to the redacted clipboard body, not the
 question or surrounding request metadata. Budgets are controlled by the existing
 `LMLINE_FIX_MAX_OUTPUT`,
-`LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT`, and `LMLINE_CLIP_MAX_INPUT_BYTES`
+`LMLINE_CLIP_MAX_INPUT_BYTES`
 settings, plus `LMLINE_CONDENSE_LINE_BYTES` (per-line cap),
 `LMLINE_CONDENSE_RESCUE_LINES` (max rescued lines), and
 `LMLINE_CONDENSE_PATTERNS_FILE` (custom priority patterns). A custom pattern
@@ -2157,7 +2117,6 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_TOOL_FILES` | `1` | enable `files` |
 | `LMLINE_TOOL_GIT_STATUS` | `0` | enable `git_status` |
 | `LMLINE_TOOL_FILE_EXCERPT` | `0` | enable `file_excerpt` |
-| `LMLINE_TOOL_COMMAND_RUN` | `0` | enable `command_run` |
 | `LMLINE_EXEC_BACKEND` | `auto` | `auto`, `local`, `microsandbox`, or `off` |
 | `LMLINE_MICROSANDBOX_COMMAND` | `msb` | microsandbox CLI command name or path |
 | `LMLINE_MICROSANDBOX_NAME` | empty | persistent sandbox name; empty uses ephemeral `msb run` |
@@ -2186,9 +2145,6 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_TOOL_FILES_LIMIT` | `80` | `files` result limit |
 | `LMLINE_TOOL_GIT_STATUS_LINES` | `80` | `git_status` result line limit |
 | `LMLINE_TOOL_FILE_EXCERPT_LINES` | `80` | `file_excerpt` result line limit |
-| `LMLINE_TOOL_COMMAND_RUN_TIMEOUT` | `3` | seconds per `command_run` call |
-| `LMLINE_TOOL_COMMAND_RUN_MAX_OUTPUT` | `12000` | stdout/stderr byte limit for `command_run` |
-| `LMLINE_TOOL_COMMAND_RUN_MAX_RISK` | `medium` | highest risk level allowed for sandbox-backed `command_run` |
 | `LMLINE_MAX_PIPELINE_COMMANDS` | `30` | command words summarized from a pipeline and maximum command-existence/info results; positive decimal capped at `2147483647`, invalid values use the default |
 | `LMLINE_TOOL_INFO_LINES` | `40` | lines kept per command-info block |
 | `LMLINE_TOOL_INFO_LINE_BYTES` | `240` | bytes kept per command-info line |
@@ -2218,7 +2174,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_RISK_RECURSIVE_REMOVE_LEVEL` | `high` | level for a recursive remove in any flag order (`low`, `medium`, `high`; invalid/empty uses `high`) |
 | `LMLINE_PROJECT_CONFIG` | `0` | load project-local `.lmline.bash` files |
 | `LMLINE_PROJECT_MARKERS_FILE` | user override or installed default | project type markers |
-| `LMLINE_LOCAL_COMMANDS_FILE` | user override or installed default | local backend allowlist for `command_run` |
+| `LMLINE_LOCAL_COMMANDS_FILE` | user override or installed default | allowlist for `command_info` version probes |
 | `LMLINE_DOCTOR_REQUIRED_COMMANDS_FILE` | user override or installed default | required command list for `doctor` |
 | `LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE` | user override or installed default | optional command list for `doctor` |
 

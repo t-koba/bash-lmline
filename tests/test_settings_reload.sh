@@ -120,12 +120,12 @@ LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
   cli=$3
   R() { __lmline_reload_settings_if_changed "$cfg"; }
   # A: config unset drops the value.
-  "$cli" config set LMLINE_TOOL_COMMAND_RUN 1 >/dev/null
+  "$cli" config set LMLINE_TOOL_COMMAND_INFO 1 >/dev/null
   R
-  [[ "${LMLINE_TOOL_COMMAND_RUN:-}" == 1 ]] || exit 11
-  "$cli" config unset LMLINE_TOOL_COMMAND_RUN >/dev/null
+  [[ "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 11
+  "$cli" config unset LMLINE_TOOL_COMMAND_INFO >/dev/null
   R
-  [[ -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 12
+  [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 12
   # B: deleted settings file drops file-owned values.
   "$cli" config set LMLINE_ASYNC 1 >/dev/null
   R
@@ -183,19 +183,19 @@ LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
   printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" >"$cfg/settings.bash"
   printf "%s\n" \
     "export LMLINE_PROJECT_CONFIG=1" \
-    "export LMLINE_TOOL_COMMAND_RUN=1" >"$PWD/.lmline.bash"
+    "export LMLINE_TOOL_COMMAND_INFO=1" >"$PWD/.lmline.bash"
   R
-  [[ "$LMLINE_PROJECT_CONFIG" == 0 && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 30
+  [[ "$LMLINE_PROJECT_CONFIG" == 0 && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 30
   printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" >"$cfg/settings.bash"
   R
-  [[ "${LMLINE_PROJECT_CONFIG:-}" == 1 && "${LMLINE_TOOL_COMMAND_RUN:-}" == 1 ]] || exit 24
+  [[ "${LMLINE_PROJECT_CONFIG:-}" == 1 && "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 24
   # Revoking consent drops project-owned values before checking the gate,
   # even when the project file itself still tries to enable project config.
   : >"$cfg/settings.bash"
   R
-  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 25
+  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 25
   R
-  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 26
+  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 26
   printf "%s\n" \
     "export LMLINE_DEBUG=0" \
     "export LMLINE_PROGRESS=first" \
@@ -205,7 +205,7 @@ LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
   expected_keys="LMLINE_DEBUG
 LMLINE_PROGRESS"
   [[ "$__LMLINE_FILE_KEYS" == "$expected_keys" ]] || exit 32
-  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 28
+  [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 28
   rm "$cfg/settings.bash"
   R
   [[ -z "${LMLINE_DEBUG-}" && "${LMLINE_PROGRESS:-}" == env-value ]] || exit 31
@@ -219,12 +219,12 @@ if command -v zsh >/dev/null 2>&1; then
     cfg=$2
     cli=$3
     R() { __lmline_zsh_reload_settings_if_changed; }
-    "$cli" config set LMLINE_TOOL_COMMAND_RUN 1 >/dev/null
+    "$cli" config set LMLINE_TOOL_COMMAND_INFO 1 >/dev/null
     R
-    [[ "${LMLINE_TOOL_COMMAND_RUN:-}" == 1 ]] || exit 11
-    "$cli" config unset LMLINE_TOOL_COMMAND_RUN >/dev/null
+    [[ "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 11
+    "$cli" config unset LMLINE_TOOL_COMMAND_INFO >/dev/null
     R
-    [[ -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 12
+    [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 12
     "$cli" config set LMLINE_ASYNC 1 >/dev/null
     R
     [[ "${LMLINE_ASYNC:-}" == 1 ]] || exit 13
@@ -258,21 +258,21 @@ if command -v zsh >/dev/null 2>&1; then
     [[ "${LMLINE_ASYNC:-}" == 1 ]] || exit 20
     # H: consent revocation clears old project values through the bridge.
     printf "%s\n" "export LMLINE_PROJECT_CONFIG=1" >"$cfg/settings.bash"
-    printf "%s\n" "export LMLINE_TOOL_COMMAND_RUN=1" >"$PWD/.lmline.bash"
+    printf "%s\n" "export LMLINE_TOOL_COMMAND_INFO=1" >"$PWD/.lmline.bash"
     R
-    [[ "${LMLINE_PROJECT_CONFIG:-}" == 1 && "${LMLINE_TOOL_COMMAND_RUN:-}" == 1 ]] || exit 21
+    [[ "${LMLINE_PROJECT_CONFIG:-}" == 1 && "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 21
     : >"$cfg/settings.bash"
     R
-    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 22
+    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 22
     R
-    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 23
+    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 23
     printf "%s\n" \
       "export LMLINE_PROJECT_CONFIG=1" \
-      "export LMLINE_TOOL_COMMAND_RUN=1" >"$PWD/.lmline.bash"
+      "export LMLINE_TOOL_COMMAND_INFO=1" >"$PWD/.lmline.bash"
     printf "%s\n" "export LMLINE_DEBUG=1" >"$cfg/settings.bash"
     R
     [[ "${LMLINE_DEBUG:-}" == 1 ]] || exit 24
-    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 25
+    [[ -z "${LMLINE_PROJECT_CONFIG-}" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 25
   ' _ "$repo_dir" "$reload_tmp/zsh-config" "$repo_dir/lmline/lmline" || fail "zsh settings reload drops obsolete values"
   # Environment-origin project consent survives fresh bridge processes, while
   # a persistent opt-out takes precedence and removing it restores the env gate.
@@ -294,33 +294,33 @@ if command -v zsh >/dev/null 2>&1; then
     done
   ' _ "$repo_dir" "$reload_tmp/zsh-env-config" || fail "zsh environment project consent survives reload"
   LMLINE_CONFIG_DIR="$reload_tmp/zsh-injection-config" \
-    LMLINE_MODEL=$'ordinary\nLMLINE_TOOL_COMMAND_RUN=1' zsh -fic '
+    LMLINE_MODEL=$'ordinary\nLMLINE_TOOL_COMMAND_INFO=1' zsh -fic '
     cfg=$2
     mkdir -p "$cfg" || exit 40
     printf "%s\n" "export LMLINE_DEBUG=zero" >"$cfg/settings.bash"
-    unset LMLINE_TOOL_COMMAND_RUN
+    unset LMLINE_TOOL_COMMAND_INFO
     source "$1/lmline/init.zsh"
-    expected=$(printf "ordinary\nLMLINE_TOOL_COMMAND_RUN=1")
-    [[ "$LMLINE_MODEL" == "$expected" && -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 41
+    expected=$(printf "ordinary\nLMLINE_TOOL_COMMAND_INFO=1")
+    [[ "$LMLINE_MODEL" == "$expected" && -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 41
     printf "%s\n" "export LMLINE_DEBUG=one" >"$cfg/settings.bash"
     __lmline_zsh_reload_settings_if_changed
     [[ "$LMLINE_MODEL" == "$expected" ]] || exit 42
-    [[ -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 43
+    [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 43
   ' _ "$repo_dir" "$reload_tmp/zsh-injection-config" || fail "zsh bridge preserves multiline environment values"
   LMLINE_CONFIG_DIR="$reload_tmp/zsh-resourced-config" zsh -fic '
     cfg=$2
     mkdir -p "$cfg" || exit 50
-    unset LMLINE_TOOL_COMMAND_RUN LMLINE_PROJECT_CONFIG
-    printf "%s\n" "export LMLINE_TOOL_COMMAND_RUN=1" >"$cfg/settings.bash"
+    unset LMLINE_TOOL_COMMAND_INFO LMLINE_PROJECT_CONFIG
+    printf "%s\n" "export LMLINE_TOOL_COMMAND_INFO=1" >"$cfg/settings.bash"
     source "$1/lmline/init.zsh"
-    [[ "${LMLINE_TOOL_COMMAND_RUN-}" == 1 ]] || exit 51
+    [[ "${LMLINE_TOOL_COMMAND_INFO-}" == 1 ]] || exit 51
     source "$1/lmline/init.zsh"
-    [[ "${LMLINE_TOOL_COMMAND_RUN-}" == 1 ]] || exit 52
+    [[ "${LMLINE_TOOL_COMMAND_INFO-}" == 1 ]] || exit 52
     : >"$cfg/settings.bash"
     __lmline_zsh_reload_settings_if_changed
-    [[ -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 53
+    [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 53
     __lmline_zsh_reload_settings_if_changed
-    [[ -z "${LMLINE_TOOL_COMMAND_RUN-}" ]] || exit 54
+    [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 54
   ' _ "$repo_dir" "$reload_tmp/zsh-resourced-config" || fail "zsh re-source preserves settings ownership"
   LMLINE_CONFIG_DIR="$reload_tmp/zsh-async-config" zsh -fic '
     cfg=$2
@@ -665,7 +665,7 @@ failed_project=$reload_tmp/failed-project
 for shell_name in bash zsh; do
   mkdir -p "$failed_project/$shell_name/config" "$failed_project/$shell_name/project"
   printf '%s\n' \
-    'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_TOOL_COMMAND_RUN=1' \
+    'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_TOOL_COMMAND_INFO=1' \
     'export LMLINE_PROGRESS=1' \
     >"$failed_project/$shell_name/config/settings.bash"
   printf '%s\n' 'export LMLINE_SPINNER=1' \
@@ -675,7 +675,7 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   set -euo pipefail
   source "$1/lmline/config.bash"
   cd "$2/project"
-  unset LMLINE_TOOL_COMMAND_RUN
+  unset LMLINE_TOOL_COMMAND_INFO
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
   # Fail only project hashing, after priming the settings checksum.
@@ -690,10 +690,10 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   }
   [[ $LMLINE_PROGRESS == 1 ]] || exit 71
   printf "%s\n" \
-    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_RUN=1" \
+    "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_INFO=1" \
     "export LMLINE_PROGRESS=9" >"$3/settings.bash"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 72
+  [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 72
   # If the settings checksum itself fails, safely reread the file so edits and
   # consent revocations are still applied instead of preserving stale values.
   cksum() { return 1; }
@@ -701,21 +701,21 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
     "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=10" \
     >"$3/settings.bash"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 75
+  [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_INFO-} ]] || exit 75
 ' _ "$repo_dir" "$failed_project/bash" "$failed_project/bash/config" \
   || fail "bash checksum failure suppresses settings reload"
 if command -v zsh >/dev/null 2>&1; then
   LMLINE_CONFIG_DIR="$failed_project/zsh/config" zsh -fic '
     cd "$2/project" || exit 1
-    unset LMLINE_TOOL_COMMAND_RUN
+    unset LMLINE_TOOL_COMMAND_INFO
     source "$1/lmline/init.zsh" || exit 1
     __lmline_zsh_project_cksum() { return 1; }
     [[ $LMLINE_PROGRESS == 1 ]] || exit 73
     printf "%s\n" \
-      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_RUN=1" \
+      "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_INFO=1" \
       "export LMLINE_PROGRESS=9" >"$3/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
-    [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 74
+    [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 74
     # Fail the settings hash after the project hash failure case; the bridge
     # must still apply the new value and revoke the old file-owned opt-in.
     cksum() { return 1; }
@@ -723,7 +723,7 @@ if command -v zsh >/dev/null 2>&1; then
       "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_PROGRESS=10" \
       >"$3/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
-    [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 75
+    [[ $LMLINE_PROGRESS == 10 && -z ${LMLINE_TOOL_COMMAND_INFO-} ]] || exit 75
   ' _ "$repo_dir" "$failed_project/zsh" "$failed_project/zsh/config" >/dev/null 2>&1 \
     || fail "zsh checksum failure suppresses settings reload"
   ok "failed settings or project checksums cannot suppress settings reloads"
@@ -741,40 +741,40 @@ for shell_name in bash zsh; do
 done
 LMLINE_CONFIG_DIR="$recovered_settings/bash" bash --norc -c '
   set -euo pipefail
-  unset LMLINE_TOOL_COMMAND_RUN
+  unset LMLINE_TOOL_COMMAND_INFO
   source "$1/lmline/config.bash"
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$2/settings.bash")
   fail_checksum=0
   cksum() { [[ $fail_checksum == 0 ]] || return 1; command cksum "$@"; }
   printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" \
-    "export LMLINE_TOOL_COMMAND_RUN=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
+    "export LMLINE_TOOL_COMMAND_INFO=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
   fail_checksum=1
   __lmline_reload_settings_if_changed "$2"
-  [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 81
+  [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 81
   fail_checksum=0
   printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_PROGRESS=A" \
     >"$2/settings.bash"
   __lmline_reload_settings_if_changed "$2"
-  [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 82
+  [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_INFO-} ]] || exit 82
 ' _ "$repo_dir" "$recovered_settings/bash" \
   || fail "bash checksum recovery reloads the current settings"
 if command -v zsh >/dev/null 2>&1; then
   LMLINE_CONFIG_DIR="$recovered_settings/zsh" zsh -fic '
-    unset LMLINE_TOOL_COMMAND_RUN
+    unset LMLINE_TOOL_COMMAND_INFO
     source "$1/lmline/init.zsh" || exit 1
     fail_checksum=0
     cksum() { [[ $fail_checksum == 0 ]] || return 1; command cksum "$@"; }
     printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" \
-      "export LMLINE_TOOL_COMMAND_RUN=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
+      "export LMLINE_TOOL_COMMAND_INFO=1" "export LMLINE_PROGRESS=B" >"$2/settings.bash"
     fail_checksum=1
     __lmline_zsh_reload_settings_if_changed || exit 2
-    [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_RUN == 1 ]] || exit 83
+    [[ $LMLINE_PROGRESS == B && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 83
     fail_checksum=0
     printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_PROGRESS=A" \
       >"$2/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 3
-    [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_RUN-} ]] || exit 84
+    [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_INFO-} ]] || exit 84
   ' _ "$repo_dir" "$recovered_settings/zsh" >/dev/null 2>&1 \
     || fail "zsh checksum recovery reloads the current settings"
   ok "checksum recovery reloads current settings and revokes stale opt-ins"

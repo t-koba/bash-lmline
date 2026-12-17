@@ -24,19 +24,16 @@ set_tool_value() {
     command_info)
       if [[ "$mode" == unset ]]; then unset LMLINE_TOOL_COMMAND_INFO
       else export LMLINE_TOOL_COMMAND_INFO="$value"; fi ;;
-    command_run)
-      if [[ "$mode" == unset ]]; then unset LMLINE_TOOL_COMMAND_RUN
-      else export LMLINE_TOOL_COMMAND_RUN="$value"; fi ;;
   esac
 }
 
 clear_default_off() {
-  unset LMLINE_TOOL_COMMAND_INFO LMLINE_TOOL_GIT_STATUS LMLINE_TOOL_FILE_EXCERPT LMLINE_TOOL_COMMAND_RUN 2>/dev/null || true
+  unset LMLINE_TOOL_COMMAND_INFO LMLINE_TOOL_GIT_STATUS LMLINE_TOOL_FILE_EXCERPT 2>/dev/null || true
 }
 
 # --- shared guard: only exact `1` enables each default-off tool ---
 disabled_values=(__UNSET__ "" "0" "false" "FALSE" "off" "OFF" "no" "NO" "flase" "disabled" "true" "yes" "2")
-for tool in command_info git_status file_excerpt command_run; do
+for tool in command_info git_status file_excerpt; do
   for value in "${disabled_values[@]}"; do
     if [[ "$value" == __UNSET__ ]]; then
       set_tool_value "$tool" unset
@@ -69,30 +66,31 @@ tools_out=$(__lmline_available_tools)
 ! grep -q '^command_info commands=' <<<"$tools_out" || fail "advertised command_info when unset"
 ! grep -q '^git_status$' <<<"$tools_out" || fail "advertised git_status when unset"
 ! grep -q '^file_excerpt path=' <<<"$tools_out" || fail "advertised file_excerpt when unset"
-! grep -q '^command_run command=' <<<"$tools_out" || fail "advertised command_run when unset"
 
-export LMLINE_TOOL_COMMAND_INFO="" LMLINE_TOOL_GIT_STATUS="" LMLINE_TOOL_FILE_EXCERPT="" LMLINE_TOOL_COMMAND_RUN=""
+export LMLINE_TOOL_COMMAND_INFO="" LMLINE_TOOL_GIT_STATUS="" LMLINE_TOOL_FILE_EXCERPT=""
 tools_out=$(__lmline_available_tools)
 ! grep -q '^command_info commands=' <<<"$tools_out" || fail "advertised command_info when empty"
 ! grep -q '^git_status$' <<<"$tools_out" || fail "advertised git_status when empty"
 ! grep -q '^file_excerpt path=' <<<"$tools_out" || fail "advertised file_excerpt when empty"
-! grep -q '^command_run command=' <<<"$tools_out" || fail "advertised command_run when empty"
 
-export LMLINE_TOOL_COMMAND_INFO="flase" LMLINE_TOOL_GIT_STATUS="flase" LMLINE_TOOL_FILE_EXCERPT="flase" LMLINE_TOOL_COMMAND_RUN="flase"
+export LMLINE_TOOL_COMMAND_INFO="flase" LMLINE_TOOL_GIT_STATUS="flase" LMLINE_TOOL_FILE_EXCERPT="flase"
 tools_out=$(__lmline_available_tools)
 ! grep -q '^command_info commands=' <<<"$tools_out" || fail "advertised command_info when unrecognized"
 ! grep -q '^git_status$' <<<"$tools_out" || fail "advertised git_status when unrecognized"
 ! grep -q '^file_excerpt path=' <<<"$tools_out" || fail "advertised file_excerpt when unrecognized"
-! grep -q '^command_run command=' <<<"$tools_out" || fail "advertised command_run when unrecognized"
 
-export LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_TOOL_COMMAND_RUN=1
+export LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_FILE_EXCERPT=1
 tools_out=$(__lmline_available_tools)
 grep -q '^command_info commands=' <<<"$tools_out" || fail "missing command_info when exact 1"
 grep -q '^git_status$' <<<"$tools_out" || fail "missing git_status when exact 1"
 grep -q '^file_excerpt path=' <<<"$tools_out" || fail "missing file_excerpt when exact 1"
-grep -q '^command_run command=' <<<"$tools_out" || fail "missing command_run when exact 1"
 clear_default_off
-ok "advertisement omits default-off tools unless exact 1"
+LMLINE_TOOL_COMMAND_RUN=1
+if __lmline_tool_enabled command_run; then fail "legacy setting enabled command execution"; fi
+tools_out=$(__lmline_available_tools)
+! grep -q '^command_run ' <<<"$tools_out" || fail "advertised command execution from legacy setting"
+unset LMLINE_TOOL_COMMAND_RUN
+ok "reference-tool advertisement and command-execution refusal"
 
 # --- native payload: .tools[].function.name omits default-off tools unless exact `1` ---
 payload_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-tool-consent.XXXXXX")
@@ -106,7 +104,7 @@ check_payload_tools() {
   local label=$1 expect=$2 names tool
   __lmline_write_chat_payload "$payload_tmp/messages.json" "$payload_tmp/payload.json" 1
   names=$(jq -r '(.tools // [])[].function.name' "$payload_tmp/payload.json")
-  for tool in command_info git_status file_excerpt command_run; do
+  for tool in command_info git_status file_excerpt; do
     if [[ "$expect" == present ]]; then
       grep -qx "$tool" <<<"$names" || fail "payload missing $tool ($label)"
     else
@@ -117,14 +115,18 @@ check_payload_tools() {
 
 clear_default_off
 check_payload_tools "unset" absent
-export LMLINE_TOOL_COMMAND_INFO="" LMLINE_TOOL_GIT_STATUS="" LMLINE_TOOL_FILE_EXCERPT="" LMLINE_TOOL_COMMAND_RUN=""
+export LMLINE_TOOL_COMMAND_INFO="" LMLINE_TOOL_GIT_STATUS="" LMLINE_TOOL_FILE_EXCERPT=""
 check_payload_tools "empty" absent
-export LMLINE_TOOL_COMMAND_INFO="flase" LMLINE_TOOL_GIT_STATUS="flase" LMLINE_TOOL_FILE_EXCERPT="flase" LMLINE_TOOL_COMMAND_RUN="flase"
+export LMLINE_TOOL_COMMAND_INFO="flase" LMLINE_TOOL_GIT_STATUS="flase" LMLINE_TOOL_FILE_EXCERPT="flase"
 check_payload_tools "unrecognized" absent
-export LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_TOOL_COMMAND_RUN=1
+export LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_FILE_EXCERPT=1
 check_payload_tools "exact 1" present
 clear_default_off
-ok "payload tools omit default-off tools unless exact 1"
+LMLINE_TOOL_COMMAND_RUN=1
+__lmline_write_chat_payload "$payload_tmp/messages.json" "$payload_tmp/payload.json" 1
+! jq -e '(.tools // []) | any(.function.name == "command_run")' "$payload_tmp/payload.json" >/dev/null || fail "payload advertised command execution from legacy setting"
+unset LMLINE_TOOL_COMMAND_RUN
+ok "payload includes configured reference tools but never command execution"
 
 # --- dispatch: refused before any tool action (handlers stubbed, nothing executes or reads files) ---
 __lmline_tool_command_info() { printf 'STUB-CALLED command_info\n'; }
@@ -149,12 +151,11 @@ check_dispatch_refused() {
   fi
 }
 
-for tool in command_info git_status file_excerpt command_run; do
+for tool in command_info git_status file_excerpt; do
   case "$tool" in
     command_info) args='{"commands":"awk"}' ;;
     git_status) args='{}' ;;
     file_excerpt) args='{"path":"some/file.txt","query":"x"}' ;;
-    command_run) args='{"command":"echo hi"}' ;;
   esac
   set_tool_value "$tool" unset
   check_dispatch_refused "$tool" "$args" "unset"
@@ -182,44 +183,31 @@ out=$(__lmline_tool_output file_excerpt '{"path":"README.md\u0000"}' 2>/dev/null
 grep -qx 'error=invalid_tool_arguments' <<<"$out" || fail "NUL-bearing file_excerpt path was not refused"
 grep -qx 'reason=embedded_nul' <<<"$out" || fail "NUL-bearing file_excerpt rejection reason"
 [[ ! -e "$file_excerpt_marker" ]] || fail "NUL-bearing file_excerpt path reached handler"
-export LMLINE_TOOL_COMMAND_RUN=1
-out=$(__lmline_tool_output command_run '{"command":"echo hi"}' 2>/dev/null)
-grep -q 'STUB-CALLED command_run <echo hi>' <<<"$out" || fail "enabled command_run did not dispatch safe argument"
-grep -Fq 'STUB-CALLED command_run <echo hi>' "$command_run_marker" || fail "enabled command_run handler was not called"
-rm -f "$command_run_marker"
-out=$(__lmline_tool_output command_run '{"command":"echo literal \\u0000"}' 2>/dev/null)
-grep -Fq 'STUB-CALLED command_run <echo literal \u0000>' <<<"$out" || fail "literal backslash-u command was rejected or changed"
-rm -f "$command_run_marker"
-out=$(__lmline_tool_output command_run '{"command":"echo safe\u0000; printf hidden"}' 2>/dev/null)
-grep -qx 'allowed=0' <<<"$out" || fail "NUL-bearing command_run argument was not refused"
-grep -qx 'reason=invalid_command_arguments' <<<"$out" || fail "NUL-bearing command_run rejection reason"
-[[ ! -e "$command_run_marker" ]] || fail "NUL-bearing command_run argument reached handler"
-# Reject empty, malformed, non-object, and multiple-document argument JSON
-# for both command_run and another local tool, before either handler runs.
-for args in '' '{' '{"command":"echo hi"} trailing' 'null' '[]' '"text"' '1' '{} {}'; do
-  out=$(__lmline_tool_output command_run "$args" 2>/dev/null)
-  grep -qx 'allowed=0' <<<"$out" || fail "invalid command_run JSON was not refused: $args"
-  grep -qx 'reason=invalid_command_arguments' <<<"$out" || fail "invalid command_run JSON rejection reason: $args"
-  [[ ! -e "$command_run_marker" ]] || fail "invalid command_run JSON reached handler: $args"
+LMLINE_TOOL_COMMAND_RUN=1
+check_dispatch_refused command_run '{"command":"echo hi"}' 'legacy opt-in'
+unset LMLINE_TOOL_COMMAND_RUN
+# Invalid JSON, scalars, and multiple documents are rejected before handlers run.
+for args in '' '{' '{"path":"some/file.txt"} trailing' 'null' '[]' '"text"' '1' '{} {}'; do
   out=$(__lmline_tool_output file_excerpt "$args" 2>/dev/null)
   grep -qx 'error=invalid_tool_arguments' <<<"$out" || fail "invalid file_excerpt JSON was not refused: $args"
   grep -qx 'reason=invalid_json' <<<"$out" || fail "invalid file_excerpt JSON rejection reason: $args"
   [[ ! -e "$file_excerpt_marker" ]] || fail "invalid file_excerpt JSON reached handler: $args"
 done
+ok "enabled reference tools dispatch"
 # Exercise the full tool-call path: the outer JSON contains a NUL in the
-# function.arguments string, before the command_run-specific JSON extraction.
+# function.arguments string, before any tool-specific argument parsing.
 tool_calls_file=$payload_tmp/nul-tool-calls.jsonl
 tool_round=1
 tool_source=openai
 LMLINE_PROGRESS=0
-jq -cn '{id:"nul-call",type:"function",function:{name:"command_run",arguments:"{\"command\":\"echo safe\u0000; printf hidden\"}"}}' >"$tool_calls_file"
+jq -cn '{id:"nul-call",type:"function",function:{name:"file_excerpt",arguments:"{\"path\":\"safe\u0000name\"}"}}' >"$tool_calls_file"
 if __lmline_execute_tool_round 2>"$payload_tmp/nul-tool-call.err"; then
   fail "NUL-bearing provider tool call unexpectedly completed"
 fi
 grep -q 'refusing tool call with embedded NUL' "$payload_tmp/nul-tool-call.err" || fail "NUL-bearing provider tool call diagnostic"
-[[ ! -e "$command_run_marker" ]] || fail "NUL-bearing provider tool call reached command handler"
-# Inner argument JSON is provider-controlled too: a second document must not
-# mask the first document's escaped NUL. The stub only records, never executes.
+[[ ! -e "$command_run_marker" && ! -e "$file_excerpt_marker" ]] || fail "NUL-bearing provider tool call reached a handler"
+# A provider-supplied command execution request is refused even if a stale
+# configuration variable attempts to re-enable the retired tool.
 LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
 LMLINE_USER_RULES_DIR=$payload_tmp
 LMLINE_TRACE_DIR=
@@ -229,12 +217,12 @@ mode=generate
 tools_file=$payload_tmp/tools
 messages_file=$payload_tmp/messages.json
 printf '[]\n' >"$messages_file"
-jq -cn --arg arguments '{"command":"echo safe\u0000; printf hidden"} {"command":"echo companion"}' \
-  '{id:"multi-call",type:"function",function:{name:"command_run",arguments:$arguments}}' >"$tool_calls_file"
-__lmline_execute_tool_round 2>"$payload_tmp/multi-tool-call.err" || fail "multi-document rejection did not complete tool round"
-[[ ! -e "$command_run_marker" ]] || fail "multi-document provider arguments reached command handler"
+LMLINE_TOOL_COMMAND_RUN=1
+jq -cn '{id:"model-command",type:"function",function:{name:"command_run",arguments:"{\"command\":\"printf provider-selected\"}"}}' >"$tool_calls_file"
+__lmline_execute_tool_round 2>"$payload_tmp/provider-command.err" || fail "provider command request did not complete refusal"
+[[ ! -e "$command_run_marker" ]] || fail "provider command request reached execution backend"
 out=$(jq -r '.[] | select(.role == "tool") | .content' "$messages_file")
-grep -qx 'allowed=0' <<<"$out" || fail "multi-document provider arguments were not refused"
-grep -qx 'reason=invalid_command_arguments' <<<"$out" || fail "multi-document provider arguments rejection reason"
+grep -qx 'tool disabled by configuration: command_run' <<<"$out" || fail "provider command request was not refused"
+unset LMLINE_TOOL_COMMAND_RUN
 clear_default_off
-ok "dispatch reaches handlers when exact 1"
+ok "provider-supplied command execution is refused"

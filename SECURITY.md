@@ -1,26 +1,21 @@
 # Security
 
 `lmline` inserts suggested commands into the shell editing buffer. It never
-executes a candidate on its own; the paths that run a command are
-`Ctrl-x Ctrl-f` (fix), the opt-in `command_run` tool, and `lmline sandbox run`,
-all of which the user invokes or enables and all of which are risk-gated. A
-fourth path can run a program without user invocation, but only when explicitly
-opted in with `LMLINE_TOOL_COMMAND_INFO=1` (only the exact value `1` enables it;
-unset and any other value fail closed): the `command_info` tool probes an
-external program the model names only when that command is listed in the
-configured `local_commands.txt` file (the shipped list is the default;
-`LMLINE_LOCAL_COMMANDS_FILE` selects another file). This list also gates the
-local backend of `command_run`, which still has its own opt-in and risk checks.
-The probe runs the program with the fixed flag `--version` under a short timeout
-(`LMLINE_TOOL_INFO_TIMEOUT`, two seconds by default); an unlisted command or
-unavailable allowlist is not probed. On macOS a fixed list of eleven programs
-that do not accept the flag is not probed at all (`sed`, `grep`, `find`, `xargs`,
-`date`, `head`, `tail`, `sort`, `uniq`, `nl`, `yes`); every other allowlisted
-program is probed with the same flag, so a macOS program that does not accept
-`--version` answers with its usage message instead of a version. Probe output
-is sent back to the model.
+executes a generated candidate or a command selected by a provider response;
+provider tool calls and stale settings cannot enable model-selected execution.
+Execution paths are explicit user actions: `Ctrl-x Ctrl-f` runs the current line
+through `LMLINE_EXEC_BACKEND`, and `lmline sandbox run -- COMMAND` runs the
+command the user supplied in microsandbox. A separate, explicitly opted-in
+`command_info` tool runs only bounded `--version` probes for allowlisted command
+names; unset or any value other than exact `1` disables it. Its allowlist is
+`local_commands.txt` (or the configured `LMLINE_LOCAL_COMMANDS_FILE` override),
+and an unlisted command or unavailable allowlist is never probed.
 
-`Ctrl-x Ctrl-f` executes the current line once through `LMLINE_EXEC_BACKEND` in order to capture stdout, stderr, exit status, and backend name for repair suggestions. With the local backend, high-risk commands are refused and medium-risk commands require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, execution requires the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
+`Ctrl-x Ctrl-f` executes the current line once through `LMLINE_EXEC_BACKEND`
+to capture stdout, stderr, exit status, and backend name for repair suggestions.
+With the local backend, high-risk commands are refused and medium-risk commands
+require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, execution requires
+the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
 
 Do not enable a remote provider unless you are comfortable sending shell context to that provider. By default, file contents and shell history are not sent.
 
@@ -34,7 +29,7 @@ itself an alias, is high risk by default because its expansion is unknown.
 replacement risk rule takes precedence. This is not an assessment of the alias
 body. Alias names in arguments or quoted command words do not trigger the rule,
 and clean nested `bash -c` and `zsh -f -c` scripts do not inherit the caller's
-aliases. Neither fix reruns nor `command_run` import aliases into their clean
+aliases. Fix reruns use a clean shell and do not import aliases into their clean
 execution shells.
 
 Remote-provider requests use the host's installed `curl` and its linked TLS and protocol libraries. Keep
@@ -44,7 +39,6 @@ example, [curl's CVE-2026-92392 advisory](https://curl.se/docs/CVE-2026-92392.ht
 handling. The `-q` flag used by lmline isolates requests from implicit curlrc settings; it does not
 disable HTTP/2 or replace dependency updates.
 
-`command_run` is disabled by default. When enabled, its bounded stdout/stderr is sent to the model as untrusted tool output. `LMLINE_EXEC_BACKEND=off` disables command execution. `LMLINE_EXEC_BACKEND=auto` uses the configured microsandbox CLI when `msb` is available; otherwise it uses the local backend. `lmline sandbox run` requires microsandbox and never falls back to local execution.
 
 The command-execution timeout helper uses GNU `timeout` when available. Its portable
 fallback cancels the launched job's isolated process group with TERM, then KILL

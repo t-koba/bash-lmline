@@ -868,8 +868,6 @@ bash -c '
   literal_command_list=$(mktemp)
   trap "rm -f \"$literal_command_list\"" EXIT
   printf "printf\n" > "$literal_command_list"
-  local_command_rejection=$(LMLINE_LOCAL_COMMANDS_FILE="$literal_command_list" __lmline_command_run_local_rejection_reason "$literal_command_fragment")
-  [[ "$local_command_rejection" == command_not_allowed ]]
   [[ $(__lmline_candidate_rejection_reason "wc $1") == "directory-file-operand" ]]
   [[ $(__lmline_candidate_rejection_reason "## captured" fix) == "fix-heading" ]]
   [[ $(__lmline_candidate_rejection_reason "exit_status=2" fix) == "fix-status" ]]

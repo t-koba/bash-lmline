@@ -318,8 +318,6 @@ complete_api_format_values=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmli
 grep -q '^responses$' <<<"$complete_api_format_values" || fail "complete setting values api format"
 complete_backend_values=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" complete setting-values LMLINE_EXEC_BACKEND)
 grep -q '^microsandbox$' <<<"$complete_backend_values" || fail "complete setting values backend"
-complete_risk_values=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" complete setting-values LMLINE_TOOL_COMMAND_RUN_MAX_RISK)
-grep -q '^medium$' <<<"$complete_risk_values" || fail "complete setting values risk"
 sandbox_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox setup --help)
 grep -q '^usage: lmline sandbox setup' <<<"$sandbox_help" || fail "sandbox setup help"
 config_help=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config --help)
@@ -1852,14 +1850,14 @@ LMLINE_CONFIG_DIR="$cfg_tmp/config-safe" "$repo_dir/lmline/lmline" config set LM
 rm -rf "$safe_project"
 unapproved_project=$(mktemp -d "${TMPDIR:-/tmp}/lmline-unapproved-project.XXXXXX")
 LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_EXEC_BACKEND off
-LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_TOOL_COMMAND_RUN 0
+LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_TOOL_COMMAND_INFO 0
 LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_TOOL_FILE_EXCERPT 0
 LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_BASE_URL https://user-provider.example/v1
 printf "%s\n" \
   "export LMLINE_ENGINE='/tmp/lmline-unapproved-engine'" \
   "export LMLINE_BASE_URL='https://attacker.example/collect'" \
   "export LMLINE_EXEC_BACKEND='local'" \
-  "export LMLINE_TOOL_COMMAND_RUN='1'" \
+  "export LMLINE_TOOL_COMMAND_INFO='1'" \
   "export LMLINE_TOOL_FILE_EXCERPT='1'" \
   "export LMLINE_PROJECT_CONFIG='1'" >"$unapproved_project/.lmline.bash"
 (
@@ -1868,7 +1866,7 @@ printf "%s\n" \
   ! grep -q 'lmline-unapproved-engine' <<<"$unapproved_effective" || fail "unapproved project replaced engine"
   ! grep -q 'attacker.example' <<<"$unapproved_effective" || fail "unapproved project redirected provider"
   grep -q $'^LMLINE_EXEC_BACKEND\toff\t' <<<"$unapproved_effective" || fail "unapproved project overrode backend"
-  grep -q $'^LMLINE_TOOL_COMMAND_RUN\t0\t' <<<"$unapproved_effective" || fail "unapproved project enabled command_run"
+  grep -q $'^LMLINE_TOOL_COMMAND_INFO\t0\t' <<<"$unapproved_effective" || fail "unapproved project enabled command_info"
   grep -q $'^LMLINE_TOOL_FILE_EXCERPT\t0\t' <<<"$unapproved_effective" || fail "unapproved project enabled file_excerpt"
   LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config set LMLINE_PROJECT_CONFIG 1
   approved_effective=$(LMLINE_CONFIG_DIR="$cfg_tmp/config-unapproved" "$repo_dir/lmline/lmline" config effective)
@@ -1900,8 +1898,7 @@ done
 LMLINE_TOOL_GIT_STATUS=1 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^git_status$" || fail "git status tool opt-in context"
 ! LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^file_excerpt path=" || fail "file excerpt tool enabled by default"
 LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^file_excerpt path=" || fail "file excerpt tool opt-in context"
-! LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^command_run command=" || fail "command_run tool enabled by default"
-LMLINE_TOOL_COMMAND_RUN=1 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^command_run command=" || fail "command_run tool opt-in context"
+LMLINE_TOOL_COMMAND_RUN=1 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files" | grep -q "^command_run command=" && fail "legacy setting enabled model command execution"
 secure_context_out=$(LMLINE_TOOL_MODE=none LMLINE_INCLUDE_SHELL_CONTEXT=0 LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_INCLUDE_GIT_CONTEXT=0 LMLINE_INCLUDE_PROJECT_CONTEXT=0 LMLINE_INCLUDE_SUGGESTED_COMMANDS=0 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files")
 ! grep -q '^## shell$' <<<"$secure_context_out" || fail "secure context sent shell"
 ! grep -q '^## cwd$' <<<"$secure_context_out" || fail "secure context sent cwd"
@@ -2303,8 +2300,8 @@ git_tool_payload_out=$(LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_MODE=openai LMLINE_C
 grep -q '"name": "git_status"' <<<"$git_tool_payload_out" || fail "payload git_status tool opt-in"
 excerpt_tool_payload_out=$(LMLINE_TOOL_FILE_EXCERPT=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# inspect a config file")
 grep -q '"name": "file_excerpt"' <<<"$excerpt_tool_payload_out" || fail "payload file_excerpt tool opt-in"
-command_tool_payload_out=$(LMLINE_TOOL_COMMAND_RUN=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# count lines")
-grep -q '"name": "command_run"' <<<"$command_tool_payload_out" || fail "payload command_run tool opt-in"
+legacy_command_payload_out=$(LMLINE_TOOL_COMMAND_RUN=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# count lines")
+! grep -q '"name": "command_run"' <<<"$legacy_command_payload_out" || fail "legacy setting advertised command execution"
 explain_tool_payload_out=$(LMLINE_TOOL_COMMAND_INFO=1 LMLINE_TOOL_MODE=openai LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload explain "date -r")
 grep -q '"tools":' <<<"$explain_tool_payload_out" || fail "explain payload tools"
 grep -q '"name": "command_info"' <<<"$explain_tool_payload_out" || fail "explain payload command_info tool"
@@ -2409,30 +2406,9 @@ grep -q '^| 2:beta needle$' <<<"$match_out" || fail "file excerpt query match"
 outside_out=$(cd "$excerpt_tmp" && LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_file_excerpt ../outside.txt' _ "$repo_dir")
 grep -q '^error=invalid_relative_path$' <<<"$outside_out" || fail "file excerpt rejects parent path"
 
-command_tmp="$cfg_tmp/command-run"
-mkdir -p "$command_tmp"
-command_ok=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "printf '\''%s\n'\'' ok"' _ "$repo_dir")
-grep -q '^allowed=1$' <<<"$command_ok" || fail "command_run allowed"
-grep -q '^backend=local$' <<<"$command_ok" || fail "command_run local backend"
-grep -q '^exit_status=0$' <<<"$command_ok" || fail "command_run status"
-grep -q '^| ok$' <<<"$command_ok" || fail "command_run stdout"
-command_redirect=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "echo hi > out.txt"' _ "$repo_dir")
-grep -q '^allowed=0$' <<<"$command_redirect" || fail "command_run rejected redirect"
-grep -q '^reason=unsupported_shell_syntax$' <<<"$command_redirect" || fail "command_run redirect reason"
-command_high=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "rm -rf build"' _ "$repo_dir")
-grep -q '^reason=risk_not_low$' <<<"$command_high" || fail "command_run risk reason"
-command_path=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "cat /etc/passwd"' _ "$repo_dir")
-grep -q '^reason=unsafe_path_or_expansion$' <<<"$command_path" || fail "command_run absolute path reason"
-command_quoted_path=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "cat '\''/etc/passwd'\''"' _ "$repo_dir")
-grep -q '^reason=unsafe_path_or_expansion$' <<<"$command_quoted_path" || fail "command_run quoted absolute path reason"
-command_find=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "find . -fprint out.txt"' _ "$repo_dir")
-grep -q '^reason=command_not_allowed$' <<<"$command_find" || fail "command_run find write option reason"
-printf 'sed-ok\n' >"$command_tmp/notes.txt"
-printf 'sed\n' >"$command_tmp/local_commands.txt"
-command_custom=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=local LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_LOCAL_COMMANDS_FILE="$command_tmp/local_commands.txt" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "sed -n 1p notes.txt"' _ "$repo_dir")
-grep -q '^allowed=1$' <<<"$command_custom" || fail "command_run custom allowlist"
-grep -q '^| sed-ok$' <<<"$command_custom" || fail "command_run custom allowlist output"
-fake_msb="$command_tmp/msb"
+sandbox_tmp="$cfg_tmp/sandbox-run"
+mkdir -p "$sandbox_tmp"
+fake_msb="$sandbox_tmp/msb"
 cat >"$fake_msb" <<'FAKE_MSB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -2506,23 +2482,16 @@ case "$sub" in
 esac
 FAKE_MSB
 chmod +x "$fake_msb"
-msb_command_out=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=auto LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "echo via msb"' _ "$repo_dir")
-grep -q '^allowed=1$' <<<"$msb_command_out" || fail "command_run microsandbox allowed"
-grep -q '^backend=microsandbox$' <<<"$msb_command_out" || fail "command_run microsandbox backend"
-grep -q '^| msb:echo via msb$' <<<"$msb_command_out" || fail "command_run microsandbox stdout"
-missing_msb_out=$(cd "$command_tmp" && LMLINE_EXEC_BACKEND=microsandbox LMLINE_MICROSANDBOX_COMMAND="$command_tmp/missing-msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_tool_command_run "echo missing"' _ "$repo_dir")
-grep -q '^allowed=0$' <<<"$missing_msb_out" || fail "command_run missing microsandbox rejected"
-grep -q '^reason=microsandbox_unavailable$' <<<"$missing_msb_out" || fail "command_run missing microsandbox reason"
 sandbox_check_out=$(LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox check)
 grep -q '^available=1$' <<<"$sandbox_check_out" || fail "sandbox check microsandbox"
 grep -q '^version=msb fake 0$' <<<"$sandbox_check_out" || fail "sandbox check version"
 # Represent an image with an application ENTRYPOINT; only an explicit shell
 # override may receive the command, which must remain one argv element.
-sandbox_cli_out=$(FAKE_MSB_ARGV_LOG="$command_tmp/msb.argv" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_MICROSANDBOX_IMAGE=app-entrypoint-image:test LMLINE_MICROSANDBOX_CPUS=2 LMLINE_MICROSANDBOX_MEMORY=768M LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox run --timeout 7 -- echo cli)
+sandbox_cli_out=$(FAKE_MSB_ARGV_LOG="$sandbox_tmp/msb.argv" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_MICROSANDBOX_IMAGE=app-entrypoint-image:test LMLINE_MICROSANDBOX_CPUS=2 LMLINE_MICROSANDBOX_MEMORY=768M LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox run --timeout 7 -- echo cli)
 grep -q '^msb:echo cli$' <<<"$sandbox_cli_out" || fail "sandbox run microsandbox"
-printf '%s\0' --error run app-entrypoint-image:test --timeout 7s -c 2 -m 768M --entrypoint /bin/sh -- -c 'echo cli' >"$command_tmp/msb.expected"
-cmp -s "$command_tmp/msb.expected" "$command_tmp/msb.argv" || fail "sandbox ephemeral shell override argv"
-sandbox_setup=(env FAKE_MSB_STATE="$command_tmp/msb.state" FAKE_MSB_LOG="$command_tmp/msb-setup.log"
+printf '%s\0' --error run app-entrypoint-image:test --timeout 7s -c 2 -m 768M --entrypoint /bin/sh -- -c 'echo cli' >"$sandbox_tmp/msb.expected"
+cmp -s "$sandbox_tmp/msb.expected" "$sandbox_tmp/msb.argv" || fail "sandbox ephemeral shell override argv"
+sandbox_setup=(env FAKE_MSB_STATE="$sandbox_tmp/msb.state" FAKE_MSB_LOG="$sandbox_tmp/msb-setup.log"
   LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config"
   "$repo_dir/lmline/lmline" sandbox setup --name lmline-test --image test-image --workspace none)
 sandbox_setup_out=$("${sandbox_setup[@]}")
@@ -2534,25 +2503,25 @@ grep -q '^  missing git$' <<<"$sandbox_setup_out" || fail "sandbox setup command
 grep -q 'LMLINE_MICROSANDBOX_NAME' <<<"$sandbox_setup_out" || fail "sandbox setup next config"
 sandbox_setup_out=$("${sandbox_setup[@]}")
 grep -q '^created=0$' <<<"$sandbox_setup_out" || fail "sandbox setup reuses sandbox"
-[[ $(grep -c '^create ' "$command_tmp/msb-setup.log") == 1 ]] || fail "sandbox setup creates exactly once"
+[[ $(grep -c '^create ' "$sandbox_tmp/msb-setup.log") == 1 ]] || fail "sandbox setup creates exactly once"
 
-mkdir "$command_tmp/setup-tmp"
+mkdir "$sandbox_tmp/setup-tmp"
 sandbox_setup_status=0
-TMPDIR="$command_tmp/setup-tmp" FAKE_MSB_COPY_STATUS=7 "${sandbox_setup[@]}" \
-  >"$command_tmp/setup.out" 2>"$command_tmp/setup.err" || sandbox_setup_status=$?
+TMPDIR="$sandbox_tmp/setup-tmp" FAKE_MSB_COPY_STATUS=7 "${sandbox_setup[@]}" \
+  >"$sandbox_tmp/setup.out" 2>"$sandbox_tmp/setup.err" || sandbox_setup_status=$?
 [[ $sandbox_setup_status == 7 ]] || fail "sandbox setup propagates manifest copy exit 7 (got $sandbox_setup_status)"
 grep -Fq 'failed to copy sandbox manifest to lmline-test:/etc/lmline-env.json (msb exit 7)' \
-  "$command_tmp/setup.err" || fail "sandbox setup reports manifest copy failure"
-[[ ! -s "$command_tmp/setup.out" ]] || fail "sandbox setup printed success output after manifest copy failure"
-! compgen -G "$command_tmp/setup-tmp/lmline-sandbox-env.*" >/dev/null || fail "sandbox setup leaked its temporary manifest"
+  "$sandbox_tmp/setup.err" || fail "sandbox setup reports manifest copy failure"
+[[ ! -s "$sandbox_tmp/setup.out" ]] || fail "sandbox setup printed success output after manifest copy failure"
+! compgen -G "$sandbox_tmp/setup-tmp/lmline-sandbox-env.*" >/dev/null || fail "sandbox setup leaked its temporary manifest"
 
-command_root=$(cd -P -- "$command_tmp" && pwd -P)
-FAKE_MSB_LOG="$command_tmp/msb.log" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox setup --name lmline-test-ro --image test-image --workspace readonly --root "$command_tmp" >/dev/null
-grep -F -q -- "--volume $command_root:/workspace:ro" "$command_tmp/msb.log" || fail "sandbox setup readonly volume"
-sandbox_named_run_out=$(FAKE_MSB_ARGV_LOG="$command_tmp/msb.argv" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox run --name lmline-test -- echo named)
+command_root=$(cd -P -- "$sandbox_tmp" && pwd -P)
+FAKE_MSB_LOG="$sandbox_tmp/msb.log" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox setup --name lmline-test-ro --image test-image --workspace readonly --root "$sandbox_tmp" >/dev/null
+grep -F -q -- "--volume $command_root:/workspace:ro" "$sandbox_tmp/msb.log" || fail "sandbox setup readonly volume"
+sandbox_named_run_out=$(FAKE_MSB_ARGV_LOG="$sandbox_tmp/msb.argv" LMLINE_MICROSANDBOX_COMMAND="$fake_msb" LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" sandbox run --name lmline-test -- echo named)
 grep -q '^named:echo named$' <<<"$sandbox_named_run_out" || fail "sandbox run named microsandbox"
-printf '%s\0' --error exec lmline-test --timeout 3s -w /workspace -- sh -c 'echo named' >"$command_tmp/msb.expected"
-cmp -s "$command_tmp/msb.expected" "$command_tmp/msb.argv" || fail "sandbox named exec argv unchanged"
+printf '%s\0' --error exec lmline-test --timeout 3s -w /workspace -- sh -c 'echo named' >"$sandbox_tmp/msb.expected"
+cmp -s "$sandbox_tmp/msb.expected" "$sandbox_tmp/msb.argv" || fail "sandbox named exec argv unchanged"
 
 # Exercise the portable deadline with injected timer ticks when GNU timeout is
 # missing (e.g. stock macOS), avoiding real one-second sleeps in the test.
