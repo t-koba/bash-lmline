@@ -1940,6 +1940,9 @@ __lmline_risk_shell_c_substitution_payloads() {
   local cmd=$1 carried literal generated backslash=$'\\'
   # The shell-command parser only obtains script operands from options.
   [[ $cmd == *-* ]] || return 0
+  # The literal -c operand is scanned separately; only a substitution or
+  # preserved escape can build a distinct script that needs this second pass.
+  [[ $cmd == *'$('* || $cmd == *'`'* || $cmd == *"$backslash"* ]] || return 0
   while IFS= read -r carried || [[ -n $carried ]]; do
     [[ -n $carried ]] || continue
     # A substitution inside a single-quoted -c operand belongs to the inner
