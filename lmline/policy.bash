@@ -1222,6 +1222,11 @@ __lmline_risk_join_line_continuations() {
   printf -v "$outvar" '%s' "$out"
 }
 
+# Whether text is only literal words that the view transforms never rewrite.
+__lmline_risk_plain_words() {
+  [[ $1 =~ ^[[:alnum:]_./:=+%@-]+([[:blank:]]+[[:alnum:]_./:=+%@-]+)*$ ]]
+}
+
 # Minimal fail-closed canonicalization for risk matching only (not execution).
 # Strips quoting/backslash escapes (including legacy backtick command
 # substitution, symmetric with the paren handling that already covers $())
@@ -1234,17 +1239,17 @@ __lmline_risk_join_line_continuations() {
 # no AST or full deobfuscation; ANSI-C decoding and the unresolved-variable
 # fallback live in __lmline_risk_match.
 __lmline_canonicalize_for_risk() {
-  local input='' line='' simple_pattern='^[[:alnum:]_./:=+%@-]+([[:blank:]]+[[:alnum:]_./:=+%@-]+)*$'
+  local input='' line=''
   # Literal words need none of the transformations below; keep shell syntax
   # on the established canonicalization path.
   IFS= read -r -d '' input || true
   if [[ $input == *$'\n' ]]; then
     line=${input%$'\n'}
-    if [[ $line != *$'\n'* && $line =~ $simple_pattern ]]; then
+    if [[ $line != *$'\n'* ]] && __lmline_risk_plain_words "$line"; then
       printf '%s\n' "$line"
       return 0
     fi
-  elif [[ $input =~ $simple_pattern ]]; then
+  elif __lmline_risk_plain_words "$input"; then
     printf '%s' "$input"
     return 0
   fi
@@ -3590,8 +3595,13 @@ __lmline_risk_match_inner() {
   local nested_match nested_level
   # History is judged on raw quoting/escaping, never decoded/canonical text.
   if __lmline_risk_history_expansion "$cmd"; then history_found=1; fi
-  # Decode ANSI-C quoting so hex/octal hides are judged by content.
-  expanded=$(__lmline_decode_ansi_c_for_risk "$cmd")
+  # Decode ANSI-C quoting so hex/octal hides are judged by content. When
+  # neither marker nor newline is present, the helper returns the text as-is.
+  if [[ $cmd == *"\$'"* || $cmd == *$'\n'* ]]; then
+    expanded=$(__lmline_decode_ansi_c_for_risk "$cmd")
+  else
+    expanded=$cmd
+  fi
   # A here-document body is data unless its operator reaches a shell; carried
   # bodies join the nested payloads, and the rest leave the command scan.
   if [[ $expanded == *'<<'* ]]; then
@@ -3659,7 +3669,11 @@ __lmline_risk_match_inner() {
       fi
     fi
   fi
-  if alts_str=$(__lmline_expand_braces_for_risk "$expanded"); then
+  # Plain single-line text without braces is already its only alternative.
+  if [[ $expanded != *'{'* && $expanded != *$'\n'* ]]; then
+    alts_str=$expanded
+    brace_capped=0
+  elif alts_str=$(__lmline_expand_braces_for_risk "$expanded"); then
     brace_capped=0
   else
     alts_str=$expanded
@@ -3696,11 +3710,27 @@ __lmline_risk_match_inner() {
     fi
     # Reduce command names first, then decode and canonicalize each segment:
     # the flat view has no separators left to tell commands apart.
-    bare_alt=$(__lmline_risk_basename_command_words "$alt")
-    operand_alt=$(__lmline_risk_neutralize_find_delete_operand "$bare_alt")
-    decoded_alt=$(__lmline_risk_map_segments "$operand_alt" __lmline_risk_decode_segment_for_risk)
-    neutral_alt=$(__lmline_risk_neutralize_flags_after_double_dash "$decoded_alt")
-    signal_alt=$(__lmline_risk_map_segments "$neutral_alt" __lmline_risk_canonicalize_kill_signal)
+    if [[ $alt == */* ]]; then
+      bare_alt=$(__lmline_risk_basename_command_words "$alt")
+    else
+      bare_alt=$alt
+    fi
+    if [[ $bare_alt == *find* ]]; then
+      operand_alt=$(__lmline_risk_neutralize_find_delete_operand "$bare_alt")
+    else
+      operand_alt=$bare_alt
+    fi
+    # Literal single-command text needs none of the decode, -- or signal
+    # view passes unless it has a standalone -- or names kill.
+    if __lmline_risk_plain_words "$operand_alt" &&
+      [[ ! $operand_alt =~ (^|[[:blank:]])--([[:blank:]]|$) ]] &&
+      [[ ! $operand_alt =~ [kK][iI][lL][lL] ]]; then
+      signal_alt=$operand_alt
+    else
+      decoded_alt=$(__lmline_risk_map_segments "$operand_alt" __lmline_risk_decode_segment_for_risk)
+      neutral_alt=$(__lmline_risk_neutralize_flags_after_double_dash "$decoded_alt")
+      signal_alt=$(__lmline_risk_map_segments "$neutral_alt" __lmline_risk_canonicalize_kill_signal)
+    fi
     canon=$(__lmline_canonicalize_for_risk <<<"$signal_alt" | tr -s '[:space:]' ' ')
     canon=${canon# }
     canon=${canon% }
