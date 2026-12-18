@@ -149,6 +149,22 @@ expect_redaction_output 'header value backtick substitution with a space' \
 expect_redaction_output 'header value inside double-quoted substitution keeps tail' \
   'out="$(curl -H "X-Api-Key: fixture-header" https://host/)"' \
   'out="$(curl -H "X-Api-Key: ***REDACTED***" https://host/)"'
+# A mask that consumes its enclosing closing quote must reset the loop's
+# quote state, or the next header is scanned as unquoted and runs to line end.
+expect_redaction_output 'repeated header keeps the tail after the mask' \
+  'curl -H "X-Api-Key: fixture-a" -H "X-Api-Key: fixture-b" https://host/; echo KEEP' \
+  'curl -H "X-Api-Key: ***REDACTED***" -H "X-Api-Key: ***REDACTED***" https://host/; echo KEEP'
+expect_redaction_output 'bare header before scheme header keeps the tail' \
+  'curl -H "X-Api-Key: fixture-a" -H "Authorization: Bearer fixture-b" https://host/; echo KEEP' \
+  'curl -H "X-Api-Key: ***REDACTED***" -H "Authorization: Bearer ***REDACTED***" https://host/; echo KEEP'
+# A glued substitution after the masked value stays one shell word but is not
+# part of the credential: mask the value, keep the substitution intact.
+expect_redaction_output 'header value keeps a glued command substitution' \
+  'curl -H "Authorization: Bearer fixture-a"$(echo x) https://host/; echo KEEP' \
+  'curl -H "Authorization: Bearer ***REDACTED***"$(echo x) https://host/; echo KEEP'
+expect_redaction_output 'header value keeps a glued backtick substitution' \
+  'curl -H "Authorization: Bearer fixture-a"`echo x` https://host/; echo KEEP' \
+  'curl -H "Authorization: Bearer ***REDACTED***"`echo x` https://host/; echo KEEP'
 expect_exact 'escaped Authorization EOF mask is idempotent' "$expected" "$expected" raw
 expect_redaction_output 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \

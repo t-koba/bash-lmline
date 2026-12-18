@@ -728,12 +728,17 @@ function auth_marker_at_eol(s, end, shell_in_s, shell_in_d,   quote, after) {
   return after > view_size[s] || scan_slice(s, after, 1) == "\n" || scan_slice(s, after, 1) == "\r"
 }
 # Consume only the rest of the same shell word, not subsequent arguments.
-function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks, candidate, lf, lf_breaks) {
+function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks, candidate, lf, lf_breaks, nxt) {
   auth_quote_open = 0
   part_start = p
   initial_breaks = auth_breaks
   for (e = p; e <= view_size[s]; e++) {
     ch = scan_slice(s, e, 1)
+    if (ch == "$" && e < view_size[s]) {
+      nxt = scan_slice(s, e + 1, 1)
+      if (nxt == "(" || nxt == "{") break
+    }
+    if (ch == "`") break
     if (auth_word_boundary(ch) && !(line && ch ~ /[ \t]/)) break
     if (ch == "\"" || ch == sq) {
       opener = e
@@ -2816,6 +2821,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     if (auth_shell_quote_closed && scan_slice(s, word_end, 1) == outer_quote) {
       hit_text = hit_text outer_quote
       hit_end = word_end + 1
+      hit_reset_quote = 1
       auth_extend_glued_tail(s, 0)
     } else hit_end = word_end
     return 1
@@ -6208,6 +6214,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
       if (!(pos > 1 && c != "\"" && c != sq && c != "\\" && scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) &&
           try_key(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
+        if (hit_reset_quote) { end = pos; in_s = 0; in_d = 0; hit_reset_quote = 0 }
         continue
       }
     }
