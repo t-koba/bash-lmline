@@ -30,6 +30,20 @@ ok() {
   printf 'ok - %s\n' "$*"
 }
 
+# Terminal controls that must never reach displayed output.
+esc=$'\033'
+c1=$'\302\233'
+bidi=$'\342\200\256'
+
+assert_safe() {
+  local file=$1 label=$2 control
+  for control in "$esc" "$c1" "$bidi"; do
+    if LC_ALL=C grep -Fq -- "$control" "$file"; then
+      fail "$label contains terminal controls"
+    fi
+  done
+}
+
 # Policy-unit fixtures exercise the already sourced, trusted scanner directly.
 # The public validation boundary is covered separately by test_policy_boundary.sh
 # and the caller/export transport integration tests.

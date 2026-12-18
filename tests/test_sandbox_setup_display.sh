@@ -27,9 +27,6 @@ exit 2
 STUB
 chmod 700 "$work/bin/msb"
 export PATH="$repo_dir/lmline:$work/bin:$jq_dir:/usr/bin:/bin"
-esc=$'\033'
-c1=$'\302\233'
-bidi=$'\342\200\256'
 sgr="${esc}[31m"
 c1_csi="${c1}31m"
 name="synthetic-name${sgr}bold"
@@ -47,14 +44,6 @@ sandbox_cli() (
     LMLINE_INCLUDE_SUGGESTED_COMMANDS=0 \
     "$repo_dir/lmline/lmline" sandbox setup "$@"
 )
-assert_safe() {
-  local file=$1 label=$2 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if LC_ALL=C grep -Fq -- "$control" "$file"; then
-      fail "$label contains terminal controls"
-    fi
-  done
-}
 
 sandbox_cli --name "$name" --image "$image" --workspace none --root "$work/project" --workdir "$workdir" >"$work/safe" 2>"$work/safe-err"
 assert_safe "$work/safe" 'sandbox setup stdout'

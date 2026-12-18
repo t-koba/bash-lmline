@@ -6,10 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-sandbox-check.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/bin" "$work/config" "$work/home"
-esc=$'\033'
 sgr="${esc}[31m"
-c1=$'\302\233'
-bidi=$'\342\200\256'
 msb_path="$work/bin/msb$sgr"
 cat >"$msb_path" <<'STUB'
 #!/usr/bin/env bash
@@ -24,14 +21,6 @@ export PATH="$repo_dir/lmline:$work/bin:/usr/bin:/bin"
 sandbox_cli() {
   LMLINE_CONFIG_DIR="$work/config" HOME="$work/home" \
     LMLINE_MICROSANDBOX_COMMAND="$msb_path" "$repo_dir/lmline/lmline" sandbox check "$@"
-}
-assert_safe() {
-  local file=$1 label=$2 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if LC_ALL=C grep -Fq -- "$control" "$file"; then
-      fail "$label contains terminal controls"
-    fi
-  done
 }
 
 sandbox_cli >"$work/safe"

@@ -7,10 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 umask 077
 mkdir "$work/history" "$work/config" "$work/home"
 
-esc=$'\033'
 sgr="${esc}[31m"
-c1=$'\302\233'
-bidi=$'\342\200\256'
 printf 'id=synthetic\ntimestamp=2026-01-01T00:00:00Z\ncwd=/synthetic/%sdir\nmode=gen%serate\noriginal=typed-before%safter%s31m%stail\ncandidate=echo-left%sright\n' \
   "$bidi" "$sgr" "$sgr" "$c1" "$bidi" "$sgr" >"$work/history/suggestions.log"
 chmod 600 "$work/history/suggestions.log"
@@ -19,14 +16,6 @@ cp "$work/history/suggestions.log" "$work/before"
 history_cli() {
   LMLINE_CONFIG_DIR="$work/config" LMLINE_HISTORY_DIR="$work/history" HOME="$work/home" \
     "$repo_dir/lmline/lmline" history "$@"
-}
-assert_safe() {
-  local file=$1 label=$2 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if LC_ALL=C grep -Fq -- "$control" "$file"; then
-      fail "$label contains terminal controls"
-    fi
-  done
 }
 
 history_cli show >"$work/recent"

@@ -8,9 +8,6 @@ repo=$repo_dir
 lmline=$repo/lmline/lmline
 config_dir=$work/config
 mkdir -p "$config_dir" "$work/home" "$work/project"
-esc=$'\033'
-c1=$'\302\233'
-bidi=$'\342\200\256'
 tab=$'\t'
 base="https://example.invalid/${esc}[31mred${c1}31m${bidi}done"
 model="model-${esc}[32mgreen${c1}32m${bidi}done${tab}extra-column"
@@ -24,14 +21,6 @@ cli() (
   LMLINE_CONFIG_DIR="$config_dir" HOME="$work/home" LMLINE_PROJECT_CONFIG=0 \
     "$lmline" "$@"
 )
-assert_safe() {
-  local file=$1 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if grep -Fq -- "$control" "$file"; then
-      fail "${file##*/} exposes terminal controls"
-    fi
-  done
-}
 assert_has() {
   grep -Fq -- "$2" "$1" || fail "${1##*/} omits expected data"
 }
@@ -42,9 +31,9 @@ cli config effective >"$work/effective.safe"
 cli config effective --raw >"$work/effective.raw"
 cli config describe LMLINE_MODEL >"$work/describe.safe"
 cli config describe --raw LMLINE_MODEL >"$work/describe.raw"
-assert_safe "$work/get.safe"
-assert_safe "$work/effective.safe"
-assert_safe "$work/describe.safe"
+assert_safe "$work/get.safe" 'config get'
+assert_safe "$work/effective.safe" 'config effective'
+assert_safe "$work/describe.safe" 'config describe'
 for file in "$work/get.safe" "$work/describe.safe"; do
   if grep -Fq -- "$tab" "$file"; then fail "${file##*/} retains a setting tab"; fi
 done
@@ -141,7 +130,7 @@ cp "$work/project/.lmline.bash" "$work/project.before"
   cli config project-get >"$work/project.safe"
   cli config project-get --raw >"$work/project.raw"
 )
-assert_safe "$work/project.safe"
+assert_safe "$work/project.safe" 'project config'
 if grep -Fq -- "$tab" "$work/project.safe"; then fail 'project.safe retains a setting tab'; fi
 if grep -Fq -- 'synthetic-secret' "$work/project.safe"; then fail 'project-get exposes a secret-like value'; fi
 assert_has "$work/project.raw" "$base"

@@ -13,9 +13,6 @@ test_bash=$BASH
 : >"$work/optional"
 printf 'curl\njq\nnode\n' >"$work/required"
 : >"$work/curl-denied"
-esc=$'\033'
-c1=$'\302\233'
-bidi=$'\342\200\256'
 sgr="${esc}[31m"
 c1_csi="${c1}31m"
 bin="$work/bin${esc}[36m"
@@ -53,14 +50,6 @@ doctor_cli() {
     LMLINE_DOCTOR_OPTIONAL_COMMANDS_FILE="$work/optional" \
     LMLINE_TEST_CURL_DENIED="$work/curl-denied" LMLINE_TEST_REAL_JQ="$real_jq" LMLINE_TEST_REAL_AWK="$real_awk" \
     "$test_bash" -p "$repo_dir/lmline/lmline" doctor "$@"
-}
-assert_safe() {
-  local file=$1 label=$2 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if LC_ALL=C grep -Fq -- "$control" "$file"; then
-      fail "$label contains terminal controls"
-    fi
-  done
 }
 
 base_url="" model_id="" LMLINE_API_KEY_FILE="" doctor_cli >"$work/first-run"
