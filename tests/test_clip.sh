@@ -1005,6 +1005,22 @@ expect_redaction_output 'unterminated multiline quoted value stops at line end' 
 def' \
   'token="***REDACTED***"
 def'
+expect_redaction_output 'scheme at line end masks the balanced quoted value' \
+  'curl -H "Authorization: Bearer
+SYNTHMLTOKEN" next; echo KEEP' \
+  'curl -H "Authorization: Bearer***REDACTED***" next; echo KEEP'
+expect_redaction_output 'scheme at line end masks a JSON quoted value' \
+  '{"Authorization": "Bearer
+SYNTHMLTOKEN"}' \
+  '{"Authorization": "***REDACTED***"}'
+expect_redaction_output 'scheme at line end masks a quoted header value' \
+  'Authorization: "Bearer
+SYNTHMLTOKEN"' \
+  'Authorization: "***REDACTED***"'
+expect_redaction_output 'basic scheme at line end masks a single-quoted value' \
+  "curl -H 'Authorization: Basic
+SYNTHMLTOKEN' next" \
+  "curl -H 'Authorization: Basic***REDACTED***' next"
 expect_redaction_output 'quoted authorization owns glued comma tail' \
   'Authorization="Bearer abc",-SYNTH' \
   'Authorization="Bearer ***REDACTED***",***REDACTED***'

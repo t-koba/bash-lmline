@@ -1033,13 +1033,23 @@ function auth_quoted_start(s, p, shell_in_s, shell_in_d,   i, slashes, c) {
   }
   return 0
 }
-function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks) {
+function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks, marker_end) {
   q = scan_slice(s, p, 1)
   auth_breaks = ""
   e = auth_quote_end(s, p, q, 0)
   closed = !auth_quote_open
   inner_breaks = auth_breaks
   auth_breaks = ""
+  if (!closed) {
+    # A quote left open at the line feed may still close further on. The
+    # value region is bounded by the quote, not the line, so mask it whole
+    # instead of writing a marker without its closing quote.
+    marker_end = auth_shell_quote_end(s, p + 1, q, 1, 0, 0, "", "", 0, 1)
+    if (auth_shell_quote_closed) {
+      closed = 1
+      e = marker_end
+    }
+  }
   if (closed) {
     e++
     if (!single_piece && (outer_quote == "" || scan_slice(s, e, 1) != outer_quote)) e = auth_adjacent_end(s, e)
@@ -2230,6 +2240,26 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
       } else if (emit_unknown_space_auth(s, prefix, scheme_start, scheme_end, p, shell_in_s, shell_in_d)) return 1
     }
     if (is_known_scheme(scheme)) {
+      # A scheme that ends its line owns no value of its own. Inside a
+      # balanced enclosing quote the whole quoted value is the credential;
+      # otherwise stop without writing a partial marker that hides a leak.
+      nxt = skip_spaces(s, scheme_end)
+      if (scan_slice(s, nxt, 1) == "\n" || scan_slice(s, nxt, 1) == "\r" || nxt > view_size[s]) {
+        if (q != "" || outer_quote != "") {
+          # The value started in this quote; its boundary, not the line
+          # feed, ends the credential.
+          marker_end = auth_shell_quote_end(s, nxt, q != "" ? q : outer_quote, 1, 0, 0, "", "", 0, 1)
+          hit_text = prefix scan_slice(s, scheme_start, nxt - scheme_start) "***REDACTED***"
+          if (auth_shell_quote_closed) {
+            hit_text = hit_text (q != "" ? q : outer_quote)
+            hit_end = marker_end + 1
+          } else {
+            hit_end = view_size[s] + 1
+          }
+          return 1
+        }
+        return 0
+      }
       hit_text = prefix scheme "***REDACTED***"
       hit_end = scheme_end
       return 1
