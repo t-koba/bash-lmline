@@ -424,6 +424,18 @@ expect_redaction_output 'URL userinfo quoted variable' \
 expect_redaction_output 'URL userinfo quoted command substitution' \
   'curl https://user:"$(cat token)"@host/x; echo KEEP' \
   'curl https://user:"***REDACTED***"@host/x; echo KEEP'
+expect_redaction_output 'URL userinfo password before an escaped at separator' \
+  'curl https://user:SYNTHPASS9876\@host/x; echo KEEP' \
+  'curl https://user:***REDACTED***@host/x; echo KEEP'
+expect_redaction_output 'URL userinfo password with an escaped character' \
+  'curl https://user:pa\!ss@host/x; echo KEEP' \
+  'curl https://user:***REDACTED***\!@host/x; echo KEEP'
+expect_redaction_output 'escaped URL path separator still ends the authority' \
+  'curl https://host\/path@x; echo KEEP' \
+  'curl https://host\/path@x; echo KEEP'
+expect_redaction_output 'quoted userinfo with a literal backslash before the at separator' \
+  'curl "https://user:SYNTHPASS9876\@host/x"; echo KEEP' \
+  'curl "https://user:***REDACTED***@host/x"; echo KEEP'
 expect_redaction_output 'network-path userinfo expansion' \
   'url=//user:${TOKEN}@host/x; echo KEEP' \
   'url=//user:***REDACTED***@host/x; echo KEEP'

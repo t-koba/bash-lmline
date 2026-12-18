@@ -3294,7 +3294,15 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     if (in_q != "") {
       # Inside a quoted region the shell's own rules continue: escapes in
       # double (and $') quotes, expansions and backticks in double quotes.
-      if (c == "\\" && (in_q == "\"" || ansi)) { j += 2; continue }
+      if (c == "\\" && (in_q == "\"" || ansi)) {
+        # In double quotes a backslash escapes only $ ` " \\ and newline;
+        # before any other character it is literal and the character after
+        # it is ordinary (so an @ still separates the authority).
+        e = scan_slice(s, j + 1, 1)
+        if (ansi || e == "" || index("$`\"\\", e) || e == "\n") { j += 2; continue }
+        j++
+        continue
+      }
       if (in_q == "\"" && c == "$" && scan_slice(s, j + 1, 1) ~ /[({]/) {
         e = subst_end(s, j + 1)
         if (!e) break
@@ -3337,9 +3345,21 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
       j++
       continue
     }
+    # An escaped character is literal data in the word the shell builds; an
+    # escaped @ is still an @ to the URL, and escaped URL structure still
+    # ends the authority.
+    if (c == "\\") {
+      e = scan_slice(s, j + 1, 1)
+      if (e == "@") {
+        at = j + 1
+        seen_at++
+      } else if (e == "" || index("/?#<>(){}", e)) break
+      j += 2
+      continue
+    }
     if (c == "\n" || c == "\r") break
     if (c == " " || c == "\t") break
-    if (c == "/" || c == "?" || c == "#" || c == "<" || c == ">" || c == "(" || c == ")" || c == "{" || c == "}" || c == "\\") break
+    if (c == "/" || c == "?" || c == "#" || c == "<" || c == ">" || c == "(" || c == ")" || c == "{" || c == "}") break
     if (!shell_in_s && !shell_in_d && (c == ";" || c == "," || c == "&" || c == "|")) break
     if (c == "@") { at = j; seen_at++ }
     else if (c == ":" && !colon) colon = j
