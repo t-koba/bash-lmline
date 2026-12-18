@@ -3497,9 +3497,11 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
     e = x ? x : limit
   } else if (q) {
     kind = "quoted"
+    # As in the word scan, the next character of one step is the current
+    # character of the next.
+    c = scan_slice(s, e, 1)
+    nextc = scan_slice(s, e + 1, 1)
     while (e < limit) {
-      c = scan_slice(s, e, 1)
-      nextc = scan_slice(s, e + 1, 1)
       if (c == q || (t["outer_quote"] != "" && c == t["outer_quote"]) ||
           ((q == "\"" || q == "`" || t["escape_all"] || t["ansi_quote"]) && c == "\\") ||
           (t["nested_double"] && c == "\\" && nextc == "\"" && q == "\\\"") ||
@@ -3507,6 +3509,8 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
           (t["segment_mode"] && q != sq && (c == "`" || (c == "$" && nextc == "("))) ||
           (records && c ~ /[\r\n]/)) break
       e++
+      c = nextc
+      nextc = scan_slice(s, e + 1, 1)
     }
   } else if ((t["word_pattern"] && c ~ /[;|&()<>\r\n]/) || (!t["word_pattern"] && c ~ /[;|&(){}<>\r\n]/)) {
     kind = "operator"
@@ -3532,11 +3536,15 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
         e++
       }
     } else {
+      # The next character of one step is the current character of the next,
+      # so the word scan reads each byte once.
+      c = scan_slice(s, e, 1)
+      nextc = scan_slice(s, e + 1, 1)
       while (e < limit) {
-        c = scan_slice(s, e, 1)
-        nextc = scan_slice(s, e + 1, 1)
         if (c ~ /[[:space:];|&(){}<>\\"']/ || (t["segment_mode"] && c == "$" && nextc == "(")) break
         e++
+        c = nextc
+        nextc = scan_slice(s, e + 1, 1)
       }
     }
   }
@@ -5903,7 +5911,7 @@ function redact_hit(result, s, plain, pos) {
   text_append(result, hit_text)
   return hit_end
 }
-function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, end, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_command, start) {
+function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, end, rule, e, in_s, in_d, pem_comment, generic_rule, remove_text, remove_start, pem_quote, quoted_command, start, prev_skip) {
   s = d
   result = frame[d, "result"]
   text_link(result, child, 1, text_size[child])
@@ -5938,7 +5946,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
     # prefix or an auth scheme can, so the rest of the word costs one
     # comparison per character.
     if (pos > 1 && c ~ /[A-Za-z0-9_]/ && c !~ /[srgAx]/ &&
-        scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) { pos++; continue }
+        (pos == prev_skip + 1 || scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/)) { prev_skip = pos; pos++; continue }
     pem_quote = ""
     if (!pem_comment) {
       if (in_s) pem_quote = sq
