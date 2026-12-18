@@ -118,7 +118,19 @@ __lmline_risk_runner_operands() {
 }
 
 # Whether a word names a program that runs another program.
+# Plain words need no decoding to name their runner: the first word's
+# basename decides, and only the vocabulary __lmline_risk_runner_operands
+# prints operands for can run another program. Keep the two lists equal.
 __lmline_risk_is_runner() {
+  local base first=$1
+  if __lmline_risk_plain_words "$first"; then
+    first=${first%%[[:blank:]]*}
+    base=${first##*/}
+    case "$base" in
+      chroot|flock|su|function|coproc|'!'|busybox|builtin|command|doas|env|exec|ionice|nice|nohup|screen|script|setsid|stdbuf|strace|sudo|systemd-run|taskset|time|timeout|tmux|toybox|unshare|watch|xargs) return 0 ;;
+      *) return 1 ;;
+    esac
+  fi
   [[ -n $(__lmline_risk_runner_operands "$1") ]]
 }
 
@@ -1388,7 +1400,11 @@ __lmline_risk_piped_shell() {
     read -r -a words <<<"$segment" || continue
     subs=()
     for token in "${words[@]}"; do
-      word=$(__lmline_unquote_simple_word "$token")
+      if __lmline_risk_plain_words "$token"; then
+        word=$token
+      else
+        word=$(__lmline_unquote_simple_word "$token")
+      fi
       word=${word//[()]/}
       [[ -n "$word" ]] || continue
       case "$word" in
@@ -1590,8 +1606,12 @@ __lmline_risk_canonical_first_word() {
 
 # Whether a word runs a shell.
 __lmline_risk_word_runs_shell() {
-  local first
-  first=$(__lmline_risk_canonical_first_word "$1") || return 1
+  local first=$1
+  if __lmline_risk_plain_words "$first"; then
+    first=${first%%[[:blank:]]*}
+  else
+    first=$(__lmline_risk_canonical_first_word "$1") || return 1
+  fi
   __lmline_word_is_shell "${first##*/}"
 }
 
@@ -1599,8 +1619,12 @@ __lmline_risk_word_runs_shell() {
 # execute a script file, but are not external shell programs, so they are kept
 # out of the shared shell-word list used by other risk checks.
 __lmline_risk_word_sources_script() {
-  local first
-  first=$(__lmline_risk_canonical_first_word "$1") || return 1
+  local first=$1
+  if __lmline_risk_plain_words "$first"; then
+    first=${first%%[[:blank:]]*}
+  else
+    first=$(__lmline_risk_canonical_first_word "$1") || return 1
+  fi
   [[ $first == source || $first == . ]]
 }
 
