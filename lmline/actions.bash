@@ -2773,6 +2773,23 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         if (scan_slice(s, oi, 1) == ";") { word_end = oi; break }
       }
     }
+    # A blank or separator inside a substitution does not end the word:
+    # $(...), ${...} and `...` are one opaque piece of the value.
+    for (oi = val_start; oi < word_end; oi++) {
+      c = scan_slice(s, oi, 1)
+      if (c == "\\") { oi++; continue }
+      if (c == "$" && scan_slice(s, oi + 1, 1) ~ /[({]/) {
+        ov = subst_end(s, oi + 1)
+        if (!ov) { word_end = view_size[s] + 1; break }
+        if (ov >= word_end) word_end = ov + 1
+        oi = ov
+      } else if (c == "`") {
+        ov = auth_shell_quote_end(s, oi + 1, "`", 1, 0, 1)
+        if (!auth_shell_quote_closed) { word_end = view_size[s] + 1; break }
+        if (ov >= word_end) word_end = ov + 1
+        oi = ov
+      }
+    }
     if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
     # The closed quote and any glued shell fragments still belong to this word.

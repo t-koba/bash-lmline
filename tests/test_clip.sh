@@ -135,6 +135,15 @@ for slash_count in 0 1 2 3; do
     "$fixture" "$expected" raw
   dangling_auth_suffix="${dangling_auth_suffix}\\"
 done
+expect_redaction_output 'header value command substitution with a space' \
+  'curl -H "X-Api-Key: $(cat ~/.token)" https://host/; echo KEEP' \
+  'curl -H "X-Api-Key: ***REDACTED***" https://host/; echo KEEP'
+expect_redaction_output 'header value brace expansion with a space' \
+  'curl -H "X-Api-Key: ${KEY:-a b}" https://host/; echo KEEP' \
+  'curl -H "X-Api-Key: ***REDACTED***" https://host/; echo KEEP'
+expect_redaction_output 'header value backtick substitution with a space' \
+  'curl -H "X-Api-Key: `cat token`" https://host/; echo KEEP' \
+  'curl -H "X-Api-Key: ***REDACTED***" https://host/; echo KEEP'
 expect_exact 'escaped Authorization EOF mask is idempotent' "$expected" "$expected" raw
 expect_redaction_output 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \
