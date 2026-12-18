@@ -2344,6 +2344,7 @@ function is_cred_key_word(w,   lw) {
   if (index(lw, "token") > 0) return 1
   if (index(lw, "secret") > 0) return 1
   if (lw == "nonce" || lw == "response") return 1
+  if (lw == "cookie") return 1
   if (index(lw, "password") > 0) return 1
   if (index(lw, "passwd") > 0) return 1
   if (index(lw, "pass") > 0) {

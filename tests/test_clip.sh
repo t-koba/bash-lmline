@@ -181,6 +181,14 @@ expect_redaction_output 'proxy authorization raw http header masks' \
 expect_redaction_output 'authorization inside identifier is not a header' \
   'foo_authorization: Bearer SYNTHKEEP5 https://x' \
   'foo_authorization: Bearer SYNTHKEEP5 https://x'
+# Cookie values are credentials too: a Cookie header and a cookie assignment
+# mask, while the shell tail stays byte-identical.
+expect_redaction_output 'cookie header value masks' \
+  'curl -H "Cookie: session=SYNTHCOOKIE3" https://x' \
+  'curl -H "Cookie: ***REDACTED***" https://x'
+expect_redaction_output 'cookie assignment masks' \
+  'cookie=SYNTHCOOKIE4; echo KEEP' \
+  'cookie=***REDACTED***; echo KEEP'
 expect_redaction_output 'sshpass ends at wrapped command word' \
   'sshpass -p fixture-a ssh -p 2222 host' \
   'sshpass -p ***REDACTED*** ssh -p 2222 host'
