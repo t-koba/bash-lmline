@@ -854,6 +854,9 @@ the line.
 
 **Redaction is best-effort:**
 secrets missed by the clipboard redactor will reach the provider.
+A credential value that wraps onto later lines is masked as a whole only
+inside a balanced quote; an unclosed quote stops at the line end and later
+lines are redacted on their own.
 
 Bash 4.4 and newer temporarily disable automatic export (`set -a`) and
 tracing (`set -x`) during history search. Older Bash versions lack `local -`

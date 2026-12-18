@@ -2254,7 +2254,9 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
             hit_text = hit_text (q != "" ? q : outer_quote)
             hit_end = marker_end + 1
           } else {
-            hit_end = view_size[s] + 1
+            # Unterminated quote: stop at the line feed so later lines stay
+            # independent text, as for any unclosed quoted value.
+            hit_end = nxt
           }
           return 1
         }

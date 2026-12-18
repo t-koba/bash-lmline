@@ -1021,6 +1021,16 @@ expect_redaction_output 'basic scheme at line end masks a single-quoted value' \
   "curl -H 'Authorization: Basic
 SYNTHMLTOKEN' next" \
   "curl -H 'Authorization: Basic***REDACTED***' next"
+expect_redaction_output 'unterminated scheme at line end keeps the next line' \
+  'curl -H "Authorization: Bearer
+plain second line TOKEN=fixture-b' \
+  'curl -H "Authorization: Bearer***REDACTED***
+plain second line TOKEN=***REDACTED***'
+expect_redaction_output 'bare scheme at line end leaves the next line alone' \
+  'Authorization: Bearer
+SYNTHMLTOKEN next; echo KEEP' \
+  'Authorization: Bearer
+SYNTHMLTOKEN next; echo KEEP'
 expect_redaction_output 'quoted authorization owns glued comma tail' \
   'Authorization="Bearer abc",-SYNTH' \
   'Authorization="Bearer ***REDACTED***",***REDACTED***'
