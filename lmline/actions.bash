@@ -2713,13 +2713,24 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     hit_end = e + 1
     if (fail_closed_tail)
       while (hit_end <= view_size[s] && scan_slice(s, hit_end, 1) != "\n" && scan_slice(s, hit_end, 1) != "\r") hit_end++
-    else if (outer_quote == "" && !strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1)) {
-      # A quoted first fragment owns the rest of this shell word too: mask
-      # directly glued pieces (comma-separated, adjacent quoted segments,
-      # bare or substitution continuations) exactly as the bare value
-      # path's opaque tail does, stopping at blanks and shell operators
-      # so the next word and structured-data contexts stay intact.
-      auth_extend_glued_tail(s, 0)
+    else if (!strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1)) {
+      if (outer_quote == "") {
+        # A quoted first fragment owns the rest of this shell word too: mask
+        # directly glued pieces (comma-separated, adjacent quoted segments,
+        # bare or substitution continuations) exactly as the bare value
+        # path's opaque tail does, stopping at blanks and shell operators
+        # so the next word and structured-data contexts stay intact.
+        auth_extend_glued_tail(s, 0)
+      } else {
+        # The fragment began by closing an enclosing quote, so the text after
+        # it is bare again: mask that fragment up to the next enclosing quote,
+        # blank or operator without re-opening the already closed quote.
+        oe = credential_glued_end(s, hit_end, shell_in_s, shell_in_d)
+        if (oe > hit_end) {
+          hit_text = hit_text "***REDACTED***"
+          hit_end = oe
+        }
+      }
     }
     return 1
   }

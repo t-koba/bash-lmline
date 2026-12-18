@@ -830,6 +830,14 @@ expect_exact 'quoted generic key keeps a following word second pass' \
 expect_exact 'bare generic key second pass' \
   'X-Api-Key: ***REDACTED***; echo KEEPX5' \
   'X-Api-Key: ***REDACTED***; echo KEEPX5'
+# After the fragment closes the enclosing quote, the glued bare piece is still
+# part of the same shell word: mask it without reopening the closed quote.
+expect_exact 'quoted generic key masks bare fragment after closed quote' \
+  'curl -H "X-Api-Key: "fixture-a"fixture-b" https://host/' \
+  'curl -H "X-Api-Key: "***REDACTED***"***REDACTED***" https://host/'
+expect_exact 'quoted generic key masks bare fragment after closed quote second pass' \
+  'curl -H "X-Api-Key: "***REDACTED***"***REDACTED***" https://host/' \
+  'curl -H "X-Api-Key: "***REDACTED***"***REDACTED***" https://host/'
 
 # Opaque text after a separator inside an unquoted credential value is masked
 # fail-closed; only a recognized following assignment continues the chain
