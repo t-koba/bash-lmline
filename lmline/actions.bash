@@ -2354,7 +2354,7 @@ function is_cred_key_word(w,   lw) {
   }
   if (index(lw, "passwd") > 0) return 1
   if (match(lw, /(^|[^a-z])key([^a-z]|$)/)) return 1
-  if (match(w, /[A-Z][Kk][Ee][Yy]$/) || match(w, /[a-z][A-Z][Kk][Ee][Yy]$/)) return 1
+  if (match(w, /[A-Z][Kk][Ee][Yy]$/) || match(w, /[a-z][A-Z][Ee][Yy]$/)) return 1
   if (index(lw, "key") > 0) {
     if (match(w, /[A-Za-z0-9_-]*[Tt][Oo][Kk][Ee][Nn][A-Za-z0-9_-]*/)) return 1
   }

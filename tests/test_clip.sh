@@ -1335,6 +1335,15 @@ expect_exact 'kubectl equals token and separated password are masked' \
 expect_exact 'kubectl without credential flags still masks generic credentials' \
   'kubectl set env deployment/demo API_KEY=SYNTH_KEY; echo KEEP' \
   'kubectl set env deployment/demo API_KEY=***REDACTED***; echo KEEP'
+expect_exact 'camelCase apiKey assignment' \
+  'apiKey=SYNTHVAL; echo KEEP' \
+  'apiKey=***REDACTED***; echo KEEP'
+expect_exact 'camelCase accessKey assignment' \
+  'accessKey=SYNTHVAL; echo KEEP' \
+  'accessKey=***REDACTED***; echo KEEP'
+expect_exact 'camelCase privateKey assignment' \
+  'privateKey=SYNTHVAL; echo KEEP' \
+  'privateKey=***REDACTED***; echo KEEP'
 expect_redaction_output 'spaced API key masks credential value' \
   'API_KEY = spaced-secret-value' \
   'API_KEY = ***REDACTED***'
