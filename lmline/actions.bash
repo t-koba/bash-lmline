@@ -3370,7 +3370,7 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
       if (e == "@") {
         at = j + 1
         seen_at++
-      } else if (e == "" || index("/?#<>(){}", e)) break
+      } else if (e == "" || e == "\n" || e == "\r" || index("/?#", e)) break
       j += 2
       continue
     }
