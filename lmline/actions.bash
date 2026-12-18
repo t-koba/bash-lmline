@@ -4788,6 +4788,12 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
     }
     esc = span["kind"] == "escape" && pos > span["start"]
     c = scan_slice(s, pos, 1)
+    if (pos > first && c ~ /[A-Za-z0-9_]/ && c !~ /[srgAxa]/ &&
+        scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) {
+      out = out c
+      pos++
+      continue
+    }
     if (c == "*" && try_already(s, pos)) {
       out = out hit_text
       pos = hit_end
@@ -5926,6 +5932,11 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
     }
     esc = span["kind"] == "escape" && pos > span["start"]
     c = scan_slice(s, pos, 1)
+    # Inside a word no rule starts at a plain character: only a provider
+    # prefix or an auth scheme can, so the rest of the word costs one
+    # comparison per character.
+    if (pos > 1 && c ~ /[A-Za-z0-9_]/ && c !~ /[srgAxa]/ &&
+        scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) { pos++; continue }
     pem_quote = ""
     if (!pem_comment) {
       if (in_s) pem_quote = sq
@@ -6032,7 +6043,10 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
     }
     if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." ||
         c == "\"" || c == sq || (c == "\\" && (scan_slice(s, pos + 1, 1) == "\"" || scan_slice(s, pos + 1, 1) == sq))) {
-      if (try_key(s, pos, in_s, in_d)) {
+      # Inside a word only a quote can open a key: try_key rejects every
+      # other continuation after an alphanumeric, so skip those calls.
+      if (!(pos > 1 && c != "\"" && c != sq && c != "\\" && scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) &&
+          try_key(s, pos, in_s, in_d)) {
         plain = pos = redact_hit(result, s, plain, pos)
         continue
       }
