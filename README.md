@@ -1441,8 +1441,16 @@ credential or keep flag for the rule is treated as a missing value so the next
 flag stays protected, while any other dash-led separated value fails closed
 with no redacted output; use the equals form (for example
 `--token=-VALUE`) for values with leading hyphens. An optional fifth column
-set to `generic` also applies the general classifiers to the command, as the
-`kubectl` and `vault login` defaults do.
+selects a mode. `generic` also applies the general classifiers to the command,
+as the `kubectl` and `vault login` defaults do. `wrapper` ends the command's
+options at the wrapped command word and treats a keep flag's bare or
+escaped-quoted value as that flag's argument, as the `sshpass` default does.
+`strict` makes `leading_options` authoritative: an undeclared option before
+the subcommand phrase fails closed, and a quoted flag-shaped word after a
+declared value option is that option's value, as the `helm registry login`
+default does. `attached` keeps short credential flags to values attached in
+the same word and never the next word, as a bare `-p` does for the `mysql`
+family.
 
 Three more optional columns follow `mode`: `positional_args`,
 `option_value_flags`, and `leading_options`. Leave `mode` empty if you do not
