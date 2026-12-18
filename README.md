@@ -1387,31 +1387,40 @@ before invoking `lmline clip` or `Ctrl-x Ctrl-v`. The recognized patterns
 include:
 
 ```text
+Assignments and key/value pairs:
 VAR_TOKEN/SECRET/PASSWORD/KEY=value and key: value assignments (spaces around =/: allowed)
 Between unquoted credential assignments separated by `;`, `&` or `|` both values are masked and names stay visible. Opaque text after a separator inside a credential value is masked (`token=one;next` becomes `token=***REDACTED***;***REDACTED***`); only a recognized following assignment after `;`, `&` or `|` continues the chain visibly (`DATABASE_PASSWORD=before;API_TOKEN=after; echo KEEP` becomes `DATABASE_PASSWORD=***REDACTED***;API_TOKEN=***REDACTED***; echo KEEP`), while a comma never ends the word and ownership runs to the next unquoted whitespace or operator (`DATABASE_PASSWORD=before,API_TOKEN=after` becomes `DATABASE_PASSWORD=***REDACTED***,***REDACTED***`) and real shell tails stay visible (`token=abc; echo KEEP` becomes `token=***REDACTED***; echo KEEP`).
+
+Authorization headers and quoted values:
 Authorization headers with `<scheme> <value>`, `<scheme>:<value>` or `<scheme>=<value>` forms (optional spaces after `:`/`=`); known and custom scheme names are recognized. Tested custom spellings include `my_scheme`, `2Scheme`, `x~y`, `foo*bar` and `foo'bar`; values may be quoted, escaped or bare, with recognized quote and command boundaries preserved. This is best-effort shell-text matching, not HTTP-header validation.
 Unquoted Authorization values with backslash-escaped spaces are masked whole, keeping the following shell command; a known scheme and its separator are kept, while a custom scheme with a plain whitespace separator is canonicalized to `Authorization: ***REDACTED***`
-Command-line auth flags `-u`/`--user` with `user:password`, glued `-uuser:password` (quoted or unquoted), `-u=SECRET`/`--user=SECRET`, and `--password` values (quoted or unquoted); usernames, quote characters and adjacent punctuation (`;`, `,`, `&`, `|`) are kept; unquoted glued redirects are preserved and quoted or escaped angle brackets stay masked; unrelated `-p` flags, `--url` and numeric `--user=1000` are left alone unless a command-specific rule identifies the value as a credential
-Attached `-pPASSWORD` and `-p"PASSWORD"` values used by database clients are masked; standalone `-p` and spaced `-p` arguments outside command-specific credential rules are preserved.
-Attached and spaced `-u`/`--u`/`--user` flags and `=`-form user flags mask a glued `user:password` value that continues in adjacent quoted pieces, `$()`, `${}` or backtick substitutions, keeping the username, following argument and command tail
-A configured command credential flag whose value starts as a plain run and continues with adjacent quoted pieces is masked as one value, including escaped quotes and line continuations; following arguments are preserved.
 Glued Authorization scheme values followed by a separate word are masked while that word and the command tail survive
 Quoted Authorization headers with spaced or glued values are masked without consuming a following quoted argument
 Quoted Authorization headers keep their quotes and surrounding command text
-Percent-encoded URL credential separators (`%3D`/`%3A`) mask the whole value, including bare quotes inside it; a separate quoted Authorization header on the same line keeps its closing quote and command tail
 Quoted values keep their quote characters, including escaped quotes inside the value
 Quoted generic key: credential headers mask the full value, including a leading scheme word, and keep the closing quote and command tail
 Adjacent quoted segments after an Authorization scheme separator are one value and are masked together
 Repeated Authorization headers with glued custom-scheme quoted values, including glued shell separators, are each masked, with scheme words, quotes and command tails preserved
 Adjacent shell word pieces of a quoted Authorization value, including repeated quoted pieces, are masked with the value
+At-prefixed Authorization values are masked through unterminated quotes
+Escaped-quote JSON payloads redact their Authorization and key=value values
+
+Command-specific credential arguments:
+Command-line auth flags `-u`/`--user` with `user:password`, glued `-uuser:password` (quoted or unquoted), `-u=SECRET`/`--user=SECRET`, and `--password` values (quoted or unquoted); usernames, quote characters and adjacent punctuation (`;`, `,`, `&`, `|`) are kept; unquoted glued redirects are preserved and quoted or escaped angle brackets stay masked; unrelated `-p` flags, `--url` and numeric `--user=1000` are left alone unless a command-specific rule identifies the value as a credential
+Attached `-pPASSWORD` and `-p"PASSWORD"` values used by database clients are masked; standalone `-p` and spaced `-p` arguments outside command-specific credential rules are preserved.
+Attached and spaced `-u`/`--u`/`--user` flags and `=`-form user flags mask a glued `user:password` value that continues in adjacent quoted pieces, `$()`, `${}` or backtick substitutions, keeping the username, following argument and command tail
+A configured command credential flag whose value starts as a plain run and continues with adjacent quoted pieces is masked as one value, including escaped quotes and line continuations; following arguments are preserved.
+
+URLs and userinfo:
+Percent-encoded URL credential separators (`%3D`/`%3A`) mask the whole value, including bare quotes inside it; a separate quoted Authorization header on the same line keeps its closing quote and command tail
 URL userinfo credentials (user:password@host, network-path //user:password@host) are masked at the URL authority
 The clipboard heuristic masks URL query parameters named Authorization after `&`, `;` or `,`, including quoted URLs and scheme words separated by a space, while keeping the separator; a first parameter after `?` is masked when its value ends in one or more equals signs or a colon
 Bare colonless userinfo is masked when the token reaches `LMLINE_CLIP_USERINFO_MIN` characters (default `8`); shorter tokens are kept as usernames
 The userinfo rule keeps the scheme, host, port, path, query and fragment. It masks network-path credentials (`//user:password@host`) at URL starts (including assignments and quoted authorities) and after recognized unquoted shell operators. In free-form pasted text it also treats comma punctuation as a possible boundary; commas are not shell word or command separators.
 In a URL path, query (`?`) or fragment (`#`), or at the path start after a recognized authority, `,//` stays data in the same word: `echo \"https://x,//user:password@host\"` and `echo \"https://x/path,//user:password@host\"` preserve it. Without that URL context, `foo,//user:password@host` is masked.
 Balanced single or double quotes also keep `;//` in URL paths, queries and fragments as data. A closing quote ends that protection. Outside quotes, `\"` is literal: it does not prevent `;`, `&`, `|`, redirections or parentheses from separating a new authority from an earlier URL. Explicit nested URLs such as `https://user:password@host` still have their credentials masked. This is a best-effort shell-context heuristic, not a general shell or URL parser.
-At-prefixed Authorization values are masked through unterminated quotes
-Escaped-quote JSON payloads redact their Authorization and key=value values
+
+Recognized token prefixes and PEM blocks:
 sk-... OpenAI-style API keys (after the first 12 characters)
 sk_live_/sk_test_/rk_live_/rk_test_... Stripe keys (body redacted, prefix kept; pk_live_ publishable keys are left alone)
 ghp_/gho_/ghu_/ghs_/ghr_/github_pat_... GitHub tokens (body redacted, prefix kept)
