@@ -1417,6 +1417,24 @@ expect_exact 'generic password with LF continuation masks its complete value' \
 expect_exact 'generic password with CRLF continuation masks its complete value' \
   $'curl --password SYNTH_CONT_CRLF\\\r\nTAIL_CONT_CRLF; echo KEEP_CONT_CRLF' \
   'curl --password ***REDACTED***; echo KEEP_CONT_CRLF'
+# A bare password pair has no separator character: .netrc writes
+# `machine host login user password VALUE`. The word after a bare password is
+# masked in ordinary prose too: over-masking is acceptable, leaking is not.
+expect_redaction_output 'netrc password pair masks its value' \
+  'machine host login user password SYNTHVAL' \
+  'machine host login user password ***REDACTED***'
+expect_redaction_output 'netrc password pair masks each record on a line' \
+  'machine a login u password SYNTHVAL1 machine b login v password SYNTHVAL2' \
+  'machine a login u password ***REDACTED*** machine b login v password ***REDACTED***'
+expect_redaction_output 'bare password pair keeps the shell tail' \
+  'password SYNTHVAL; echo KEEP' \
+  'password ***REDACTED***; echo KEEP'
+expect_redaction_output 'bare password pair in prose over-masks the next word' \
+  'the password hint is on the card' \
+  'the password ***REDACTED*** is on the card'
+expect_redaction_output 'bare password before punctuation is not a pair' \
+  'the password, saved elsewhere' \
+  'the password, saved elsewhere'
 unsafe_password_fixtures=(
   'otherctl --password "SYNTH_UNCLOSED_DQ; echo KEEP_DQ'
   "otherctl --password 'SYNTH_UNCLOSED_SQ; echo KEEP_SQ"

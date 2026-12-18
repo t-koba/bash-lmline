@@ -2360,6 +2360,15 @@ function is_cred_key_word(w,   lw) {
   }
   return 0
 }
+
+# A bare `password VALUE` pair has no separator character: .netrc writes
+# `machine host login user password VALUE`. Only password-family keys pair
+# this way; prose that mentions "password WORD" is masked as well, because
+# over-masking is acceptable and leaking is not.
+function is_password_key_word(w,   lw) {
+  lw = tolow(w)
+  return index(lw, "password") > 0 || index(lw, "passwd") > 0
+}
 function emit_even_slash_quoted_value(s, val_start, quote_pos, prefix,   q, i, close_pos, next_quote, empty, boundary) {
   q = scan_slice(s, quote_pos, 1)
   next_quote = 0
@@ -3197,10 +3206,20 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   sep_pos = skip_spaces(s, after_key)
   sep_len = auth_key_separator_len(s, sep_pos, url_context)
   if (!sep_len) {
-    if (chain_candidate) auth_sensitive_chain = 0
-    return 0
+    if (sep_pos <= after_key || sep_pos > view_size[s] ||
+        scan_slice(s, sep_pos, 1) == "-" || !is_password_key_word(key)) {
+      if (chain_candidate) auth_sensitive_chain = 0
+      return 0
+    }
+    # Bare password pair: the whitespace is the separator and the next
+    # token is the value to mask. A leading dash is an option, not a value,
+    # so the flag rules keep owning it.
+    sep_text = ""
+    sep_end = sep_pos
+  } else {
+    sep_text = auth_key_sep_encoded ? (tolower(key) == "authorization" ? ":" : "=") : auth_key_sep_text
+    sep_end = sep_pos + sep_len
   }
-  sep_text = auth_key_sep_encoded ? (tolower(key) == "authorization" ? ":" : "=") : auth_key_sep_text
   if (!cred_key && sep_text !~ /^=?$/) {
     auth_sensitive_chain = 0
     return 0
