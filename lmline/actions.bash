@@ -3213,13 +3213,15 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   sep_len = auth_key_separator_len(s, sep_pos, url_context)
   if (!sep_len) {
     if (sep_pos <= after_key || sep_pos > view_size[s] ||
-        scan_slice(s, sep_pos, 1) == "-" || !is_password_key_word(key)) {
+        (scan_slice(s, sep_pos, 1) == "-" && pos > 1 && scan_slice(s, pos - 1, 1) == "-") ||
+        !is_password_key_word(key)) {
       if (chain_candidate) auth_sensitive_chain = 0
       return 0
     }
     # Bare password pair: the whitespace is the separator and the next
-    # token is the value to mask. A leading dash is an option, not a value,
-    # so the flag rules keep owning it.
+    # token is the value to mask. A dash-leading token is still a value here
+    # (a netrc password may start with one); only a flag-shaped key, whose
+    # dash belongs to an option, leaves it to the flag rules.
     sep_text = ""
     sep_end = sep_pos
   } else {

@@ -1442,6 +1442,12 @@ expect_redaction_output 'netrc password pair masks its value' \
 expect_redaction_output 'netrc password pair masks each record on a line' \
   'machine a login u password SYNTHVAL1 machine b login v password SYNTHVAL2' \
   'machine a login u password ***REDACTED*** machine b login v password ***REDACTED***'
+expect_redaction_output 'netrc password pair masks a dash-leading value' \
+  'machine host login user password -SYNTHVAL' \
+  'machine host login user password ***REDACTED***'
+expect_redaction_output 'bare password pair keeps the tail after a dash-leading value' \
+  'password -SYNTHVAL; echo KEEP' \
+  'password ***REDACTED***; echo KEEP'
 expect_redaction_output 'bare password pair keeps the shell tail' \
   'password SYNTHVAL; echo KEEP' \
   'password ***REDACTED***; echo KEEP'
