@@ -144,6 +144,11 @@ expect_redaction_output 'header value brace expansion with a space' \
 expect_redaction_output 'header value backtick substitution with a space' \
   'curl -H "X-Api-Key: `cat token`" https://host/; echo KEEP' \
   'curl -H "X-Api-Key: ***REDACTED***" https://host/; echo KEEP'
+# A substitution entered from inside a double quote restarts quoting: the
+# header's own quotes must not end the enclosing string or the paste is lost.
+expect_redaction_output 'header value inside double-quoted substitution keeps tail' \
+  'out="$(curl -H "X-Api-Key: fixture-header" https://host/)"' \
+  'out="$(curl -H "X-Api-Key: ***REDACTED***" https://host/)"'
 expect_exact 'escaped Authorization EOF mask is idempotent' "$expected" "$expected" raw
 expect_redaction_output 'escaped-quoted URL after semicolon masks userinfo' \
   'echo a;\"https://x/?q=a;//user:fixture-a@host/KEEP\"' \

@@ -6124,24 +6124,24 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
         continue
       }
     }
-    # A command inside a double-quoted substitution has its own argument quotes.
-    # Use that context for rules parsing operands or leading options.
-    quoted_command = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "(" &&
-                        (rule = credential_command_rule(s, skip_spaces(s, pos + 2))) &&
-                        (rule_last_arg[rule] || credential_prefix_start || rule_strict_prefix[rule] || rule_scoped_pos[rule])
-    if ((!esc && c == "`") || quoted_command) {
-      start = pos + (quoted_command ? 2 : 1)
-      if (quoted_command) e = subst_end(s, pos + 1)
+    # A substitution entered inside a double quote is a fresh shell
+    # context: its own quotes do not close the enclosing one and its
+    # commands have their own argument quotes. Scan its body in a child
+    # frame that starts outside the enclosing quote.
+    quoted_subst = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "("
+    if ((!esc && c == "`") || quoted_subst) {
+      start = pos + (quoted_subst ? 2 : 1)
+      if (quoted_subst) e = subst_end(s, pos + 1)
       else {
         e = auth_shell_quote_end(s, pos + 1, "`", 1, 0, 1)
         if (!auth_shell_quote_closed) e = 0
       }
       if (!e) {
-        if (quoted_command || contains_credential_command(s, pos, n + 1, frame[d, "double"])) { credential_invalid = 1; return 1 }
+        if (contains_credential_command(s, pos, n + 1, frame[d, "double"])) { credential_invalid = 1; return 1 }
         pos++
         continue
       }
-      redact_push(d, start, e - start, quoted_command ? 0 : frame[d, "double"])
+      redact_push(d, start, e - start, quoted_subst ? 0 : frame[d, "double"])
       scan_link(result, s, plain, start - plain)
       frame[d, "close"] = scan_slice(s, e, 1)
       frame[d, "pos"] = e + 1
