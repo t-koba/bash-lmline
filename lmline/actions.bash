@@ -3221,7 +3221,7 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   else if (!result && chain_candidate) auth_sensitive_chain = 0
   return result
 }
-function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start) {
+function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start, e) {
   if (scan_slice(s, pos, 3) == "://") {
     if (pos <= 1) return 0
     prev = scan_slice(s, pos - 1, 1)
@@ -3255,8 +3255,23 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
   colon = 0
   at = 0
   seen_at = 0
-  for (j = start; j <= view_size[s]; j++) {
+  for (j = start; j <= view_size[s]; ) {
     c = scan_slice(s, j, 1)
+    # An expansion is one opaque piece of the authority: the shell inserts
+    # its value where it stands, so a password written as ${...} or $(...)
+    # is masked like a literal one instead of ending the scan at its brace.
+    if (c == "$" && scan_slice(s, j + 1, 1) ~ /[({]/) {
+      e = subst_end(s, j + 1)
+      if (!e) break
+      j = e + 1
+      continue
+    }
+    if (c == "`") {
+      e = auth_shell_quote_end(s, j + 1, "`", 1, 0, 1)
+      if (!auth_shell_quote_closed) break
+      j = e + 1
+      continue
+    }
     if (c == "\n" || c == "\r") break
     if (c == "\"" || c == sq) break
     if (c == " " || c == "\t") break
@@ -3264,6 +3279,7 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     if (!shell_in_s && !shell_in_d && (c == ";" || c == "," || c == "&" || c == "|")) break
     if (c == "@") { at = j; seen_at++ }
     else if (c == ":" && !colon) colon = j
+    j++
   }
   if (seen_at == 0) return 0
   if (!colon) {

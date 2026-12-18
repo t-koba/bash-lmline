@@ -404,6 +404,17 @@ expect_redaction_output 'empty username with URL userinfo password' \
 expect_redaction_output 'marker-shaped URL userinfo password with at signs' \
   'url=https://u:@@LMLINE_REALM_SHIELD_FOO@@SYNTHUSERMARKER42@@@host.test/path; echo keep' \
   'url=https://u:***REDACTED***@host.test/path; echo keep'
+# A password written as a shell expansion is one opaque piece of the URL
+# authority: braced parameters, command substitutions and backticks are masked
+# like a literal value instead of ending the authority scan at their brace.
+for url_expansion in '${PASSWORD}' '$(cat token)' '${PASSWORD:-litpass}' '`cat token`'; do
+  expect_redaction_output "URL userinfo expansion $url_expansion" \
+    "curl https://user:${url_expansion}@host/x; echo KEEP" \
+    'curl https://user:***REDACTED***@host/x; echo KEEP'
+done
+expect_redaction_output 'network-path userinfo expansion' \
+  'url=//user:${TOKEN}@host/x; echo KEEP' \
+  'url=//user:***REDACTED***@host/x; echo KEEP'
 expect_redaction_output 'separate authority after shell operator' \
   'fetch https://u:demo@pass@one.test;fetch https://v:demo@@two.test/' \
   'fetch https://u:***REDACTED***@one.test;fetch https://v:***REDACTED***@two.test/'
