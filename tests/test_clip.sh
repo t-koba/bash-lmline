@@ -537,6 +537,28 @@ expect_clip_auth_quotes 'separately quoted Basic scheme with a CRLF tail' \
   'Authorization: "Basic"" ***REDACTED***"; echo KEEPBASIC'$'\r\necho KEEPCRLF'
 ok 'clipboard prompts redact adjacent Authorization quotes'
 
+# Oversized pastes are bounded before redaction: the reported original
+# count stays the full paste, an early secret is redacted, and content
+# pasted beyond the bound never reaches the classifier or the prompt.
+clip_oversized=$'Authorization: Bearer SYNTHBOUNDSECRET\necho STARTMARKER\n'
+clip_oversized+=$(printf 'echo filler line %s\n' $(seq 1 4000))
+clip_oversized+=$'echo past-marker\nAuthorization: Bearer SYNTHBEYONDSECRET\necho ENDMARKER'
+clip_oversized_bytes=$(printf '%s' "$clip_oversized" | wc -c | tr -d ' ')
+clip_oversized_prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=1000 bash -c '
+  source "$1/lmline/actions.bash"
+  source "$1/lmline/context.bash"
+  __lmline_prepare_clip_input "Check fixture" "$2" synthetic
+' _ "$repo_dir" "$clip_oversized") || fail 'oversized clipboard prompt preparation failed'
+grep -Fq "Clipboard original bytes: $clip_oversized_bytes" <<<"$clip_oversized_prompt" || fail 'oversized clipboard lost the full original byte count'
+grep -Fq 'Clipboard truncated: 1' <<<"$clip_oversized_prompt" || fail 'oversized clipboard was not reported truncated'
+grep -Fq '***REDACTED***' <<<"$clip_oversized_prompt" || fail 'oversized clipboard early secret was not redacted'
+expect_absent 'oversized clipboard early secret' 'SYNTHBOUNDSECRET' <<<"$clip_oversized_prompt"
+expect_absent 'oversized clipboard beyond-bound secret' 'SYNTHBEYONDSECRET' <<<"$clip_oversized_prompt"
+expect_absent 'oversized clipboard beyond-bound tail' 'ENDMARKER' <<<"$clip_oversized_prompt"
+clip_oversized_body=${clip_oversized_prompt#*$'Pasted terminal or clipboard text:\n'}
+bash -n <<<"$clip_oversized_body" || fail 'oversized clipboard body is not valid shell text'
+ok 'oversized clipboard input is bounded before redaction'
+
 expect_masked() {
   local label=$1 fixture=$2 secret=$3 tail=$4 actual
   actual=$(redact_clip_line "$fixture") || fail "$label: redaction failed"

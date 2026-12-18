@@ -136,6 +136,25 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$eng
 ' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix condenses to LMLINE_FIX_MAX_OUTPUT"
 ok "clipboard fix applies bounded condensation"
 
+# Oversized clipboard input is bounded before redaction: the tail past
+# the bound is dropped whole-line instead of being redacted at length
+# (condensation alone would have kept that tail line).
+LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
+  __lmline_reload_settings_if_changed() { :; }
+  export LMLINE_TEST_LINE_COPY
+  export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off LMLINE_FIX_MAX_OUTPUT=200
+  export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
+  FAKE_CLIP_CONTENT=$(printf "Authorization: Bearer SYNTHFIXBOUND\n"; printf "echo filler line %s\n" $(seq 1 6000); printf "echo SYNTHFIXBEYONDMARKER\n")
+  export FAKE_CLIP_CONTENT
+  __lmline_fix_run "false" bash 5 "$3" 1 >"$2/out" 2>"$2/err" || exit 10
+  grep -q "REDACTED" "$LMLINE_TEST_LINE_COPY" || exit 11
+  ! grep -q "SYNTHFIXBOUND" "$LMLINE_TEST_LINE_COPY" || exit 12
+  ! grep -q "SYNTHFIXBEYONDMARKER" "$LMLINE_TEST_LINE_COPY" || exit 13
+' _ "$repo_dir" "$clip_tmp" "$engine" || fail "clipboard fix bounds oversized input before redaction"
+ok "clipboard fix bounds oversized input before redaction"
+
 # A leading-zero decimal cap is normalized before clipboard capture; 08 is
 # eight bytes in decimal, not an invalid Bash octal literal.
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '

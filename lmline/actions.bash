@@ -6329,11 +6329,36 @@ END {
 }
 LMLINE_CLIP_CLASSIFIER_EOF
 }
+# First $2 bytes of $1, cut back to the last complete line when the
+# input was truncated. Cutting at a line boundary drops a credential that
+# intersects the bound whole-line instead of presenting a partial token
+# to the classifier; everything kept is redacted complete.
+__lmline_bound_clip_text() {
+  local bounded
+  bounded=$(printf '%s' "$1" | head -c "$2")
+  if [[ $bounded == *$'\n'* ]]; then
+    bounded=${bounded%$'\n'*}
+    bounded+=$'\n'
+  fi
+  printf '%s' "$bounded"
+}
+
 __lmline_prepare_clip_input() {
   local question=$1 clipboard=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
-  local raw_bytes redacted input_bytes truncated=0 patterns_file
+  local raw_bytes redacted input_bytes truncated=0 patterns_file bound=''
   [[ "$max_input" =~ ^[1-9][0-9]*$ ]] || max_input=65536
   raw_bytes=$(LC_ALL=C printf '%s' "$clipboard" | wc -c | tr -d ' ')
+  # Bound redaction work by the send limit plus a margin for spans
+  # intersecting the kept region; the count above still reports the full
+  # paste. Absurd limits skip bounding: such a paste cannot exist in
+  # memory, and the arithmetic must not overflow.
+  if (( ${#max_input} <= 12 )); then
+    bound=$((max_input + 65536))
+    if (( raw_bytes > bound )); then
+      clipboard=$(__lmline_bound_clip_text "$clipboard" "$bound")
+      truncated=1
+    fi
+  fi
   redacted=$(printf '%s' "$clipboard" | __lmline_redact_clip_text) || return 1
   input_bytes=$(LC_ALL=C printf '%s' "$redacted" | wc -c | tr -d ' ')
   if (( input_bytes > max_input )); then
@@ -6562,7 +6587,7 @@ __lmline_fix_generate_candidates() {
 # pipeline (engine or Copilot), like the rerun path.
 __lmline_fix_run_clipboard() {
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
-  local max_output tmp raw_bytes nul_free_bytes
+  local max_output tmp raw_bytes nul_free_bytes bounded_limit='' bounded_text raw_count
   local provider display_provider engine_status context_text
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
@@ -6589,7 +6614,24 @@ __lmline_fix_run_clipboard() {
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider" >&2
     return 3
   }
-  if ! __lmline_redact_clip_text \
+  raw_count=${raw_bytes//[[:space:]]/}
+  # Bound redaction work by the send limit plus a margin (see
+  # __lmline_prepare_clip_input); modest pastes keep streaming whole-file.
+  if (( ${#max_output} <= 12 )); then
+    bounded_limit=$((max_output + 65536))
+  fi
+  if [[ -n $bounded_limit ]] && (( raw_count > bounded_limit )); then
+    bounded_text=$(head -c "$bounded_limit" "$tmp/clipboard") || {
+      rm -rf "$tmp"
+      return 1
+    }
+    bounded_text=$(__lmline_bound_clip_text "$bounded_text" "$raw_count")
+    printf '%s' "$bounded_text" | __lmline_redact_clip_text \
+      >"$tmp/clipboard.redacted" || {
+      rm -rf "$tmp"
+      return 1
+    }
+  elif ! __lmline_redact_clip_text \
     <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
     rm -rf "$tmp"
     return 1
