@@ -80,17 +80,35 @@ __lmline_word_is_shell() {
 # is the command that runs, and the operands of their own that stand between
 # the program and that command. One owner for this vocabulary: the removal
 # family and the pipe-to-shell gate both ask it. The sh family runs a command
-# string and is named in shell_words.txt.
+# string and is named in shell_words.txt. __lmline_risk_runner_kind classifies
+# a basename in one place (an optional output variable avoids a subshell);
+# __lmline_risk_runner_operands only maps the kind to the count it prints, so
+# the full parser and any fast path cannot disagree about the vocabulary.
+__lmline_risk_runner_kind() {
+  local base=$1 outvar=${2-} runner_kind
+  case "$base" in
+    chroot|flock|su|function) runner_kind=operands ;;
+    coproc) runner_kind=coproc ;;
+    '!'|busybox|builtin|command|doas|env|exec|ionice|nice|nohup|screen|script|setsid|stdbuf|strace|sudo|systemd-run|taskset|time|timeout|tmux|toybox|unshare|watch|xargs) runner_kind=plain ;;
+    *) return 1 ;;
+  esac
+  if [[ -n $outvar ]]; then
+    printf -v "$outvar" '%s' "$runner_kind"
+  else
+    printf '%s\n' "$runner_kind"
+  fi
+}
+
 __lmline_risk_runner_operands() {
   # An optional second argument supplies the quote-preserving source when a
   # caller joins words that it decoded from a structural segment.
   local -a decoded=() structural_words=()
-  local structural_source=${2:-$1} structural_line
+  local structural_source=${2:-$1} structural_line kind
   mapfile -t decoded < <(__lmline_risk_split_words "$1")
   local runner=${decoded[0]:-$1} i named
-  case "${runner##*/}" in
-    chroot|flock|su) printf '1\n' ;;
-    function) printf '1\n' ;;
+  __lmline_risk_runner_kind "${runner##*/}" kind || return 0
+  case "$kind" in
+    operands) printf '1\n' ;;
     coproc)
       # Bash permits a coproc name only before a compound command. Without
       # one, the first word after coproc is the command and a later risky
@@ -112,24 +130,21 @@ __lmline_risk_runner_operands() {
       fi
       (( named )) && printf '1\n' || printf '0\n'
       ;;
-    '!'|busybox|builtin|command|doas|env|exec|ionice|nice|nohup|screen|script|setsid|stdbuf|strace|sudo|systemd-run|taskset|time|timeout|tmux|toybox|unshare|watch|xargs) printf '0\n' ;;
+    plain) printf '0\n' ;;
   esac
   return 0
 }
 
 # Whether a word names a program that runs another program.
 # Plain words need no decoding to name their runner: the first word's
-# basename decides, and only the vocabulary __lmline_risk_runner_operands
-# prints operands for can run another program. Keep the two lists equal.
+# basename decides, through the one vocabulary owner above.
 __lmline_risk_is_runner() {
-  local base first=$1
+  local base first=$1 kind
   if __lmline_risk_plain_words "$first"; then
     first=${first%%[[:blank:]]*}
     base=${first##*/}
-    case "$base" in
-      chroot|flock|su|function|coproc|'!'|busybox|builtin|command|doas|env|exec|ionice|nice|nohup|screen|script|setsid|stdbuf|strace|sudo|systemd-run|taskset|time|timeout|tmux|toybox|unshare|watch|xargs) return 0 ;;
-      *) return 1 ;;
-    esac
+    __lmline_risk_runner_kind "$base" kind
+    return
   fi
   [[ -n $(__lmline_risk_runner_operands "$1") ]]
 }
