@@ -2615,6 +2615,15 @@ __lmline_risk_basename_command_replacements() {
     break
   done
   ((index < ${#words[@]})) || return 0
+  # A plain segment whose candidate command word carries no slash rewrites
+  # nothing when it is neither a runner nor a command prefix: those hand
+  # the command position to a later word, and the plain charset holds no
+  # substitution opener for the scan below to find.
+  if __lmline_risk_plain_words "$segment" && [[ ${words[index]} != */* ]] &&
+    ! __lmline_risk_is_runner "${words[index]##*/}" &&
+    ! __lmline_word_is_command_prefix "${words[index]##*/}"; then
+    return 0
+  fi
   # A runner hands its command word to the program it runs; a shell syntax
   # prefix also stands before that command. The shared carried-command
   # parser knows both from one vocabulary. A substitution is read below:
