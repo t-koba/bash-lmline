@@ -5937,7 +5937,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
     # Inside a word no rule starts at a plain character: only a provider
     # prefix or an auth scheme can, so the rest of the word costs one
     # comparison per character.
-    if (pos > 1 && c ~ /[A-Za-z0-9_]/ && c !~ /[srgAxa]/ &&
+    if (pos > 1 && c ~ /[A-Za-z0-9_]/ && c !~ /[srgAx]/ &&
         scan_slice(s, pos - 1, 1) ~ /[A-Za-z0-9_]/) { pos++; continue }
     pem_quote = ""
     if (!pem_comment) {
