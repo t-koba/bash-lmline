@@ -1940,7 +1940,9 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
   if (tolow(scan_slice(s, pos, 13)) != "authorization") return 0
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
-    if (prev ~ /[A-Za-z0-9_-]/) return 0
+    # A hyphen is part of a header name (Proxy-Authorization, X-Authorization),
+    # not of an identifier that would make this a longer word.
+    if (prev ~ /[A-Za-z0-9_]/) return 0
   }
   outer_quote = shell_in_s ? sq : (shell_in_d ? "\"" : "")
   url_context = auth_url_context(s, pos, shell_in_s, shell_in_d)

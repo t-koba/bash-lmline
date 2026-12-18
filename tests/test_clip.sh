@@ -163,6 +163,24 @@ expect_redaction_output 'auth unterminated quoted value stops at CRLF' \
 expect_redaction_output 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
+# A hyphen belongs to the header name, so proxy and custom Authorization
+# headers reach the same scheme/value rule as a plain Authorization header.
+expect_redaction_output 'proxy authorization header masks scheme value' \
+  'curl -H "Proxy-Authorization: Basic SYNTHPROXY1" https://x; echo KEEPPROXY' \
+  'curl -H "Proxy-Authorization: Basic ***REDACTED***" https://x; echo KEEPPROXY'
+expect_redaction_output 'x authorization header masks scheme value' \
+  'curl -H "X-Authorization: Bearer SYNTHXAUTH2" https://x' \
+  'curl -H "X-Authorization: Bearer ***REDACTED***" https://x'
+expect_redaction_output 'proxy authorization single-quoted header masks' \
+  "curl -H 'Proxy-Authorization: Basic SYNTHPROXY3' https://x" \
+  "curl -H 'Proxy-Authorization: Basic ***REDACTED***' https://x"
+expect_redaction_output 'proxy authorization raw http header masks' \
+  $'GET / HTTP/1.1\r\nProxy-Authorization: Basic SYNTHPROXY4\r\n\r\nBODY' \
+  $'GET / HTTP/1.1\r\nProxy-Authorization: Basic ***REDACTED***\r\n\r\nBODY'
+# An underscore still makes it one identifier, not a header name.
+expect_redaction_output 'authorization inside identifier is not a header' \
+  'foo_authorization: Bearer SYNTHKEEP5 https://x' \
+  'foo_authorization: Bearer SYNTHKEEP5 https://x'
 expect_redaction_output 'sshpass ends at wrapped command word' \
   'sshpass -p fixture-a ssh -p 2222 host' \
   'sshpass -p ***REDACTED*** ssh -p 2222 host'
