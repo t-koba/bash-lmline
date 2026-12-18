@@ -5034,7 +5034,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
       f = substr(scan_slice(s, i + 1, 1), 1, 1)
-      if (rule_attached[cur_rule] && has_cred_flag(cur_rule, f) && attached_credential_value(s, i, f)) {
+      if (rule_attached[cur_rule] && has_cred_flag(cur_rule, f) && attached_credential_value(s, i, f, orig_end)) {
         out_seg = out_seg hit_text
         i = hit_end
         continue
@@ -5680,7 +5680,7 @@ function auth_unescaped_paren_close(s, p,   i, c, e, depth) {
 # Such flags never take a separated value (for example a bare mysql -p
 # prompts, and the next word is an operand), so only the rest of the
 # same shell word is a value.
-function attached_credential_value(s, pos, flag,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch) {
+function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev !~ /[[:space:]]/) return 0
@@ -5750,7 +5750,7 @@ function attached_credential_value(s, pos, flag,   prev, j, e, c, q, k, nxt, se,
   }
         e++
       }
-      hit_text = "-p***REDACTED***"
+      hit_text = dash "***REDACTED***"
       hit_end = e
       auth_extend_glued_tail(s, 0)
       return 1
@@ -5768,9 +5768,12 @@ function attached_credential_value(s, pos, flag,   prev, j, e, c, q, k, nxt, se,
     }
     e = j + 1
     e = auth_quoted_scan_end(s, e, q)
-    if (e > view_size[s]) return 0
-    hit_text = "-p\"" "***REDACTED***" "\""
-    if (q == sq) hit_text = dash sq "***REDACTED***" sq
+    if (e > view_size[s] || scan_slice(s, e, 1) != q) {
+      hit_text = dash q "***REDACTED***"
+      hit_end = orig_end
+      return 1
+    }
+    hit_text = dash q "***REDACTED***" q
     hit_end = e + 1
     auth_extend_glued_tail(s, 0)
     return 1
@@ -5806,7 +5809,7 @@ function attached_credential_value(s, pos, flag,   prev, j, e, c, q, k, nxt, se,
     e++
   }
   if (e <= j) return 0
-  hit_text = "-p***REDACTED***"
+  hit_text = dash "***REDACTED***"
   hit_end = e
   auth_extend_glued_tail(s, 0)
   return 1

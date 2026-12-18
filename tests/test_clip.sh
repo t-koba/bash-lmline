@@ -4608,7 +4608,7 @@ expect_redaction_failure 'Helm escaped unknown long prefix fails closed in neste
 # An explicit policy file overrides the installed defaults; an unreadable one
 # stops redaction instead of sending pasted text unmasked.
 custom_policy="$cfg_tmp/credential_arguments.tsv"
-printf 'clip-demo login\tx,token\t\t\t\t\t\t--profile=,--token\nwrap-demo\tpasscode\t\t\tgeneric\nwrap-mode\tpasscode\tf,P\t\twrapper\nattach-mode\tp\t\t\tattached\nstrict-demo login\tsecret\t\t\tstrict\t\t\t--profile=,--debug\npolicy-demo\tsecret\tprofile,verbose\t\tgeneric\t2,4\tprofile\n' >"$custom_policy"
+printf 'clip-demo login\tx,token\t\t\t\t\t\t--profile=,--token\nwrap-demo\tpasscode\t\t\tgeneric\nwrap-mode\tpasscode\tf,P\t\twrapper\nattach-mode\ta\t\t\tattached\nstrict-demo login\tsecret\t\t\tstrict\t\t\t--profile=,--debug\npolicy-demo\tsecret\tprofile,verbose\t\tgeneric\t2,4\tprofile\n' >"$custom_policy"
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'explicit credential policy masks a custom flag' \
   "clip-demo --profile demo --token SYNTH_TOKEN login -x ${custom1}; echo KEEP152" \
   'clip-demo --profile demo --token ***REDACTED*** login -x ***REDACTED***; echo KEEP152'
@@ -4619,8 +4619,11 @@ LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'wrapper mode end
   'wrap-mode -f passfile --passcode SYNTH_WRAP ssh --passcode SYNTH_INNER host; echo KEEPWRAP' \
   'wrap-mode -f passfile --passcode ***REDACTED*** ssh --passcode SYNTH_INNER host; echo KEEPWRAP'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'attached mode masks only attached values' \
-  'attach-mode -pSYNTH_ATTACHED -p SYNTH_SEPARATED; echo KEEPATTACH' \
-  'attach-mode -p***REDACTED*** -p SYNTH_SEPARATED; echo KEEPATTACH'
+  'attach-mode -aSYNTH_ATTACHED -a SYNTH_SEPARATED; echo KEEPATTACH' \
+  'attach-mode -a***REDACTED*** -a SYNTH_SEPARATED; echo KEEPATTACH'
+LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_exact 'attached mode keeps an unterminated quote open' \
+  'attach-mode -a"SYNTH_UNCLOSED tail' \
+  'attach-mode -a"***REDACTED***'
 LMLINE_CREDENTIAL_ARGUMENTS_FILE="$custom_policy" expect_redaction_output 'strict mode accepts declared leading options' \
   'strict-demo --profile demo login --secret SYNTH_OK; echo KEEPSTRICT' \
   'strict-demo --profile demo login --secret ***REDACTED***; echo KEEPSTRICT'
