@@ -69,15 +69,19 @@ __LMLINE_DIR=$(cd -- "$__LMLINE_DIR" && pwd -P)
 __LMLINE_CONFIG_DIR=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}
 # shellcheck source=lmline/config.bash
 source "$__LMLINE_DIR/config.bash"
-# Prime before loading; the post-load check still catches startup changes.
-__LMLINE_SETTINGS_CKSUM=
-if [[ -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
-  __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$__LMLINE_CONFIG_DIR/settings.bash" 2>/dev/null) || __LMLINE_SETTINGS_CKSUM=
-else
-  __LMLINE_SETTINGS_CKSUM=no-settings-file
-fi
-__LMLINE_PROJECT_CKSUM=
-__LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
+# Prime both sums with one hash boundary; the post-load check still catches
+# startup changes. A shell without applied project files gets a constant
+# project sum without a boundary of its own.
+__lmline_prime_cksums() {
+  local pair
+  pair=$(__lmline_reload_cksums "$__LMLINE_CONFIG_DIR/settings.bash" 2>/dev/null) || pair=
+  __LMLINE_SETTINGS_CKSUM=${pair%%$'\t'*}
+  __LMLINE_PROJECT_CKSUM=${pair#*$'\t'}
+  if [[ ! -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
+    __LMLINE_SETTINGS_CKSUM=no-settings-file
+  fi
+}
+__lmline_prime_cksums
 __lmline_load_all_config
 __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
 

@@ -201,6 +201,12 @@ __lmline_settings_cksum() (
 )
 
 __lmline_project_cksum() (
+  # A shell that recorded no applied project files has a constant identity, so
+  # decide it before paying for the hash boundary.
+  if [[ "${__LMLINE_PROJECT_FILES_APPLIED:-0}" != 1 ]]; then
+    __lmline_project_cksum_body
+    return 0
+  fi
   __lmline_prepare_hash_environment || exit 1
   __lmline_project_cksum_body
 )
@@ -212,7 +218,11 @@ __lmline_project_cksum() (
 # hiding a genuine settings change.
 __lmline_reload_cksums() (
   local settings_file=${1-} settings_sum='' project_sum=''
-  __lmline_prepare_hash_environment || exit 1
+  # Hash only what can vary: a missing settings file and a shell without
+  # applied project files have a constant identity, so they need no boundary.
+  if [[ -f "$settings_file" || "${__LMLINE_PROJECT_FILES_APPLIED:-0}" == 1 ]]; then
+    __lmline_prepare_hash_environment || exit 1
+  fi
   if [[ -f "$settings_file" ]]; then
     settings_sum=$(__lmline_settings_cksum_body <"$settings_file") || exit 1
     [[ -n "$settings_sum" ]] || exit 1
