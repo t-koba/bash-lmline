@@ -3221,7 +3221,39 @@ function try_key(s, pos, shell_in_s, shell_in_d,   prev, p, key_start, key_end, 
   else if (!result && chain_candidate) auth_sensitive_chain = 0
   return result
 }
-function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start, e) {
+# Masked form of an authority fragment: keep the characters that decide how
+# the shell parses the surrounding word (quote delimiters, backticks, escapes
+# and the $ of $'... or $"...), drop everything else and mark the dropped run.
+# Every delimiter is kept in order, so the quote state of the output matches
+# the input at the same offsets.
+function authority_mask(s, from, to,   i, c, out, dropped) {
+  out = ""
+  dropped = 0
+  for (i = from; i <= to; i++) {
+    c = scan_slice(s, i, 1)
+    if (c == "\\" && i < to) {
+      out = out c scan_slice(s, i + 1, 1)
+      i++
+      continue
+    }
+    if (c == "\"" || c == sq || c == "`") {
+      out = out c
+      continue
+    }
+    if (c == "$" && scan_slice(s, i + 1, 1) ~ /['"]/) {
+      out = out c scan_slice(s, i + 1, 1)
+      i++
+      continue
+    }
+    if (!dropped) {
+      out = out "***REDACTED***"
+      dropped = 1
+    }
+  }
+  if (!dropped) out = out "***REDACTED***"
+  return out
+}
+function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at, seen_at, q, in_q, quote_delim, quote_closed, part_start, e, ansi) {
   if (scan_slice(s, pos, 3) == "://") {
     if (pos <= 1) return 0
     prev = scan_slice(s, pos - 1, 1)
@@ -3255,8 +3287,35 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
   colon = 0
   at = 0
   seen_at = 0
+  in_q = shell_in_s ? sq : (shell_in_d ? "\"" : "")
+  ansi = 0
   for (j = start; j <= view_size[s]; ) {
     c = scan_slice(s, j, 1)
+    if (in_q != "") {
+      # Inside a quoted region the shell's own rules continue: escapes in
+      # double (and $') quotes, expansions and backticks in double quotes.
+      if (c == "\\" && (in_q == "\"" || ansi)) { j += 2; continue }
+      if (in_q == "\"" && c == "$" && scan_slice(s, j + 1, 1) ~ /[({]/) {
+        e = subst_end(s, j + 1)
+        if (!e) break
+        j = e + 1
+        continue
+      }
+      if (in_q == "\"" && c == "`") {
+        e = auth_shell_quote_end(s, j + 1, "`", 1, 0, 1)
+        if (!auth_shell_quote_closed) break
+        j = e + 1
+        continue
+      }
+      if (c == in_q) { in_q = ""; ansi = 0; j++; continue }
+      # URL and line structure end the authority even inside a quote: a
+      # quoted path is still a path, not userinfo.
+      if (c == "\n" || c == "\r" || c == "/" || c == "?" || c == "#") break
+      if (c == "@") { at = j; seen_at++ }
+      else if (c == ":" && !colon) colon = j
+      j++
+      continue
+    }
     # An expansion is one opaque piece of the authority: the shell inserts
     # its value where it stands, so a password written as ${...} or $(...)
     # is masked like a literal one instead of ending the scan at its brace.
@@ -3272,8 +3331,13 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
       j = e + 1
       continue
     }
+    if (c == "\"" || c == sq) {
+      ansi = (c == sq && j > 1 && scan_slice(s, j - 1, 1) == "$")
+      in_q = c
+      j++
+      continue
+    }
     if (c == "\n" || c == "\r") break
-    if (c == "\"" || c == sq) break
     if (c == " " || c == "\t") break
     if (c == "/" || c == "?" || c == "#" || c == "<" || c == ">" || c == "(" || c == ")" || c == "{" || c == "}" || c == "\\") break
     if (!shell_in_s && !shell_in_d && (c == ";" || c == "," || c == "&" || c == "|")) break
@@ -3284,7 +3348,7 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
   if (seen_at == 0) return 0
   if (!colon) {
     if (at <= start || at - start < userinfo_min) return 0
-    hit_text = scan_slice(s, pos, start - pos) "***REDACTED***@"
+    hit_text = scan_slice(s, pos, start - pos) authority_mask(s, start, at - 1) "@"
     hit_end = at + 1
     return 1
   }
@@ -3296,11 +3360,11 @@ function try_url(s, pos, shell_in_s, shell_in_d,   prev, start, j, c, colon, at,
     part_start = colon + 1
     for (j = part_start; j <= at; j++) {
       if (j == at || scan_slice(s, j, 1) == ":") {
-        if (j > part_start) hit_text = hit_text "***REDACTED***"
+        if (j > part_start) hit_text = hit_text authority_mask(s, part_start, j - 1)
         part_start = j + 1
       }
     }
-  } else hit_text = hit_text "***REDACTED***"
+  } else hit_text = hit_text authority_mask(s, colon + 1, at - 1)
   hit_text = hit_text "@"
   hit_end = at + 1
   return 1

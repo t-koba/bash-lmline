@@ -1414,6 +1414,7 @@ A configured command credential flag whose value starts as a plain run and conti
 URLs and userinfo:
 Percent-encoded URL credential separators (`%3D`/`%3A`) mask the whole value, including bare quotes inside it; a separate quoted Authorization header on the same line keeps its closing quote and command tail
 URL userinfo credentials (user:password@host, network-path //user:password@host) are masked at the URL authority
+A password written as quoted or expanded pieces is masked piece by piece with its quote characters kept, so the rest of the shell word stays balanced
 The clipboard heuristic masks URL query parameters named Authorization after `&`, `;` or `,`, including quoted URLs and scheme words separated by a space, while keeping the separator; a first parameter after `?` is masked when its value ends in one or more equals signs or a colon
 Bare colonless userinfo is masked when the token reaches `LMLINE_CLIP_USERINFO_MIN` characters (default `8`); shorter tokens are kept as usernames
 The userinfo rule keeps the scheme, host, port, path, query and fragment. It masks network-path credentials (`//user:password@host`) at URL starts (including assignments and quoted authorities) and after recognized unquoted shell operators. In free-form pasted text it also treats comma punctuation as a possible boundary; commas are not shell word or command separators.

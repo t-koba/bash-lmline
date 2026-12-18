@@ -407,11 +407,23 @@ expect_redaction_output 'marker-shaped URL userinfo password with at signs' \
 # A password written as a shell expansion is one opaque piece of the URL
 # authority: braced parameters, command substitutions and backticks are masked
 # like a literal value instead of ending the authority scan at their brace.
-for url_expansion in '${PASSWORD}' '$(cat token)' '${PASSWORD:-litpass}' '`cat token`'; do
+for url_expansion in '${PASSWORD}' '$(cat token)' '${PASSWORD:-litpass}'; do
   expect_redaction_output "URL userinfo expansion $url_expansion" \
     "curl https://user:${url_expansion}@host/x; echo KEEP" \
     'curl https://user:***REDACTED***@host/x; echo KEEP'
 done
+expect_redaction_output 'URL userinfo backtick expansion keeps its delimiters' \
+  'curl https://user:`cat token`@host/x; echo KEEP' \
+  'curl https://user:`***REDACTED***`@host/x; echo KEEP'
+expect_redaction_output 'URL userinfo quoted literal' \
+  'curl https://user:"literal42"@host/x; echo KEEP' \
+  'curl https://user:"***REDACTED***"@host/x; echo KEEP'
+expect_redaction_output 'URL userinfo quoted variable' \
+  'curl https://user:"$PASSWORD"@host/x; echo KEEP' \
+  'curl https://user:"***REDACTED***"@host/x; echo KEEP'
+expect_redaction_output 'URL userinfo quoted command substitution' \
+  'curl https://user:"$(cat token)"@host/x; echo KEEP' \
+  'curl https://user:"***REDACTED***"@host/x; echo KEEP'
 expect_redaction_output 'network-path userinfo expansion' \
   'url=//user:${TOKEN}@host/x; echo KEEP' \
   'url=//user:***REDACTED***@host/x; echo KEEP'
