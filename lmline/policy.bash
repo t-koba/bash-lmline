@@ -2285,9 +2285,13 @@ __lmline_risk_recursive_remove() {
 __lmline_risk_basename_word() {
   local word=$1 inner clean_word base opener="" closer=""
   local -a clean_parts
-  mapfile -t clean_parts < <(__lmline_risk_split_words "$word")
-  ((${#clean_parts[@]})) || { printf '%s' "$word"; return 0; }
-  clean_word=${clean_parts[0]}
+  if __lmline_risk_plain_words "$word"; then
+    clean_word=${word%%[[:blank:]]*}
+  else
+    mapfile -t clean_parts < <(__lmline_risk_split_words "$word")
+    ((${#clean_parts[@]})) || { printf '%s' "$word"; return 0; }
+    clean_word=${clean_parts[0]}
+  fi
   inner=$clean_word
   while :; do
     case $inner in
@@ -2576,9 +2580,13 @@ __lmline_risk_basename_command_replacements() {
   case ${words[index]} in
     '$('*|'<('*|'`'*) ;;
     *)
-      mapfile -t clean_parts < <(__lmline_risk_split_words "${words[index]}")
-      ((${#clean_parts[@]})) || return 0
-      prefix_base=${clean_parts[0]##*/}
+      if __lmline_risk_plain_words "${words[index]}"; then
+        prefix_base=${words[index]##*/}
+      else
+        mapfile -t clean_parts < <(__lmline_risk_split_words "${words[index]}")
+        ((${#clean_parts[@]})) || return 0
+        prefix_base=${clean_parts[0]##*/}
+      fi
       if __lmline_risk_is_runner "$prefix_base" ||
         __lmline_word_is_command_prefix "$prefix_base"; then
         cmd_index=$(__lmline_risk_carried_command_index "${words[@]:index}") || return 0
