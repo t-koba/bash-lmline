@@ -2440,6 +2440,15 @@ __lmline_risk_canonicalize_kill_signal() {
   local -a words=()
   read -r -a words <<<"$view" || true
   ((${#words[@]})) || { printf '%s' "$view"; return 0; }
+  # Without a kill word or a shell -c cluster word, neither branch below
+  # can rewrite the view; the fallthrough prints it unchanged.
+  if [[ $view != *[kK][iI][lL][lL]* ]]; then
+    local cluster=0 w
+    for w in "${words[@]}"; do
+      if [[ $w == -* && ${w#-} == *c* ]]; then cluster=1; break; fi
+    done
+    (( cluster )) || { printf '%s' "$view"; return 0; }
+  fi
   index=$(__lmline_risk_segment_command_index "${words[@]}") || {
     printf '%s' "$view"
     return 0
@@ -2498,6 +2507,14 @@ __lmline_risk_map_segments() {
 # view is matched.
 __lmline_risk_decode_segment_for_risk() {
   local segment=$1
+  # Plain single-spaced segments without list separators decode to
+  # themselves, plus the trailing space the squeeze below makes of the
+  # here-string newline. Shell syntax keeps the full decode.
+  if [[ $segment != *'&'* && $segment != *';'* && $segment != *$'\t'* &&
+    $segment != *'  '* && $segment != *$'\n'* ]] && __lmline_risk_plain_words "$segment"; then
+    printf '%s ' "$segment"
+    return 0
+  fi
   # A shell -c payload keeps list separators inside its quoted word. Show
   # them as pipe boundaries before decoding so end-of-options stays local to
   # the command that wrote it.
@@ -2518,6 +2535,16 @@ __lmline_risk_neutralize_segment_flags_after_double_dash() {
   local view=$1 word out="" after=0
   local -a words=()
   read -r -a words <<<"$view" || true
+  # Without a standalone -- the only change would be whitespace
+  # normalization, already satisfied by single-spaced untrimmed views.
+  if [[ -n $view && $view != [[:blank:]]* && $view != *[[:blank:]] &&
+    $view != *$'\t'* && $view != *'  '* ]]; then
+    local w has_dd=0
+    for w in "${words[@]}"; do
+      if [[ $w == -- ]]; then has_dd=1; break; fi
+    done
+    (( has_dd )) || { printf '%s' "$view"; return 0; }
+  fi
   for word in "${words[@]}"; do
     if (( after )) && [[ $word == -* ]]; then
       word=--literal-operand--
