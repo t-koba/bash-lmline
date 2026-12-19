@@ -47,8 +47,9 @@ templates=(
 # The value arrives bare, quoted, single-quoted or followed by an escape.
 wrappers=( '%s' '"%s"' "'%s'" '%s\x' )
 # The credential sits at the end of the line or before a separator that must
-# survive with the command after it.
-separators=( '' '; echo KEEP' ' && echo KEEP' ' | cat' )
+# survive with the command after it; the last separator is a record boundary,
+# so redaction of one line must not consume the next.
+separators=( '' '; echo KEEP' ' && echo KEEP' ' | cat' $'\necho KEEP' )
 
 checked=0
 for template in "${templates[@]}"; do
