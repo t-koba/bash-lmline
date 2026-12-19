@@ -93,32 +93,42 @@ function hd_queue() {
   hd_n++
   hd_delim[hd_n] = hd_unquote(hd_raw)
   hd_strip[hd_n] = hd_strip_next
+  hd_ctxq[hd_n] = hd_ctx
+  hd_done[hd_n] = 0
+  hd_left++
   hd_wait = 0; hd_started = 0; hd_raw = ""; hd_strip_next = 0
 }
-# Emit the pending here-document bodies, in order, from pos. A body runs to
-# a line holding only its delimiter (leading tabs allowed and stripped for
-# <<-); the delimiter line's newline is part of the body span.
-function hd_body(s, pos,   n, e, term, line, cmp) {
+# Emit the pending here-document bodies this newline at depth may gather, in
+# declaration order, from pos. A body runs to a line holding only its
+# delimiter (leading tabs allowed and stripped for <<-); the delimiter line's
+# newline is part of the body span. A document declared inside a substitution
+# is read at that substitution's newline; one declared outside waits until a
+# newline at its own depth or shallower.
+function hd_body(s, pos, depth,   n, e, term, line, cmp, k, r) {
   n = length(s)
-  while (hd_read <= hd_n && pos <= n) {
+  while (hd_left && pos <= n) {
+    k = 0
+    for (r = 1; r <= hd_n; r++)
+      if (!hd_done[r] && hd_ctxq[r] >= depth) { k = r; break }
+    if (!k) break
     e = pos
     while (e <= n && substr(s, e, 1) != "\n" && substr(s, e, 1) != "\r") e++
     line = substr(s, pos, e - pos)
     term = e
     if (e <= n && substr(s, e, 1) == "\r" && substr(s, e + 1, 1) == "\n") term = e + 1
     cmp = line
-    if (hd_strip[hd_read]) sub(/^\t+/, "", cmp)
+    if (hd_strip[k]) sub(/^\t+/, "", cmp)
     emit(pos, term <= n ? term : n, "word", "hd", nstack)
     pos = term + 1
-    if (cmp == hd_delim[hd_read]) hd_read++
+    if (cmp == hd_delim[k]) { hd_done[k] = 1; hd_left-- }
   }
-  if (hd_read > hd_n) { hd_n = 0; hd_read = 0 }
+  if (!hd_left) hd_n = 0
   return pos
 }
 function tokenize(s,   n, i, j, c, nx) {
   n = length(s)
   nspans = 0; nstack = 0; q = ""; wordstart = 1
-  hd_n = 0; hd_read = 0; hd_wait = 0; hd_started = 0; hd_raw = ""
+  hd_n = 0; hd_left = 0; hd_wait = 0; hd_started = 0; hd_raw = ""
   hd_strip_next = 0; hd_last = 0; hd_ctx = 0; arith = 0
   i = 1
   while (i <= n) {
@@ -201,7 +211,7 @@ function tokenize(s,   n, i, j, c, nx) {
       if (c == "\r" && substr(s, i + 1, 1) == "\n") j = i + 1
       hd_end_word(1)
       emit(i, j, "newline", "-", nstack); i = j + 1
-      if (hd_n) { hd_read = 1; i = hd_body(s, i) }
+      if (hd_left) i = hd_body(s, i, nstack)
       wordstart = 1
       continue
     }
