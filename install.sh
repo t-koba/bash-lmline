@@ -17,7 +17,7 @@ for path in \
   copilot-client.js chatgpt-client.js terminal-text.js; do
   install -m 0755 "$src_dir/lmline/$path" "$config_dir/$path"
 done
-for path in cache.pl history.pl; do
+for path in cache.pl history.pl clip-classifier.awk; do
   install -m 0644 "$src_dir/lmline/$path" "$config_dir/$path"
 done
 
