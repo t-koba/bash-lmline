@@ -2,7 +2,11 @@
 # Interface: reads text as records on stdin (records joined with newline)
 # and writes one span per line, tab-separated:
 #   start end kind quote depth
-#     start, end - 1-based inclusive positions in the joined input
+#     start, end - 1-based inclusive byte positions in the joined input.
+#                  The unit is bytes, so run the tokenizer with LC_ALL=C:
+#                  mawk is byte-oriented in every locale, but gawk and
+#                  One True Awk count characters in a multibyte locale
+#                  (and bash substring indices are characters in UTF-8).
 #     kind       - word, blank, newline, op or comment
 #     quote      - word spans only: plain, esc, sq, dq, ansi, bt or subst;
 #                  "-" for every other kind
