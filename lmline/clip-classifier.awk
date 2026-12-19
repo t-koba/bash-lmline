@@ -5,6 +5,22 @@
 # Writes the redacted text on stdout and exits 0, or exits 1 with no
 # output (fail closed) when a credential or PEM block cannot be
 # classified safely. It is loaded with awk -f; it owns no shell state.
+#
+# Scanner contract: the scanners share one mutable context instead of
+# returning tuples.
+#   hit_text, hit_end - result of a scan that recognized something to redact:
+#     hit_end is the source position just past the consumed span (0 means no
+#     hit) and hit_text replaces that span. Read both immediately after the
+#     scan, before calling another scanner.
+#   auth_shell_quote_closed - whether the shell quote the scan ended in was
+#     closed; a scanner that only probes a fragment saves and restores it.
+#   auth_quote_open - the auth quote is still open after the scan.
+#   auth_breaks - separator text carried into the replacement.
+#   auth_sensitive_chain - the current separator chain follows sensitive text.
+#   pem_invalid, credential_invalid - sticky failure flags: END exits 1 with
+#     no output when either is set.
+#   text_* - the rope holding the input; view_first and view_size select the
+#     window the scanners work on.
 function pem_begin(s, pos,   tmp, lbl) {
   if (scan_slice(s, pos, 10) != "-----BEGIN") return 0
   tmp = scan_slice(s, pos)
