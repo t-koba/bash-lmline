@@ -3,7 +3,7 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: the clipboard tokenizer must partition pasted text exactly, in order,
 # with the shell context (quote family, escapes, nesting) redaction needs.
-tokenizer="$repo_dir/lmline/clip-tokenizer.awk"
+tokenizer="$repo_dir/lmline/clip-spans.awk"
 
 spans_of() {
   awk -f "$tokenizer" <<<"$1"
