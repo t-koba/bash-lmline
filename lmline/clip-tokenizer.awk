@@ -110,10 +110,11 @@ function tokenize(s,   n, i, j, c, nx) {
       nx = substr(s, i + 1, 1)
       if (nx == "\r" && substr(s, i + 2, 1) == "\n") j = i + 2
       if (j > n) j = n
-      emit(i, j, "word", "esc", nstack); i = j + 1; wordstart = 0
+      emit(i, j, "word", "esc", nstack); i = j + 1
+      if (!(nx == "\n" || nx == "\r")) wordstart = 0
       continue
     }
-    if (c == "#" && wordstart) {
+    if (c == "#" && wordstart && !(nstack && stack_close[nstack] == "}")) {
       j = i
       while (j <= n && substr(s, j, 1) != "\n") j++
       emit(i, j - 1, "comment", "-", nstack); i = j
@@ -134,7 +135,7 @@ function tokenize(s,   n, i, j, c, nx) {
       if (nstack && stack_close[nstack] == c) {
         emit(i, i, "word", "subst", nstack)
         q = stack_mode[nstack]; nstack--
-        i++; wordstart = 1
+        i++; wordstart = 0
         continue
       }
       if (c == ")") { emit(i, i, "op", "-", nstack); i++; wordstart = 1; continue }

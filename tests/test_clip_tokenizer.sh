@@ -68,6 +68,10 @@ for case in "${cases[@]}"; do
   check_partition "${case%%|*}" "${case#*|}"
 done
 
+check_partition 'parameter length' 'echo ${#a}'
+check_partition 'hash after an expansion' 'echo ${HOME}#x'
+check_partition 'continuation before a comment' $'echo \\\n#x'
+
 expect_spans 'plain word' 'echo hi' 'word/plain blank word/plain'
 expect_spans 'single quotes' "a'b c'd" 'word/plain word/sq word/plain'
 expect_spans 'double quotes' 'a"b c"d' 'word/plain word/dq word/plain'
@@ -78,5 +82,8 @@ expect_spans 'comment after an operator' 'a;#x' 'word/plain op comment'
 expect_spans 'substitution in double quotes' 'x"a$(b)c"y' 'word/plain word/dq word/subst word/plain word/subst word/dq word/plain'
 expect_spans 'nested groups' '$( (a) )' 'word/subst blank word/subst word/plain word/subst blank word/subst'
 expect_spans 'http header' 'curl -H "Authorization: Bearer x"' 'word/plain blank word/plain blank word/dq'
+expect_spans 'parameter length' 'echo ${#a}' 'word/plain blank word/subst word/plain word/subst'
+expect_spans 'hash after an expansion is glued' 'echo ${HOME}#x' 'word/plain blank word/subst word/plain word/subst word/plain'
+expect_spans 'continuation keeps the comment start' $'echo \\\n#x' 'word/plain blank word/esc comment'
 expect_depths 'nested depths' '$( (a) )' '0112211'
 expect_depths 'parameter expansion depths' '${a}' '011'
