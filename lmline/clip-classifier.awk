@@ -2394,7 +2394,14 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     hit_end = e + 1
     if (fail_closed_tail)
       while (hit_end <= view_size[s] && scan_slice(s, hit_end, 1) != "\n" && scan_slice(s, hit_end, 1) != "\r") hit_end++
-    else if (!strict_json && !url_context && !url_query && !auth_json_context(s, val_start, 1)) {
+    else if (strict_json || auth_json_context(s, val_start, 1)) {
+      # Malformed JSON can continue a credential value after its closing
+      # quote; the continuation is still credential data, so mask the glued
+      # word up to the next delimiter instead of leaving it in clear.
+      oe = hit_end
+      while (oe <= view_size[s] && scan_slice(s, oe, 1) ~ /[A-Za-z0-9_.+-]/) oe++
+      if (oe > hit_end) hit_end = oe
+    } else if (!url_context && !url_query) {
       if (outer_quote == "") {
         # A quoted first fragment owns the rest of this shell word too: mask
         # directly glued pieces (comma-separated, adjacent quoted segments,
