@@ -8,14 +8,16 @@
 #                  One True Awk count characters in a multibyte locale
 #                  (and bash substring indices are characters in UTF-8).
 #     kind       - word, blank, newline, op or comment
-#     quote      - word spans only: plain, esc, sq, dq, ansi, bt or subst;
-#                  "-" for every other kind
+#     quote      - word spans only: plain, esc, sq, dq, ansi, bt, subst or hd;
+#                  hd is here-document text: body lines and the delimiter
+#                  line, literal data that opens no quotes, comments or
+#                  substitutions; "-" for every other kind
 #     depth      - open groups at the span start (0 at top level)
 # Spans partition the input exactly and in order, so joining their text
 # reproduces it. The pass is pure structure: it never fails and never
 # changes the text. It tracks shell quote families, escapes, comments,
-# operators, and command or parameter substitutions; text inside backticks
-# is one opaque span.
+# operators, here-documents, and command or parameter substitutions; text
+# inside backticks is one opaque span.
 function emit(at, to, kind, quote, depth) {
   if (at > to) return
   if (nspans && at == span_end[nspans] + 1 && kind == span_kind[nspans] && quote == span_quote[nspans] && depth == span_depth[nspans]) {
@@ -29,16 +31,106 @@ function emit(at, to, kind, quote, depth) {
   span_quote[nspans] = quote
   span_depth[nspans] = depth
 }
-function push_context(closer, mode) {
+function push_context(closer, mode, isarith) {
   nstack++
   stack_close[nstack] = closer
   stack_mode[nstack] = mode
+  stack_arith[nstack] = isarith ? 1 : 0
+  if (isarith) arith++
+}
+# Close the delimiter word at a token boundary. A word ends only where the
+# shell's WORD token ends: a blank, newline or operator outside the
+# substitutions the word itself opened. cancel also drops an operator left
+# with no word before the newline or comment.
+function hd_end_word(cancel) {
+  if (!hd_wait) return
+  if (hd_started && nstack <= hd_ctx) hd_queue()
+  else if (cancel && nstack <= hd_ctx) hd_wait = 0
+}
+# Quote removal for a here-document delimiter word (see POSIX 2.7.4).
+function hd_unquote(t,   n, i, c, nx, out, mode) {
+  n = length(t); out = ""; mode = ""
+  i = 1
+  while (i <= n) {
+    c = substr(t, i, 1)
+    if (mode == "sq") {
+      if (c == "'") { mode = ""; i++ }
+      else { out = out c; i++ }
+      continue
+    }
+    if (mode == "dq") {
+      if (c == "\"") { mode = ""; i++ }
+      else if (c == "\\") {
+        nx = substr(t, i + 1, 1)
+        if (nx == "\n") i += 2
+        else if (nx == "\r" && substr(t, i + 2, 1) == "\n") i += 3
+        else if (nx == "$" || nx == "`" || nx == "\"" || nx == "\\") { out = out nx; i += 2 }
+        else { out = out c; i++ }
+      } else { out = out c; i++ }
+      continue
+    }
+    if (mode == "ansi") {
+      if (c == "\\") { out = out substr(t, i, 2); i += 2 }
+      else if (c == "'") { mode = ""; i++ }
+      else { out = out c; i++ }
+      continue
+    }
+    if (c == "'") { mode = "sq"; i++ }
+    else if (c == "\"") { mode = "dq"; i++ }
+    else if (c == "$" && substr(t, i + 1, 1) == "'") { mode = "ansi"; i += 2 }
+    else if (c == "\\") {
+      nx = substr(t, i + 1, 1)
+      if (nx == "\n") i += 2
+      else if (nx == "\r" && substr(t, i + 2, 1) == "\n") i += 3
+      else if (nx == "") { out = out c; i++ }
+      else { out = out nx; i += 2 }
+    }
+    else { out = out c; i++ }
+  }
+  return out
+}
+function hd_queue() {
+  hd_n++
+  hd_delim[hd_n] = hd_unquote(hd_raw)
+  hd_strip[hd_n] = hd_strip_next
+  hd_wait = 0; hd_started = 0; hd_raw = ""; hd_strip_next = 0
+}
+# Emit the pending here-document bodies, in order, from pos. A body runs to
+# a line holding only its delimiter (leading tabs allowed and stripped for
+# <<-); the delimiter line's newline is part of the body span.
+function hd_body(s, pos,   n, e, term, line, cmp) {
+  n = length(s)
+  while (hd_read <= hd_n && pos <= n) {
+    e = pos
+    while (e <= n && substr(s, e, 1) != "\n" && substr(s, e, 1) != "\r") e++
+    line = substr(s, pos, e - pos)
+    term = e
+    if (e <= n && substr(s, e, 1) == "\r" && substr(s, e + 1, 1) == "\n") term = e + 1
+    cmp = line
+    if (hd_strip[hd_read]) sub(/^\t+/, "", cmp)
+    emit(pos, term <= n ? term : n, "word", "hd", nstack)
+    pos = term + 1
+    if (cmp == hd_delim[hd_read]) hd_read++
+  }
+  if (hd_read > hd_n) { hd_n = 0; hd_read = 0 }
+  return pos
 }
 function tokenize(s,   n, i, j, c, nx) {
   n = length(s)
   nspans = 0; nstack = 0; q = ""; wordstart = 1
+  hd_n = 0; hd_read = 0; hd_wait = 0; hd_started = 0; hd_raw = ""
+  hd_strip_next = 0; hd_last = 0; hd_ctx = 0; arith = 0
   i = 1
   while (i <= n) {
+    if (hd_wait) {
+      c = substr(s, i, 1)
+      if (!hd_started) {
+        if (c != " " && c != "\t") { hd_started = 1; hd_last = i }
+      } else {
+        hd_raw = hd_raw substr(s, hd_last, i - hd_last)
+        hd_last = i
+      }
+    }
     c = substr(s, i, 1)
     if (q == "sq") {
       j = i
@@ -98,6 +190,7 @@ function tokenize(s,   n, i, j, c, nx) {
     }
     # Unquoted context.
     if (c == " " || c == "\t") {
+      hd_end_word(0)
       j = i
       while (j <= n && (substr(s, j, 1) == " " || substr(s, j, 1) == "\t")) j++
       emit(i, j - 1, "blank", "-", nstack); i = j; wordstart = 1
@@ -106,7 +199,10 @@ function tokenize(s,   n, i, j, c, nx) {
     if (c == "\n" || c == "\r") {
       j = i
       if (c == "\r" && substr(s, i + 1, 1) == "\n") j = i + 1
-      emit(i, j, "newline", "-", nstack); i = j + 1; wordstart = 1
+      hd_end_word(1)
+      emit(i, j, "newline", "-", nstack); i = j + 1
+      if (hd_n) { hd_read = 1; i = hd_body(s, i) }
+      wordstart = 1
       continue
     }
     if (c == "\\") {
@@ -119,6 +215,7 @@ function tokenize(s,   n, i, j, c, nx) {
       continue
     }
     if (c == "#" && wordstart && !(nstack && stack_close[nstack] == "}")) {
+      hd_end_word(1)
       j = i
       while (j <= n && substr(s, j, 1) != "\n") j++
       emit(i, j - 1, "comment", "-", nstack); i = j
@@ -130,33 +227,73 @@ function tokenize(s,   n, i, j, c, nx) {
     if (c == "$") {
       nx = substr(s, i + 1, 1)
       if (nx == "'") { emit(i, i + 1, "word", "ansi", nstack); i += 2; q = "ansi"; continue }
-      if (nx == "(" || nx == "{") { emit(i, i + 1, "word", "subst", nstack); push_context(nx == "(" ? ")" : "}", ""); i += 2; continue }
+      if (nx == "(" || nx == "{") {
+        emit(i, i + 1, "word", "subst", nstack)
+        push_context(nx == "(" ? ")" : "}", "", nx == "(" && substr(s, i + 2, 1) == "(")
+        i += 2; continue
+      }
       emit(i, i, "word", "plain", nstack); i++; wordstart = 0
       continue
     }
-    if (c == "(") { emit(i, i, "word", "subst", nstack); push_context(")", ""); i++; wordstart = 1; continue }
+    if (c == "(") {
+      emit(i, i, "word", "subst", nstack)
+      push_context(")", "", substr(s, i + 1, 1) == "(")
+      i++; wordstart = 1; continue
+    }
     if (c == ")" || c == "}") {
       if (nstack && stack_close[nstack] == c) {
+        if (c == ")") hd_end_word(1)
         emit(i, i, "word", "subst", nstack)
-        q = stack_mode[nstack]; nstack--
+        q = stack_mode[nstack]
+        if (stack_arith[nstack]) arith--
+        nstack--
         i++; wordstart = 0
         continue
       }
-      if (c == ")") { emit(i, i, "op", "-", nstack); i++; wordstart = 1; continue }
+      if (c == ")") {
+        hd_end_word(1)
+        emit(i, i, "op", "-", nstack); i++; wordstart = 1; continue
+      }
       emit(i, i, "word", "plain", nstack); i++; wordstart = 0
       continue
     }
-    if (index(";&|<>", c)) { emit(i, i, "op", "-", nstack); i++; wordstart = 1; continue }
+    if (c == "<" && substr(s, i + 1, 1) == "<") {
+      if (substr(s, i + 2, 1) == "<") {
+        emit(i, i + 2, "op", "-", nstack)
+        i += 3; wordstart = 1; continue
+      }
+      if (arith) {
+        hd_end_word(0)
+        emit(i, i + 1, "op", "-", nstack); i += 2; wordstart = 1; continue
+      }
+      hd_end_word(0)
+      j = i + 1
+      hd_strip_next = 0
+      if (substr(s, j + 1, 1) == "-") { j++; hd_strip_next = 1 }
+      emit(i, j, "op", "-", nstack)
+      i = j + 1
+      hd_wait = 1; hd_started = 0; hd_raw = ""; hd_ctx = nstack
+      wordstart = 1
+      continue
+    }
+    if (index(";&|<>", c)) {
+      hd_end_word(0)
+      emit(i, i, "op", "-", nstack); i++; wordstart = 1; continue
+    }
     j = i
     while (j <= n) {
       c = substr(s, j, 1)
       if (c == " " || c == "\t" || c == "\n" || c == "\r") break
       if (index("\\'\"$`()}", c)) break
-      if (index(";&|<>", c)) break
+      if (index(";&|<>\n", c)) break
       j++
     }
     if (j > i) { emit(i, j - 1, "word", "plain", nstack); i = j; wordstart = 0; continue }
     emit(i, i, "word", "plain", nstack); i++; wordstart = 0
+  }
+  if (hd_wait && hd_started) {
+    hd_raw = hd_raw substr(s, hd_last, n + 1 - hd_last)
+    hd_queue()
   }
 }
 { text = (rec++ ? text "\n" $0 : $0) }
