@@ -26,16 +26,23 @@ redact_clip_line() {
 secret='Zq7S3cret42Xy'
 # Each template places %s in a credential position the product promises to
 # mask: an assignment, an Authorization header, a bare password pair, a
-# credential flag and URL userinfo.
+# credential flag, URL userinfo and a JSON field. The mixed quoting template
+# continues the value after a quoted piece inside the enclosing quote.
 templates=(
   'PASSWORD=%s'
   'export API_KEY=%s'
+  'DB_PASSWORD=%s psql'
+  'env PASSWORD=%s cmd'
   'curl -H "Authorization: Bearer %s" https://x'
+  'curl -H "Authorization: Bearer '\''%s'\''cont" https://x'
+  'Authorization: Basic %s'
   'machine host login user password %s'
   'mysql -p%s'
   'docker login -u user -p%s'
   'https://user:%s@host/path'
   'TOKEN: %s'
+  '{"Authorization": "Bearer %s"}'
+  '{"password": "%s"}'
 )
 # The value arrives bare, quoted, single-quoted or followed by an escape.
 wrappers=( '%s' '"%s"' "'%s'" '%s\x' )
