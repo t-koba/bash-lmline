@@ -394,7 +394,7 @@ function auth_marker_at_eol(s, end, shell_in_s, shell_in_d,   quote, after) {
   return after > view_size[s] || scan_slice(s, after, 1) == "\n" || scan_slice(s, after, 1) == "\r"
 }
 # Consume only the rest of the same shell word, not subsequent arguments.
-function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks, candidate, lf, lf_breaks, nxt) {
+function auth_adjacent_end(s, p, outer_quote, line, pasted, stop_quote,   e, ch, step, part_start, opener, ambiguous, uncertain, initial_breaks, saved_breaks, end, recover_breaks, candidate, lf, lf_breaks, nxt) {
   auth_quote_open = 0
   part_start = p
   initial_breaks = auth_breaks
@@ -407,6 +407,7 @@ function auth_adjacent_end(s, p, outer_quote, line, pasted,   e, ch, step, part_
     if (ch == "`") break
     if (auth_word_boundary(ch) && !(line && ch ~ /[ \t]/)) break
     if (ch == "\"" || ch == sq) {
+      if (stop_quote != "" && ch == stop_quote) break
       opener = e
       saved_breaks = auth_breaks
       e = auth_quote_end(s, e, ch, 1, 0, pasted)
@@ -723,7 +724,7 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
   }
   if (closed) {
     e++
-    if (!single_piece && (outer_quote == "" || scan_slice(s, e, 1) != outer_quote)) e = auth_adjacent_end(s, e)
+    if (!single_piece && (outer_quote == "" || scan_slice(s, e, 1) != outer_quote)) e = auth_adjacent_end(s, e, "", 0, 0, outer_quote)
   }
   hit_text = prefix scan_slice(s, p, value_start ? value_start - p : 1) "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
   hit_end = e

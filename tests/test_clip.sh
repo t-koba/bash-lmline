@@ -115,6 +115,12 @@ expect_redaction_failure() {
 expect_redaction_output 'auth adjacent fragments' \
   "curl -H \"Authorization: Bearer fixture-a\"fixture-b'fixture-c d'\"fixture-e\" 2>out; echo keep" \
   'curl -H "Authorization: Bearer ***REDACTED***" 2>out; echo keep'
+expect_redaction_output 'auth quoted piece then continuation keeps the enclosing quote' \
+  "curl -H \"Authorization: Bearer 'fixture-a'fixture-b\" http://x; echo keep" \
+  "curl -H \"Authorization: Bearer '***REDACTED***'\" http://x; echo keep"
+expect_redaction_output 'auth nested double quote inside a single-quoted piece' \
+  "curl -H \"Authorization: Bearer 'a\"b'fixture-c\" http://x" \
+  "curl -H \"Authorization: Bearer '***REDACTED***'\" http://x"
 expect_redaction_output 'auth escaped adjacent with space stays one value' \
   'Authorization: Bearer=\"fixture-a\"\"fixture-b c\"; echo keep' \
   'Authorization: Bearer=\"***REDACTED***\"; echo keep'
