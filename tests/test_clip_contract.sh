@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# shellcheck source=tests/lib.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+# Risk: a generated corpus of credential shapes keeps the redaction contract
+# true beyond the hand-written exact-output cases in test_clip.sh.
+
+# The contract, stated once: for every generated line whose secret sits in a
+# recognized credential position,
+#   - the secret never survives, not even after a second pass,
+#   - a following shell command survives,
+#   - valid input stays valid shell after redaction.
+# Exact output is not asserted here; test_clip.sh pins the documented shapes.
+__lmline_tmp_root() { :; }
+__lmline_engine_error_message() { :; }
+source "$repo_dir/lmline/actions.bash" || fail 'production redactor source failed'
+
+redact_clip_line() {
+  (
+    set +e
+    set +u
+    set +o pipefail
+    printf '%s\n' "$1" | __lmline_redact_clip_text
+  )
+}
+
+secret='Zq7S3cret42Xy'
+# Each template places %s in a credential position the product promises to
+# mask: an assignment, an Authorization header, a bare password pair, a
+# credential flag and URL userinfo.
+templates=(
+  'PASSWORD=%s'
+  'export API_KEY=%s'
+  'curl -H "Authorization: Bearer %s" https://x'
+  'machine host login user password %s'
+  'mysql -p%s'
+  'docker login -u user -p%s'
+  'https://user:%s@host/path'
+  'TOKEN: %s'
+)
+# The value arrives bare, quoted, single-quoted or followed by an escape.
+wrappers=( '%s' '"%s"' "'%s'" '%s\x' )
+# The credential sits at the end of the line or before a separator that must
+# survive with the command after it.
+separators=( '' '; echo KEEP' ' && echo KEEP' ' | cat' )
+
+checked=0
+for template in "${templates[@]}"; do
+  for wrapper in "${wrappers[@]}"; do
+    for separator in "${separators[@]}"; do
+      value=${wrapper//%s/$secret}
+      line="${template//%s/$value}$separator"
+      checked=$((checked + 1))
+      out=$(redact_clip_line "$line")
+      rc=$?
+      if ((rc != 0)); then
+        [[ -z $out ]] || fail "failed closed with output: $line -> $out"
+        continue
+      fi
+      [[ $out != *"$secret"* ]] || fail "secret survived: $line -> $out"
+      second=$(redact_clip_line "$out")
+      [[ $second != *"$secret"* ]] || fail "secret survived a second pass: $line -> $out -> $second"
+      if [[ $separator == *'echo KEEP'* ]] && bash -n <<<"$line" 2>/dev/null && [[ $out != *'echo KEEP'* ]]; then
+        fail "shell tail lost: $line -> $out"
+      fi
+      if bash -n <<<"$line" 2>/dev/null && ! bash -n <<<"$out" 2>/dev/null; then
+        fail "redacted line is not valid shell: $line -> $out"
+      fi
+    done
+  done
+done
+ok "credential corpus contract ($checked cases)"
