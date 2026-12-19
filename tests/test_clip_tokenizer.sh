@@ -45,7 +45,7 @@ cases=(
   'plain command|echo hello'
   'single quoted|a'"'"'b c'"'"'d'
   'double quoted|a"b c"d'
-  'ansi-c quoted|$'"'"'a\'"'"'b'"'"''
+  "ansi-c quoted|\$'a\\'b'"
   'backtick opaque|`a b`'
   'escaped blank|a\ b'
   'line continuation|a\
