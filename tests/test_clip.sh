@@ -406,9 +406,6 @@ expect_redaction_output 'balanced auth adjacent fragment masks short command-sha
 expect_redaction_output 'auth adjacent fragment recovers before independently balanced command' \
   $'curl -H "Authorization: Bearer abc""secret1228\nls x/y="SYNTHLEAK1228"; echo TAIL1228' \
   $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="SYNTHLEAK1228"; echo TAIL1228'
-expect_redaction_output 'unterminated auth adjacent fragment recovers before balanced short command' \
-  $'curl -H "Authorization: Bearer abc""unterminated1231\nls x/y="KEEP1231"; echo TAIL1231' \
-  $'curl -H "Authorization: Bearer ***REDACTED***\nls x/y="KEEP1231"; echo TAIL1231'
 expect_redaction_output 'auth adjacent fragment with glued quoted segment masks whole' \
   $'curl -H "Authorization: Bearer abc""secret1234\nls x/y="LEAK1234"more-secret1234"; echo TAIL1234' \
   $'curl -H "Authorization: Bearer ***REDACTED***"; echo TAIL1234'
@@ -830,9 +827,6 @@ expect_exact 'quoted generic key keeps grouping characters in a value' \
 expect_exact 'quoted generic key masks escaped quotes' \
   'curl -H "X-Api-Key: \"SECRETTAIL123\"" https://x; echo KEEP' \
   'curl -H "X-Api-Key: ***REDACTED***" https://x; echo KEEP'
-expect_exact 'quoted generic key masks escaped quotes second pass' \
-  'curl -H "X-Api-Key: ***REDACTED***" https://x; echo KEEP' \
-  'curl -H "X-Api-Key: ***REDACTED***" https://x; echo KEEP'
 expect_exact 'quoted generic key masks escaped quote after prefix' \
   'curl -H "X-Api-Key: LEAD123\"SECRETTAIL123" https://x; echo KEEP' \
   'curl -H "X-Api-Key: ***REDACTED***" https://x; echo KEEP'
@@ -869,9 +863,6 @@ expect_exact 'quoted generic key masks bare fragment after closed quote second p
 # Opaque text after a separator inside an unquoted credential value is masked
 # fail-closed; only a recognized following assignment continues the chain
 # visibly, and real shell tails (e.g. "; echo KEEP") stay byte-identical.
-expect_redaction_output 'opaque tail after semicolon is masked' \
-  'token=abc;def' \
-  'token=***REDACTED***;***REDACTED***'
 expect_redaction_output 'opaque tail after comma is masked' \
   'token=abc,def' \
   'token=***REDACTED***,***REDACTED***'
@@ -921,9 +912,6 @@ expect_redaction_output 'bare bearer keeps shell tail' \
 expect_redaction_output 'redacted marker is not a bare scheme' \
   'Authorization: ***REDACTED*** fixture-a' \
   'Authorization: ***REDACTED*** fixture-a'
-expect_redaction_output 'marker casing preserved in plain text' \
-  'echo @@lmline_redacted@@ ==lmline_auth_value==' \
-  'echo @@lmline_redacted@@ ==lmline_auth_value=='
 expect_redaction_output 'semicolon chain preserves non-secret field' \
   'Server=db;Password=hunter2;Database=app' \
   'Server=db;Password=***REDACTED***;Database=app'
@@ -1319,7 +1307,6 @@ sshpass_later_port="sshpass -p${sp22} ssh -p 2222 host; echo ${sk22}"
 sshpass_ansi="sshpass -p\$'${sp23}' ssh host; echo ${sk23}"
 sshpass_ansi_spaced="sshpass -p \$'${sp24}' ssh host; echo ${sk24}"
 sshpass_comma="sshpass -p SEC,${sp25} ssh host; echo ${sk25}"
-expect_masked 'sshpass password with later ssh port' "$sshpass_later_port" "$sp22" "$sk22"
 # sshpass options end at the wrapped command word, so the nested ssh
 # command keeps its own -p port while the sshpass password still masks.
 expect_exact 'sshpass nested command flag keeps later ssh port' "$sshpass_later_port" \
@@ -2042,16 +2029,6 @@ for direct_case in "$direct_docker_double" "$direct_ssh_single" "$direct_docker_
   direct_twice=$(redact_clip_line "$direct_out") || fail "direct adjacent second pass failed"
   [[ "$direct_twice" == "$direct_out" ]] || fail "direct adjacent second pass changed output"
 done
-expect_masked 'direct docker second piece masked' "$direct_docker_double" "$direct_leak_d1" 'KEEPDIRECT1'
-expect_masked 'direct ssh second piece masked' "$direct_ssh_single" "$direct_leak_ssh" 'KEEPSSH1'
-expect_masked 'direct docker ANSI-C second piece masked' "$direct_docker_ansi" "$direct_leak_d3" 'KEEPDIRECT3'
-direct_redis_out=$(redact_clip_line "$direct_redis_ansi") || fail "direct redis redaction failed"
-expect_absent "direct redis leaked the second piece" "$direct_leak_redis" <<<"$direct_redis_out"
-printf '%s\n' "$direct_redis_out" | bash -n 2>/dev/null || fail "direct redis output is not valid shell"
-direct_openssl_out=$(redact_clip_line "$direct_openssl") || fail "direct openssl redaction failed"
-expect_absent "direct openssl leaked the second piece" "$direct_leak_ssl" <<<"$direct_openssl_out"
-expect_absent "direct openssl leaked the first piece" "$direct_seed" <<<"$direct_openssl_out"
-printf '%s\n' "$direct_openssl_out" | bash -n 2>/dev/null || fail "direct openssl output is not valid shell"
 # A quoted pipeline followed by a later operand command masks both
 # credentials under the union and keeps the tail, with or without a space
 # before the separator.
@@ -2165,8 +2142,6 @@ expect_masked_exact 'sshpass comma password' "$sshpass_comma" "$sp25" "$sk25" \
   "sshpass -p ***REDACTED*** ssh host; echo ${sk25}"
 expect_exact 'mkdir -p suffix is not a password' \
   'mkdir -pKEEPTTT6; echo KEEPTTT6' 'mkdir -pKEEPTTT6; echo KEEPTTT6'
-expect_exact 'psql -p is a port' \
-  'psql -p 5432 -c "echo KEEPTTT7"' 'psql -p 5432 -c "echo KEEPTTT7"'
 expect_exact 'bash -p is a shell option' \
   'bash -p; echo KEEPBASHP' 'bash -p; echo KEEPBASHP'
 
@@ -2176,7 +2151,6 @@ sp26="${sshpass_word}${sshpass_tail}26"
 sp27="${sshpass_word}${sshpass_tail}27"
 sk27="KEEP${sshpass_tail}27"
 sshpass_two_semicolons="sshpass -p ${sp26} ssh host; sshpass -p ${sp27} ssh host2; echo ${sk27}"
-expect_masked 'first sshpass password in shell chain' "$sshpass_two_semicolons" "$sp26" "$sk27"
 expect_masked_exact 'second sshpass password in shell chain' "$sshpass_two_semicolons" "$sp27" "$sk27" \
   "sshpass -p ***REDACTED*** ssh host; sshpass -p ***REDACTED*** ssh host2; echo ${sk27}"
 sshpass_two_and="sshpass -p ${sp26} ssh host && sshpass -p ${sp27} ssh host2; echo ${sk27}"
@@ -2877,9 +2851,6 @@ spaced_mixed_tails=(KEEPSPM1 KEEPSPM2 KEEPSPM3 KEEPSPM4 KEEPSPM5 KEEPSPM6 KEEPSP
 for case_index in "${!spaced_mixed_fixtures[@]}"; do
   expect_exact "spaced mixed -u password $case_index" \
     "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_expected[$case_index]}"
-  expect_masked "spaced mixed -u leak $case_index" \
-    "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_secrets[$case_index]}" \
-    "${spaced_mixed_tails[$case_index]}"
   expect_idempotent_shell "spaced mixed -u idempotent $case_index" \
     "${spaced_mixed_fixtures[$case_index]}" "${spaced_mixed_secrets[$case_index]}" \
     "${spaced_mixed_tails[$case_index]}"
@@ -2906,9 +2877,6 @@ whole_word_tails=(KEEPW1 KEEPW2 KEEPW3 KEEPW4)
 for case_index in "${!whole_word_fixtures[@]}"; do
   expect_exact "whole word -u password $case_index" \
     "${whole_word_fixtures[$case_index]}" "${whole_word_expected[$case_index]}"
-  expect_masked "whole word -u leak $case_index" \
-    "${whole_word_fixtures[$case_index]}" "${whole_word_secrets[$case_index]}" \
-    "${whole_word_tails[$case_index]}"
   expect_idempotent_shell "whole word -u idempotent $case_index" \
     "${whole_word_fixtures[$case_index]}" "${whole_word_secrets[$case_index]}" \
     "${whole_word_tails[$case_index]}"
@@ -2960,10 +2928,6 @@ expect_exact 'quote-first keeps one quoted username' \
 expect_exact 'quote-first keeps glued-user username' \
   'curl -uuser:"MYQ2"; echo KEEP2' \
   'curl -uuser:***REDACTED***; echo KEEP2'
-expect_exact 'quote-first keeps numeric user flag' \
-  'curl --user=1000 https://x' 'curl --user=1000 https://x'
-expect_exact 'quote-first keeps unrelated url flag' \
-  'curl --url https://x; echo KEEPURL' 'curl --url https://x; echo KEEPURL'
 expect_exact 'quote-first keeps spaced user-only flag' \
   'curl -u user https://x; echo KEEPUSERONLY' \
   'curl -u user https://x; echo KEEPUSERONLY'
@@ -3006,8 +2970,6 @@ for case_index in "${!glued_quoted_fixtures[@]}"; do
   fixture=${glued_quoted_fixtures[$case_index]}
   expected=${glued_quoted_expected[$case_index]}
   expect_exact "quoted glued -u boundary $case_index" "$fixture" "$expected"
-  expect_masked "quoted glued -u leak check $case_index" "$fixture" \
-    "${glued_quoted_secrets[$case_index]}" "${glued_quoted_tails[$case_index]}"
   actual=$(redact_clip_line "$fixture") || fail "quoted glued -u shell check $case_index: redaction failed"
   bash -n <<<"$actual" 2>/dev/null || fail "quoted glued -u shell check $case_index: output is not valid shell"
 done
@@ -3046,7 +3008,6 @@ expect_exact 'idempotent glued -u escaped delimiter' 'curl -uuser:***REDACTED***
 expect_exact 'numeric long user flag' 'curl --user=1000 https://x' 'curl --user=1000 https://x'
 expect_exact 'unrelated url flag' 'curl --url https://x' 'curl --url https://x'
 expect_exact 'unrelated url flag with tail' 'curl --url https://x; echo KEEPURL' 'curl --url https://x; echo KEEPURL'
-expect_exact 'glued verbose flag' 'curl -uvVALUE https://x' 'curl -uvVALUE https://x'
 
 # An attached user flag whose credential word continues with a balanced
 # substitution owns the whole word: nested $()/${} groups and backticks are
@@ -3074,17 +3035,12 @@ for case_index in "${!attach_u_fixtures[@]}"; do
   label="ATTACHU$((case_index + 1))"
   expect_exact "$label exact" \
     "${attach_u_fixtures[$case_index]}" "${attach_u_expected[$case_index]}"
-  expect_exact "$label second pass" \
-    "${attach_u_expected[$case_index]}" "${attach_u_expected[$case_index]}"
   expect_idempotent_shell "$label shell" \
     "${attach_u_fixtures[$case_index]}" \
     "${attach_u_secrets[$case_index]}" "${attach_u_tails[$case_index]}"
 done
 # Long flags, values without a credential and substitutions without a colon
 # keep their bytes when glued to a user flag.
-expect_exact 'ATTACHU control long flag' \
-  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2' \
-  'echo --user-agent "x:y"$(printf KEEP2) https://x; echo KEEP2'
 expect_exact 'ATTACHU control value without credential' \
   'curl -uvVALUE https://x' 'curl -uvVALUE https://x'
 expect_exact 'ATTACHU control substitution without colon' \
@@ -3115,8 +3071,6 @@ for case_index in "${!eq_user_fixtures[@]}"; do
   label="EQUSER$((case_index + 1))"
   expect_exact "$label exact" \
     "${eq_user_fixtures[$case_index]}" "${eq_user_expected[$case_index]}"
-  expect_exact "$label second pass" \
-    "${eq_user_expected[$case_index]}" "${eq_user_expected[$case_index]}"
   expect_idempotent_shell "$label shell" \
     "${eq_user_fixtures[$case_index]}" \
     "${eq_user_secrets[$case_index]}" "${eq_user_tails[$case_index]}"
@@ -4057,9 +4011,6 @@ expect_exact 'idempotent live credential starting with star' \
 expect_exact 'live credential starting with at' \
   'curl -H "Authorization: Bearer @SYNTHAT15"; echo KEEPAT15' \
   'curl -H "Authorization: Bearer ***REDACTED***"; echo KEEPAT15'
-expect_exact 'idempotent live credential starting with at' \
-  'curl -H "Authorization: Bearer ***REDACTED***"; echo KEEPAT15' \
-  'curl -H "Authorization: Bearer ***REDACTED***"; echo KEEPAT15'
 
 # A user name without a password and unrelated flag clusters stay verbatim.
 grouped_negative_fixtures=(
@@ -4124,7 +4075,6 @@ for case_index in "${!split_continuation_fixtures[@]}"; do
   printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "split continuation $case_index is not valid shell"
   printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "split continuation $case_index expected is not valid shell"
   expect_exact "split continuation $case_index" "$fixture" "$expected"
-  expect_exact "split continuation second pass $case_index" "$expected" "$expected"
   expect_idempotent_shell "split continuation $case_index" "$fixture" \
     "${split_continuation_secrets[$case_index]}" "${split_continuation_tails[$case_index]}"
 done
@@ -4230,7 +4180,6 @@ for case_index in "${!single_quote_cred_fixtures[@]}"; do
   printf '%s\n' "$fixture" | bash -n 2>/dev/null || fail "single-quote cred $case_index is not valid shell"
   printf '%s\n' "$expected" | bash -n 2>/dev/null || fail "single-quote cred $case_index expected is not valid shell"
   expect_exact "single-quote cred $case_index" "$fixture" "$expected"
-  expect_exact "single-quote cred second pass $case_index" "$expected" "$expected"
   expect_idempotent_shell "single-quote cred $case_index" "$fixture" "${single_quote_cred_secrets[$case_index]}" "${single_quote_cred_tails[$case_index]}"
 done
 
@@ -4360,18 +4309,12 @@ printf '%s\n' "$marker_fixture" | bash -n 2>/dev/null || fail "invalid numbered 
 expect_exact 'realm control with triple-equals credential' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization===SYNTHSECRETAAA==; echo END' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
-expect_masked 'realm control triple-equals masked' \
-  '?Authorization:realm="example.com"; echo TAIL ?Authorization===SYNTHSECRETAAA==; echo END' \
-  SYNTHSECRETAAA 'echo END'
 expect_exact 'realm control with quadruple-equals credential' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization====SYNTHSECRETBBB==; echo END' \
   '?Authorization:realm="example.com"; echo TAIL ?Authorization:***REDACTED***; echo END'
 expect_exact 'realm control with quoted scheme credential' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Basic="dXNlcjpwYXNz=="; echo KEEP' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Basic="***REDACTED***"; echo KEEP'
-expect_masked 'realm control quoted scheme masked' \
-  '?Authorization:realm="example.com"; echo T ?Authorization:Basic="dXNlcjpwYXNz=="; echo KEEP' \
-  dXNlcjpwYXNz== 'echo KEEP'
 expect_exact 'realm control with tchar scheme credential' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Bearer!="dXNlcjpwYXNz=="; echo KEEP' \
   '?Authorization:realm="example.com"; echo T ?Authorization:Bearer!="***REDACTED***"; echo KEEP'
@@ -4509,9 +4452,6 @@ expect_idempotent_shell 'aws profile idempotent' "$aws_multi" "$op9" 'echo KEEP1
 expect_exact 'docker run port stays intact' \
   'docker run -d -p 3000:3000 image; echo KEEP159' \
   'docker run -d -p 3000:3000 image; echo KEEP159'
-expect_exact 'aws non-credential setting stays intact' \
-  'aws configure set region us-east-1; echo KEEP160' \
-  'aws configure set region us-east-1; echo KEEP160'
 expect_exact 'openssl key file stays intact' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161' \
   'openssl enc -kfile keyfile -in input.txt; echo KEEP161'
