@@ -196,6 +196,9 @@ expect_redaction_output 'auth escaped newlines within and between fragments' \
 expect_redaction_output 'auth unterminated quoted value stops at CRLF' \
   $'Authorization: "fixture-a\r\nAuthorization: Basic fixture-b; echo keep' \
   $'Authorization: "***REDACTED***\r\nAuthorization: Basic ***REDACTED***; echo keep'
+expect_redaction_output 'credential inside a here-document body is masked' \
+  $'cat <<EOF\nit\'s fine\nAPI_KEY=fixture-a\nEOF\necho KEEP' \
+  $'cat <<EOF\nit\'s fine\nAPI_KEY=***REDACTED***\nEOF\necho KEEP'
 expect_redaction_output 'auth unterminated adjacent fragment stops at LF' \
   $'curl -H "Authorization: Bearer fixture-a"fixture-b\'fixture-c\necho "keep"' \
   $'curl -H "Authorization: Bearer ***REDACTED***\necho "keep"'
