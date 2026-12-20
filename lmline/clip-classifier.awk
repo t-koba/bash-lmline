@@ -4026,7 +4026,7 @@ function credential_leading_end(s, p, rule, in_s, in_d, nested_double,   e, name
   name = credential_option_name(s, p, in_s, in_d, nested_double)
   if (!((rule, name) in rule_leading)) return 0
   long_flag = substr(name, 1, 2) == "--"
-  leading_secret = has_cred_flag(rule, substr(name, long_flag ? 3 : 2))
+  leading_secret = has_rule_flag(cred_f, cred_n, rule, substr(name, long_flag ? 3 : 2))
   leading_value = e = option_name_end
   leading_close = option_quote
   leading_ambiguous = 0
@@ -4324,10 +4324,10 @@ function credential_segment_has_flag(s, i, end, rule, nested_double,   j, e, c, 
     if (e == j) { i++; continue }
     token = scan_slice(s, j, e - j)
     if (i + 1 < j) {
-      if (has_cred_flag(rule, token)) return 1
+      if (has_rule_flag(cred_f, cred_n, rule, token)) return 1
     } else {
-      if (has_cred_flag(rule, token)) return 1
-      for (j = 1; j <= length(token); j++) if (has_cred_flag(rule, substr(token, j, 1))) return 1
+      if (has_rule_flag(cred_f, cred_n, rule, token)) return 1
+      for (j = 1; j <= length(token); j++) if (has_rule_flag(cred_f, cred_n, rule, substr(token, j, 1))) return 1
     }
     i = e
   }
@@ -4391,16 +4391,16 @@ function credential_separated_dash_fails_closed(s, p, rule,   e, name) {
     while (e <= view_size[s] && scan_slice(s, e, 1) ~ /[A-Za-z0-9_-]/) e++
     name = scan_slice(s, p + 2, e - p - 2)
     if (name == "") return 1
-    if (has_cred_flag(rule, name)) return 0
-    if (has_keep_flag(rule, name)) return 0
+    if (has_rule_flag(cred_f, cred_n, rule, name)) return 0
+    if (has_rule_flag(keep_f, keep_n, rule, name)) return 0
     return 1
   }
   e = p + 1
   while (e <= view_size[s] && scan_slice(s, e, 1) ~ /[A-Za-z0-9]/) e++
   name = scan_slice(s, p + 1, e - p - 1)
   if (name == "") return 1
-  if (has_cred_flag(rule, name)) return 0
-  if (has_keep_flag(rule, name)) return 0
+  if (has_rule_flag(cred_f, cred_n, rule, name)) return 0
+  if (has_rule_flag(keep_f, keep_n, rule, name)) return 0
   return 1
 }
 function credential_arg_start(s, p,   step) {
@@ -4439,12 +4439,12 @@ function credential_argument_prefix(word, escaped,   q, close_q) {
 }
 # Leave credential flags (including legacy short clusters) to the flag scanner.
 function positional_credential_flag(rule, name, long_flag,   short, j) {
-  if (long_flag) return has_cred_flag(rule, name)
-  if (name ~ /^[A-Za-z0-9]+$/ && has_cred_flag(rule, name)) return 1
+  if (long_flag) return has_rule_flag(cred_f, cred_n, rule, name)
+  if (name ~ /^[A-Za-z0-9]+$/ && has_rule_flag(cred_f, cred_n, rule, name)) return 1
   if (match(name, /^[A-Za-z0-9]+/)) {
     short = substr(name, 1, RLENGTH)
     for (j = 1; j <= length(short); j++)
-      if (has_cred_flag(rule, substr(short, j, 1))) return 1
+      if (has_rule_flag(cred_f, cred_n, rule, substr(short, j, 1))) return 1
   }
   return 0
 }
@@ -4465,18 +4465,18 @@ function credential_quoted_flag(s, p, rule, in_s, in_d, nested_double,   name, c
   option_flag_name = name
   if (option_fragment_unresolved) { credential_invalid = 1; return 0 }
   if (option_short_ambiguous) {
-    if (option_short_flag != "" && has_cred_flag(rule, option_short_flag)) credential_invalid = 1
+    if (option_short_flag != "" && has_rule_flag(cred_f, cred_n, rule, option_short_flag)) credential_invalid = 1
     return 0
   }
   if (name == "" || !option_fragments) return 0
   if (substr(name, 1, 2) == "--") {
     flag = substr(name, 3)
-    if (flag == "" || !has_cred_flag(rule, flag)) return 0
+    if (flag == "" || !has_rule_flag(cred_f, cred_n, rule, flag)) return 0
     c = scan_slice(s, option_name_end, 1)
     return c == "=" || (option_quote == "" && c ~ /[ \t]/)
   } else if (substr(name, 1, 1) == "-") {
     flag = substr(name, 2, 1)
-    if (flag == "" || !has_cred_flag(rule, flag)) return 0
+    if (flag == "" || !has_rule_flag(cred_f, cred_n, rule, flag)) return 0
     c = scan_slice(s, option_name_end, 1)
     if (c == "=") return 1
     if (option_quote == "" && c ~ /[ \t]/) return 1
@@ -4570,7 +4570,7 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
     sub(/^--?/, "", name)
     sub(/=.*/, "", name)
     long_flag = substr(prefix, 1, 2) == "--"
-    keep_flag = has_keep_flag(rule, name)
+    keep_flag = has_rule_flag(keep_f, keep_n, rule, name)
     if ((long_flag || !keep_flag) && positional_credential_flag(rule, name, long_flag)) {
       if (word != prefix) credential_invalid = 1
       return 0
@@ -4912,7 +4912,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
       f = substr(scan_slice(s, i + 1, 1), 1, 1)
-      if (rule_attached[cur_rule] && has_cred_flag(cur_rule, f) && attached_credential_value(s, i, f, orig_end)) {
+      if (rule_attached[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) && attached_credential_value(s, i, f, orig_end)) {
         out_seg = out_seg hit_text
         i = hit_end
         continue
@@ -4924,7 +4924,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         eq = (scan_slice(s, e, 1) == "=")
         if (eq) {
           val_start = e + 1
-          if (has_cred_flag(cur_rule, flagname)) {
+          if (has_rule_flag(cred_f, cred_n, cur_rule, flagname)) {
             ve = 0
             if (scan_slice(s, val_start, 2) == "$'") {
               ve = auth_shell_quote_end(s, val_start + 2, sq, 0, 0, 1)
@@ -4960,7 +4960,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             out_seg = out_seg scan_slice(s, i, val_start - i) "***REDACTED***"
             i = ve
             continue
-          } else if (has_keep_flag(cur_rule, flagname)) {
+          } else if (has_rule_flag(keep_f, keep_n, cur_rule, flagname)) {
             out_seg = out_seg scan_slice(s, i, e - i)
             i = e
             if (eq) {
@@ -4979,7 +4979,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             continue
           }
         } else {
-          if (has_cred_flag(cur_rule, flagname)) {
+          if (has_rule_flag(cred_f, cred_n, cur_rule, flagname)) {
             out_seg = out_seg scan_slice(s, i, e - i)
             i = e
             while (i <= n && (scan_slice(s, i, 1) == " " || scan_slice(s, i, 1) == "\t")) { out_seg = out_seg scan_slice(s, i, 1); i++ }
@@ -5014,7 +5014,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               }
             }
             continue
-          } else if (has_keep_flag(cur_rule, flagname)) {
+          } else if (has_rule_flag(keep_f, keep_n, cur_rule, flagname)) {
             out_seg = out_seg scan_slice(s, i, e - i)
             i = e
             continue
@@ -5029,7 +5029,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         while (e <= n && scan_slice(s, e, 1) ~ /[A-Za-z0-9]/) e++
         flagname = scan_slice(s, i + 1, e - i - 1)
         if (flagname == "") { out_seg = out_seg c; i++; continue }
-        if (has_keep_flag(cur_rule, flagname)) {
+        if (has_rule_flag(keep_f, keep_n, cur_rule, flagname)) {
           out_seg = out_seg scan_slice(s, i, e - i)
           i = e
           # An escaped-quoted keep value is one argument: copy it verbatim
@@ -5061,7 +5061,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         # not as another cluster of flags.
         if (length(flagname) > 1) {
           f = substr(flagname, 1, 1)
-          if (has_keep_flag(cur_rule, f) && !has_cred_flag(cur_rule, f)) {
+          if (has_rule_flag(keep_f, keep_n, cur_rule, f) && !has_rule_flag(cred_f, cred_n, cur_rule, f)) {
             p = i + 2
             out_seg = out_seg "-" f
             ve = credential_glued_end(s, p, shell_in_s, shell_in_d)
@@ -5077,7 +5077,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         }
         if (scan_slice(s, e, 1) == "=") {
           tail = scan_slice(s, e + 1, 1)
-          if (has_cred_flag(cur_rule, flagname)) {
+          if (has_rule_flag(cred_f, cred_n, cur_rule, flagname)) {
             out_seg = out_seg "-" flagname "=***REDACTED***"
             i = e + 1
             ve = credential_glued_end(s, i, shell_in_s, shell_in_d)
@@ -5087,7 +5087,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             }
             continue
           }
-          if (has_cred_flag(cur_rule, substr(flagname, 1, 1))) {
+          if (has_rule_flag(cred_f, cred_n, cur_rule, substr(flagname, 1, 1))) {
             out_seg = out_seg "-" substr(flagname, 1, 1) "="
             if (length(flagname) > 1) out_seg = out_seg substr(flagname, 2)
             out_seg = out_seg "***REDACTED***"
@@ -5100,7 +5100,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             continue
           }
         }
-        if (has_cred_flag(cur_rule, flagname)) {
+        if (has_rule_flag(cred_f, cred_n, cur_rule, flagname)) {
           out_seg = out_seg scan_slice(s, i, e - i)
           i = e
           if (rule_attached[cur_rule] && scan_slice(s, i, 1) ~ /[ \t]/) continue
@@ -5153,7 +5153,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         matched = 0
         for (k = 1; k <= length(flagname); k++) {
           f = substr(flagname, k, 1)
-          if (has_cred_flag(cur_rule, f)) {
+          if (has_rule_flag(cred_f, cred_n, cur_rule, f)) {
             out_seg = out_seg "-" substr(flagname, 1, k)
             rest = substr(flagname, k + 1)
             if (rest != "") {
@@ -5271,21 +5271,9 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
   hit_end = orig_end
   return 1
 }
-function has_cred_flag(rule, flag,   j) {
-  for (j = 1; j <= cred_n[rule]; j++) {
-    f = cred_f[rule, j]
-    if (f == "") continue
-    if (length(f) == 1) {
-      if (f == flag) return 1
-    } else {
-      if (tolow(f) == tolow(flag)) return 1
-    }
-  }
-  return 0
-}
-function has_keep_flag(rule, flag,   j) {
-  for (j = 1; j <= keep_n[rule]; j++) {
-    f = keep_f[rule, j]
+function has_rule_flag(flags, counts, rule, flag,   j) {
+  for (j = 1; j <= counts[rule]; j++) {
+    f = flags[rule, j]
     if (f == "") continue
     if (length(f) == 1) {
       if (f == flag) return 1
