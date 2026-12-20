@@ -2964,8 +2964,6 @@ glued_quoted_expected=(
   'curl -uuser:***REDACTED*** -H "X-Test: KEEPHEADERGDQ8"; echo KEEPGDQ8'
   "curl -uuser:***REDACTED*** -H 'X-Test: KEEPHEADERGDQ9'; echo KEEPGDQ9"
 )
-glued_quoted_secrets=(SYNTHGDQ1 SYNTHGDQ2 SYNTHGDQ3 SYNTHGDQ4 SYNTHGDQ5 SYNTHGDQ6 SYNTHGDQ7 SYNTHGDQ8 SYNTHGDQ9)
-glued_quoted_tails=(KEEPGDQ1 KEEPGDQ2 KEEPGDQ3 KEEPGDQ4 KEEPGDQ5 KEEPGDQ6 KEEPGDQ7 KEEPGDQ8 KEEPGDQ9)
 for case_index in "${!glued_quoted_fixtures[@]}"; do
   fixture=${glued_quoted_fixtures[$case_index]}
   expected=${glued_quoted_expected[$case_index]}
