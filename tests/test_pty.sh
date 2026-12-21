@@ -820,7 +820,7 @@ __lmline_zsh_hint() {
   __lmline_zsh_hint_orig "$1"
 }
 WRAPPER
-    expect <<EOF >"$pty_tmp/zsh-spinner.out" 2>&1 || fail "zsh pty spinner"
+    if ! expect >"$pty_tmp/zsh-spinner.out" 2>&1 <<EOF
 set timeout 15
 source "$repo_dir/tests/pty-expect-helpers.exp"
 log_user 1
@@ -843,6 +843,17 @@ expect_required_zsh_explanation
 send "\025exit\r"
 expect eof
 EOF
+    then
+      # A failed expect run prints only its label otherwise: the transcript and
+      # the gate state are what tell the product's spinner path from a timing
+      # assumption of the test.
+      printf 'zsh pty spinner transcript:\n' >&2
+      tr '\r' '\n' <"$pty_tmp/zsh-spinner.out" | sed $'s/\033\\[[0-9;]*[A-Za-z]//g' >&2
+      printf 'zsh pty spinner gate state:\n' >&2
+      ls -l "$pty_tmp/zsh-spinner-config" >&2 2>/dev/null || true
+      cat "$pty_tmp/zsh-spinner-config/spinner-release.seen" >&2 2>/dev/null || printf 'no gate record\n' >&2
+      fail "zsh pty spinner"
+    fi
     grep -q "gated=1" "$pty_tmp/zsh-spinner-config/spinner-release.seen" || fail "zsh pty spinner gate was not released by the spinner hint (engine used fallback timeout)"
     ! grep -E '\[[0-9]+\]|終了|Done|__lmline_zsh_bridge' "$pty_tmp/zsh-spinner.out" >/dev/null || fail "zsh pty spinner job noise"
     zsh_spinner_norm=$(tr '\r' '\n' <"$pty_tmp/zsh-spinner.out" | sed $'s/\033\\[[0-9;]*[A-Za-z]//g')
