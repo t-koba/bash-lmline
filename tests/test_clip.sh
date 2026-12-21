@@ -1233,6 +1233,12 @@ expect_masked_exact 'sshpass double-quoted password' "$sshpass_double" "$sp3" "$
 expect_masked_exact 'sshpass single-quoted password' "$sshpass_single" "$sp4" "$sk4" \
   "sshpass -p '***REDACTED***' ssh host; echo ${sk4}"
 expect_masked 'sshpass long option password' "$sshpass_long" "$sp5" "$sk5"
+# A wrapper does not hide the authorization scheme rule from the command it
+# wraps: the header stays masked exactly as it is without sshpass.
+expect_masked_exact 'wrapped command keeps the authorization scheme rule' \
+  'sshpass -p PW curl -H "Authorization: Bearer SYNTHJWT1" https://api' \
+  SYNTHJWT1 'https://api' \
+  'sshpass -p ***REDACTED*** curl -H "Authorization: Bearer ***REDACTED***" https://api'
 sp6="${sshpass_word}${sshpass_tail}8"
 sk6="KEEP${sshpass_tail}8"
 sp7="${sshpass_word}${sshpass_tail}9"

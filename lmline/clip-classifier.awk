@@ -4673,6 +4673,11 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
         continue
       }
     }
+    if (!esc && (c == "A" || c == "a") && try_auth(s, pos, in_s, in_d)) {
+      out = out hit_text
+      pos = hit_end
+      continue
+    }
     if ((allow_key || scan_slice(s, pos - 1, 1) != "-") && ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "\"" || c == sq || (c == "\\" && (scan_slice(s, pos + 1, 1) == "\"" || scan_slice(s, pos + 1, 1) == sq)))) {
       if (try_key(s, pos, in_s, in_d)) {
         out = out hit_text
