@@ -4600,6 +4600,12 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
   }
   if (!pending) return frame[d, "options_end"] && prefix ~ /^-/
   if (credential_pos_key_end(rule, d, i, in_s, in_d, nested_double)) return 0
+  # A word holding a key whose value follows is not an operand: the general
+  # classifier masks the pair, while a positional mask would separate them.
+  if (pending && scan_slice(d, e - 1, 1) == ":") {
+    credential_unowned_mask(d, i, e, in_s, in_d, 1)
+    if (unowned_end > e) return 0
+  }
   if (prefix ~ /^[A-Za-z_][A-Za-z0-9_.-]*=/) return 1
   if (word ~ /^[0-9]+$/ && scan_slice(d, e, 1) ~ /[<>]/) {
     credential_invalid = 1
@@ -4986,8 +4992,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             }
             continue
           } else {
-            out_seg = out_seg scan_slice(s, i, e - i)
-            i = e
+            out_seg = out_seg credential_unowned_step(s, i, e, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+            i = unowned_end
             continue
           }
         } else {
@@ -5031,8 +5037,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             i = e
             continue
           } else {
-            out_seg = out_seg scan_slice(s, i, e - i)
-            i = e
+            out_seg = out_seg credential_unowned_step(s, i, e, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+            i = unowned_end
             continue
           }
         }

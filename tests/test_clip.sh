@@ -3119,6 +3119,17 @@ expect_masked_exact 'credential command json key value masked once' \
 expect_masked_exact 'docker login key value masked once' \
   'docker login -p x echo {"password": "SYNTHKV3"}; echo KEEPKV3' SYNTHKV3 KEEPKV3 \
   'docker login -p ***REDACTED*** echo {"password": "***REDACTED***"}; echo KEEPKV3'
+# Unknown options and key words inside a credential command stay owned by
+# the general classifiers, so a value is masked with its key exactly once.
+expect_masked_exact 'unknown option value masked in credential command' \
+  'helm --kube-token=SYNTHKT1 --password SYNTHKV4; echo KEEPKV4' SYNTHKV4 KEEPKV4 \
+  'helm --kube-token=***REDACTED*** --password ***REDACTED***; echo KEEPKV4'
+expect_masked_exact 'generic rule positional key masks its value' \
+  'vault login password: SYNTHKV5; echo KEEPKV5' SYNTHKV5 KEEPKV5 \
+  'vault login password: ***REDACTED***; echo KEEPKV5'
+expect_masked_exact 'generic rule quoted key masks its value' \
+  'vault login {"password": "SYNTHKV6"}; echo KEEPKV6' SYNTHKV6 KEEPKV6 \
+  'vault login {"password": "***REDACTED***"}; echo KEEPKV6'
 url_pw_a='SYNTH'
 url_pw_b='URLPW'
 url_pw="${url_pw_a}${url_pw_b}"
