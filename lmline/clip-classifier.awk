@@ -4679,7 +4679,19 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
     in_s = span["quote"] == sq
     in_d = span["quote"] == "\""
   }
+  unowned_end = pos
   return out
+}
+# Mask an unowned span of a credential frame and record where the caller
+# resumes in unowned_end. A classifier hit inside the span may cover more
+# than the span itself (a key together with its value), and that covered
+# text must not be emitted a second time.
+function credential_unowned_step(s, first, last, in_s, in_d, allow_key, generic) {
+  if (generic) {
+    unowned_end = last
+    return scan_slice(s, first, last - first)
+  }
+  return credential_unowned_mask(s, first, last, in_s, in_d, allow_key)
 }
 # Resume after a child at the same boundary used to slice its input.
 function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg, c, q, qs, e, flagname, eq, val_start, ve, matched, k, f, rest, ee, eee, ch, nested_end, nested_rule, orig_end, adjacent_q, open_len, shell_in_s, shell_in_d, cur_rule, nested_double, R, e_global, p, after, step) {
@@ -4906,8 +4918,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
         frame[d, "quote"] = i <= n
         return 0
       }
-      out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, qs, i - qs + 1) : credential_unowned_mask(s, qs, i + 1, shell_in_s, shell_in_d, 0))
-      i++
+      out_seg = out_seg credential_unowned_step(s, qs, i + 1, shell_in_s, shell_in_d, 0, rule_generic[cur_rule])
+      i = unowned_end
       continue
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
@@ -4968,8 +4980,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
               i++
               ve = credential_glued_end(s, i, shell_in_s, shell_in_d)
               if (ve && ve > i) {
-                out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, i, ve - i) : credential_unowned_mask(s, i, ve, shell_in_s, shell_in_d, 1))
-                i = ve
+                out_seg = out_seg credential_unowned_step(s, i, ve, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+                i = unowned_end
               }
             }
             continue
@@ -5066,11 +5078,11 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
             out_seg = out_seg "-" f
             ve = credential_glued_end(s, p, shell_in_s, shell_in_d)
             if (ve && ve > p) {
-              out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, p, ve - p) : credential_unowned_mask(s, p, ve, shell_in_s, shell_in_d, 1))
-              i = ve
+              out_seg = out_seg credential_unowned_step(s, p, ve, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+              i = unowned_end
             } else {
-              out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, p, e - p) : credential_unowned_mask(s, p, e, shell_in_s, shell_in_d, 1))
-              i = e
+              out_seg = out_seg credential_unowned_step(s, p, e, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+              i = unowned_end
             }
             continue
           }
@@ -5263,8 +5275,8 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       out_seg = out_seg c
       i++
     } else {
-      out_seg = out_seg (rule_generic[cur_rule] ? scan_slice(s, i, ve - i) : credential_unowned_mask(s, i, ve, shell_in_s, shell_in_d, 1))
-      i = ve
+      out_seg = out_seg credential_unowned_step(s, i, ve, shell_in_s, shell_in_d, 1, rule_generic[cur_rule])
+      i = unowned_end
     }
   }
   text_append(result, out_seg)

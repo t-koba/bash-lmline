@@ -3108,6 +3108,17 @@ expect_exact 'backslash in single quoted database password' "mysql -p'SYNTHBKS2\
   "mysql -p'***REDACTED***'; echo KEEPBKS2"
 expect_exact 'leading backslash in database password' 'mysql -p"\SYNTHBKS3"; echo KEEPBKS3' \
   'mysql -p"***REDACTED***"; echo KEEPBKS3'
+# A key inside a credential command's arguments masks its value once: the
+# value after the separator must not be printed again in clear.
+expect_masked_exact 'credential command key value masked once' \
+  'mysql -p password: SYNTHKV1; echo KEEPKV1' SYNTHKV1 KEEPKV1 \
+  'mysql -p password: ***REDACTED***; echo KEEPKV1'
+expect_masked_exact 'credential command json key value masked once' \
+  'mysql -p {"password": "SYNTHKV2"}; echo KEEPKV2' SYNTHKV2 KEEPKV2 \
+  'mysql -p {"password": "***REDACTED***"}; echo KEEPKV2'
+expect_masked_exact 'docker login key value masked once' \
+  'docker login -p x echo {"password": "SYNTHKV3"}; echo KEEPKV3' SYNTHKV3 KEEPKV3 \
+  'docker login -p ***REDACTED*** echo {"password": "***REDACTED***"}; echo KEEPKV3'
 url_pw_a='SYNTH'
 url_pw_b='URLPW'
 url_pw="${url_pw_a}${url_pw_b}"
