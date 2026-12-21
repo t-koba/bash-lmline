@@ -1239,6 +1239,9 @@ expect_masked_exact 'wrapped command keeps the authorization scheme rule' \
   'sshpass -p PW curl -H "Authorization: Bearer SYNTHJWT1" https://api' \
   SYNTHJWT1 'https://api' \
   'sshpass -p ***REDACTED*** curl -H "Authorization: Bearer ***REDACTED***" https://api'
+expect_masked_exact 'wrapped command keeps userinfo masking' \
+  'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
+  'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'
 sp6="${sshpass_word}${sshpass_tail}8"
 sk6="KEEP${sshpass_tail}8"
 sp7="${sshpass_word}${sshpass_tail}9"

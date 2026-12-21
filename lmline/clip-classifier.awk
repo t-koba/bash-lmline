@@ -4616,10 +4616,11 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
   return 1
 }
 # Inspect an unowned span inside a credential frame with the safe general
-# classifiers only: URL userinfo passwords, provider token shapes and
-# key=value patterns. Credential and keep flag handling and explicit masks
-# stay authoritative; user, password-flag, auth-scheme and db classifiers are
-# deliberately excluded so scheme prefixes such as redis: are preserved.
+# classifiers only: URL userinfo passwords, provider token shapes,
+# key=value patterns, authorization schemes and -u/--user pairs. Credential
+# and keep flag handling and explicit masks stay authoritative; the bare
+# user and db classifiers are deliberately excluded so scheme prefixes such
+# as redis: are preserved.
 function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, pos, c, esc, span, end) {
   out = ""
   pos = first
@@ -4674,6 +4675,11 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
       }
     }
     if (!esc && (c == "A" || c == "a") && try_auth(s, pos, in_s, in_d)) {
+      out = out hit_text
+      pos = hit_end
+      continue
+    }
+    if (!esc && c == "-" && pos <= view_size[s] - 1 && try_user(s, pos, in_s, in_d)) {
       out = out hit_text
       pos = hit_end
       continue
