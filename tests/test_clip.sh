@@ -3136,6 +3136,9 @@ expect_masked_exact 'generic rule positional key masks its value' \
 expect_masked_exact 'generic rule quoted key masks its value' \
   'vault login {"password": "SYNTHKV6"}; echo KEEPKV6' SYNTHKV6 KEEPKV6 \
   'vault login {"password": "***REDACTED***"}; echo KEEPKV6'
+expect_masked_exact 'generic rule keeps the authorization scheme value' \
+  'vault login token=x Authorization: Bearer SYNTHKV7; echo KEEPKV7' SYNTHKV7 KEEPKV7 \
+  'vault login token=***REDACTED*** Authorization: Bearer ***REDACTED***; echo KEEPKV7'
 url_pw_a='SYNTH'
 url_pw_b='URLPW'
 url_pw="${url_pw_a}${url_pw_b}"

@@ -4699,6 +4699,13 @@ function credential_unowned_mask(s, first, last, in_s, in_d, allow_key,   out, p
 # text must not be emitted a second time.
 function credential_unowned_step(s, first, last, in_s, in_d, allow_key, generic) {
   if (generic) {
+    # The general pass over the rewritten text handles the rest of a generic
+    # frame, but it cannot see a key that a positional word already separated
+    # from its value, so the authorization scheme rule claims it here.
+    if (try_auth(s, first, in_s, in_d)) {
+      unowned_end = hit_end
+      return hit_text
+    }
     unowned_end = last
     return scan_slice(s, first, last - first)
   }
