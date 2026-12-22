@@ -30,9 +30,14 @@ ok() {
   printf 'ok - %s\n' "$*"
 }
 
-# Fixture control sequences: ESC, C1 CSI and the bidi override.
+# Fixture control sequences: ESC, C1 CSI and the bidi override. Display tests
+# that source this harness use them to build unsafe inputs, so they are unused
+# here on purpose.
+# shellcheck disable=SC2034
 esc=$'\033'
+# shellcheck disable=SC2034
 c1=$'\302\233'
+# shellcheck disable=SC2034
 bidi=$'\342\200\256'
 
 # Terminal controls that must never reach displayed output: every C0 control
