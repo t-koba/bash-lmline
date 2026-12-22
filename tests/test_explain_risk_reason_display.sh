@@ -26,7 +26,7 @@ printf 'low\t*echo*\tunsafe-%sreason\n' "$control" >"$work/risk_patterns.tsv"
 run_explanation || fail 'synthetic explanation with custom risk rule failed'
 risk_line=$(grep '^lmline: risk=' "$work/out") || fail 'risk summary missing'
 [[ "$risk_line" == 'lmline: risk=low reason=unsafe-reason' ]] || fail 'custom risk reason was not sanitized'
-! grep -Fq "$control" "$work/out" || fail 'custom risk reason leaked a terminal control sequence'
+assert_safe_text "$(cat "$work/out")" 'custom risk reason'
 grep -q '^Synthetic explanation$' "$work/out" || fail 'synthetic engine output missing'
 [[ ! -s "$work/err" ]] || fail 'valid custom risk rule wrote diagnostics'
 

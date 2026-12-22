@@ -10,17 +10,12 @@ unicode_endpoint='unicode-端点'
 config_dir=$work/config
 lmline=$repo_dir/lmline/lmline
 cli() { LMLINE_CONFIG_DIR="$config_dir" "$lmline" "$@"; }
-# Never include terminal-control fixtures or command output in test diagnostics.
-safe_output() {
-  [[ "$1" != *$'\302\233'* && "$1" != *$'\302\235'* && "$1" != *$'\302\234'* &&
-    "$1" != *$'\342\200\256'* && "$1" != *$'\033'* ]] || fail "$2 contains terminal controls"
-}
 rejected() {
   if cli "$@" >"$work/rejected.out" 2>"$work/rejected.err"; then
     fail 'invalid selection unexpectedly succeeded'
   fi
   rejected_error=$(cat "$work/rejected.err")
-  safe_output "$rejected_error" 'rejection diagnostic'
+  assert_safe_text "$rejected_error" 'rejection diagnostic'
 }
 for endpoint in "$raw_endpoint" "$safe_endpoint_label" ordinary "$unicode_endpoint"; do
   cli endpoint add "$endpoint" https://endpoint.example/v1 >/dev/null
@@ -38,7 +33,7 @@ rejected_option() {
   fi
   [[ $status == 2 ]] || fail 'unknown profile option changed its exit status'
   output=$(cat "$work/option.err")
-  safe_output "$output" 'unknown-option diagnostic'
+  assert_safe_text "$output" 'unknown-option diagnostic'
   [[ "$output" == *"$expected"* ]] || fail 'unknown-option diagnostic lost its readable label'
 }
 rejected_option 'unknown endpoint option: --bad' endpoint add uncommitted https://example.invalid/v1 $'--bad\033[31m'
@@ -52,7 +47,7 @@ grep -Fxq "$raw_endpoint" <<<"$stored_names" || fail 'storage preserves raw endp
 # Terminal-facing endpoint candidates are safe by default; shell integrations
 # explicitly request the lossless transport and quote before insertion.
 safe_completion=$(cli complete endpoints)
-safe_output "$safe_completion" 'endpoint completion labels'
+assert_safe_text "$safe_completion" 'endpoint completion labels'
 expected_completion=$(printf '%s\n' "$safe_endpoint_label" "$safe_endpoint_label" ordinary "$unicode_endpoint")
 [[ "$safe_completion" == "$expected_completion" ]] || fail 'endpoint completion defaults to safe readable labels'
 raw_completion=$(cli complete endpoints --raw)
@@ -67,12 +62,12 @@ raw_rows=$(
 )
 grep -Fq "$raw_endpoint" <<<"$raw_rows" || fail 'raw profile list adapters stay lossless'
 list=$(cli endpoint list)
-safe_output "$list" 'endpoint list'
+assert_safe_text "$list" 'endpoint list'
 [[ $(cut -f1 <<<"$list") == $(printf '%s\n' "$safe_endpoint_label" "$safe_endpoint_label" ordinary "$unicode_endpoint") ]] || fail 'endpoint list preserves ordinary and Unicode labels'
 raw_list=$(cli endpoint list --raw)
 [[ $(cut -f1 <<<"$raw_list") == "$stored_names" ]] || fail 'raw endpoint list preserves exact stored names'
 model_list=$(cli model list "$raw_endpoint")
-safe_output "$model_list" 'model list'
+assert_safe_text "$model_list" 'model list'
 [[ $(cut -f1,2 <<<"$model_list") == $(printf '%s\tfirst\n%s\tsecond' "$safe_endpoint_label" "$safe_endpoint_label") ]] || fail 'model list filters by raw endpoint before rendering'
 [[ $(cli complete models --raw "$raw_endpoint") == $'first\nsecond' ]] || fail 'model completion filters by the exact raw endpoint'
 
@@ -105,20 +100,20 @@ saved_endpoint=$(
 )
 [[ "$saved_endpoint" == "$raw_endpoint" ]] || fail 'selection stores the exact raw endpoint'
 current=$(cli current)
-safe_output "$current" 'current'
+assert_safe_text "$current" 'current'
 [[ "$current" == *$'endpoint=endpoint_suffix\nprofile_status=matched'* ]] || fail 'current matches raw selection and renders a safe endpoint'
 config_get=$(cli config get)
-safe_output "$config_get" 'config get'
+assert_safe_text "$config_get" 'config get'
 [[ "$config_get" == *"LMLINE_ACTIVE_ENDPOINT='endpoint_suffix'"* ]] || fail 'config get renders the selected endpoint safely'
 config_get_raw=$(cli config get --raw)
 grep -Fq -- "$raw_endpoint" <<<"$config_get_raw" || fail 'raw config get preserves the selected endpoint'
 config_effective=$(cli config effective)
-safe_output "$config_effective" 'config effective'
+assert_safe_text "$config_effective" 'config effective'
 [[ "$config_effective" == *$'LMLINE_ACTIVE_ENDPOINT\tendpoint_suffix\t'* ]] || fail 'config effective renders the selected endpoint safely'
 config_effective_raw=$(cli config effective --raw)
 grep -Fq -- $'LMLINE_ACTIVE_ENDPOINT\t'"$raw_endpoint"$'\t' <<<"$config_effective_raw" || fail 'raw config effective preserves the selected endpoint'
 config_description=$(cli config describe LMLINE_ACTIVE_ENDPOINT)
-safe_output "$config_description" 'config description'
+assert_safe_text "$config_description" 'config description'
 [[ "$config_description" == *$'value=endpoint_suffix\n'* ]] || fail 'config describe renders the selected endpoint safely'
 config_description_raw=$(cli config describe --raw LMLINE_ACTIVE_ENDPOINT)
 grep -Fq -- "value=$raw_endpoint" <<<"$config_description_raw" || fail 'raw config describe preserves the selected endpoint'
@@ -127,7 +122,7 @@ mkdir -p "$work/project"
   cd "$work/project" || exit
   cli config project-set LMLINE_ACTIVE_ENDPOINT "$raw_endpoint"
   project_config=$(cli config project-get)
-  safe_output "$project_config" 'project config get'
+  assert_safe_text "$project_config" 'project config get'
   [[ "$project_config" == *"LMLINE_ACTIVE_ENDPOINT='endpoint_suffix'"* ]] || fail 'project config renders endpoint safely'
   project_config_raw=$(cli config project-get --raw)
   grep -Fq -- "$raw_endpoint" <<<"$project_config_raw" || fail 'raw project config preserves endpoint bytes'
@@ -135,7 +130,7 @@ mkdir -p "$work/project"
 sed '/LMLINE_ACTIVE_ENDPOINT=/d' "$config_dir/settings.bash" >"$work/fallback-settings"
 cp "$work/fallback-settings" "$config_dir/settings.bash"
 fallback=$(cli current)
-safe_output "$fallback" 'fallback current'
+assert_safe_text "$fallback" 'fallback current'
 [[ "$fallback" == *$'endpoint=endpoint_suffix\nprofile_status=matched'* ]] || fail 'base URL fallback renders a safe endpoint'
 for endpoint in ordinary "$unicode_endpoint"; do
   cli use "$endpoint" first >/dev/null
@@ -156,7 +151,7 @@ if printf '\n' | cli endpoint set-secret "$raw_endpoint" >"$work/prompt.out" 2>"
   fail 'empty secret should be rejected'
 fi
 prompt=$(cat "$work/prompt.err")
-safe_output "$prompt" 'secret prompt'
+assert_safe_text "$prompt" 'secret prompt'
 [[ "$prompt" == *"endpoint $safe_endpoint_label API key:"* ]] || fail 'secret prompt uses a safe endpoint label'
 [[ ! -d "$config_dir/secrets" ]] || fail 'display test must not write secrets'
 
@@ -171,7 +166,7 @@ CURL
 chmod +x "$work/bin/curl"
 PATH="$work/bin:$PATH" LMLINE_CONFIG_DIR="$config_dir" "$lmline" model refresh "$raw_endpoint" >"$work/refresh.out" 2>"$work/refresh.err" || fail 'raw endpoint refresh succeeds'
 refresh=$(cat "$work/refresh.err")
-safe_output "$refresh" 'refresh summary'
+assert_safe_text "$refresh" 'refresh summary'
 [[ "$refresh" == *"models for $safe_endpoint_label"* && "$refresh" == *"no longer served by $safe_endpoint_label; run lmline use $quoted_endpoint MODEL"* ]] || fail 'refresh summary and removed selection warning render endpoints safely'
 [[ $(cli complete models --raw "$raw_endpoint") == second ]] || fail 'refresh merges under the exact raw endpoint'
 [[ $(cli complete models --raw "$safe_endpoint_label") == first ]] || fail 'refresh leaves display-colliding endpoints alone'
@@ -179,19 +174,19 @@ if PATH="$work/bin:$PATH" LMLINE_TEST_FETCH_FAIL=1 cli model refresh "$raw_endpo
   fail 'failed fetch must fail'
 fi
 fetch_error=$(cat "$work/fetch.err")
-safe_output "$fetch_error" 'refresh failure'
+assert_safe_text "$fetch_error" 'refresh failure'
 [[ "$fetch_error" == *"model refresh failed for endpoint: $safe_endpoint_label"* ]] || fail 'refresh failure uses a safe endpoint label'
 
 # Doctor's invalid-jq and orphan warnings use labels, not raw endpoint bytes.
 printf '%s\thttps://invalid.example/v1\t\t\t\t\t\t\t\t[\t\t\t\tapi-key\n' "$raw_endpoint" >>"$config_dir/endpoints.tsv"
 printf '%s\tmissing\t\t\t\tchat\n' "$unknown" >>"$config_dir/models.tsv"
 doctor=$(cli doctor)
-safe_output "$doctor" 'doctor'
+assert_safe_text "$doctor" 'doctor'
 [[ "$doctor" == *"endpoint $safe_endpoint_label has an invalid models_jq"* ]] || fail 'doctor sanitizes endpoint validation warnings'
 [[ "$doctor" == *"unknown endpoint: missing-$safe_endpoint_label/missing"* ]] || fail 'doctor sanitizes orphan endpoint warnings'
 cli endpoint remove "$raw_endpoint" --keep-secret >"$work/remove.out" 2>"$work/remove.err"
 remove=$(cat "$work/remove.err")
-safe_output "$remove" 'endpoint removal'
+assert_safe_text "$remove" 'endpoint removal'
 [[ "$remove" == *"removed endpoint $safe_endpoint_label was active"* ]] || fail 'active endpoint removal uses a safe label'
 [[ $(cli complete models --raw "$safe_endpoint_label") == first ]] || fail 'removal keeps display-colliding endpoint models'
 
@@ -210,13 +205,13 @@ stored_model=$(
 )
 [[ "$stored_model" == "$raw_model" ]] || fail 'model setting preserves the exact raw ID'
 model_config_get=$(cli config get)
-safe_output "$model_config_get" 'model config get'
+assert_safe_text "$model_config_get" 'model config get'
 [[ "$model_config_get" == *"LMLINE_MODEL='$model_label'"* ]] || fail 'config get renders the selected model safely'
 model_config_effective=$(cli config effective)
-safe_output "$model_config_effective" 'model config effective'
+assert_safe_text "$model_config_effective" 'model config effective'
 [[ "$model_config_effective" == *$'LMLINE_MODEL\t'"$model_label"$'\t'* ]] || fail 'config effective renders the selected model safely'
 model_config_description=$(cli config describe LMLINE_MODEL)
-safe_output "$model_config_description" 'model config description'
+assert_safe_text "$model_config_description" 'model config description'
 [[ "$model_config_description" == *$'value='"$model_label"$'\n'* ]] || fail 'config describe renders the selected model safely'
 (
   cd "$work/project" || exit
@@ -228,7 +223,7 @@ safe_output "$model_config_description" 'model config description'
   )
   [[ "$project_raw_model" == "$raw_model" ]] || fail 'project setting preserves the exact raw model ID'
   project_model_config=$(cli config project-get)
-  safe_output "$project_model_config" 'model project config get'
+  assert_safe_text "$project_model_config" 'model project config get'
   [[ "$project_model_config" == *"LMLINE_MODEL='$model_label'"* ]] || fail 'project config renders the selected model safely'
 )
 # Credential-path diagnostics must sanitize both configured directory paths
@@ -242,7 +237,7 @@ printf 'synthetic-test-value\n' | LMLINE_CONFIG_DIR="$unsafe_config_dir" "$lmlin
   >"$work/unsafe-secret.out" 2>"$work/unsafe-secret.err" || secret_status=$?
 [[ $secret_status == 2 ]] || fail 'unsafe secrets directory still refuses credential storage'
 unsafe_secret_error=$(cat "$work/unsafe-secret.err")
-safe_output "$unsafe_secret_error" 'unsafe secrets-directory diagnostic'
+assert_safe_text "$unsafe_secret_error" 'unsafe secrets-directory diagnostic'
 [[ "$unsafe_secret_error" == *'secrets directory is unsafe; refusing to store the credential:'* ]] || fail 'unsafe secrets directory remains diagnosable'
 [[ ! -e "$work/unsafe-secrets-target/endpoint-credential-path-api-key.secret" ]] || fail 'unsafe secrets path stores no synthetic credential'
 
@@ -268,7 +263,7 @@ remove_status=0
 cli endpoint remove stored-path >"$work/stored-path.out" 2>"$work/stored-path.err" || remove_status=$?
 [[ $remove_status == 0 ]] || fail 'endpoint removal with external stored path preserves its status'
 stored_path_error=$(cat "$work/stored-path.err")
-safe_output "$stored_path_error" 'stored secret-path diagnostic'
+assert_safe_text "$stored_path_error" 'stored secret-path diagnostic'
 [[ "$stored_path_error" == *"secret file outside $config_dir/secrets was kept:"* ]] || fail 'outside secret path remains diagnosable'
 [[ "$stored_path_error" == *'/outside/credential'* ]] || fail 'stored secret path retains its readable label'
 

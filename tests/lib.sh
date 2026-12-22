@@ -30,18 +30,55 @@ ok() {
   printf 'ok - %s\n' "$*"
 }
 
-# Terminal controls that must never reach displayed output.
+# Fixture control sequences: ESC, C1 CSI and the bidi override.
 esc=$'\033'
 c1=$'\302\233'
 bidi=$'\342\200\256'
 
+# Terminal controls that must never reach displayed output: every C0 control
+# except LF and TAB, DEL, C1 controls encoded as UTF-8, and the Unicode bidi
+# overrides and isolates. Ordinary text, Unicode letters included, passes.
+assert_safe_text() {
+  local text=$1 label=$2
+  # shellcheck disable=SC2016
+  if ! printf '%s' "$text" | LC_ALL=C awk '
+    BEGIN {
+      for (i = 1; i < 256; i++) byte[sprintf("%c", i)] = i
+    }
+    {
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        v = byte[substr($0, i, 1)]
+        if (v < 32 && v != 9) bad = 1
+        else if (v == 127) bad = 1
+        else if (v == 194 && i < n) {
+          w = byte[substr($0, i + 1, 1)]
+          if (w >= 128 && w <= 159) bad = 1
+        } else if (v == 226 && i + 2 <= n) {
+          w = byte[substr($0, i + 1, 1)]
+          x = byte[substr($0, i + 2, 1)]
+          if (w == 128 && (x == 142 || x == 143 || (x >= 170 && x <= 174))) bad = 1
+          if (w == 129 && x >= 166 && x <= 169) bad = 1
+        }
+      }
+    }
+    END { exit bad ? 1 : 0 }
+  '; then
+    fail "$label contains terminal controls"
+  fi
+}
+
 assert_safe() {
-  local file=$1 label=$2 control
-  for control in "$esc" "$c1" "$bidi"; do
-    if LC_ALL=C grep -Fq -- "$control" "$file"; then
-      fail "$label contains terminal controls"
-    fi
-  done
+  local file=$1 label=$2
+  assert_safe_text "$(<"$file")" "$label"
+}
+
+# A single-line diagnostic: no terminal controls (assert_safe_text) and no
+# embedded newline or tab that could forge or misalign a terminal line.
+assert_safe_line() {
+  local text=$1 label=$2
+  assert_safe_text "$text" "$label"
+  [[ $text != *$'\n'* && $text != *$'\t'* ]] || fail "$label is not a printable single line"
 }
 
 # Policy-unit fixtures exercise the already sourced, trusted scanner directly.

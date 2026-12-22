@@ -5,8 +5,6 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/lmline-catalog-display.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 raw_model=$'provider_\302\23552;c;payload\302\234suffix'
-raw_start=$'\302\235'
-raw_end=$'\302\234'
 unicode_model='unicode-模型'
 config_dir=$work/config
 lmline=$repo_dir/lmline/lmline
@@ -17,26 +15,26 @@ printf 'catalog\t%s\t\t\t\tchat\ncatalog\tordinary-model\t\t\t\tchat\ncatalog\t%
 model_list=$(LMLINE_CONFIG_DIR="$config_dir" "$lmline" model list catalog)
 expected_list=$'catalog\tprovider_suffix\t\t\t\tchat\ncatalog\tordinary-model\t\t\t\tchat\ncatalog\tunicode-模型\t\t\t\tchat'
 [[ "$model_list" == "$expected_list" ]] || fail 'human model list sanitizes only the catalog ID and preserves ordinary names'
-[[ "$model_list" != *"$raw_start"* && "$model_list" != *"$raw_end"* ]] || fail 'human model list contains no C1 bytes'
+assert_safe_text "$model_list" 'human model list'
 unknown_model=$'provider_\302\23552;c;payload\302\234missing'
 if LMLINE_CONFIG_DIR="$config_dir" "$lmline" use catalog "$unknown_model" >/dev/null 2>"$work/unknown-use.err"; then
   fail 'unknown model selection is rejected'
 fi
 unknown_use_error=$(cat "$work/unknown-use.err")
 [[ "$unknown_use_error" == *'unknown model for catalog: provider_missing'* ]] || fail 'unknown model errors use a safe display label'
-[[ "$unknown_use_error" != *"$raw_start"* && "$unknown_use_error" != *"$raw_end"* ]] || fail 'unknown model selection error contains no raw C1 bytes'
+assert_safe_text "$unknown_use_error" 'unknown model selection error'
 if LMLINE_CONFIG_DIR="$config_dir" "$lmline" model remove catalog "$unknown_model" >/dev/null 2>"$work/unknown-remove.err"; then
   fail 'unknown model removal is rejected'
 fi
 unknown_remove_error=$(cat "$work/unknown-remove.err")
 [[ "$unknown_remove_error" == *'unknown model for catalog: provider_missing'* ]] || fail 'unknown model removal errors use a safe display label'
-[[ "$unknown_remove_error" != *"$raw_start"* && "$unknown_remove_error" != *"$raw_end"* ]] || fail 'unknown model removal error contains no raw C1 bytes'
+assert_safe_text "$unknown_remove_error" 'unknown model removal error'
 
 # The default model-candidate output is display-safe; shell integrations opt in
 # to the lossless machine transport explicitly.
 completion_display=$(LMLINE_CONFIG_DIR="$config_dir" "$lmline" complete models catalog)
 [[ "$completion_display" == $'provider_suffix\nordinary-model\nunicode-模型' ]] || fail 'default completion output uses safe model labels'
-[[ "$completion_display" != *"$raw_start"* && "$completion_display" != *"$raw_end"* ]] || fail 'default completion output contains no raw C1 bytes'
+assert_safe_text "$completion_display" 'default completion output'
 completion_raw=$(LMLINE_CONFIG_DIR="$config_dir" "$lmline" complete models --raw catalog)
 grep -Fxq "$raw_model" <<<"$completion_raw" || fail 'machine completion transport preserves the raw ID'
 grep -Fxq 'ordinary-model' <<<"$completion_raw" || fail 'machine completion transport preserves ordinary IDs'
@@ -48,7 +46,7 @@ if LMLINE_CONFIG_DIR="$config_dir" "$lmline" use catalog >/dev/null 2>"$work/use
   fail 'ambiguous model selection requires an explicit ID'
 fi
 use_error=$(cat "$work/use.err")
-[[ "$use_error" != *"$raw_start"* && "$use_error" != *"$raw_end"* ]] || fail 'model-choice guidance contains no raw C1 bytes'
+assert_safe_text "$use_error" 'model-choice guidance'
 LC_ALL=C printf -v quoted_model '%q' "$raw_model"
 [[ "$use_error" == *"lmline use catalog $quoted_model"* ]] || fail 'model-choice guidance uses a reversible shell word'
 LC_ALL=C printf -v quoted_unicode '%q' "$unicode_model"
@@ -61,10 +59,10 @@ saved_model=$(
 [[ "$saved_model" == "$raw_model" ]] || fail 'explicit selection stores the exact raw catalog ID'
 current_out=$(LMLINE_CONFIG_DIR="$config_dir" "$lmline" current)
 [[ "$current_out" == *$'model=provider_suffix\n'* && "$current_out" == *'profile_status=matched'* ]] || fail 'current status displays safely while matching the raw ID'
-[[ "$current_out" != *"$raw_start"* && "$current_out" != *"$raw_end"* ]] || fail 'current output contains no raw C1 bytes'
+assert_safe_text "$current_out" 'current output'
 doctor_out=$(LMLINE_CONFIG_DIR="$config_dir" "$lmline" doctor)
 [[ "$doctor_out" == *$'model=provider_suffix\n'* ]] || fail 'doctor displays the selected model safely'
-[[ "$doctor_out" != *"$raw_start"* && "$doctor_out" != *"$raw_end"* ]] || fail 'doctor output contains no raw C1 bytes'
+assert_safe_text "$doctor_out" 'doctor output'
 [[ "$doctor_out" == *'model references unknown endpoint: missing-endpoint/provider_suffix'* ]] || fail 'doctor profile checks safely display an orphaned catalog ID'
 
 # Refresh/removal summaries and cached status/meta use the same safe display label.
@@ -78,7 +76,7 @@ PATH="$work/bin:$PATH" LMLINE_CONFIG_DIR="$config_dir" "$lmline" model refresh c
 refresh_error=$(cat "$work/refresh.err")
 [[ "$refresh_error" == *'removed models: provider_suffix'* ]] || fail 'refresh summary displays a sanitized removed ID'
 [[ "$refresh_error" == *'selected model provider_suffix is no longer served'* ]] || fail 'removed-selection warning displays a sanitized ID'
-[[ "$refresh_error" != *"$raw_start"* && "$refresh_error" != *"$raw_end"* ]] || fail 'refresh output contains no raw C1 bytes'
+assert_safe_text "$refresh_error" 'refresh output'
 
 # Cache hits display the configured catalog ID through the metadata sanitizer.
 # shellcheck source=lmline/context.bash
@@ -94,7 +92,7 @@ __lmline_cache_emit "$cache_file" >"$work/cache.out" 2>"$work/cache.err"
 [[ $(cat "$work/cache.out") == 'cached response' ]] || fail 'cache hit still emits its response'
 cache_error=$(cat "$work/cache.err")
 [[ "$cache_error" == $'lmline-meta: model=provider_suffix tokens=cached tools=none time=0s\nlmline-status: m=provider_suffix; cached' ]] || fail 'cached status and metadata display a safe model label'
-[[ "$cache_error" != *"$raw_start"* && "$cache_error" != *"$raw_end"* ]] || fail 'cached metadata contains no raw C1 bytes'
+assert_safe_text "$cache_error" 'cached metadata'
 
 # Each shipped completion adapter inserts an encoded shell word which evaluates
 # to the exact raw ID; only booleans are reported from these interactive PTYs.

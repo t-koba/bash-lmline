@@ -11,7 +11,7 @@ physical_install_root=$(cd -P -- "$install_root" && pwd -P)
 safe_physical_install_root=${physical_install_root//"$control"/}
 
 check_missing_support() {
-  local module=$1 status=0 output forbidden install="$install_root/$1"
+  local module=$1 status=0 output install="$install_root/$1"
   cp -R "$repo_dir/lmline" "$install"
   rm -f -- "$install/$module"
   if LMLINE_CONFIG_DIR="$work/config" "$install/lmline" command-info missing-command >"$work/out" 2>"$work/err"; then
@@ -23,10 +23,7 @@ check_missing_support() {
   output=$(cat "$work/err")
   [[ "$output" == *'lmline: required support file missing:'* && "$output" == *"$module"* ]] || fail 'missing support diagnostic lost its filename'
   [[ "$module" != actions.bash || "$output" == *"$safe_physical_install_root"* ]] || fail 'missing support diagnostic lost its safe installation path'
-  for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-    [[ "$output" != *"$forbidden"* ]] || fail 'missing support diagnostic leaked terminal controls or newlines'
-  done
+  assert_safe_line "$output" 'missing support diagnostic'
   [[ ! -s "$work/out" ]] || fail 'missing support diagnostic wrote to stdout'
 }
 

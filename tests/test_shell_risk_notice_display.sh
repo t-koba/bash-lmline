@@ -57,12 +57,12 @@ for risk in medium high; do
     expected_insert='# REVIEW REQUIRED: echo safe'
   fi
   run_bash_notice "$risk" "$unsafe_reason" "$work/bash-$risk.notice" "$work/bash-$risk.inserted" || fail 'Bash candidate application failed'
-  ! grep -Fq "$control" "$work/bash-$risk.notice" || fail 'Bash risk notice leaked a terminal control sequence'
+  assert_safe_text "$(cat "$work/bash-$risk.notice")" 'Bash risk notice'
   grep -Fq "$expected ($expected_bash)" "$work/bash-$risk.notice" || fail 'Bash risk reason did not remain useful'
   [[ $(cat "$work/bash-$risk.inserted") == "$expected_insert" ]] || fail 'Bash inserted command or risk marker changed'
 
   run_zsh_notice "$risk" "$unsafe_reason" "$work/zsh-$risk.notice" "$work/zsh-$risk.inserted" || fail 'Zsh candidate application failed'
-  ! grep -Fq "$control" "$work/zsh-$risk.notice" || fail 'Zsh risk notice leaked a terminal control sequence'
+  assert_safe_text "$(cat "$work/zsh-$risk.notice")" 'Zsh risk notice'
   grep -Fq "$expected ($expected_zsh)" "$work/zsh-$risk.notice" || fail 'Zsh risk reason was not rendered visibly'
   [[ $(cat "$work/zsh-$risk.inserted") == "$expected_insert" ]] || fail 'Zsh inserted command or risk marker changed'
 done

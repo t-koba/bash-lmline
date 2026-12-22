@@ -16,10 +16,7 @@ check_topic() {
   [[ $status == 2 ]] || fail 'unknown help topic changed its exit status'
   output=$(cat "$work/err")
   [[ "$output" == *'lmline: unknown help topic: '* ]] || fail 'unknown help topic lost its diagnostic'
-  for control in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\256' $'\001' $'\177' $'\n'; do
-    [[ "$output" != *"$control"* ]] || fail 'unknown help topic diagnostic leaked terminal controls or newlines'
-  done
+  assert_safe_line "$output" 'unknown help topic diagnostic'
   [[ ! -s "$work/out" ]] || fail 'unknown help topic wrote its diagnostic to stdout'
 }
 

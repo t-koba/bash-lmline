@@ -28,11 +28,8 @@ output = pathlib.Path(sys.argv[1]).read_bytes()
 expected = {name.encode() for name in sys.argv[2:]}
 rows = output.splitlines()
 assert len(rows) == len(expected) and set(rows) == expected, "command list lost or added names"
-assert bytes([27]) not in output, "command list emitted an ANSI escape"
-assert bytes([0xc2, 0x9b]) not in output, "command list emitted a C1 control"
-assert bytes([0xe2, 0x80, 0xae]) not in output, "command list emitted a bidi control"
-assert not any(any(byte < 0x20 for byte in row) for row in rows), "command list contains control bytes"
 PY_DATA
+assert_safe_text "$(cat "$work/out")" 'command list'
 ok "command list omits terminal-control names and preserves printable names"
 for keyword in if for while case select coproc; do
   PATH="$bin:$PATH" LMLINE_CONFIG_DIR="$work/config" LMLINE_TOOL_COMMANDS_LIMIT=1000 \

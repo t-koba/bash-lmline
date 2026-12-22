@@ -36,10 +36,7 @@ run_missing_client() {
 
 output=$(run_missing_client "$work/bin:$PATH")
 [[ "$output" == lmline-copilot:\ client\ is\ missing:*copilot-client.js ]] || fail 'missing-client diagnostic lost its path context'
-for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-  $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-  [[ "$output" != *"$forbidden"* ]] || fail 'missing-client diagnostic leaked terminal controls or newlines'
-done
+assert_safe_line "$output" 'missing-client diagnostic'
 
 mkdir "$work/no-awk"
 printf '#!/bin/sh\nexit 127\n' >"$work/no-awk/awk"

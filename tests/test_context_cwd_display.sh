@@ -25,7 +25,7 @@ run_context() {
 run_context "$unsafe_dir" || fail 'context failed for a valid working directory'
 output=$(cat "$work/out")
 [[ "$output" == *$'## cwd\n'* && "$output" == *'project-'* ]] || fail 'cwd field lost its section or path context'
-[[ "$output" != *"$control"* ]] || fail 'cwd field leaked a terminal control sequence'
+assert_safe_text "$output" 'cwd field'
 [[ ! -s "$work/err" ]] || fail 'valid cwd context wrote an error'
 
 run_context "$normal_dir" || fail 'context failed for an ordinary working directory'

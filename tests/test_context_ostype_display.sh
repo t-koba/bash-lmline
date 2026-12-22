@@ -19,7 +19,7 @@ run_context() {
 run_context "synthetic-${control}host" || fail 'context failed with synthetic OSTYPE'
 output=$(cat "$work/out")
 [[ "$output" == *'bash='* && "$output" == *'ostype=synthetic-'* ]] || fail 'shell metadata lost its useful context'
-[[ "$output" != *"$control"* ]] || fail 'OSTYPE leaked a terminal control sequence'
+assert_safe_text "$output" 'OSTYPE'
 [[ "$output" == *'ostype=synthetic-host'* ]] || fail 'sanitized OSTYPE lost its printable suffix'
 [[ ! -s "$work/err" ]] || fail 'valid shell metadata wrote an error'
 

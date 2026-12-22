@@ -191,9 +191,9 @@ assert_safe_search_display() {
   local display_file=$1 label=$2
   grep '^lmline-search: ' "$display_file" >"$ws_tmp/search-line" || fail "$label search line is missing"
   grep '^lmline-citation: ' "$display_file" >"$ws_tmp/citation-line" || fail "$label citation line is missing"
-  ! grep -q $'\033' "$display_file" || fail "$label display carries an escape character"
-  ! LC_ALL=C grep -q $'\302[\200-\237]' "$ws_tmp/search-line" || fail "$label search query carries a C1 control"
-  ! LC_ALL=C grep -q $'\302[\200-\237]' "$ws_tmp/citation-line" || fail "$label citation carries a C1 control"
+  assert_safe_text "$(cat "$display_file")" "$label display"
+  assert_safe_text "$(cat "$ws_tmp/search-line")" "$label search query"
+  assert_safe_text "$(cat "$ws_tmp/citation-line")" "$label citation"
   grep -Fq 'café' "$ws_tmp/search-line" || fail "$label safe UTF-8 search text is lost"
   grep -Fq 'café' "$ws_tmp/citation-line" || fail "$label safe UTF-8 citation text is lost"
 }

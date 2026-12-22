@@ -22,7 +22,8 @@ printf '%s\tmarker\n%s%s\tmarker\n' "$safe_type" "$unsafe_prefix" "$control" >"$
 ) >"$work/out" 2>"$work/err" || fail 'context failed with a local project marker catalog'
 output=$(cat "$work/out")
 [[ "$output" == *'## project_type'* && "$output" == *"$safe_type"* ]] || fail 'ordinary project type label was lost'
-[[ "$output" != *"$unsafe_prefix"* && "$output" != *"$control"* ]] || fail 'unsafe project type label reached context output'
+[[ "$output" != *"$unsafe_prefix"* ]] || fail 'unsafe project type label reached context output'
+assert_safe_text "$output" 'project type context output'
 [[ ! -s "$work/err" ]] || fail 'valid project context wrote an error'
 
 ok 'project context filters unsafe labels and retains ordinary labels'

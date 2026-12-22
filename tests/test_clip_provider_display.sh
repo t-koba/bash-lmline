@@ -14,13 +14,6 @@ raw_arg=$'--fixture\033[33m'
 shown_arg=--fixture
 raw_missing_provider=$'missing\033[34mprovider'
 raw_missing_command=$'absent\033[35m'
-control=$'\033'
-bidi=$'\342\200\256'
-
-safe_output() {
-  [[ "$1" != *"$control"* && "$1" != *"$bidi"* ]] || fail "$2 contains terminal controls"
-}
-
 cat >"$work/bin/$raw_command" <<'PROVIDER'
 #!/usr/bin/env bash
 printf '%s\0' "$@" >"${LMLINE_TEST_PROVIDER_ARGS:?}"
@@ -57,23 +50,23 @@ export LMLINE_TEST_ENGINE_CALLED="$work/engine-called" LMLINE_TEST_ENGINE_INPUT=
 export PATH="$repo_dir/lmline:$work/bin:$PATH"
 
 providers=$("$lmline" clip --providers)
-safe_output "$providers" 'provider listing'
+assert_safe_text "$providers" 'provider listing'
 expected_provider_row=$(printf '%s\tavailable\t%s\t%s' "$shown_provider" "$shown_command" "$shown_arg")
 grep -Fxq "$expected_provider_row" <<<"$providers" || fail 'provider listing sanitizes display fields'
 
 status=$(LMLINE_CLIPBOARD_PROVIDER="$raw_provider" "$lmline" clip --status)
-safe_output "$status" 'provider status'
+assert_safe_text "$status" 'provider status'
 grep -Fxq 'clipboard_provider=clipprovider' <<<"$status" || fail 'provider status sanitizes exact provider name'
 grep -Fxq 'clipboard_command=fake' <<<"$status" || fail 'provider status sanitizes command'
 grep -Fxq 'clipboard_args=--fixture ' <<<"$status" || fail 'provider status sanitizes arguments'
 
 safe_candidates=$("$lmline" complete clipboard-providers)
-safe_output "$safe_candidates" 'provider completion labels'
+assert_safe_text "$safe_candidates" 'provider completion labels'
 [[ "$safe_candidates" == $'auto\nclipprovider\nplain\nmissingprovider' ]] || fail 'provider completion is safe by default'
 raw_candidates=$("$lmline" complete clipboard-providers --raw)
 [[ "$raw_candidates" == "$(printf 'auto\n%s\nplain\n%s' "$raw_provider" "$raw_missing_provider")" ]] || fail 'raw provider completion preserves exact names'
 safe_setting_candidates=$("$lmline" complete setting-values LMLINE_CLIPBOARD_PROVIDER)
-safe_output "$safe_setting_candidates" 'setting-value completion labels'
+assert_safe_text "$safe_setting_candidates" 'setting-value completion labels'
 [[ "$safe_setting_candidates" == $'auto\nclipprovider\nplain\nmissingprovider' ]] || fail 'setting-value completion defaults to safe labels'
 raw_setting_candidates=$("$lmline" complete setting-values LMLINE_CLIPBOARD_PROVIDER --raw)
 [[ "$raw_setting_candidates" == "$raw_candidates" ]] || fail 'raw setting-value completion preserves exact names'
@@ -92,7 +85,7 @@ COMP_POINT=${#COMP_LINE}
 __lmline_complete_names_bash clipboard-providers '' clip
 [[ ${#COMPREPLY[@]} == 1 ]] || fail 'Bash provider completion candidate count'
 bash_candidate=${COMPREPLY[0]}
-safe_output "$bash_candidate" 'Bash provider completion candidate'
+assert_safe_text "$bash_candidate" 'Bash provider completion candidate'
 bash_decoded=$(bash -c 'eval "printf %s $1"' _ "$bash_candidate")
 [[ $bash_decoded == "$raw_provider" ]] || fail 'Bash provider completion preserves exact selection'
 COMP_WORDS=(lmline config set LMLINE_CLIPBOARD_PROVIDER clip)
@@ -101,7 +94,7 @@ COMP_LINE='lmline config set LMLINE_CLIPBOARD_PROVIDER clip'
 COMP_POINT=${#COMP_LINE}
 __lmline_cli_complete
 [[ ${#COMPREPLY[@]} == 1 ]] || fail 'Bash clipboard setting completion candidate count'
-safe_output "${COMPREPLY[0]}" 'Bash clipboard setting completion candidate'
+assert_safe_text "${COMPREPLY[0]}" 'Bash clipboard setting completion candidate'
 bash_decoded=$(bash -c 'eval "printf %s $1"' _ "${COMPREPLY[0]}")
 [[ $bash_decoded == "$raw_provider" ]] || fail 'Bash clipboard setting completion preserves exact selection'
 if command -v zsh >/dev/null 2>&1; then
@@ -125,18 +118,18 @@ if command -v zsh >/dev/null 2>&1; then
     [[ $decoded == "$LMLINE_TEST_RAW_PROVIDER" ]]
   ' zsh-provider-completion "$repo_dir/lmline" || fail 'Zsh provider completion preserves exact selection'
   zsh_candidate=$(cat "$work/zsh-candidate")
-  safe_output "$zsh_candidate" 'Zsh provider completion candidate'
+  assert_safe_text "$zsh_candidate" 'Zsh provider completion candidate'
 fi
 
 selected=$("$lmline" clip --use plain)
-safe_output "$selected" 'clip --use status'
+assert_safe_text "$selected" 'clip --use status'
 grep -Fxq 'clipboard_provider=plain' <<<"$selected" || fail 'clip --use keeps provider selection'
 grep -Fxq 'clipboard_command=fake' <<<"$selected" || fail 'clip --use sanitizes command display'
 rm -f "$work/config/settings.bash"
 
 # The raw provider name, executable name, and argv remain exact for lookup and execution.
 clip_output=$(LMLINE_CLIPBOARD_PROVIDER="$raw_provider" "$lmline" clip analyze)
-safe_output "$clip_output" 'clip output'
+assert_safe_text "$clip_output" 'clip output'
 grep -Fq 'clipboard provider=clipprovider' <<<"$clip_output" || fail 'clip status uses safe provider label'
 grep -Fq 'synthetic safe answer' <<<"$clip_output" || fail 'local engine stub receives clip request'
 [[ -e $work/engine-called ]] || fail 'local engine stub invoked'
@@ -151,7 +144,7 @@ LMLINE_CLIPBOARD_PROVIDER="$raw_provider" LMLINE_TEST_PROVIDER_FAIL=1 \
 (( status == 1 )) || fail 'failed provider status'
 [[ ! -s $work/failure.out ]] || fail 'failed provider emitted stdout'
 failure=$(cat "$work/failure.err")
-safe_output "$failure" 'provider failure diagnostic'
+assert_safe_text "$failure" 'provider failure diagnostic'
 grep -Fq 'clipboard provider failed: clipprovider' <<<"$failure" || fail 'provider failure uses safe label'
 [[ ! -e $work/engine-called ]] || fail 'engine invoked after provider failure'
 
@@ -160,23 +153,23 @@ status=0
 "$lmline" clip --use "$raw_missing_provider" >"$work/missing.out" 2>"$work/missing.err" || status=$?
 (( status == 1 )) || fail 'missing provider command status'
 missing=$(cat "$work/missing.err")
-safe_output "$missing" 'missing provider diagnostic'
+assert_safe_text "$missing" 'missing provider diagnostic'
 grep -Fq 'clipboard provider command not found: absent' <<<"$missing" || fail 'missing command diagnostic is sanitized'
 
 # Config views render both the selected value and dynamic candidates safely.
 printf "export LMLINE_CLIPBOARD_PROVIDER='%s'\\n" "$raw_provider" >"$work/config/settings.bash"
 config_get=$("$lmline" config get)
-safe_output "$config_get" 'config get'
+assert_safe_text "$config_get" 'config get'
 grep -Fq "export LMLINE_CLIPBOARD_PROVIDER='clipprovider'" <<<"$config_get" || fail 'config get sanitizes provider setting'
 config_get_raw=$("$lmline" config get --raw)
 grep -Fq -- "$raw_provider" <<<"$config_get_raw" || fail 'raw config get preserves provider setting'
 config_effective=$("$lmline" config effective)
-safe_output "$config_effective" 'config effective'
+assert_safe_text "$config_effective" 'config effective'
 grep -Fq $'LMLINE_CLIPBOARD_PROVIDER\tclipprovider\t' <<<"$config_effective" || fail 'config effective sanitizes provider setting'
 config_effective_raw=$("$lmline" config effective --raw)
 grep -Fq -- $'LMLINE_CLIPBOARD_PROVIDER\t'"$raw_provider"$'\t' <<<"$config_effective_raw" || fail 'raw config effective preserves provider setting'
 config_description=$("$lmline" config describe LMLINE_CLIPBOARD_PROVIDER)
-safe_output "$config_description" 'config description'
+assert_safe_text "$config_description" 'config description'
 grep -Fxq 'value=clipprovider' <<<"$config_description" || fail 'config description sanitizes provider value'
 grep -Fxq 'values=auto clipprovider plain missingprovider' <<<"$config_description" || fail 'config description sanitizes provider candidates'
 config_description_raw=$("$lmline" config describe --raw LMLINE_CLIPBOARD_PROVIDER)

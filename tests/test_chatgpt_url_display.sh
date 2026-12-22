@@ -24,7 +24,7 @@ run_generate() {
 
 control=$'\033[2J'
 run_generate "https://example.invalid/path${control}" || fail 'synthetic unsafe URL was not rejected'
-! grep -Fq "$control" "$work/err" || fail 'ChatGPT URL diagnostic leaked a terminal escape'
+assert_safe_text "$(cat "$work/err")" 'ChatGPT URL diagnostic'
 grep -Fq 'https://example.invalid/path: only the OpenAI API' "$work/err" || fail 'safe URL context was lost'
 ! grep -Fq '[2J' "$work/err" || fail 'terminal escape payload was not removed'
 

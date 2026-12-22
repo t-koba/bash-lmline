@@ -21,10 +21,7 @@ fi
 [[ $status == 1 ]] || fail 'missing explicit data file changed the CLI failure status'
 output=$(cat "$work/err")
 [[ "$output" == *'suggested_commands file is not readable:'* && "$output" == *'missing-suggestions.tsv'* ]] || fail 'explicit data-file diagnostic lost its context'
-for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-  $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-  [[ "$output" != *"$forbidden"* ]] || fail 'explicit data-file diagnostic leaked terminal controls or newlines'
-done
+assert_safe_line "$output" 'explicit data-file diagnostic'
 [[ ! -s "$work/out" ]] || fail 'explicit data-file error wrote to stdout'
 
 source "$repo_dir/lmline/context.bash"
@@ -50,10 +47,7 @@ fi
 output=$(cat "$work/err")
 [[ "$output" == *'sample default file is missing or unreadable:'* ]] || fail 'default data-file diagnostic lost its context'
 [[ "$output" == *'file.tsv' ]] || fail 'default data-file diagnostic lost its filename'
-for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-  $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-  [[ "$output" != *"$forbidden"* ]] || fail 'default data-file diagnostic leaked terminal controls or newlines'
-done
+assert_safe_line "$output" 'default data-file diagnostic'
 
 # config.bash is also sourced before context; missing the display helper must
 # use a safe fallback instead of echoing the original path.

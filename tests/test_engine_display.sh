@@ -10,7 +10,7 @@ printf '## available_tools\n' >"$display_tmp/context"
 
 assert_safe_one_line() {
   local file=$1 description=$2
-  ! grep -Fq $'\033' "$file" || fail "$description forwards a terminal escape"
+  assert_safe_text "$(<"$file")" "$description"
   [[ $(wc -l <"$file") -eq 1 ]] || fail "$description emits more than one line"
 }
 

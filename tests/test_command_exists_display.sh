@@ -20,7 +20,6 @@ fields = rows[0].split(b"\t")
 assert len(fields) == 3, "command-exists row has extra TSV fields"
 assert fields[:2] == [b"synthetic-tool", b"found"], "command-exists lost its status"
 assert b"synthetic-tool" in fields[2], "command-exists lost the executable label"
-assert b"\x1b" not in output, "command-exists emitted an ANSI escape"
-assert not any(byte < 0x20 or 0x7f <= byte <= 0x9f for byte in fields[2]), "path field contains controls"
 PY_DATA
+assert_safe_text "$(cat "$work/out")" 'command-exists output'
 ok "command-exists keeps PATH-derived paths terminal-safe and one-row"

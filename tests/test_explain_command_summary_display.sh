@@ -25,7 +25,7 @@ PATH="$work/bin:$PATH" LMLINE_CONFIG_DIR="$work/config" \
   __lmline_print_explanation synthetic-engine bash "$line" "${#line}" 'lmline: ' \
     >"$work/out" 2>"$work/err" || fail 'synthetic explanation failed'
 
-! grep -Fq "$control" "$work/out" || fail 'command summary leaked a terminal control sequence'
+assert_safe_text "$(cat "$work/out")" 'command summary'
 grep -Fq "safecmd is $work/bin/safecmd" "$work/out" || fail 'command summary lost its useful printable name and path'
 grep -q '^Synthetic explanation$' "$work/out" || fail 'synthetic engine output missing'
 [[ ! -s "$work/err" ]] || fail 'valid synthetic explanation wrote diagnostics'

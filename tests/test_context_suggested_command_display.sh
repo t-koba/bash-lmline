@@ -24,7 +24,8 @@ PATH="$bindir:$PATH" LMLINE_CONFIG_DIR="$work/config" \
 output=$(cat "$work/out")
 [[ "$output" == *'## suggested_commands'* ]] || fail 'suggested commands section was missing'
 [[ "$output" == *"$safe_name"* ]] || fail 'ordinary suggested command was lost'
-[[ "$output" != *"$unsafe_prefix"* && "$output" != *"$control"* ]] || fail 'unsafe suggested command name reached context output'
+[[ "$output" != *"$unsafe_prefix"* ]] || fail 'unsafe suggested command name reached context output'
+assert_safe_text "$output" 'suggested command context output'
 [[ ! -s "$work/err" ]] || fail 'valid context collection wrote an error'
 
 ok 'context excludes unsafe suggested command names and retains ordinary names'

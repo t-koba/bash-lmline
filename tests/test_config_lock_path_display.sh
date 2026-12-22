@@ -9,12 +9,9 @@ unset LMLINE_NO_LOCK
 control=$'\033[2J'
 
 check_safe_path() {
-  local output=$1 phrase=$2 marker=$3 forbidden
+  local output=$1 phrase=$2 marker=$3
   [[ "$output" == *"$phrase"* && "$output" == *"$marker"* ]] || fail 'lock diagnostic lost its path context'
-  for forbidden in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-    [[ "$output" != *"$forbidden"* ]] || fail 'lock diagnostic leaked terminal controls or newlines'
-  done
+  assert_safe_line "$output" 'lock diagnostic'
 }
 
 lockdir="$work/lock-${control}held"

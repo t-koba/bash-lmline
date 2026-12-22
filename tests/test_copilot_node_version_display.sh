@@ -28,7 +28,7 @@ run_setup() {
 
 control=$'\033[2J'
 run_setup "v19.0.0${control}" || fail 'unsafe version setup failed unexpectedly'
-! grep -Fq "$control" "$work/err" || fail 'Node version diagnostic leaked a terminal control sequence'
+assert_safe_text "$(cat "$work/err")" 'Node version diagnostic'
 grep -Fq 'found 19.0.0' "$work/err" || fail 'safe Node version text was lost'
 [[ ! -s "$work/out" ]] || fail 'unsupported Node version wrote unexpected stdout'
 

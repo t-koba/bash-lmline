@@ -19,7 +19,7 @@ PATH="$bindir:$PATH" LMLINE_CONFIG_DIR="$work/config" \
   "$repo_dir/lmline/lmline" context >"$work/out" 2>"$work/err" || fail 'context failed with a local uname stub'
 output=$(cat "$work/out")
 [[ "$output" == *'## shell'* && "$output" == *'uname=synthetic-host'* ]] || fail 'shell section lost ordinary uname context'
-[[ "$output" != *$'\033'* ]] || fail 'uname output leaked a terminal control sequence'
+assert_safe_text "$output" 'uname output'
 [[ ! -s "$work/err" ]] || fail 'valid shell context wrote an error'
 
 ok 'shell context filters uname output while retaining ordinary text'

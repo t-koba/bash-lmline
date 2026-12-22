@@ -82,16 +82,13 @@ prefix=$'\e[32m[lm]\e[0m '
 plain=$'שלום مرحبا ASCII [brackets] \\ slash UTF-8: \303\251 \346\227\245 \360\237\230\200'
 
 check_timeout_value() {
-  local value=$1 detail control
+  local value=$1 detail
   detail=$(
     LMLINE_ENGINE_TIMEOUT="$value" __lmline_engine_error_message "$prefix" 'request timed out'
   ) || fail 'timeout message helper failed'
   detail=${detail#"$prefix"}
   [[ "$detail" == 'request timed out ('*'s; set LMLINE_ENGINE_TIMEOUT to increase)' ]] || fail 'timeout message lost its setting context'
-  for control in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-    [[ "$detail" != *"$control"* ]] || fail 'timeout message leaked terminal controls or newlines'
-  done
+  assert_safe_line "$detail" 'timeout message'
   [[ "$value" != 17 || "$detail" == 'request timed out (17s; set LMLINE_ENGINE_TIMEOUT to increase)' ]] || fail 'timeout message lost its ordinary setting value'
 }
 check_timeout_value 17

@@ -7,7 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 lmline=$repo_dir/lmline/lmline
 
 check_setting() {
-  local key=$1 value=$2 status=0 output control
+  local key=$1 value=$2 status=0 output
   if env LMLINE_CONFIG_DIR="$work/config" LMLINE_TOOL_INFO_TIMEOUT=2 \
     LMLINE_TOOL_INFO_LINES=40 LMLINE_TOOL_INFO_LINE_BYTES=240 "$key=$value" \
     "$lmline" command-info definitely-not-a-command >"$work/out" 2>"$work/err"; then
@@ -19,10 +19,7 @@ check_setting() {
   output=$(cat "$work/err")
   [[ "$output" == *"lmline: invalid $key:"* && "$output" == *'expected a positive integer)'* ]] || fail 'command-info diagnostic lost its setting context'
   [[ "$value" != invalid-number || "$output" == *'LMLINE_TOOL_INFO_TIMEOUT: invalid-number (expected a positive integer)'* ]] || fail 'command-info diagnostic lost a safe setting value'
-  for control in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\256' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-    [[ "$output" != *"$control"* ]] || fail 'command-info diagnostic leaked terminal controls or newlines'
-  done
+  assert_safe_line "$output" 'command-info diagnostic'
   [[ ! -s "$work/out" ]] || fail 'command-info diagnostic wrote to stdout'
 }
 

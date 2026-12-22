@@ -8,7 +8,7 @@ source "$repo_dir/lmline/context.bash"
 source "$repo_dir/lmline/actions.bash"
 
 check_path_error() {
-  local path=$1 diagnostic=$2 status=0 output control
+  local path=$1 diagnostic=$2 status=0 output
   if LMLINE_CREDENTIAL_ARGUMENTS_FILE="$path" \
     __lmline_redact_clip_text <<< 'synthetic text' >"$work/out" 2>"$work/err"; then
     fail 'invalid credential arguments file unexpectedly succeeded'
@@ -18,10 +18,7 @@ check_path_error() {
   [[ $status == 1 ]] || fail 'credential arguments failure status changed'
   output=$(cat "$work/err")
   [[ "$output" == *"lmline: credential arguments file $diagnostic:"* ]] || fail 'credential arguments error lost its context'
-  for control in $'\033' $'\007' $'\302\233' $'\302\235' $'\302\234' \
-    $'\342\200\xae' $'\001' $'\177' $'\t' $'\r' $'\n'; do
-    [[ "$output" != *"$control"* ]] || fail 'credential arguments diagnostic leaked terminal controls or newlines'
-  done
+  assert_safe_line "$output" 'credential arguments diagnostic'
   [[ ! -s "$work/out" ]] || fail 'credential arguments error wrote to stdout'
 }
 
