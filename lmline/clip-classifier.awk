@@ -3373,7 +3373,7 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
       c = scan_slice(s, e, 1)
       nextc = scan_slice(s, e + 1, 1)
       while (e < limit) {
-        if (c ~ /[[:space:];|&(){}<>\\"']/ || (t["segment_mode"] && c == "$" && nextc == "(")) break
+        if (c ~ /[[:space:];|&(){}<>\\"']/ || (c == "$" && nextc == sq) || (t["segment_mode"] && c == "$" && nextc == "(")) break
         e++
         c = nextc
         nextc = scan_slice(s, e + 1, 1)

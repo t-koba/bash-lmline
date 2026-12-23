@@ -2185,6 +2185,8 @@ sk31="KEEP${sshpass_tail}31"
 sshpass_ansi_escaped="sshpass -p \$'AB\\'${sp30}' ssh host; echo ${sk30}"
 expect_masked_exact 'sshpass ANSI-C escaped-quote password' "$sshpass_ansi_escaped" "$sp30" "$sk30" \
   "sshpass -p \$'***REDACTED***' ssh host; echo ${sk30}"
+expect_masked 'mysql ANSI-C escaped-quote password keeps the tail' \
+  "mysql -p\$'AB\\'SYNTHANSI31' tail; echo KEEPA31" 'SYNTHANSI31' 'tail; echo KEEPA31'
 sshpass_dq_escaped="sshpass -p \"AB\\\"${sp31}\" ssh host; echo ${sk31}"
 expect_masked_exact 'sshpass double-quoted escaped-quote password' "$sshpass_dq_escaped" "$sp31" "$sk31" \
   "sshpass -p \"***REDACTED***\" ssh host; echo ${sk31}"
