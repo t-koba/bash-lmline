@@ -5587,7 +5587,7 @@ function attached_extend_tail(s, enclosing) {
 # Such flags never take a separated value (for example a bare mysql -p
 # prompts, and the next word is an operand), so only the rest of the
 # same shell word is a value.
-function attached_credential_value(s, pos, flag, orig_end, in_s, in_d,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch, enclosing) {
+function attached_credential_value(s, pos, flag, orig_end, in_s, in_d,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch, enclosing, masked) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev !~ /[[:space:]]/) return 0
@@ -5699,37 +5699,52 @@ function attached_credential_value(s, pos, flag, orig_end, in_s, in_d,   prev, j
     return 1
   }
   e = j
+  hit_text = dash
+  masked = 0
   while (e <= view_size[s]) {
     ch = scan_slice(s, e, 1)
+    if (enclosing != "" && ch == enclosing) {
+      # The quote closing the enclosing word is structure: keep it in place
+      # and keep masking when more of the word stays glued to it.
+      if (masked) { hit_text = hit_text "***REDACTED***"; masked = 0 }
+      hit_text = hit_text enclosing
+      e++
+      nxt = scan_slice(s, e, 1)
+      if (nxt == "" || nxt ~ /[[:space:];&|<>()]/) break
+      enclosing = ""
+      continue
+    }
     if (ch == "\\") {
     if (scan_slice(s, e + 1, 1) == "\n" || scan_slice(s, e + 1, 1) == "\r") break
     e += 2
+    masked = 1
     continue
   }
     if (ch == "`") {
       qe = auth_shell_quote_end(s, e + 1, "`", 1, 0, 1)
       if (!auth_shell_quote_closed) qe = 0
-      if (qe) { e = qe + 1; continue }
+      if (qe) { e = qe + 1; masked = 1; continue }
       break
     }
     if (ch == "$" && e < view_size[s]) {
       nxt = scan_slice(s, e + 1, 1)
       if (nxt == "(" || nxt == "{") {
         se = subst_end(s, e + 1)
-        if (se) { e = se + 1; continue }
+        if (se) { e = se + 1; masked = 1; continue }
         break
       }
     }
     if ((ch == "<" || ch == ">") && scan_slice(s, e + 1, 1) == "(") {
       se = subst_end(s, e + 1)
-      if (se) { e = se + 1; continue }
+      if (se) { e = se + 1; masked = 1; continue }
       break
     }
     if (ch ~ /[[:space:]]/ || ch == "\"" || ch == sq || ch == ")" || ch == ";" || ch == "," || ch == "&" || ch == "|" || ch == "<" || ch == ">" || ch == "\n" || ch == "\r") break
+    masked = 1
     e++
   }
+  if (masked) hit_text = hit_text "***REDACTED***"
   if (e <= j) return 0
-  hit_text = dash "***REDACTED***"
   hit_end = e
   attached_extend_tail(s, enclosing)
   return 1

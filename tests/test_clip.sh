@@ -3106,6 +3106,14 @@ expect_exact 'bare attached password before enclosing quote' \
   "echo 'mysql -p'" "echo 'mysql -p***REDACTED***'"
 expect_exact 'already redacted attached password is not masked again' \
   "echo 'mysql -p***REDACTED***'" "echo 'mysql -p***REDACTED***'"
+# Text glued after the enclosing quote is still part of the same shell word,
+# so it is masked too while the quote stays in place.
+expect_exact 'attached password with glued suffix after single quote' \
+  "echo 'mysql -pSYNTHQE4'TAIL; echo KEEP" "echo 'mysql -p***REDACTED***'***REDACTED***; echo KEEP"
+expect_exact 'attached password with glued suffix after double quote' \
+  'echo "mysql -pSYNTHQE5"TAIL; echo KEEP' 'echo "mysql -p***REDACTED***"***REDACTED***; echo KEEP'
+expect_exact 'attached password with glued expansion after quote' \
+  "echo 'mysql -pSYNTHQE6'\$SUF; echo KEEP" "echo 'mysql -p***REDACTED***'***REDACTED***; echo KEEP"
 expect_redaction_output 'all repeated mysql password options are redacted' \
   'mysql -pSYNTHDBFIRST -pSYNTHDBSECOND; echo KEEPDBBOTH' \
   'mysql -p***REDACTED*** -p***REDACTED***; echo KEEPDBBOTH'
