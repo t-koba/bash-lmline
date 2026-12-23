@@ -3293,7 +3293,7 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
     kind = "newline"
     t["quote"] = ""
     t["comment"] = 0
-  } else if (t["segment_mode"] && q == "" && c == "$" && nextc == sq) {
+  } else if ((t["segment_mode"] || t["word_pattern"]) && q == "" && c == "$" && nextc == sq) {
     kind = "ansi_quote"
     t["quote"] = sq
     t["ansi_quote"] = 1
@@ -3318,11 +3318,6 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
     kind = "segment_boundary"
   } else if (t["segment_mode"] && q == "" && c ~ /[{}<>]/) {
     kind = "operator"
-  } else if (t["word_pattern"] && q == "" && c == "$" && nextc == sq) {
-    kind = "ansi_quote"
-    t["quote"] = sq
-    t["ansi_quote"] = 1
-    e = p + 2
   } else if (t["word_pattern"] && q != sq && (c == "`" || (c == "$" && nextc ~ /[A-Za-z_0-9{(*@#?$!_-]/))) {
     x = shell_expansion_end(s, p, limit)
     kind = x ? "expansion" : "unclosed_expansion"
