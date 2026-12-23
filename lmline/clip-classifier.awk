@@ -4948,7 +4948,7 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
       f = substr(scan_slice(s, i + 1, 1), 1, 1)
-      if (rule_attached[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) && attached_credential_value(s, i, f, orig_end)) {
+      if (rule_attached[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) && attached_credential_value(s, i, f, orig_end, shell_in_s, shell_in_d)) {
         out_seg = out_seg hit_text
         i = hit_end
         continue
@@ -5578,19 +5578,37 @@ function auth_unescaped_paren_close(s, p,   i, c, e, depth) {
   }
   return 0
 }
+# Extend a credential hit over its glued tail unless it ends at the quote
+# that closes the enclosing word: that quote is structure, not value.
+function attached_extend_tail(s, enclosing) {
+  if (enclosing == "" || scan_slice(s, hit_end, 1) != enclosing) auth_extend_glued_tail(s, 0)
+}
 # Redact a value attached to a credential flag of an attached-mode rule.
 # Such flags never take a separated value (for example a bare mysql -p
 # prompts, and the next word is an operand), so only the rest of the
 # same shell word is a value.
-function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch) {
+function attached_credential_value(s, pos, flag, orig_end, in_s, in_d,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch, enclosing) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
     if (prev !~ /[[:space:]]/) return 0
   }
   dash = "-" flag
+  enclosing = in_s ? sq : (in_d ? "\"" : "")
   j = pos + 2
   if (j > view_size[s]) return 0
   c = scan_slice(s, j, 1)
+  # A bare flag before the quote that closes the enclosing word has no value
+  # (mysql -p prompts): mask the flag inside the quote and keep the quote.
+  # Glued content after the quote is still a value, handled below.
+  if (c != "" && c == enclosing) {
+    e = j + 1
+    ch = e <= view_size[s] ? scan_slice(s, e, 1) : ""
+    if (ch == "" || ch ~ /[[:space:];&|<>()]/) {
+      hit_text = dash "***REDACTED***"
+      hit_end = j
+      return 1
+    }
+  }
   if (c == "\"" || c == sq || c == "\\") {
     if (c == "\\") {
       k = auth_escaped_quote_open(s, j)
@@ -5599,7 +5617,7 @@ function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k
         if (auth_escaped_closed) {
           hit_text = dash scan_slice(s, j, k) "***REDACTED***" scan_slice(s, auth_escaped_close_start, auth_escaped_close_len)
           hit_end = auth_escaped_close_start + auth_escaped_close_len
-          if (auth_same_line(s, j, hit_end)) auth_extend_glued_tail(s, 0)
+          if (auth_same_line(s, j, hit_end)) attached_extend_tail(s, enclosing)
           return 1
         }
       }
@@ -5654,7 +5672,7 @@ function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k
       }
       hit_text = dash "***REDACTED***"
       hit_end = e
-      auth_extend_glued_tail(s, 0)
+      attached_extend_tail(s, enclosing)
       return 1
     }
     q = c
@@ -5665,7 +5683,7 @@ function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k
     if (quoted_closed) {
       hit_text = dash q "***REDACTED***" q
       hit_end = quoted_end + 1
-      auth_extend_glued_tail(s, 0)
+      attached_extend_tail(s, enclosing)
       return 1
     }
     e = j + 1
@@ -5677,7 +5695,7 @@ function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k
     }
     hit_text = dash q "***REDACTED***" q
     hit_end = e + 1
-    auth_extend_glued_tail(s, 0)
+    attached_extend_tail(s, enclosing)
     return 1
   }
   e = j
@@ -5713,7 +5731,7 @@ function attached_credential_value(s, pos, flag, orig_end,   prev, j, e, c, q, k
   if (e <= j) return 0
   hit_text = dash "***REDACTED***"
   hit_end = e
-  auth_extend_glued_tail(s, 0)
+  attached_extend_tail(s, enclosing)
   return 1
   return 0
 }

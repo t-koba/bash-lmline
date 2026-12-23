@@ -38,6 +38,7 @@ templates=(
   'Authorization: Basic %s'
   'machine host login user password %s'
   'mysql -p%s'
+  "'mysql -p%s'"
   'docker login -u user -p%s'
   'https://user:%s@host/path'
   'TOKEN: %s'

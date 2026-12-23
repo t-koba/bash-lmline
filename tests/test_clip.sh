@@ -3094,6 +3094,18 @@ for case_index in "${!p_fixtures[@]}"; do
   expect_masked "attached password $case_index" "${p_fixtures[$case_index]}" \
     "${p_secrets[$case_index]}" "${p_tails[$case_index]}"
 done
+# A value that ends at the quote closing its word keeps the quote: the mask
+# goes inside it, exactly once, and the following word survives.
+expect_exact 'attached password ends at enclosing single quote' \
+  "echo 'mysql -pSYNTHQE1'" "echo 'mysql -p***REDACTED***'"
+expect_exact 'attached password ends at enclosing double quote' \
+  'echo "mysql -pSYNTHQE2"' 'echo "mysql -p***REDACTED***"'
+expect_exact 'attached password ending at quote keeps the tail' \
+  "echo 'mysql -pSYNTHQE3' tail" "echo 'mysql -p***REDACTED***' tail"
+expect_exact 'bare attached password before enclosing quote' \
+  "echo 'mysql -p'" "echo 'mysql -p***REDACTED***'"
+expect_exact 'already redacted attached password is not masked again' \
+  "echo 'mysql -p***REDACTED***'" "echo 'mysql -p***REDACTED***'"
 expect_redaction_output 'all repeated mysql password options are redacted' \
   'mysql -pSYNTHDBFIRST -pSYNTHDBSECOND; echo KEEPDBBOTH' \
   'mysql -p***REDACTED*** -p***REDACTED***; echo KEEPDBBOTH'
