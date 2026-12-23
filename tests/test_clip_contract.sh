@@ -47,7 +47,7 @@ templates=(
   '{"password": "%s"}'
 )
 # The value arrives bare, quoted, single-quoted or followed by an escape.
-wrappers=( '%s' '"%s"' "'%s'" '%s\x' )
+wrappers=( '%s' '"%s"' "'%s'" "\$'%s'" '%s\x' )
 # The credential sits at the end of the line or before a separator that must
 # survive with the command after it; the last separator is a record boundary,
 # so redaction of one line must not consume the next.
