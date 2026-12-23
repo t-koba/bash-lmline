@@ -126,7 +126,11 @@ jobs:
             }
           }
           apt_stage 5m update
-          apt_stage 10m install -y build-essential curl expect gcc-13 jq libncurses-dev texinfo
+          # The job needs these tools present, not the newest versions:
+          # upgrading the whole gcc family turns a slow shared mirror into
+          # a failed job. The timeout guards a hang, not a slow transfer.
+          apt_stage 20m install -y --no-upgrade -o Acquire::Retries=3 \
+            build-essential curl expect gcc-13 jq libncurses-dev texinfo
       - name: Build pinned Bash 4.2 and run integration tests
         # SHA-256 of the official GNU Bash 4.2 release archive.
         env:
