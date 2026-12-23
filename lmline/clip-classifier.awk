@@ -3391,6 +3391,19 @@ function shell_span(s, p, limit, t, records,   c, e, q, kind, step, nextc, prev,
 # The index lives for this one AWK run.
 function indexed_span(s, p, limit, t, records,   base, key, e) {
   base = view_first[s] - 1
+  # A plain word run ends at the same byte from every offset inside it:
+  # the run is delimited by the same break characters whichever byte the
+  # scan starts on, and the word branch reads no other state. Reuse the
+  # last such run so walking a long word stays linear instead of
+  # rescanning its tail at every position.
+  if (!t["escape"] && t["quote"] == "" && t["comment"] == 0 &&
+      span_run_source == view_source[s] && span_run_first == view_first[s] &&
+      p >= span_run_start && p < span_run_end &&
+      span_run_end <= limit && span_run_wp == (t["word_pattern"] + 0) &&
+      span_run_sm == (t["segment_mode"] + 0) && span_run_bt == (t["backtick"] + 0)) {
+    t["kind"] = "word"
+    return span_run_end
+  }
   key = view_source[s] SUBSEP (base + p) SUBSEP (p == 1) SUBSEP t["quote"] SUBSEP (t["comment"] + 0) SUBSEP (t["escape_all"] + 0) SUBSEP (t["ansi_quote"] + 0) SUBSEP (t["backtick"] + 0) SUBSEP t["outer_quote"] SUBSEP (t["nested_double"] + 0) SUBSEP (t["word_pattern"] + 0) SUBSEP (t["segment_mode"] + 0) SUBSEP (t["first"] + 0) SUBSEP (records + 0)
   if (!t["escape"] && (key in idx_end) && idx_end[key] < base + limit) {
     t["kind"] = idx_kind[key]
@@ -3400,6 +3413,15 @@ function indexed_span(s, p, limit, t, records,   base, key, e) {
     return idx_end[key] - base
   }
   e = shell_span(s, p, limit, t, records)
+  if (t["kind"] == "word" && t["quote"] == "" && t["comment"] == 0 && e < limit) {
+    span_run_source = view_source[s]
+    span_run_first = view_first[s]
+    span_run_start = p
+    span_run_end = e
+    span_run_wp = t["word_pattern"] + 0
+    span_run_sm = t["segment_mode"] + 0
+    span_run_bt = t["backtick"] + 0
+  }
   if (e < limit && t["kind"] != "escaped") {
     idx_end[key] = base + e
     idx_kind[key] = t["kind"]
