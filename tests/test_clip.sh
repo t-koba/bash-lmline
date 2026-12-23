@@ -2143,6 +2143,12 @@ expect_exact 'bounded operand scan masks tail after many operands' \
 # This portable bound catches a return to per-operand suffix scans.
 perf_elapsed=$((SECONDS - perf_start))
 (( perf_elapsed < 4 )) || fail "bounded operand scan took ${perf_elapsed}s, exceeds 4s bound"
+# A long unbroken word must not be rescanned from every offset inside it.
+perf_word=$(printf 'a=%.0s' {1..2000})
+perf_start=$SECONDS
+redact_clip_line "$perf_word" >/dev/null || fail 'long word redaction failed'
+perf_elapsed=$((SECONDS - perf_start))
+(( perf_elapsed < 4 )) || fail "long word redaction took ${perf_elapsed}s, exceeds 4s bound"
 wrapper_as_operand='openssl enc -k SECRET_A ssh -K SECRET_B; echo KEEPW'
 expect_exact 'wrapper word as operand keeps outer credential flags' "$wrapper_as_operand" \
   "openssl enc -k ***REDACTED*** ssh -K ***REDACTED***; echo KEEPW"
