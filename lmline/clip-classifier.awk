@@ -547,9 +547,10 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   }
   return e
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
+  inner_end = 0
   # An unterminated enclosing quote bounds the value at the line end, not
   # at end of input: pasted lines after it are independent text and must
   # survive (still redacted on their own). Balanced multiline values are
@@ -576,6 +577,26 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       }
     }
   }
+  # A value inside a nested quote piece of the enclosing quote ends at
+  # that piece's closing quote: the enclosing walk crosses blanks and
+  # would otherwise end at the enclosing quote, dropping the text after
+  # the piece's close. A quote glued to a word character continues the
+  # value as a fragment, so only a piece close followed by a separator,
+  # quote or line end bounds the value.
+  if (shell_in_s || shell_in_d) {
+    inner_q = shell_in_d ? sq : "\""
+    inner_parity = 0
+    for (ls = p - 1; ls >= 1; ls--)
+      if (scan_slice(s, ls, 1) == inner_q) inner_parity++
+    if (inner_parity % 2 == 1) {
+      for (ls = p; ls <= view_size[s]; ls++) {
+        if (scan_slice(s, ls, 1) != inner_q) continue
+        if (scan_slice(s, ls + 1, 1) ~ /[A-Za-z0-9_]/) continue
+        inner_end = ls
+        break
+      }
+    }
+  }
   # Shared shell spans own quote/escape/continuation and operator/space
   # edges bounded at the line limit above. Comma ownership, a semicolon
   # followed by Authorization, nested substitutions and quote resets stay
@@ -598,7 +619,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
     }
     if (kind == "quote") {
       ch = scan_slice(s, e, 1)
-      if ((ch == "\"" && shell_in_d) || (ch == sq && shell_in_s)) return e
+      if ((ch == "\"" && shell_in_d) || (ch == sq && shell_in_s)) return (inner_end && e > inner_end) ? inner_end : e
       qend = auth_quoted_sequence_end(s, e, ch)
       if (auth_quote_open) {
         auth_unquoted_reset_quote = 1
@@ -691,7 +712,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
     if (f < span_end) continue
     e = span_end
   }
-  return e
+  return (inner_end && e > inner_end) ? inner_end : e
 }
 function auth_quoted_start(s, p, shell_in_s, shell_in_d,   i, slashes, c) {
   i = p
@@ -705,7 +726,7 @@ function auth_quoted_start(s, p, shell_in_s, shell_in_d,   i, slashes, c) {
   }
   return 0
 }
-function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks, marker_end) {
+function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks, marker_end, pc, pp) {
   q = scan_slice(s, p, 1)
   auth_breaks = ""
   e = auth_quote_end(s, p, q, 0)
@@ -724,7 +745,19 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
   }
   if (closed) {
     e++
-    if (!single_piece && (outer_quote == "" || scan_slice(s, e, 1) != outer_quote)) e = auth_adjacent_end(s, e, "", 0, 0, outer_quote)
+    if (!single_piece && (outer_quote == "" || scan_slice(s, e, 1) != outer_quote)) {
+      # An other-quote at the seam closes the enclosing nested piece
+      # when an odd number of it precedes the value; extending there
+      # would swallow the following text as a new fragment.
+      pc = -1
+      if (outer_quote != "" && scan_slice(s, e, 1) != outer_quote &&
+          (scan_slice(s, e, 1) == sq || scan_slice(s, e, 1) == "\"")) {
+        pc = 0
+        for (pp = p - 1; pp >= 1; pp--)
+          if (scan_slice(s, pp, 1) == scan_slice(s, e, 1)) pc++
+      }
+      if (pc < 0 || pc % 2 == 0) e = auth_adjacent_end(s, e, "", 0, 0, outer_quote)
+    }
   }
   hit_text = prefix scan_slice(s, p, value_start ? value_start - p : 1) "***REDACTED***" inner_breaks (closed ? q : "") auth_breaks
   hit_end = e
@@ -2497,7 +2530,15 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       hit_end = word_end + 1
       hit_reset_quote = 1
       auth_extend_glued_tail(s, 0)
-    } else hit_end = word_end
+    } else {
+      hit_end = word_end
+      # The word end stepped over a nested piece's closing quote while
+      # scanning for the enclosing quote: that quote is enclosing text,
+      # not value data, unless a word character glues on after it.
+      if (hit_end > val_start && scan_slice(s, hit_end, 1) !~ /[A-Za-z0-9_]/ &&
+          scan_slice(s, hit_end - 1, 1) == (outer_quote == "\"" ? sq : "\""))
+        hit_end--
+    }
     return 1
   }
   if (outer_quote != "") {

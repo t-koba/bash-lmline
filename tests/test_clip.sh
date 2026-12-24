@@ -1239,6 +1239,20 @@ expect_masked_exact 'wrapped command keeps the authorization scheme rule' \
   'sshpass -p PW curl -H "Authorization: Bearer SYNTHJWT1" https://api' \
   SYNTHJWT1 'https://api' \
   'sshpass -p ***REDACTED*** curl -H "Authorization: Bearer ***REDACTED***" https://api'
+# An Authorization header inside a nested quote ends at the inner quote:
+# the inner close and the text after it survive redaction.
+expect_masked_exact 'nested quote authorization keeps inner close and tail' \
+  "echo \"x 'Authorization: Bearer SYNTHJWT2' y\"; echo KEEP" \
+  SYNTHJWT2 ' y' \
+  "echo \"x 'Authorization: Bearer ***REDACTED***' y\"; echo KEEP"
+expect_masked_exact 'remote authorization keeps inner close and url' \
+  "ssh host 'curl -H \"Authorization: Bearer SYNTHJWT3\" https://api'; echo KEEP" \
+  SYNTHJWT3 'https://api' \
+  "ssh host 'curl -H \"Authorization: Bearer ***REDACTED***\" https://api'; echo KEEP"
+expect_masked_exact 'nested quote api key keeps inner close and tail' \
+  "echo \"x 'X-Api-Key: SYNTHKEY1' y\"; echo KEEP" \
+  SYNTHKEY1 ' y' \
+  "echo \"x 'X-Api-Key: ***REDACTED***' y\"; echo KEEP"
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'
