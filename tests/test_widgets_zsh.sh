@@ -1535,6 +1535,11 @@ context=
 while (($#)); do
   case $1 in --context-file) context=$2; shift 2 ;; *) shift ;; esac
 done
+if grep -q '^## shell$' "$context"; then
+  expected_zsh=$(<"$LMLINE_TEST_UNAME_DIR/zsh-version")
+  grep -Fxq "zsh=$expected_zsh" "$context" || exit 99
+  ! grep -q '^bash=' "$context" || exit 100
+fi
 if ! grep -q '^## shell$' "$context"; then name=off
 elif grep -Fxq 'uname=private-uname-one' "$context"; then name=one
 elif grep -Fxq 'uname=private-uname-two' "$context"; then name=two
@@ -1550,6 +1555,7 @@ EOF
   chmod +x "$zsh_tmp/uname-change/bin/uname" "$zsh_tmp/engine-uname"
   LMLINE_TEST_UNAME_DIR="$zsh_tmp/uname-change" LMLINE_CONFIG_DIR="$zsh_tmp/config-uname" LMLINE_ASYNC=1 LMLINE_STATUS_MODE=silent LMLINE_ENGINE="$zsh_tmp/engine-uname" zsh -efic '
     source "$1/lmline/init.zsh"
+    print -r -- "$ZSH_VERSION" >"$LMLINE_TEST_UNAME_DIR/zsh-version"
     export PATH="$LMLINE_TEST_UNAME_DIR/bin:$PATH"
     export LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_INCLUDE_GIT_CONTEXT=0
     export LMLINE_INCLUDE_PROJECT_CONTEXT=0 LMLINE_INCLUDE_SUGGESTED_COMMANDS=0

@@ -1437,7 +1437,11 @@ __lmline_context_file() {
   {
     if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
       printf '## shell\n'
-      printf 'bash=%s\n' "${BASH_VERSION-}"
+      if [[ -n ${__LMLINE_ZSH_VERSION-} ]]; then
+        printf 'zsh=%s\n' "$__LMLINE_ZSH_VERSION"
+      else
+        printf 'bash=%s\n' "${BASH_VERSION-}"
+      fi
       ostype=$(__lmline_display_field "${OSTYPE-}") || ostype='[unavailable]'
       printf 'ostype=%s\n' "$ostype"
       __lmline_uname_context
@@ -1622,7 +1626,11 @@ __lmline_request_key() (
     if [[ -n "$uname_key" ]]; then
       printf 'uname=%s\n' "$uname_key"
     fi
-    printf 'bash=%s\n' "${BASH_VERSION-}"
+    if [[ -n ${__LMLINE_ZSH_VERSION-} ]]; then
+      printf 'zsh=%s\n' "$__LMLINE_ZSH_VERSION"
+    else
+      printf 'bash=%s\n' "${BASH_VERSION-}"
+    fi
     printf 'ostype=%s\n' "${OSTYPE-}"
   } | __lmline_request_hash_stdin
 )

@@ -747,7 +747,7 @@ __lmline_zsh_bridge() {
   # of the bridge (including the async identity worker or the Copilot client).
   caller_functions=$(print -l -- ${(ok)functions} 2>/dev/null) || caller_functions=
   caller_aliases=$(__lmline_zsh_alias_names) || return 1
-  bridge_env+=("LMLINE_SHELL_FUNCTIONS=${caller_functions}" "LMLINE_SHELL_ALIASES=${caller_aliases}")
+  bridge_env+=("LMLINE_SHELL_FUNCTIONS=${caller_functions}" "LMLINE_SHELL_ALIASES=${caller_aliases}" "__LMLINE_ZSH_VERSION=${ZSH_VERSION}")
   "${bridge_command[@]}" env "${__lmline_bridge_scrub[@]}" "${bridge_env[@]}" bash -p -c '
     source "$LMLINE_DIR/validation-boundary.bash" || exit 1
     LMLINE_EXPORTED_FUNCTIONS=
@@ -928,7 +928,8 @@ __lmline_zsh_identity_key() {
     IFS= read -r -d "" logical_pwd &&
       IFS= read -r -d "" path_set && IFS= read -r -d "" caller_path &&
       IFS= read -r -d "" caller_functions &&
-      IFS= read -r -d "" __LMLINE_CALLER_ALIASES && IFS= read -r -d "" prompt_version || exit 1
+      IFS= read -r -d "" __LMLINE_CALLER_ALIASES && IFS= read -r -d "" prompt_version &&
+      IFS= read -r -d "" zsh_version || exit 1
     export -n __LMLINE_CALLER_ALIASES || exit 1
     unset LMLINE_SHELL_ALIASES || exit 1
     settings=()
@@ -970,6 +971,7 @@ __lmline_zsh_identity_key() {
     done
     PWD=$logical_pwd
     LMLINE_PROMPT_VERSION=$prompt_version
+    __LMLINE_ZSH_VERSION=$zsh_version
     source "$1/context.bash" || exit 1
     case "$2" in
       suggested) __lmline_suggested_commands_key; exit $? ;;
@@ -1005,7 +1007,7 @@ __lmline_zsh_identity_key() {
 __lmline_zsh_identity_frame() {
   local key
   # Preserve logical PWD even if Bash resets it after a directory rename.
-  printf '%s\0' "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}"
+  printf '%s\0' "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}" "$ZSH_VERSION"
   # The parameter type includes "local" for dynamically scoped locals, so
   # these exact types select global scalars without a child per declaration.
   for key in ${(ok)parameters}; do

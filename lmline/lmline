@@ -458,7 +458,7 @@ LMLINE_MAX_TOOL_CALLS_PER_ROUND	20	per-round tool call limit
 LMLINE_TOOL_RESULT_SUMMARIZE	0	summarize long multi-round tool history
 LMLINE_TOOL_RESULT_SUMMARY_MIN_CHARS	12000	summarization threshold
 LMLINE_TOOL_RESULT_SUMMARY_MAX_TOKENS	300	summarization token limit
-LMLINE_INCLUDE_SHELL_CONTEXT	1	include Bash version, OSTYPE, and uname
+LMLINE_INCLUDE_SHELL_CONTEXT	1	include active shell version, OSTYPE, and uname
 LMLINE_INCLUDE_CWD_CONTEXT	1	include current directory
 LMLINE_INCLUDE_GIT_CONTEXT	1	include Git root and branch
 LMLINE_INCLUDE_PROJECT_CONTEXT	1	include project type inferred from markers
