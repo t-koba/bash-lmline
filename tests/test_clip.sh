@@ -240,6 +240,9 @@ expect_redaction_output 'sshpass file option value is not the command word' \
 expect_redaction_output 'url query authorization scheme space credential masks bare' \
   'https://x/?a=1&Authorization=Bearer fixture-a' \
   'https://x/?a=1&Authorization:***REDACTED***'
+expect_redaction_output 'S3 presigned URL masks authentication query and keeps shell tail' \
+  'curl "https://bucket.s3.amazonaws.com/key?X-Amz-Credential=demo/20260101/us-east-1/s3/aws4_request&X-Amz-Signature=syntheticSig&X-Amz-Security-Token=syntheticSession&X-Amz-Expires=3600&partNumber=2"; echo KEEP' \
+  'curl "https://bucket.s3.amazonaws.com/key?X-Amz-Credential=***REDACTED***&X-Amz-Signature=***REDACTED***&X-Amz-Security-Token=***REDACTED***&X-Amz-Expires=3600&partNumber=2"; echo KEEP'
 expect_redaction_output 'url query authorization scheme space credential masks escaped' \
   'curl \"https://x/?a=1&Authorization=Bearer fixture-a&b=2\"' \
   'curl \"https://x/?a=1&Authorization:***REDACTED***&b=2\"'

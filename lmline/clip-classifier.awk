@@ -2177,6 +2177,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
 function is_cred_key_word(w,   lw) {
   lw = tolow(w)
   if (lw == "apikey" || lw == "privatekey" || lw == "accesskey" || lw == "secretkey") return 1
+  if (lw == "x-amz-credential" || lw == "x-amz-signature") return 1
   if (index(lw, "token") > 0) return 1
   if (index(lw, "secret") > 0) return 1
   if (lw == "nonce" || lw == "response") return 1
