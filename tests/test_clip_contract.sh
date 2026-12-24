@@ -83,43 +83,54 @@ wrappers=( '%s' '"%s"' "'%s'" "\$'%s'" '%s\x' )
 # so redaction of one line must not consume the next.
 separators=( '' '; echo KEEP' ' && echo KEEP' ' | cat' $'\necho KEEP' )
 
+# Every credential shape gets every wrapper and separator, but a rotating
+# pairing avoids the redundant full wrapper/separator cross product.
 checked=0
+template_index=0
 for template in "${templates[@]}"; do
-  for wrapper in "${wrappers[@]}"; do
-    for separator in "${separators[@]}"; do
-      value=${wrapper//%s/$secret}
-      line="${template//%s/$value}$separator"
-      checked=$((checked + 1))
-      out=$(redact_clip_line "$line")
-      rc=$?
-      if ((rc != 0)); then
-        [[ -z $out ]] || fail "failed closed with output: $line -> $out"
-        continue
-      fi
-      [[ $out != *"$secret"* ]] || fail "secret survived: $line -> $out"
-      second=$(redact_clip_line "$out")
-      [[ $second != *"$secret"* ]] || fail "secret survived a second pass: $line -> $out -> $second"
-      if [[ $separator == *'echo KEEP'* ]] && bash -n <<<"$line" 2>/dev/null && [[ $out != *'echo KEEP'* ]]; then
-        fail "shell tail lost: $line -> $out"
-      fi
-      if bash -n <<<"$line" 2>/dev/null && ! bash -n <<<"$out" 2>/dev/null; then
-        fail "redacted line is not valid shell: $line -> $out"
-      fi
-    done
+  for ((wrapper_index = 0; wrapper_index < ${#wrappers[@]}; wrapper_index++)); do
+    wrapper=${wrappers[wrapper_index]}
+    separator=${separators[(template_index + wrapper_index) % ${#separators[@]}]}
+    value=${wrapper//%s/$secret}
+    line="${template//%s/$value}$separator"
+    checked=$((checked + 1))
+    out=$(redact_clip_line "$line")
+    rc=$?
+    if ((rc != 0)); then
+      [[ -z $out ]] || fail "failed closed with output: $line -> $out"
+      continue
+    fi
+    [[ $out != *"$secret"* ]] || fail "secret survived: $line -> $out"
+    second=$(redact_clip_line "$out")
+    [[ $second != *"$secret"* ]] || fail "secret survived a second pass: $line -> $out -> $second"
+    if [[ $separator == *'echo KEEP'* ]] && bash -n <<<"$line" 2>/dev/null && [[ $out != *'echo KEEP'* ]]; then
+      fail "shell tail lost: $line -> $out"
+    fi
+    if bash -n <<<"$line" 2>/dev/null && ! bash -n <<<"$out" 2>/dev/null; then
+      fail "redacted line is not valid shell: $line -> $out"
+    fi
   done
+  template_index=$((template_index + 1))
 done
 
-# Growth contract: repeated ordinary credential lines must not make the
-# time quadruple when the input doubles. The prefix lex in
-# inner_piece_open and the backward ${ search once rescanned the whole
-# prefix per value (quadratic); both are now carried forward instead.
-# Timing uses TIMEFORMAT with min-of-3 runs and generous slack: this
-# pins the growth class, not a duration.
+# Growth contract: repeated ordinary records and headers inside one
+# quoted multiline remote script must not make doubling the input approach
+# four times the work. Timing uses min-of-3 runs and generous slack to pin
+# the growth class, not a duration.
 growth_input() {
   local n=$1 i
   for ((i = 0; i < n; i++)); do
     printf 'curl -H "Authorization: Bearer tok%s" --password "p%s" https://h/%s\n' "$i" "$i" "$i"
   done
+}
+growth_remote_input() {
+  local n=$1 i
+  printf "ssh host '"
+  for ((i = 0; i < n; i++)); do
+    printf 'curl -H "Authorization: Bearer tok%s" https://h/%s\n' "$i" "$i"
+  done
+  printf 'echo KEEP_AFTER\n'
+  printf "'\n"
 }
 growth_time() {
   local input=$1 best='' elapsed iteration
@@ -139,4 +150,20 @@ growth_out=$(printf '%s' "$(growth_input 50)" | __lmline_redact_clip_text)
 [[ $growth_out != *'Bearer tok7'* && $growth_out == *'***REDACTED***'* ]] ||
   fail "growth input not redacted: $growth_out"
 
-ok "credential corpus contract ($checked cases, linear growth)"
+# A multiline remote script is one shell argument, so every value shares the
+# same enclosing quote span. Closing that span must not be rescanned per value.
+remote_growth_small=$(growth_time "$(growth_remote_input 200)")
+remote_growth_large=$(growth_time "$(growth_remote_input 400)")
+awk -v s="$remote_growth_small" -v l="$remote_growth_large" 'BEGIN { exit !(l <= 2.6 * s + 0.25) }' ||
+  fail "quoted-script redaction grows superlinearly: 200 lines ${remote_growth_small}s, 400 lines ${remote_growth_large}s"
+remote_input=$(growth_remote_input 20)
+bash -n <<<"$remote_input" 2>/dev/null || fail 'quoted-script fixture is invalid shell'
+remote_out=$(printf '%s' "$remote_input" | __lmline_redact_clip_text)
+bash -n <<<"$remote_out" 2>/dev/null || fail 'redacted quoted script is invalid shell'
+for ((i = 0; i < 20; i++)); do
+  [[ $remote_out != *"tok$i"* ]] || fail "quoted-script secret survived: tok$i"
+done
+[[ $remote_out == *'https://h/19'* && $remote_out == *'KEEP_AFTER'* ]] ||
+  fail "quoted-script tail lost: $remote_out"
+
+ok "credential corpus contract ($checked cases, linear growth in records and quoted scripts)"

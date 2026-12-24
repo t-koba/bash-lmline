@@ -629,6 +629,52 @@ function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state, ck, key) {
   ipo_state[ck] = open_state
   return open_state
 }
+# Find the close of an open nested quote piece. Values in one multiline
+# piece share that close; cache it so each span is walked once. The bound
+# keeps the cache exact when a value starts inside a preceding slash run.
+function auth_inner_piece_end(s, p, inner_q,   ck, key, ls, qend_search, bs, bs_run, piece_end, bound) {
+  ck = s SUBSEP inner_q
+  key = view_source[s] SUBSEP view_first[s] SUBSEP view_size[s]
+  if (inner_piece_close_key[ck] == key && p >= inner_piece_close_from[ck] && p <= inner_piece_close_bound[ck])
+    return inner_piece_close_at[ck]
+  piece_end = 0
+  bound = 0
+  if (length(inner_q) == 2) {
+    for (ls = p; ls <= view_size[s]; ls++) {
+      if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
+      bs_run = 0
+      for (qend_search = ls; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs_run++
+      if (bs_run % 2 == 0) continue
+      if (scan_slice(s, ls + 2, 1) ~ /[A-Za-z0-9_]/) continue
+      piece_end = ls
+      bound = qend_search + 1
+      break
+    }
+  } else {
+    for (ls = p; ls <= view_size[s]; ls++) {
+      if (scan_slice(s, ls, 1) != inner_q) continue
+      if (scan_slice(s, ls + 1, 1) ~ /[A-Za-z0-9_]/) continue
+      bs = 0
+      for (qend_search = ls - 1; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs++
+      if (bs % 2 == 1) continue
+      piece_end = ls
+      bound = qend_search + 1
+      break
+    }
+  }
+  if (piece_end) {
+    inner_piece_close_key[ck] = key
+    inner_piece_close_from[ck] = p
+    inner_piece_close_at[ck] = piece_end
+    inner_piece_close_bound[ck] = bound
+  } else {
+    delete inner_piece_close_key[ck]
+    delete inner_piece_close_from[ck]
+    delete inner_piece_close_at[ck]
+    delete inner_piece_close_bound[ck]
+  }
+  return piece_end
+}
 function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, esc_parity, esc_end, bs_run) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
@@ -667,18 +713,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
   # quote or line end bounds the value.
   if (shell_in_s || shell_in_d) {
     inner_q = shell_in_d ? sq : "\""
-    if (inner_piece_open(s, p, inner_q)) {
-      for (ls = p; ls <= view_size[s]; ls++) {
-        if (scan_slice(s, ls, 1) != inner_q) continue
-        if (scan_slice(s, ls + 1, 1) ~ /[A-Za-z0-9_]/) continue
-        # An escaped quote is piece content, not its close.
-        bs = 0
-        for (qend_search = ls - 1; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs++
-        if (bs % 2 == 1) continue
-        inner_end = ls
-        break
-      }
-    }
+    if (inner_piece_open(s, p, inner_q)) inner_end = auth_inner_piece_end(s, p, inner_q)
     # A value inside a ${...} expansion likewise ends at the expansion's
     # matching close, not at the enclosing quote: find the nearest
     # unmatched opener before the value and bound by its subst_end.
@@ -687,18 +722,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       # An escaped-quote piece inside double quotes bounds the value at
       # its closing \", by the same boundary-parity rule: only a \"
       # whose backslash sits at a piece boundary can open the piece.
-      if (inner_piece_open(s, p, "\\\"")) {
-        for (ls = p; ls <= view_size[s]; ls++) {
-          if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
-          # The backslash must itself be unescaped (odd run ending here).
-          bs_run = 0
-          for (qend_search = ls; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs_run++
-          if (bs_run % 2 == 0) continue
-          if (scan_slice(s, ls + 2, 1) ~ /[A-Za-z0-9_]/) continue
-          esc_end = ls
-          break
-        }
-      }
+      if (inner_piece_open(s, p, "\\\"")) esc_end = auth_inner_piece_end(s, p, "\\\"")
       if (esc_end && (!inner_end || esc_end < inner_end)) inner_end = esc_end
       esc_end = 0
     }
