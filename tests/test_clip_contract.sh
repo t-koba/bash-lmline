@@ -26,8 +26,9 @@ redact_clip_line() {
 secret='Zq7S3cret42Xy'
 # Each template places %s in a credential position the product promises to
 # mask: an assignment, an Authorization header, a bare password pair, a
-# credential flag, URL userinfo and a JSON field. The mixed quoting template
-# continues the value after a quoted piece inside the enclosing quote.
+# credential flag, URL userinfo, a JSON field and a -u user:password pair
+# (including inside an sshpass credential frame). The mixed quoting template continues
+# the value after a quoted piece inside the enclosing quote.
 templates=(
   'PASSWORD=%s'
   'export API_KEY=%s'
@@ -45,6 +46,8 @@ templates=(
   'TOKEN: %s'
   '{"Authorization": "Bearer %s"}'
   '{"password": "%s"}'
+  'curl -u user:%s https://x'
+  'sshpass -p x curl -u user:%s https://x'
 )
 # The value arrives bare, quoted, single-quoted or followed by an escape.
 wrappers=( '%s' '"%s"' "'%s'" "\$'%s'" '%s\x' )
