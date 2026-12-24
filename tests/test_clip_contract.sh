@@ -45,6 +45,27 @@ templates=(
   "'mysql -p%s'"
   "'mysql -p%s'TAIL"
   'docker login -u user -p%s'
+  'curl --proxy-user user:%s https://x'
+  'curl -U user:%s https://x'
+  'curl --pass %s https://x'
+  'curl --proxy-pass %s --proxy-key file https://x'
+  'curl --oauth2-bearer %s https://x'
+  'mysqladmin -u root -p%s status'
+  'podman login -u user -p %s registry'
+  'podman login -p%s registry'
+  'buildah login -p%s registry'
+  'http -a user:%s https://x'
+  'sqlcmd -U sa -P %s'
+  'smbclient //host/share -U user%%%s'
+  'ldapsearch -x -w %s'
+  'ssh-keygen -N %s -f /tmp/key'
+  'gpg --batch --passphrase %s -c file'
+  'keytool -storepass %s -list'
+  'lftp -u user,%s host'
+  'redis-benchmark -a %s'
+  'zip -P %s archive.zip file'
+  '7z a -p%s archive.7z file'
+  'cqlsh -p %s'
   'https://user:%s@host/path'
   'TOKEN: %s'
   '{"Authorization": "Bearer %s"}'
@@ -101,8 +122,8 @@ growth_input() {
   done
 }
 growth_time() {
-  local input=$1 best='' elapsed run
-  for run in 1 2 3; do
+  local input=$1 best='' elapsed iteration
+  for ((iteration = 0; iteration < 3; iteration++)); do
     elapsed=$({ TIMEFORMAT='%R'; time (printf '%s' "$input" | __lmline_redact_clip_text >/dev/null); } 2>&1)
     if [[ -z $best ]] || awk -v a="$elapsed" -v b="$best" 'BEGIN { exit !(a < b) }'; then
       best=$elapsed

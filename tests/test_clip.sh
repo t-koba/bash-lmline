@@ -5040,6 +5040,31 @@ expect_exact 'docker attached password stays masked' \
 expect_exact 'docker password cluster stays masked' \
   'docker login -puSYNTHSHORTPASS2 registry; echo KEEPSHORTCLUSTER2' \
   'docker login -p***REDACTED*** registry; echo KEEPSHORTCLUSTER2'
+expect_redaction_output 'curl proxy and bearer option operands are masked' \
+  'curl --proxy-user user:SYNTH_PROXY https://x; curl -U other:SYNTH_USER https://x; curl --pass SYNTH_TLS https://x; curl --proxy-pass SYNTH_PROXY_TLS --proxy-key file https://x; curl --oauth2-bearer SYNTH_BEARER https://x; echo KEEPCURL' \
+  'curl --proxy-user ***REDACTED*** https://x; curl -U other:***REDACTED*** https://x; curl --pass ***REDACTED*** https://x; curl --proxy-pass ***REDACTED*** --proxy-key file https://x; curl --oauth2-bearer ***REDACTED*** https://x; echo KEEPCURL'
+expect_redaction_output 'database admin and check password options are masked' \
+  'mysqladmin -u root -pSYNTH_MYSQL status; mysqlcheck -pSYNTH_CHECK db; echo KEEPDBCLI' \
+  'mysqladmin -u root -p***REDACTED*** status; mysqlcheck -p***REDACTED*** db; echo KEEPDBCLI'
+expect_redaction_output 'container login password options are masked' \
+  'podman login -u user -p SYNTH_PODMAN registry; buildah login -pSYNTH_BUILDAH registry; echo KEEPCONTAINER' \
+  'podman login -u user -p ***REDACTED*** registry; buildah login -p***REDACTED*** registry; echo KEEPCONTAINER'
+expect_redaction_output 'HTTPie auth options are masked' \
+  'http -a user:SYNTH_HTTP https://x; https --auth user:SYNTH_HTTPS https://x; echo KEEPHTTP' \
+  'http -a ***REDACTED*** https://x; https --auth ***REDACTED*** https://x; echo KEEPHTTP'
+expect_redaction_output 'sqlcmd and smbclient password options are masked' \
+  'sqlcmd -U sa -P SYNTH_SQL; smbclient //host/share -U user%SYNTH_SMB; echo KEEPSQL' \
+  'sqlcmd -U sa -P ***REDACTED***; smbclient //host/share -U ***REDACTED***; echo KEEPSQL'
+expect_redaction_output 'LDAP and key-generation passphrases are masked' \
+  'ldapsearch -x -D cn=admin -w SYNTH_LDAP; ssh-keygen -N SYNTH_NEW -P SYNTH_OLD -f /tmp/key; echo KEEPKEY' \
+  'ldapsearch -x -D cn=admin -w ***REDACTED***; ssh-keygen -N ***REDACTED*** -P ***REDACTED*** -f /tmp/key; echo KEEPKEY'
+expect_redaction_output 'GPG, keytool and lftp credential options are masked' \
+  'gpg --batch --passphrase SYNTH_GPG -c file; keytool -storepass SYNTH_KEYTOOL -list; lftp -u user,SYNTH_LFTP host; echo KEEPTOOLS' \
+  'gpg --batch --passphrase ***REDACTED*** -c file; keytool -storepass ***REDACTED*** -list; lftp -u ***REDACTED*** host; echo KEEPTOOLS'
+expect_redaction_output 'redis, zip, 7z and Cassandra password options are masked' \
+  'redis-benchmark -a SYNTH_REDIS; zip -P SYNTH_ZIP archive.zip file; 7z a -pSYNTH_7Z archive.7z file; cqlsh -u user -p SYNTH_CQL; echo KEEPPACK' \
+  'redis-benchmark -a ***REDACTED***; zip -P ***REDACTED*** archive.zip file; 7z a -p***REDACTED*** archive.7z file; cqlsh -u user -p ***REDACTED***; echo KEEPPACK'
+
 ok "command credential arguments"
 
 

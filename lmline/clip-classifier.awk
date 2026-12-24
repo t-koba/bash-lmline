@@ -3959,6 +3959,10 @@ function user_flag(line, i, prev, shell_in_s, shell_in_d,   flag, p, c, start, p
   if (scan_slice(line, i, 6) == "--user") flag = 6
   else if (scan_slice(line, i, 3) == "--u") flag = 3
   else if (scan_slice(line, i, 2) == "-u") flag = 2
+  # curl's uppercase -U is --proxy-user (username:password); keep it
+  # distinct from lowercase -u so command-phrase matching cannot conflate
+  # these case-sensitive short options.
+  else if (scan_slice(line, i, 2) == "-U" && is_curl_command(line, i)) flag = 2
   else return 0
   p = i + flag
   c = scan_slice(line, p, 1)
@@ -5163,7 +5167,9 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
       f = substr(scan_slice(s, i + 1, 1), 1, 1)
-      if (rule_attached[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) && attached_credential_value(s, i, f, orig_end, shell_in_s, shell_in_d)) {
+      if (!rule_wrapper[cur_rule] && !rule_strict[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) &&
+          !credential_attached_keep_flag(s, i, cur_rule, shell_in_s, shell_in_d) &&
+          attached_credential_value(s, i, f, orig_end, shell_in_s, shell_in_d)) {
         out_seg = out_seg hit_text
         i = hit_end
         continue
@@ -5802,6 +5808,15 @@ function attached_extend_tail(s, enclosing) {
 # Such flags never take a separated value (for example a bare mysql -p
 # prompts, and the next word is an operand), so only the rest of the
 # same shell word is a value.
+# A declared longer keep flag (for example openssl enc -kfile) wins over
+# interpreting its first letter as a credential flag with an attached value.
+function credential_attached_keep_flag(s, pos, rule, in_s, in_d,   e, name) {
+  e = credential_glued_end(s, pos + 1, in_s, in_d)
+  if (e <= pos + 2) return 0
+  name = scan_slice(s, pos + 1, e - pos - 1)
+  sub(/=.*/, "", name)
+  return length(name) > 1 && has_rule_flag(keep_f, keep_n, rule, name)
+}
 function attached_credential_value(s, pos, flag, orig_end, in_s, in_d,   prev, j, e, c, q, k, nxt, se, qe, saved_quote_closed, quoted_end, quoted_closed, dash, ch, enclosing, masked) {
   if (pos > 1) {
     prev = scan_slice(s, pos - 1, 1)
