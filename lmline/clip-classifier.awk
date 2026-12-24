@@ -585,9 +585,20 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
   # quote or line end bounds the value.
   if (shell_in_s || shell_in_d) {
     inner_q = shell_in_d ? sq : "\""
+    # Only a quote at a piece boundary can open the nested piece: one
+    # glued between word characters (a contraction apostrophe and the
+    # like) is ordinary text and must not flip the parity.
     inner_parity = 0
-    for (ls = p - 1; ls >= 1; ls--)
-      if (scan_slice(s, ls, 1) == inner_q) inner_parity++
+    for (ls = p - 1; ls >= 1; ls--) {
+      if (scan_slice(s, ls, 1) != inner_q) continue
+      if (ls == 1) inner_parity++
+      else {
+        lc = scan_slice(s, ls - 1, 1)
+        if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
+            lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
+            lc == "/" || lc == "\\" || lc == "\"" || lc == sq) inner_parity++
+      }
+    }
     if (inner_parity % 2 == 1) {
       for (ls = p; ls <= view_size[s]; ls++) {
         if (scan_slice(s, ls, 1) != inner_q) continue
@@ -742,7 +753,7 @@ function auth_quoted_start(s, p, shell_in_s, shell_in_d,   i, slashes, c) {
   }
   return 0
 }
-function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks, marker_end, pc, pp) {
+function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece,   q, e, closed, inner_breaks, marker_end, pc, pp, lc) {
   q = scan_slice(s, p, 1)
   auth_breaks = ""
   e = auth_quote_end(s, p, q, 0)
@@ -769,8 +780,16 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
       if (outer_quote != "" && scan_slice(s, e, 1) != outer_quote &&
           (scan_slice(s, e, 1) == sq || scan_slice(s, e, 1) == "\"")) {
         pc = 0
-        for (pp = p - 1; pp >= 1; pp--)
-          if (scan_slice(s, pp, 1) == scan_slice(s, e, 1)) pc++
+        for (pp = p - 1; pp >= 1; pp--) {
+          if (scan_slice(s, pp, 1) != scan_slice(s, e, 1)) continue
+          if (pp == 1) pc++
+          else {
+            lc = scan_slice(s, pp - 1, 1)
+            if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
+                lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
+                lc == "/" || lc == "\\" || lc == "\"" || lc == sq) pc++
+          }
+        }
       }
       if (pc < 0 || pc % 2 == 0) e = auth_adjacent_end(s, e, "", 0, 0, outer_quote)
     }

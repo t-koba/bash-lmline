@@ -1265,6 +1265,14 @@ expect_masked_exact 'expansion password keeps close and tail' \
   'echo "x ${UNSET:-PASSWORD=SYNTHPW5} y"; echo KEEP' \
   SYNTHPW5 ' y' \
   'echo "x ${UNSET:-PASSWORD=***REDACTED***} y"; echo KEEP'
+expect_masked_exact 'contraction before nested authorization keeps tail' \
+  "echo \"it's 'Authorization: Bearer SYNTHJWT6' y\"; echo KEEP" \
+  SYNTHJWT6 ' y' \
+  "echo \"it's 'Authorization: Bearer ***REDACTED***' y\"; echo KEEP"
+expect_masked_exact 'contraction quote does not truncate a later header' \
+  "echo \"it's\"; curl -H \"Authorization: Bearer SYNTHJWT7' part2\" https://x" \
+  SYNTHJWT7 'https://x' \
+  "echo \"it's\"; curl -H \"Authorization: Bearer ***REDACTED***\" https://x"
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'
