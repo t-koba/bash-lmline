@@ -5171,6 +5171,11 @@ function redact_cred_args(d, child,   s, result, rewritten, i, clen, n, out_seg,
       continue
     }
     if (c == "-" && !frame[d, "past_cmd"]) {
+      if (rule_cmd[cur_rule] == "curl" && try_user(s, i, shell_in_s, shell_in_d)) {
+        out_seg = out_seg hit_text
+        i = hit_end
+        continue
+      }
       f = substr(scan_slice(s, i + 1, 1), 1, 1)
       if (!rule_wrapper[cur_rule] && !rule_strict[cur_rule] && has_rule_flag(cred_f, cred_n, cur_rule, f) &&
           !credential_attached_keep_flag(s, i, cur_rule, shell_in_s, shell_in_d) &&

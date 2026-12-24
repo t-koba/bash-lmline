@@ -5049,6 +5049,9 @@ expect_redaction_output 'curl credential options cover equals, ordering, and com
 expect_redaction_output 'curl command rules preserve Authorization header redaction' \
   'curl -H "Authorization: Bearer SYNTH_CURL_HEADER" --proxy-user user:SYNTH_CURL_PROXY --pass SYNTH_CURL_TLS https://x' \
   'curl -H "Authorization: Bearer ***REDACTED***" --proxy-user ***REDACTED*** --pass ***REDACTED*** https://x'
+expect_redaction_output 'curl sensitive flags keep user password masking' \
+  'curl --pass SYNTH_TLS -u user:SYNTH_USER --user=other:SYNTH_USER_LONG -U proxy:SYNTH_PROXY_USER https://x; echo KEEPCURLUSER' \
+  'curl --pass ***REDACTED*** -u user:***REDACTED*** --user=other:***REDACTED*** -U proxy:***REDACTED*** https://x; echo KEEPCURLUSER'
 expect_redaction_output 'database admin and check password options are masked' \
   'mysqladmin -u root -pSYNTH_MYSQL status; mysqlcheck -pSYNTH_CHECK db; echo KEEPDBCLI' \
   'mysqladmin -u root -p***REDACTED*** status; mysqlcheck -p***REDACTED*** db; echo KEEPDBCLI'
