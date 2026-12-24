@@ -1304,6 +1304,41 @@ expect_masked 'sshpass after double quote' "$sshpass_quoted" "$sp6" "$sk6"
 expect_masked 'sshpass after paren' "$sshpass_paren" "$sp7" "$sk7"
 expect_masked 'sshpass single-quoted after double quote' "$sshpass_quoted_single" "$sp8" "$sk8"
 expect_masked 'sshpass double-quoted after paren' "$sshpass_paren_double" "$sp9" "$sk9"
+# htpasswd-family commands: the command word contains "passwd" but is not
+# a bare password key; the password operand itself is masked instead.
+expect_masked_exact 'htpasswd batch password operand' \
+  'htpasswd -b /etc/nginx/.htpasswd user SYNTHHT1' 'SYNTHHT1' 'user' \
+  'htpasswd -b /etc/nginx/.htpasswd user ***REDACTED***'
+expect_masked_exact 'htpasswd clustered flags password operand' \
+  'htpasswd -bc /etc/nginx/.htpasswd user SYNTHHT2; echo KEEPHT2' 'SYNTHHT2' 'KEEPHT2' \
+  'htpasswd -bc /etc/nginx/.htpasswd user ***REDACTED***; echo KEEPHT2'
+expect_masked 'htpasswd cost option keeps operand numbering' \
+  'htpasswd -b -C 10 /etc/nginx/.htpasswd user SYNTHHT3' 'SYNTHHT3' 'user'
+expect_masked_exact 'htpasswd without batch masks nothing' \
+  'htpasswd /etc/nginx/.htpasswd user; echo KEEPHT4' 'SYNTHHTABSENT' 'KEEPHT4' \
+  'htpasswd /etc/nginx/.htpasswd user; echo KEEPHT4'
+expect_masked_exact 'mkpasswd password operand' \
+  'mkpasswd --method=sha-512 SYNTHMK1' 'SYNTHMK1' 'sha-512' \
+  'mkpasswd --method=sha-512 ***REDACTED***'
+expect_masked_exact 'openssl passwd password operand' \
+  'openssl passwd -s SYNTHOP1; echo KEEPOP1' 'SYNTHOP1' 'KEEPOP1' \
+  'openssl passwd -s ***REDACTED***; echo KEEPOP1'
+expect_masked_exact 'openssl passwd multiple passwords' \
+  'openssl passwd SYNTHOP2 SYNTHOP3' 'SYNTHOP2' '***REDACTED*** ***REDACTED***' \
+  'openssl passwd ***REDACTED*** ***REDACTED***'
+# Compact lowercase credential keys mask like their separated forms.
+expect_masked_exact 'compact apikey colon' \
+  'apikey: SYNTHCK1; echo KEEPCK1' 'SYNTHCK1' 'KEEPCK1' \
+  'apikey: ***REDACTED***; echo KEEPCK1'
+expect_masked_exact 'compact apikey equals' \
+  'apikey=SYNTHCK2; echo KEEPCK2' 'SYNTHCK2' 'KEEPCK2' \
+  'apikey=***REDACTED***; echo KEEPCK2'
+expect_masked 'compact privatekey colon' \
+  'privatekey: SYNTHCK3' 'SYNTHCK3' 'privatekey'
+expect_masked 'compact accesskey colon' \
+  'accesskey: SYNTHCK4' 'SYNTHCK4' 'accesskey'
+expect_masked 'compact secretkey equals' \
+  'secretkey=SYNTHCK5; echo KEEPCK5' 'SYNTHCK5' 'KEEPCK5'
 sp12="${sshpass_word}${sshpass_tail}12"
 sk12="KEEP${sshpass_tail}12"
 sp13="${sshpass_word}${sshpass_tail}13"

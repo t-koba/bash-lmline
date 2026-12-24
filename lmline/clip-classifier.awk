@@ -2121,6 +2121,7 @@ function try_auth(s, pos, shell_in_s, shell_in_d,   prev, p, q, scheme_start, sc
 }
 function is_cred_key_word(w,   lw) {
   lw = tolow(w)
+  if (lw == "apikey" || lw == "privatekey" || lw == "accesskey" || lw == "secretkey") return 1
   if (index(lw, "token") > 0) return 1
   if (index(lw, "secret") > 0) return 1
   if (lw == "nonce" || lw == "response") return 1
@@ -2147,7 +2148,13 @@ function is_cred_key_word(w,   lw) {
 # over-masking is acceptable and leaking is not.
 function is_password_key_word(w,   lw) {
   lw = tolow(w)
-  return index(lw, "password") > 0 || index(lw, "passwd") > 0
+  # The component must stand at a word boundary: a longer word that
+  # merely contains the substring (htpasswd, mkpasswd) is a command
+  # name, not a bare password key. Capitalised camelCase components
+  # (dbPassword) keep their boundary visible in the original word.
+  if (match(lw, /(^|[^a-z0-9])(password|passwd)([^a-z0-9]|$)/)) return 1
+  return match(w, /[A-Za-z0-9][A-Z](assword|asswd)([^A-Za-z]|$)/) ||
+         match(w, /(^|[^A-Za-z0-9])[A-Z](assword|asswd)([^A-Za-z]|$)/)
 }
 function emit_even_slash_quoted_value(s, val_start, quote_pos, prefix,   q, i, close_pos, next_quote, empty, boundary) {
   q = scan_slice(s, quote_pos, 1)
@@ -4722,7 +4729,7 @@ function credential_quoted_flag_value(s, p, rule, in_s, in_d, nested_double,   v
 }
 # Classify one argument for a rule that has numbered credential operands. The
 # ordinary flag scanner still owns credential flags and their values.
-function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pending, e, word, prefix, name, long_flag, keep_flag, p, ve, value, step) {
+function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pending, e, word, prefix, name, long_flag, keep_flag, p, ve, value, step, ci, ch) {
   if (frame[d, "option_value_end"] && i >= frame[d, "option_value_end"]) {
     delete frame[d, "option_value_start"]
     delete frame[d, "option_value_end"]
@@ -4749,6 +4756,26 @@ function credential_positional_arg(d, i, rule, in_s, in_d, nested_double,   pend
     sub(/=.*/, "", name)
     long_flag = substr(prefix, 1, 2) == "--"
     keep_flag = has_rule_flag(keep_f, keep_n, rule, name)
+    if (!keep_flag && !long_flag && index(prefix, "=") == 0 && length(name) > 1) {
+      # Short cluster: every member must be a known keep flag, at most
+      # the last may take a separate value, and a leading value flag
+      # carries its value attached (-C10). Anything else stays unknown
+      # and fails closed while operands are pending.
+      if ((rule, substr(name, 1, 1)) in rule_option_arg) keep_flag = 1
+      else {
+        keep_flag = 1
+        for (ci = 1; ci <= length(name); ci++) {
+          ch = substr(name, ci, 1)
+          if (!has_rule_flag(keep_f, keep_n, rule, ch)) { keep_flag = 0; break }
+          if ((rule, ch) in rule_option_arg) {
+            # A value flag ends the cluster: last means a separate
+            # value follows, otherwise the rest is attached (-bC10).
+            if (ci == length(name)) name = ch
+            break
+          }
+        }
+      }
+    }
     if ((long_flag || !keep_flag) && positional_credential_flag(rule, name, long_flag)) {
       if (word != prefix) credential_invalid = 1
       return 0
