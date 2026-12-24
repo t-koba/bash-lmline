@@ -1307,16 +1307,40 @@ expect_masked 'sshpass double-quoted after paren' "$sshpass_paren_double" "$sp9"
 # htpasswd-family commands: the command word contains "passwd" but is not
 # a bare password key; the password operand itself is masked instead.
 expect_masked_exact 'htpasswd batch password operand' \
-  'htpasswd -b /etc/nginx/.htpasswd user SYNTHHT1' 'SYNTHHT1' 'user' \
-  'htpasswd -b /etc/nginx/.htpasswd user ***REDACTED***'
+  'htpasswd -b /etc/nginx/.htpasswd user SYNTHHT1' 'SYNTHHT1' '.htpasswd' \
+  'htpasswd -b /etc/nginx/.htpasswd ***REDACTED*** ***REDACTED***'
 expect_masked_exact 'htpasswd clustered flags password operand' \
   'htpasswd -bc /etc/nginx/.htpasswd user SYNTHHT2; echo KEEPHT2' 'SYNTHHT2' 'KEEPHT2' \
-  'htpasswd -bc /etc/nginx/.htpasswd user ***REDACTED***; echo KEEPHT2'
+  'htpasswd -bc /etc/nginx/.htpasswd ***REDACTED*** ***REDACTED***; echo KEEPHT2'
 expect_masked 'htpasswd cost option keeps operand numbering' \
-  'htpasswd -b -C 10 /etc/nginx/.htpasswd user SYNTHHT3' 'SYNTHHT3' 'user'
-expect_masked_exact 'htpasswd without batch masks nothing' \
+  'htpasswd -b -C 10 /etc/nginx/.htpasswd user SYNTHHT3' 'SYNTHHT3' '.htpasswd'
+expect_masked_exact 'htpasswd without batch masks username operand' \
   'htpasswd /etc/nginx/.htpasswd user; echo KEEPHT4' 'SYNTHHTABSENT' 'KEEPHT4' \
-  'htpasswd /etc/nginx/.htpasswd user; echo KEEPHT4'
+  'htpasswd /etc/nginx/.htpasswd ***REDACTED***; echo KEEPHT4'
+expect_masked_exact 'htpasswd -n password is operand 2' \
+  'htpasswd -nb user SYNTHHTN1; echo KEEPHTN1' 'SYNTHHTN1' 'KEEPHTN1' \
+  'htpasswd -nb user ***REDACTED***; echo KEEPHTN1'
+expect_masked 'htpasswd -nB password is operand 2' \
+  'htpasswd -nB user SYNTHHTN2' 'SYNTHHTN2' 'user'
+expect_masked 'htpasswd -D is boolean' \
+  'htpasswd -b -D /etc/nginx/.htpasswd user SYNTHHTD' 'SYNTHHTD' '.htpasswd'
+expect_masked 'htpasswd -5 algorithm flag' \
+  'htpasswd -b -5 /etc/nginx/.htpasswd user SYNTHHT5' 'SYNTHHT5' '.htpasswd'
+expect_masked 'mkpasswd -5 algorithm flag' \
+  'mkpasswd -5 SYNTHMK5' 'SYNTHMK5' 'mkpasswd'
+expect_masked 'mkpasswd -R rounds option' \
+  'mkpasswd -R 10 SYNTHMK8' 'SYNTHMK8' '10'
+expect_masked 'mkpasswd --salt option' \
+  'mkpasswd --salt=abc SYNTHMK6' 'SYNTHMK6' 'abc'
+expect_masked_exact 'mkpasswd -P takes a separate fd value' \
+  'mkpasswd -P 3 SYNTHMK3; echo KEEPMK3' 'SYNTHMK3' 'KEEPMK3' \
+  'mkpasswd -P 3 ***REDACTED***; echo KEEPMK3'
+expect_masked 'mkpasswd -H hash length option' \
+  'mkpasswd -H 64 SYNTHMKH' 'SYNTHMKH' '64'
+expect_masked 'openssl passwd -aixmd5 flag' \
+  'openssl passwd -aixmd5 SYNTHOP4' 'SYNTHOP4' 'aixmd5'
+expect_masked 'openssl passwd -provider option' \
+  'openssl passwd -provider default SYNTHOPP' 'SYNTHOPP' 'default'
 expect_masked_exact 'mkpasswd password operand' \
   'mkpasswd --method=sha-512 SYNTHMK1' 'SYNTHMK1' 'sha-512' \
   'mkpasswd --method=sha-512 ***REDACTED***'
