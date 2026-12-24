@@ -1,4 +1,4 @@
-Explain a Bash command for an interactive shell user.
+Explain a shell command for an interactive shell user, using the target shell named in request metadata.
 Rules:
 - Be concise.
 - Plain text only; no Markdown tables.

@@ -1,4 +1,4 @@
-Rewrite or improve the user's existing Bash command.
+Rewrite or improve the user's existing shell command using the target shell named in request metadata.
 Preserve intent, but improve correctness, concision, robustness, or use of
 better available tools. Rank the most practical, concise, and idiomatic rewrite
 first; terseness alone must not outrank correct quoting or realistic input

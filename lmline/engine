@@ -557,6 +557,7 @@ $common_rules"
 
 request_metadata=$(cat <<EOF
 Mode: $mode
+Target shell: $shell_name
 $candidate_instruction
 $explain_detail_instruction
 Tool round budget: current=0 max=$LMLINE_MAX_TOOL_ROUNDS.
@@ -564,13 +565,6 @@ Tool calls per round limit: $LMLINE_MAX_TOOL_CALLS_PER_ROUND.
 Response language: $response_language
 EOF
 )
-if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
-  request_metadata=$(cat <<EOF
-$request_metadata
-Shell: $shell_name
-EOF
-)
-fi
 if __lmline_context_enabled LMLINE_INCLUDE_CWD_CONTEXT; then
   request_metadata=$(cat <<EOF
 $request_metadata

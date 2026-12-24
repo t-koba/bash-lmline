@@ -1,4 +1,4 @@
-Explain the user's Bash command.
+Explain the user's shell command using the target shell named in request metadata.
 Answer in the response language specified by the user message.
 Follow the requested Explanation detail level: brief, normal, or detailed.
 For any detail level, scale the explanation to the command's length and complexity rather than using a fixed word count.

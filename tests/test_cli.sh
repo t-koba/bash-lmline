@@ -2279,6 +2279,7 @@ grep -q '"tools":' <<<"$payload_out" || fail "default auto payload tools"
 ! grep -q '## edit_tendencies' <<<"$payload_out" || fail "payload sent lmline history"
 minimal_payload_out=$(LANG=ja_JP.UTF-8 LMLINE_INCLUDE_SHELL_CONTEXT=0 LMLINE_INCLUDE_CWD_CONTEXT=0 LMLINE_INCLUDE_EDITOR_CONTEXT=0 LMLINE_INCLUDE_LOCALE_CONTEXT=0 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" payload generate "# list files")
 ! grep -q 'Shell:' <<<"$minimal_payload_out" || fail "payload shell context opt-out"
+grep -Fq 'Target shell: bash' <<<"$minimal_payload_out" || fail "payload omitted target shell when optional context was off"
 ! grep -q 'CWD:' <<<"$minimal_payload_out" || fail "payload cwd context opt-out"
 ! grep -q 'Cursor point:' <<<"$minimal_payload_out" || fail "payload editor context opt-out"
 ! grep -q 'Locale:' <<<"$minimal_payload_out" || fail "payload locale context opt-out"

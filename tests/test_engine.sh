@@ -11,6 +11,18 @@ LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_
 export LMLINE_TOOL_COMMAND_INFO=1
 printf '# list files\n' >"$cfg_tmp/line"
 printf '## available_tools\n' >"$cfg_tmp/context"
+# The target shell is task metadata, not optional host context. Verify every
+# candidate/explanation prompt uses the active shell even when shell context is off.
+for prompt_mode in generate rewrite fix explain; do
+  prompt_payload=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_TOOL_MODE=none LMLINE_INCLUDE_SHELL_CONTEXT=0 \
+    "$repo_dir/lmline/engine" --mode "$prompt_mode" --shell zsh --cwd "$repo_dir" --point 0 \
+    --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 --dry-run-payload)
+  prompt_text=$(jq -r '.messages[]?.content // empty' <<<"$prompt_payload")
+  grep -Fq 'Target shell: zsh' <<<"$prompt_text" || fail "$prompt_mode payload omitted target shell when optional context was off"
+  if grep -Eiq 'Bash command|Bash syntax|pasteable into Bash' <<<"$prompt_text"; then
+    fail "$prompt_mode payload still requires Bash syntax for a Zsh target"
+  fi
+done
 if LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode unknown --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 --dry-run-payload >"$cfg_tmp/invalid-mode.out" 2>"$cfg_tmp/invalid-mode.err"; then
   fail "invalid mode unexpectedly accepted"
 fi

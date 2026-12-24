@@ -931,7 +931,10 @@ preview. Enter submits only the current line buffer. If ZLE cannot
 set up the preview, normal immediate insertion and history behavior is used.
 Headless and screen-reader behavior has not been verified.
 
-The engine filters candidates before printing them:
+The request always identifies whether the target shell is Bash or Zsh;
+`LMLINE_INCLUDE_SHELL_CONTEXT` controls optional host and version details, not
+the shell syntax used for candidates. The engine filters candidates before
+printing them:
 
 - single-line candidates as plain lines; multi-line scripts as fenced ```sh
   blocks (one complete block is one candidate; unclosed fences fall back to
