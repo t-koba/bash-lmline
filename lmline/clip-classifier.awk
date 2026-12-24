@@ -547,15 +547,53 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   }
   return e
 }
+# Nearest unmatched ${ opener before x, by textual brace balance: the
+# largest opener position o < x whose forward balance B(o) (opens minus
+# closes up to o) equals B(x-1). Answers for a view are built once in
+# O(view size) on first use (brace_ans), so each later value costs O(1)
+# instead of rescanning the whole prefix backward per value.
+function brace_opener_before(s, x,   key, bal, i, c, n) {
+  if (x < 1) return 0
+  n = view_size[s]
+  if (x > n + 1) x = n + 1
+  key = view_source[s] SUBSEP view_first[s] SUBSEP n
+  if (brace_key[s] != key) {
+    brace_key[s] = key
+    bal = 0
+    for (i = 1; i <= n; i++) {
+      brace_ans[s, i] = (brace_last_key[s, bal] == key) ? brace_last[s, bal] : 0
+      c = scan_slice(s, i, 1)
+      if (c == "}") bal--
+      else if (c == "{" && i > 1 && scan_slice(s, i - 1, 1) == "$") {
+        bal++
+        brace_last[s, bal] = i
+        brace_last_key[s, bal] = key
+      }
+    }
+    brace_ans[s, n + 1] = (brace_last_key[s, bal] == key) ? brace_last[s, bal] : 0
+  }
+  return brace_ans[s, x] + 0
+}
 # Is the value at p inside a nested piece opened by inner_q (or by an
 # escaped-quote pair when inner_q is the two-character sequence \")?
 # Lex the prefix in the enclosing context: a quote opens a piece only
 # at a piece boundary and closes it only when followed by a non-word
 # character, so balanced earlier quotes and word-glued quotes (a
 # contraction apostrophe) cannot flip the state.
-function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state) {
+function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state, ck, key) {
+  # The prefix lex is a pure function of (view, inner_q, p); cache the
+  # state at the furthest position lexed for this view and resume there
+  # when calls advance monotonically, so repeated values on later lines
+  # do not rescan the whole prefix (which made total time quadratic).
+  ck = s SUBSEP inner_q
+  key = view_source[s] SUBSEP view_first[s] SUBSEP view_size[s]
   open_state = 0
-  for (i = 1; i < p; i++) {
+  i = 1
+  if (ipo_key[ck] == key && ipo_pos[ck] <= p) {
+    i = ipo_pos[ck]
+    open_state = ipo_state[ck] + 0
+  }
+  for (; i < p; i++) {
     if (length(inner_q) == 2) {
       if (scan_slice(s, i, 1) != "\\" || scan_slice(s, i + 1, 1) != "\"") continue
       if (!open_state) {
@@ -586,9 +624,12 @@ function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state) {
       }
     }
   }
+  ipo_key[ck] = key
+  ipo_pos[ck] = p
+  ipo_state[ck] = open_state
   return open_state
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, brace_depth, esc_parity, esc_end, bs_run) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, esc_parity, esc_end, bs_run) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
   inner_end = 0
@@ -641,17 +682,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
     # A value inside a ${...} expansion likewise ends at the expansion's
     # matching close, not at the enclosing quote: find the nearest
     # unmatched opener before the value and bound by its subst_end.
-    brace_depth = 0
-    for (ls = p - 1; ls >= 1; ls--) {
-      if (scan_slice(s, ls, 1) == "}") brace_depth++
-      else if (scan_slice(s, ls, 1) == "{" && ls > 1 && scan_slice(s, ls - 1, 1) == "$") {
-        if (brace_depth == 0) {
-          brace_end = subst_end(s, ls)
-          break
-        }
-        brace_depth--
-      }
-    }
+    if ((ls = brace_opener_before(s, p))) brace_end = subst_end(s, ls)
     if (shell_in_d) {
       # An escaped-quote piece inside double quotes bounds the value at
       # its closing \", by the same boundary-parity rule: only a \"
@@ -2549,14 +2580,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
       oe = auth_escaped_value_close(s, val_start, val_end, outer_quote)
       # Inside a ${...} expansion the value ends at its matching close.
       ov = 0
-      oi = 0
-      for (ofe = val_start - 1; ofe >= 1; ofe--) {
-        if (scan_slice(s, ofe, 1) == "}") oi++
-        else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
-          if (oi == 0) { ov = subst_end(s, ofe); break }
-          oi--
-        }
-      }
+      if ((ofe = brace_opener_before(s, val_start))) ov = subst_end(s, ofe)
       if (!oe && ov && ov < val_end) {
         hit_text = prefix "***REDACTED***"
         hit_end = ov
@@ -2623,14 +2647,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # A value inside a ${...} expansion ends at its matching close, not
     # at the enclosing quote: bound by the nearest unmatched opener.
     ov = 0
-    oi = 0
-    for (ofe = val_start - 1; ofe >= 1; ofe--) {
-      if (scan_slice(s, ofe, 1) == "}") oi++
-      else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
-        if (oi == 0) { ov = subst_end(s, ofe); break }
-        oi--
-      }
-    }
+    if ((ofe = brace_opener_before(s, val_start))) ov = subst_end(s, ofe)
     if (ov && ov < word_end) word_end = ov
     if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
@@ -2657,14 +2674,7 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     # A value inside a ${...} expansion ends at its matching close: the
     # enclosing quote is not consumed, so the quote state survives.
     ov = 0
-    oi = 0
-    for (ofe = val_start - 1; ofe >= 1; ofe--) {
-      if (scan_slice(s, ofe, 1) == "}") oi++
-      else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
-        if (oi == 0) { ov = subst_end(s, ofe); break }
-        oi--
-      }
-    }
+    if ((ofe = brace_opener_before(s, val_start))) ov = subst_end(s, ofe)
     if (!oe && ov && ov < val_end) {
       hit_text = prefix "***REDACTED***"
       hit_end = ov

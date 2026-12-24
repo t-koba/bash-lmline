@@ -8,7 +8,9 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # recognized credential position,
 #   - the secret never survives, not even after a second pass,
 #   - a following shell command survives,
-#   - valid input stays valid shell after redaction.
+#   - valid input stays valid shell after redaction,
+#   - the work stays linear in the pasted size (doubling the input does
+#     not quadruple the time).
 # Exact output is not asserted here; test_clip.sh pins the documented shapes.
 __lmline_tmp_root() { :; }
 __lmline_engine_error_message() { :; }
@@ -85,4 +87,35 @@ for template in "${templates[@]}"; do
     done
   done
 done
-ok "credential corpus contract ($checked cases)"
+
+# Growth contract: repeated ordinary credential lines must not make the
+# time quadruple when the input doubles. The prefix lex in
+# inner_piece_open and the backward ${ search once rescanned the whole
+# prefix per value (quadratic); both are now carried forward instead.
+# Timing uses TIMEFORMAT with min-of-3 runs and generous slack: this
+# pins the growth class, not a duration.
+growth_input() {
+  local n=$1 i
+  for ((i = 0; i < n; i++)); do
+    printf 'curl -H "Authorization: Bearer tok%s" --password "p%s" https://h/%s\n' "$i" "$i" "$i"
+  done
+}
+growth_time() {
+  local input=$1 best='' elapsed run
+  for run in 1 2 3; do
+    elapsed=$({ TIMEFORMAT='%R'; time (printf '%s' "$input" | __lmline_redact_clip_text >/dev/null); } 2>&1)
+    if [[ -z $best ]] || awk -v a="$elapsed" -v b="$best" 'BEGIN { exit !(a < b) }'; then
+      best=$elapsed
+    fi
+  done
+  printf '%s' "$best"
+}
+growth_small=$(growth_time "$(growth_input 400)")
+growth_large=$(growth_time "$(growth_input 800)")
+awk -v s="$growth_small" -v l="$growth_large" 'BEGIN { exit !(l <= 2.6 * s + 0.25) }' ||
+  fail "redaction time grows superlinearly: 400 lines ${growth_small}s, 800 lines ${growth_large}s"
+growth_out=$(printf '%s' "$(growth_input 50)" | __lmline_redact_clip_text)
+[[ $growth_out != *'Bearer tok7'* && $growth_out == *'***REDACTED***'* ]] ||
+  fail "growth input not redacted: $growth_out"
+
+ok "credential corpus contract ($checked cases, linear growth)"
