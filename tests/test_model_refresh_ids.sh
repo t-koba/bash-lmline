@@ -27,6 +27,13 @@ slug_records=$(printf '%s\n' "$slug_json" | profile_extract_model_records '.data
 [[ "$slug_records" == $'gpt-5\t' ]] || fail "slug modality filtering kept non-language models: [$slug_records]"
 grep -Fq $'gpt-5\t' <<<"$slug_records" || fail 'language slug model was filtered out'
 ok 'slug modality evidence filters non-language models in every entry form'
+# Free-form description text neither qualifies nor disqualifies: models whose
+# descriptions mention embedding, reranking or image generation but carry no
+# structured modality declaration stay candidates on the infer/endpoint path.
+prose_json='{"data":[{"id":"chatty-1","description":"Great for image generation and embeddings","endpoints":["/v1/chat/completions"]},{"id":"chatty-2","description":"An embedding model for reranking"}]}'
+prose_records=$(printf '%s\n' "$prose_json" | profile_extract_model_records '.data[]') || fail 'prose-description record extraction failed'
+[[ "$prose_records" == $'chatty-1\tchat\nchatty-2\t' ]] || fail "description prose changed modality filtering: [$prose_records]"
+ok 'description prose does not disqualify catalog models'
 grep -Fxq '123' <<<"$fallback_ids" || fail 'object numeric id was not stringified'
 grep -Fxq 'null-falls-through' <<<"$fallback_ids" || fail 'null id did not fall through to .model'
 grep -Fxq 'false-falls-through' <<<"$fallback_ids" || fail 'false id did not fall through to .name'

@@ -646,7 +646,7 @@ profile_extract_model_candidates() {
     # Cache rendered paths because generic and structured signals both emit them.
     def __lmline_scalar_entries:
       [paths(scalars) as \$p | [\$p, getpath(\$p), (\$p | map(tostring) | join(\".\"))]];
-    # The slug stays in the generic signal as modality evidence even when
+    # The slug stays in the structured signal as modality evidence even when
     # another field supplies the ID; it never feeds format inference, which
     # reads only the explicit api_format field and endpoint hints.
     def __lmline_signal_from(\$entries):
@@ -733,7 +733,7 @@ profile_extract_model_candidates() {
                   (.[3] or
                    (.[0]
                     | if (.[-1] | type) == \"number\" then .[-2] else .[-1] end
-                    | tostring | ascii_downcase == \"type\")))
+                    | tostring | ascii_downcase == \"type\") or .[4] == \"slug\"))
          | if .[4] == \"supportedgenerationmethods\"
            then \$path + \"=\" + (.[1] | tostring)
            else .[1] | tostring
@@ -840,7 +840,7 @@ profile_extract_model_candidates() {
               | (
                   (if \$collect_candidate_membership == \"1\" and \$id != \"\" then [\"membership\", \$id] else empty end),
                   (if \$id != \"\" and (\$models_prefix == \"\" or (\$id | startswith(\$models_prefix))) then
-                     [\"candidate\", \$id, \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, \$id, \"\"]
+                     [\"candidate\", \$id, \"id-only\", \"infer\", \"unknown\", false, false, false, false, false, \$id, \$id]
                    else empty end)
                 )
             else
@@ -884,15 +884,10 @@ profile_extract_model_candidates() {
 
 profile_extract_model_records() {
   local models_jq=$1 models_prefix=${2-} models_include=${3-} models_exclude=${4-} models_membership_file=${5-} models_membership_jq=${6-}
-  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output has_text_output_task signal structured_signal modality_signal api_format
+  local candidates id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output has_text_output_task structured_signal api_format
   candidates=$(profile_extract_model_candidates "$models_jq" "$models_prefix" "$models_include" "$models_exclude" "$models_membership_file" "$models_membership_jq") || return 1
-  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output signal structured_signal; do
+  while IFS=$'\t' read -r id format_hint endpoint_hint text_output has_text_generation_task has_embedding_method has_generate_method has_task_visual_output has_task_text_output _ structured_signal; do
     has_text_output_task=$has_task_text_output
-    if [[ "$has_task_text_output" == true ]]; then
-      modality_signal=$structured_signal
-    else
-      modality_signal=$signal
-    fi
     [[ -n "$id" ]] || continue
     # An explicitly embeddings-only route is wire evidence against command
     # generation, distinct from missing route metadata (infer); usable routes
@@ -904,6 +899,8 @@ profile_extract_model_records() {
     # Explicit output modalities do not override unsupported non-audio tasks;
     # structured text tasks can keep mixed models usable without route hints.
     # Route and format hints establish wire format, not ability to produce text.
+    # Only structured evidence disqualifies; the broad signal (descriptions
+    # and other incidental fields) is never parsed for modality.
     case "$text_output" in
       explicit-nontext) continue ;;
       explicit-text)
@@ -915,7 +912,7 @@ profile_extract_model_records() {
         ;;
       *)
         if [[ "$endpoint_hint" == infer ]]; then
-          if profile_model_has_unsupported_modality "$modality_signal" "$has_text_generation_task" "$has_text_output_task" ||
+          if profile_model_has_unsupported_modality "$structured_signal" "$has_text_generation_task" "$has_text_output_task" ||
              { [[ "$format_hint" == infer ]] &&
                profile_model_has_unsupported_modality "$id" "$has_text_generation_task" "$has_text_output_task"; }; then
             continue
