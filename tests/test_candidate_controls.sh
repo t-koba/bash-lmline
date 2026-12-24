@@ -23,90 +23,83 @@ for byte in {128..159}; do
   printf -v control '\302%b' "\\$octal"
   [[ $(__lmline_candidate_rejection_reason "echo $control") == control-character ]]
 done
-# NUL cannot be represented by the line buffer: discard NUL-bearing raw
-# candidate records before normalization or Bash reads can drop the byte.
+# NUL cannot be represented by the line buffer: the drop-mode strip
+# discards NUL-bearing records before Bash reads can drop the byte.
 nul_input() {
   printf '%b\n' '\0echo hidden-first' 'echo hidden-middle\0 text' 'echo hidden-end\0' 'echo nul-safe-companion'
   # A NUL-bearing final record without a newline must be dropped too.
   printf 'echo hidden-eof\0'
 }
-[[ $(nul_input | __lmline_filter_candidates) == "echo nul-safe-companion" ]]
+[[ $(nul_input | __lmline_strip_nul_records) == "echo nul-safe-companion" ]]
 # The response validator fails closed because it cannot safely infer script
 # boundaries after a NUL-bearing response line.
 [[ -z $(nul_input | __lmline_valid_candidates) ]]
 # Byte scanning must not decode/rewrite NUL-free UTF-8 or arbitrary bytes.
 raw=$'echo café-日本-一\377\001'
-[[ $(printf '%s' "$raw" | __lmline_filter_candidates) == "$raw" ]]
+[[ $(printf '%s' "$raw" | __lmline_strip_nul_records) == "$raw" ]]
 # Multiple clean records around NULs are preserved byte-exact; only tainted
 # records are dropped, including those spanning NULs across newlines.
-[[ $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-middle\n'; printf 'a\0b\n'; printf 'echo safe-after\n'; } | __lmline_filter_candidates) == $'echo safe-before\necho safe-middle\necho safe-after' ]]
-[[ $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; printf 'a\0\0b\n'; printf 'echo safe-three\n'; } | __lmline_filter_candidates) == $'echo safe-one\necho safe-two\necho safe-three' ]]
+[[ $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-middle\n'; printf 'a\0b\n'; printf 'echo safe-after\n'; } | __lmline_strip_nul_records) == $'echo safe-before\necho safe-middle\necho safe-after' ]]
+[[ $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; printf 'a\0\0b\n'; printf 'echo safe-three\n'; } | __lmline_strip_nul_records) == $'echo safe-one\necho safe-two\necho safe-three' ]]
 [[ -z $({ printf 'echo safe-before\n'; printf 'echo bad\0middle\n'; printf 'echo safe-after\n'; } | __lmline_valid_candidates) ]]
 [[ -z $({ printf 'echo safe-one\n'; printf '\0\n'; printf 'echo safe-two\n'; } | __lmline_valid_candidates) ]]
 # Newline positions: NUL-then-newline drops the tainted record, newline-then-NUL
 # drops only the NUL-bearing line, and unterminated finals behave the same.
-[[ $(printf 'a\0\nb\n' | __lmline_filter_candidates) == "b" ]]
-[[ $(printf 'a\n\0\nb\n' | __lmline_filter_candidates) == $'a\nb' ]]
-[[ $(printf 'a\nb\0' | __lmline_filter_candidates) == "a" ]]
-[[ -z $(printf 'a\0' | __lmline_filter_candidates) ]]
-[[ -z $(printf '\0' | __lmline_filter_candidates) ]]
-[[ -z $(printf '' | __lmline_filter_candidates) ]]
-[[ -z $(printf '\n' | __lmline_filter_candidates) ]]
-[[ -z $(printf '\n\n' | __lmline_filter_candidates) ]]
-[[ $(printf 'a\n\nb\n' | __lmline_filter_candidates) == $'a\nb' ]]
+[[ $(printf 'a\0\nb\n' | __lmline_strip_nul_records) == "b" ]]
+[[ $(printf 'a\n\0\nb\n' | __lmline_strip_nul_records) == $'a\nb' ]]
+[[ $(printf 'a\nb\0' | __lmline_strip_nul_records) == "a" ]]
+[[ -z $(printf 'a\0' | __lmline_strip_nul_records) ]]
+[[ -z $(printf '\0' | __lmline_strip_nul_records) ]]
+[[ -z $(printf '' | __lmline_strip_nul_records) ]]
+[[ -z $(printf '\n' | __lmline_strip_nul_records) ]]
+[[ -z $(printf '\n\n' | __lmline_strip_nul_records) ]]
+[[ $(printf 'a\n\nb\n' | __lmline_strip_nul_records) == $'a\n\nb' ]]
 # EOF without newline: clean finals gain a newline, NUL-bearing finals are dropped.
-[[ $(printf 'echo safe-eof' | __lmline_filter_candidates) == "echo safe-eof" ]]
-[[ -z $(printf 'echo bad-eof\0' | __lmline_filter_candidates) ]]
-for filter in __lmline_filter_candidates __lmline_valid_candidates; do
-  [[ $({ printf 'echo safe-first\n'; printf 'echo safe-eof'; } | "$filter") == $'echo safe-first\necho safe-eof' ]]
-done
-[[ $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | __lmline_filter_candidates) == "echo safe-first" ]]
+[[ $(printf 'echo safe-eof' | __lmline_strip_nul_records) == "echo safe-eof" ]]
+[[ -z $(printf 'echo bad-eof\0' | __lmline_strip_nul_records) ]]
+[[ $({ printf 'echo safe-first\n'; printf 'echo safe-eof'; } | __lmline_valid_candidates) == $'echo safe-first\necho safe-eof' ]]
+[[ $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | __lmline_strip_nul_records) == "echo safe-first" ]]
 [[ -z $({ printf 'echo safe-first\n'; printf 'echo bad-eof\0'; } | __lmline_valid_candidates) ]]
 # Invalid/high bytes are preserved byte-exact when NUL-free and dropped only
 # when tainted; safe companions prove no rewrite or leak.
 high=$'echo \377\001\xff\xfe-xyz'
-[[ $(printf '%s\n' "$high" | __lmline_filter_candidates) == "$high" ]]
-[[ $(printf '%s' "$high" | __lmline_filter_candidates) == "$high" ]]
+[[ $(printf '%s\n' "$high" | __lmline_strip_nul_records) == "$high" ]]
+[[ $(printf '%s' "$high" | __lmline_strip_nul_records) == "$high" ]]
 high_clean=$'echo \377\xff\xfe-xyz'
-output=$({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | __lmline_filter_candidates 2>"$2/locale-error")
-[[ $output == "$high_clean"$'\n'"echo safe-high"$'\n'"$high_clean" && ! -s $2/locale-error ]]
+output=$({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | __lmline_strip_nul_records 2>"$2/locale-error")
+[[ $output == "$high_clean"$'\n'"echo safe-high"$'\n'"  - 2. \`$high_clean\`  " && ! -s $2/locale-error ]]
 [[ -z $({ printf '%s\n' "$high_clean"; printf 'bad\0\n'; printf 'echo safe-high\n'; printf '  - 2. `%s`  \n' "$high_clean"; } | __lmline_valid_candidates) ]]
 # Keep locale-aware UTF-8 whitespace normalization, not just byte preservation.
 locale_before=$LC_ALL
 space=' '
 [[ $LC_ALL == C ]] || space=$'\343\200\200' # U+3000 is UTF-8 whitespace.
-[[ $({ printf '%s```bash%s\n' "$space" "$space"; printf '%s- 2. `echo café-日本-一`%s\n' "$space" "$space"; } | __lmline_filter_candidates) == 'echo café-日本-一' ]]
+[[ $({ printf '%s```bash%s\n' "$space" "$space"; printf '%s- 2. `echo café-日本-一`%s\n' "$space" "$space"; } | __lmline_valid_candidates) == 'echo café-日本-一' ]]
 [[ $LC_ALL == "$locale_before" ]]
 # A spoofed caller read function cannot alter byte scanning: the clean
 # $BASH -p child never imports it.
 (
   read() { printf 'echo spoofed-via-read\n'; return 0; }
-  [[ $(printf 'echo safe\n' | __lmline_filter_candidates) == "echo safe" ]]
-  [[ $(nul_input | __lmline_filter_candidates) == "echo nul-safe-companion" ]]
+  [[ $(printf 'echo safe\n' | __lmline_strip_nul_records) == "echo safe" ]]
+  [[ $(nul_input | __lmline_strip_nul_records) == "echo nul-safe-companion" ]]
 )
 # A scanner/child that produces output and then fails must admit nothing, even
-# without caller pipefail. Stubs run only in these subshells.
-for scanner in child normalizer; do
-  (
-    set +o pipefail
-    if [[ $scanner == child ]]; then
-      BASH=/bin/false
-    else
-      __lmline_normalize_candidate_line() { cat; return 1; }
-    fi
-    if output=$(printf 'echo scanner-partial\n' | __lmline_filter_candidates); then
-      exit 1
-    fi
-    [[ -z $output ]]
-  )
-done
+# without caller pipefail: the extractor buffers with pipefail and discards
+# partial results. Stubs run only in these subshells.
+(
+  set +o pipefail
+  BASH=/bin/false
+  if output=$(printf 'echo scanner-partial\n' | __lmline_extract_response_candidates); then
+    exit 1
+  fi
+  [[ -z $output ]]
+)
 # A child that emits partial output and then fails still admits nothing.
 (
   set +o pipefail
   printf '#!/usr/bin/env bash\nprintf "echo scanner-partial\\n"\nexit 1\n' >"$2/partial-bash"
   chmod +x "$2/partial-bash"
   BASH="$2/partial-bash"
-  if output=$(printf 'echo scanner-partial\n' | __lmline_filter_candidates); then
+  if output=$(printf 'echo scanner-partial\n' | __lmline_extract_response_candidates); then
     exit 1
   fi
   [[ -z $output ]]

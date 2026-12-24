@@ -165,10 +165,9 @@ __lmline_word_is_command_prefix() {
   [[ $'\n'"$__LMLINE_COMMAND_PREFIX_WORDS_CACHE"$'\n' == *$'\n'"$word"$'\n'* ]]
 }
 
-# One-line normalization shared by the single-line filter and the fenced
-# splitter: trims whitespace, drops fence lines, strips list markers and
-# surrounding backticks. An optional output variable avoids command
-# substitution; otherwise the normalized line is printed without a newline.
+# One-line normalization for the fenced splitter: trims whitespace,
+# drops fence lines, strips list markers and surrounding backticks. An
+# optional output variable avoids command substitution; otherwise the normalized line is printed without a newline.
 __lmline_normalize_single_candidate_line() {
   local line=$1 prefix outvar=${2-}
   line=${line#"${line%%[![:space:]]*}"}
@@ -192,27 +191,6 @@ __lmline_normalize_single_candidate_line() {
     printf -v "$outvar" '%s' "$line"
   else
     printf '%s' "$line"
-  fi
-}
-
-__lmline_normalize_candidate_line() {
-  # Keep the legacy line-list filter on the same normalization as fenced input.
-  local line normalized
-  while IFS= builtin read -r line || [[ -n $line ]]; do
-    if __lmline_normalize_single_candidate_line "$line" normalized; then
-      printf '%s\n' "$normalized" || return
-    fi
-  done
-}
-
-__lmline_filter_candidates() {
-  local result
-  result=$(
-    set -o pipefail
-    __lmline_strip_nul_records | __lmline_normalize_candidate_line
-  ) || return
-  if [[ -n $result ]]; then
-    printf '%s\n' "$result"
   fi
 }
 
@@ -326,7 +304,7 @@ __lmline_is_fence_line() {
   [[ $1 =~ ^[[:space:]]*\`\`\`[[:alpha:]]*[[:space:]]*$ ]]
 }
 
-# NUL defense shared by the legacy line filter and fenced-response parser.
+# NUL defense for the Copilot TSV fields and the fenced-response parser.
 # Default mode drops NUL-bearing newline records; reject mode fails the whole
 # input before emitting anything, so a broken fenced script cannot be joined
 # from the lines around a NUL. No NUL ever enters a Bash variable.
