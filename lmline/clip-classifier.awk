@@ -547,7 +547,7 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   }
   return e
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, brace_depth) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, brace_depth, esc_parity, esc_end, bs_run) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
   inner_end = 0
@@ -620,6 +620,36 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
         }
         brace_depth--
       }
+    }
+    if (shell_in_d) {
+      # An escaped-quote piece inside double quotes bounds the value at
+      # its closing \", by the same boundary-parity rule: only a \"
+      # whose backslash sits at a piece boundary can open the piece.
+      esc_parity = 0
+      for (ls = p - 1; ls >= 1; ls--) {
+        if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
+        if (ls == 1) esc_parity++
+        else {
+          lc = scan_slice(s, ls - 1, 1)
+          if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
+              lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
+              lc == "/" || lc == "\"" || lc == sq) esc_parity++
+        }
+      }
+      if (esc_parity % 2 == 1) {
+        for (ls = p; ls <= view_size[s]; ls++) {
+          if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
+          # The backslash must itself be unescaped (odd run ending here).
+          bs_run = 0
+          for (qend_search = ls; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs_run++
+          if (bs_run % 2 == 0) continue
+          if (scan_slice(s, ls + 2, 1) ~ /[A-Za-z0-9_]/) continue
+          esc_end = ls
+          break
+        }
+      }
+      if (esc_end && (!inner_end || esc_end < inner_end)) inner_end = esc_end
+      esc_end = 0
     }
     if (brace_end && (!inner_end || brace_end < inner_end)) inner_end = brace_end
     brace_end = 0

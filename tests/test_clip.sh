@@ -1273,6 +1273,10 @@ expect_masked_exact 'contraction quote does not truncate a later header' \
   "echo \"it's\"; curl -H \"Authorization: Bearer SYNTHJWT7' part2\" https://x" \
   SYNTHJWT7 'https://x' \
   "echo \"it's\"; curl -H \"Authorization: Bearer ***REDACTED***\" https://x"
+expect_masked_exact 'escaped quote authorization keeps piece close and tail' \
+  'echo "x \"Authorization: Bearer SYNTHJWT8\" y"; echo KEEP' \
+  SYNTHJWT8 ' y' \
+  'echo "x \"Authorization: Bearer ***REDACTED***\" y"; echo KEEP'
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'
