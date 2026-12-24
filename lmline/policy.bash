@@ -777,6 +777,16 @@ __lmline_split_pipeline() {
           # substitution opener, while a parameter expansion stays data.
           dq_opener=1
           dq_brace_opener=1
+        elif [[ "$ch" == '{' && "$prev" == '$' ]] && (( ! dq_escaped_dollar )) && (( dq_subst_depth > 0 )); then
+          # An ordinary parameter expansion inside a substitution body is
+          # data: balance its braces so its close cannot end the body.
+          dq_quote_stack+="${dq_subst_dquote}"
+          dq_subst_dquote=0
+          dq_close_stack+='b'
+          dq_escaped_dollar=0
+          (( keep_quoted )) && stripped+=$ch
+          prev=$ch
+          continue
         elif [[ "$ch" == '(' && "$prev" == '<' ]] && (( dq_subst_depth > 0 )) && (( ! dq_subst_dquote )); then
           dq_opener=1
         fi
@@ -791,6 +801,21 @@ __lmline_split_pipeline() {
           else
             (( keep_quoted )) && stripped+=$ch
           fi
+          prev=$ch
+          continue
+        fi
+        if (( dq_subst_depth > 0 )) && [[ "$ch" == '}' && "${dq_close_stack: -1}" == 'b' ]]; then
+          dq_close_stack=${dq_close_stack%?}
+          dq_escaped_dollar=0
+          dq_subst_quote=0
+          dq_subst_escape=0
+          if [[ -n "$dq_quote_stack" ]]; then
+            dq_subst_dquote=${dq_quote_stack:${#dq_quote_stack}-1}
+            dq_quote_stack=${dq_quote_stack%?}
+          else
+            dq_subst_dquote=0
+          fi
+          (( keep_quoted )) && stripped+=$ch
           prev=$ch
           continue
         fi

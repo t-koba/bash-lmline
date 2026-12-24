@@ -135,6 +135,8 @@ bash -c '
   [[ $(__lmline_risk_level "echo \"\${ date; }\"") == low ]]
   [[ $(__lmline_risk_level "echo \${UNSET:-rm} build") == low ]]
   [[ $(__lmline_risk_level "echo \`\${ rm -rf build; }\`") == high ]]
+  [[ $(__lmline_risk_level "echo \"a \${ echo \${x}; rm -rf build; } b\"") == high ]]
+  [[ $(__lmline_risk_level "echo \"a \${ echo \${x}; } b\"") == low ]]
   # A separate redirect target is consumed, never a command word.
   [[ $(__lmline_risk_level "> /tmp/a=b echo \$(cat <<< ${hsq}rm -rf /${hsq})") == medium ]]
   [[ $(__lmline_risk_reason "> /tmp/a=b echo \$(cat <<< ${hsq}rm -rf /${hsq})") == "writes to a file or descriptor" ]]
