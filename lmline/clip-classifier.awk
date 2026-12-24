@@ -547,7 +547,7 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   }
   return e
 }
-function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end) {
+function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, brace_depth) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
   inner_end = 0
@@ -596,6 +596,22 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
         break
       }
     }
+    # A value inside a ${...} expansion likewise ends at the expansion's
+    # matching close, not at the enclosing quote: find the nearest
+    # unmatched opener before the value and bound by its subst_end.
+    brace_depth = 0
+    for (ls = p - 1; ls >= 1; ls--) {
+      if (scan_slice(s, ls, 1) == "}") brace_depth++
+      else if (scan_slice(s, ls, 1) == "{" && ls > 1 && scan_slice(s, ls - 1, 1) == "$") {
+        if (brace_depth == 0) {
+          brace_end = subst_end(s, ls)
+          break
+        }
+        brace_depth--
+      }
+    }
+    if (brace_end && (!inner_end || brace_end < inner_end)) inner_end = brace_end
+    brace_end = 0
   }
   # Shared shell spans own quote/escape/continuation and operator/space
   # edges bounded at the line limit above. Comma ownership, a semicolon
@@ -2465,6 +2481,22 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
     if (is_known_scheme(first_word)) {
       val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
       oe = auth_escaped_value_close(s, val_start, val_end, outer_quote)
+      # Inside a ${...} expansion the value ends at its matching close.
+      ov = 0
+      oi = 0
+      for (ofe = val_start - 1; ofe >= 1; ofe--) {
+        if (scan_slice(s, ofe, 1) == "}") oi++
+        else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
+          if (oi == 0) { ov = subst_end(s, ofe); break }
+          oi--
+        }
+      }
+      if (!oe && ov && ov < val_end) {
+        hit_text = prefix "***REDACTED***"
+        hit_end = ov
+        hit_reset_quote = 0
+        return 1
+      }
       if (oe) { hit_text = prefix "***REDACTED***"; hit_end = oe }
       else {
         hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")
@@ -2522,6 +2554,18 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
         oi = ov
       }
     }
+    # A value inside a ${...} expansion ends at its matching close, not
+    # at the enclosing quote: bound by the nearest unmatched opener.
+    ov = 0
+    oi = 0
+    for (ofe = val_start - 1; ofe >= 1; ofe--) {
+      if (scan_slice(s, ofe, 1) == "}") oi++
+      else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
+        if (oi == 0) { ov = subst_end(s, ofe); break }
+        oi--
+      }
+    }
+    if (ov && ov < word_end) word_end = ov
     if (word_end <= val_start) return 0
     hit_text = prefix "***REDACTED***"
     # The closed quote and any glued shell fragments still belong to this word.
@@ -2544,6 +2588,23 @@ function emit_key_value(s, val_start, prefix, keep_escaped, strict_json, fail_cl
   if (outer_quote != "") {
     val_end = auth_shell_quote_end(s, val_start, outer_quote, 1, 0, 0)
     oe = auth_escaped_value_close(s, val_start, val_end, outer_quote)
+    # A value inside a ${...} expansion ends at its matching close: the
+    # enclosing quote is not consumed, so the quote state survives.
+    ov = 0
+    oi = 0
+    for (ofe = val_start - 1; ofe >= 1; ofe--) {
+      if (scan_slice(s, ofe, 1) == "}") oi++
+      else if (scan_slice(s, ofe, 1) == "{" && ofe > 1 && scan_slice(s, ofe - 1, 1) == "$") {
+        if (oi == 0) { ov = subst_end(s, ofe); break }
+        oi--
+      }
+    }
+    if (!oe && ov && ov < val_end) {
+      hit_text = prefix "***REDACTED***"
+      hit_end = ov
+      hit_reset_quote = 0
+      return 1
+    }
     if (oe) { hit_text = prefix "***REDACTED***"; hit_end = oe }
     else {
       hit_text = prefix "***REDACTED***" (auth_shell_quote_closed ? outer_quote : "")

@@ -1257,6 +1257,14 @@ expect_masked_exact 'brace substitution authorization keeps close and tail' \
   'echo "x ${ echo Authorization: Bearer SYNTHJWT4; } y"' \
   SYNTHJWT4 ' y' \
   'echo "x ${ echo Authorization: Bearer ***REDACTED***; } y"'
+expect_masked_exact 'expansion authorization keeps close and tail' \
+  'echo "x ${UNSET:-Authorization: Bearer SYNTHJWT5} y"; echo KEEP' \
+  SYNTHJWT5 ' y' \
+  'echo "x ${UNSET:-Authorization: Bearer ***REDACTED***} y"; echo KEEP'
+expect_masked_exact 'expansion password keeps close and tail' \
+  'echo "x ${UNSET:-PASSWORD=SYNTHPW5} y"; echo KEEP' \
+  SYNTHPW5 ' y' \
+  'echo "x ${UNSET:-PASSWORD=***REDACTED***} y"; echo KEEP'
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'
