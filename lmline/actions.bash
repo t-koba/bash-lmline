@@ -315,7 +315,7 @@ __lmline_redact_clip_text() {
       return length(flag) == 1 ? flag : tolower(flag)
     }
     /^#/ || /^[[:space:]]*$/ { next }
-    $1 == "" || NF > 8 || ($5 != "" && $5 != "generic" && $5 != "wrapper" && $5 != "strict" && $5 != "attached") { exit 2 }
+    $1 == "" || NF > 8 || ($5 != "" && $5 != "generic" && $5 != "wrapper" && $5 != "strict" && $5 != "attached" && $5 != "flags-only") { exit 2 }
     {
       for (column = 1; column <= 8; column++)
         if (index($column, "|") || (column != 4 && index($column, ":"))) exit 2

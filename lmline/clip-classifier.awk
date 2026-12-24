@@ -4376,7 +4376,7 @@ function credential_command_word_matches(word) {
 function credential_command_initial(c) {
   return (tolow(c) in rule_initial) || c == sq || c == "\"" || c == "\\" || c == "$" || c == "*" || c == "?" || c == "[" || c == "{"
 }
-function credential_command_rule(s, pos, in_s, in_d, nested_double, limit, at_start,   r, p, i, word, after, before, best_rule, prefix, first_end, first_literal, first_pattern, uncertain, anchored, ambiguous, subcommand) {
+function credential_command_rule(s, pos, in_s, in_d, nested_double, limit, at_start,   r, p, i, word, after, before, best_rule, prefix, first_end, first_literal, first_pattern, uncertain, anchored, ambiguous, subcommand, segment_end) {
   credential_match_end = credential_prefix_start = 0
   if (!credential_command_initial(scan_slice(s, pos, 1))) return 0
   if (pos > 1 && !at_start) {
@@ -4431,6 +4431,11 @@ function credential_command_rule(s, pos, in_s, in_d, nested_double, limit, at_st
     best_rule = r
   }
   if (ambiguous) credential_invalid = 1
+  if (best_rule && rule_flags_only[best_rule]) {
+    segment_end = credential_segment_end(s, pos, at_start, in_s, in_d)
+    if (limit && segment_end > limit) segment_end = limit
+    if (!credential_segment_has_flag(s, credential_match_end, segment_end, best_rule, nested_double)) return 0
+  }
   return best_rule
 }
 # Unknown leading options of a strict rule can take a separated value. The
@@ -6456,6 +6461,7 @@ BEGIN {
     rule_wrapper[rule_count] = (cols[5] == "wrapper")
     rule_strict[rule_count] = (cols[5] == "strict")
     rule_attached[rule_count] = (cols[5] == "attached")
+    rule_flags_only[rule_count] = (cols[5] == "flags-only")
     n_args = split(cols[6], tmp, ",")
     for (j = 1; j <= n_args; j++) {
       ordinal = tmp[j] + 0

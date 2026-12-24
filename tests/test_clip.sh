@@ -5043,6 +5043,12 @@ expect_exact 'docker password cluster stays masked' \
 expect_redaction_output 'curl proxy and bearer option operands are masked' \
   'curl --proxy-user user:SYNTH_PROXY https://x; curl -U other:SYNTH_USER https://x; curl --pass SYNTH_TLS https://x; curl --proxy-pass SYNTH_PROXY_TLS --proxy-key file https://x; curl --oauth2-bearer SYNTH_BEARER https://x; echo KEEPCURL' \
   'curl --proxy-user ***REDACTED*** https://x; curl -U other:***REDACTED*** https://x; curl --pass ***REDACTED*** https://x; curl --proxy-pass ***REDACTED*** --proxy-key file https://x; curl --oauth2-bearer ***REDACTED*** https://x; echo KEEPCURL'
+expect_redaction_output 'curl credential options cover equals, ordering, and combinations' \
+  'curl --proxy-user=user:SYNTH_PROXY_EQ https://x; curl -v --proxy-user user:SYNTH_PROXY_ORDER https://x; curl --proxy-user user:SYNTH_PROXY_BOTH --pass SYNTH_TLS_BOTH https://x; curl --pass SYNTH_TLS_FIRST --oauth2-bearer SYNTH_BEARER_SECOND https://x; echo KEEPCURLORDER' \
+  'curl --proxy-user=***REDACTED*** https://x; curl -v --proxy-user ***REDACTED*** https://x; curl --proxy-user ***REDACTED*** --pass ***REDACTED*** https://x; curl --pass ***REDACTED*** --oauth2-bearer ***REDACTED*** https://x; echo KEEPCURLORDER'
+expect_redaction_output 'curl command rules preserve Authorization header redaction' \
+  'curl -H "Authorization: Bearer SYNTH_CURL_HEADER" --proxy-user user:SYNTH_CURL_PROXY --pass SYNTH_CURL_TLS https://x' \
+  'curl -H "Authorization: Bearer ***REDACTED***" --proxy-user ***REDACTED*** --pass ***REDACTED*** https://x'
 expect_redaction_output 'database admin and check password options are masked' \
   'mysqladmin -u root -pSYNTH_MYSQL status; mysqlcheck -pSYNTH_CHECK db; echo KEEPDBCLI' \
   'mysqladmin -u root -p***REDACTED*** status; mysqlcheck -p***REDACTED*** db; echo KEEPDBCLI'
