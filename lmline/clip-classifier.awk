@@ -5944,7 +5944,7 @@ function redact_span_step(d, child,   s, result, plain, pos, n, c, esc, span, en
     # context: its own quotes do not close the enclosing one and its
     # commands have their own argument quotes. Scan its body in a child
     # frame that starts outside the enclosing quote.
-    quoted_subst = !esc && in_d && c == "$" && scan_slice(s, pos + 1, 1) == "("
+    quoted_subst = !esc && in_d && c == "$" && (scan_slice(s, pos + 1, 1) == "(" || (scan_slice(s, pos + 1, 1) == "{" && (scan_slice(s, pos + 2, 1) == " " || scan_slice(s, pos + 2, 1) == "\t" || scan_slice(s, pos + 2, 1) == "\n" || scan_slice(s, pos + 2, 1) == "|")))
     if ((!esc && c == "`") || quoted_subst) {
       start = pos + (quoted_subst ? 2 : 1)
       if (quoted_subst) e = subst_end(s, pos + 1)

@@ -125,6 +125,15 @@ bash -c '
     [[ $(__lmline_risk_level "bash -c \"${prefix} \$(cat <<< ${hsq}rm -rf /${hsq})\"") == high ]]
   done
   [[ $(__lmline_risk_level "bash -c \"time echo \$(cat <<< ${hsq}rm -rf /${hsq})\"") == low ]]
+  # Bash 5.3 ${ command; } runs its body like $(): a recursive remove in
+  # the body is judged in command position in argument and quoted host
+  # positions alike, while a parameter expansion stays plain data.
+  assert_risk_result "echo \${ rm -rf build; }" high "recursive remove"
+  [[ $(__lmline_risk_level "echo \"a \${ rm -rf build; } b\"") == high ]]
+  [[ $(__lmline_risk_level "echo \"a \${| rm -rf build; } b\"") == high ]]
+  [[ $(__lmline_risk_level "echo \${ date; }") == low ]]
+  [[ $(__lmline_risk_level "echo \"\${ date; }\"") == low ]]
+  [[ $(__lmline_risk_level "echo \${UNSET:-rm} build") == low ]]
   # A separate redirect target is consumed, never a command word.
   [[ $(__lmline_risk_level "> /tmp/a=b echo \$(cat <<< ${hsq}rm -rf /${hsq})") == medium ]]
   [[ $(__lmline_risk_reason "> /tmp/a=b echo \$(cat <<< ${hsq}rm -rf /${hsq})") == "writes to a file or descriptor" ]]

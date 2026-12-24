@@ -1253,6 +1253,10 @@ expect_masked_exact 'nested quote api key keeps inner close and tail' \
   "echo \"x 'X-Api-Key: SYNTHKEY1' y\"; echo KEEP" \
   SYNTHKEY1 ' y' \
   "echo \"x 'X-Api-Key: ***REDACTED***' y\"; echo KEEP"
+expect_masked_exact 'brace substitution authorization keeps close and tail' \
+  'echo "x ${ echo Authorization: Bearer SYNTHJWT4; } y"' \
+  SYNTHJWT4 ' y' \
+  'echo "x ${ echo Authorization: Bearer ***REDACTED***; } y"'
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'

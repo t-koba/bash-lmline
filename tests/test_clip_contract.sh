@@ -51,6 +51,7 @@ templates=(
   'sshpass -p x curl -u user:%s https://x'
   "echo \"x 'Authorization: Bearer %s' y\""
   "ssh host 'curl -H \"Authorization: Bearer %s\" https://api'"
+  'echo "x ${ echo Authorization: Bearer %s; } y"'
 )
 # The value arrives bare, quoted, single-quoted or followed by an escape.
 wrappers=( '%s' '"%s"' "'%s'" "\$'%s'" '%s\x' )

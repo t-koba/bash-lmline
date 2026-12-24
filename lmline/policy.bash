@@ -595,7 +595,7 @@ __lmline_split_pipeline() {
   local stripped="" i ch next quote="" prev="" dq_subst_depth=0 dq_opener=0 dq_backslash_odd=0 dq_escaped_dollar=0 bt_subst_depth=0 bt_exposed=0 bt_quote_return=0 bt_risky=0 bt_bs_run=0 bt_escaped_sep=0 bt_escaped_bt=0 dq_backtick_depth=0 zsh_glob_qualifier_depth=0 zsh_qualifier_just_closed=0 prior_zsh_qualifier_close
   local subst_boundary=$'\n'
   local quote_was_exposed=0
-  local dq_subst_quote=0 dq_subst_escape=0 dq_subst_dquote=0 dq_quote_stack=""
+  local dq_subst_quote=0 dq_subst_escape=0 dq_subst_dquote=0 dq_quote_stack="" dq_close_stack="" dq_brace_opener=0 brace_stack=""
   (( emit_boundary )) || subst_boundary=
   # The cwd-pipeline view is opt-in, only after the caller proves the input
   # is a flat simple list. All other callers retain their existing view.
@@ -739,8 +739,16 @@ __lmline_split_pipeline() {
           continue
         fi
         dq_opener=0
+        dq_brace_opener=0
         if [[ "$ch" == '(' && "$prev" == '$' ]] && (( ! dq_escaped_dollar )); then
           dq_opener=1
+        elif [[ "$ch" == '{' && "$prev" == '$' ]] && (( ! dq_escaped_dollar )) &&
+             [[ "$next" == ' ' || "$next" == $'\t' || "$next" == $'\n' || "$next" == '|' ]]; then
+          # Bash 5.3 ${ command; } runs its body in the current shell, like
+          # $(...): a brace whose next character starts a command body is a
+          # substitution opener, while a parameter expansion stays data.
+          dq_opener=1
+          dq_brace_opener=1
         elif [[ "$ch" == '(' && "$prev" == '<' ]] && (( dq_subst_depth > 0 )) && (( ! dq_subst_dquote )); then
           dq_opener=1
         fi
@@ -748,6 +756,7 @@ __lmline_split_pipeline() {
           dq_quote_stack+="${dq_subst_dquote}"
           dq_subst_dquote=0
           dq_subst_depth=$((dq_subst_depth + 1))
+          if (( dq_brace_opener )); then dq_close_stack+='}'; else dq_close_stack+=')'; fi
           dq_escaped_dollar=0
           if [[ -n "$extra_seps" && "$extra_seps" == *'('* ]]; then
             stripped+=$'\n'
@@ -757,8 +766,9 @@ __lmline_split_pipeline() {
           prev=$ch
           continue
         fi
-        if (( dq_subst_depth > 0 )) && [[ "$ch" == ')' ]]; then
+        if (( dq_subst_depth > 0 )) && { [[ "$ch" == ')' && "${dq_close_stack: -1}" == ')' ]] || [[ "$ch" == '}' && "${dq_close_stack: -1}" == '}' ]]; }; then
           dq_subst_depth=$((dq_subst_depth - 1))
+          dq_close_stack=${dq_close_stack%?}
           dq_escaped_dollar=0
           dq_subst_quote=0
           dq_subst_escape=0
@@ -929,7 +939,31 @@ __lmline_split_pipeline() {
         fi
         ;;
       *)
-        if [[ -n "$extra_seps" && "$extra_seps" == *"$ch"* ]]; then
+        if [[ "$ch" == '{' && "$prev" == '$' ]]; then
+          # Bash 5.3 ${ command; } exposes its body like $(...): in the
+          # structural view it cuts the segment at the opener and at the
+          # matching close. A parameter expansion brace stays data, but
+          # still balances so its close cannot end the command form.
+          if [[ "$next" == ' ' || "$next" == $'\t' || "$next" == $'\n' || "$next" == '|' ]]; then
+            brace_stack+='c'
+            if [[ -n "$extra_seps" && "$extra_seps" == *'('* ]]; then
+              stripped+=$'\n'
+            else
+              stripped+=$ch
+            fi
+          else
+            brace_stack+='p'
+            stripped+=$ch
+          fi
+        elif [[ "$ch" == '}' && -n "$brace_stack" ]]; then
+          if [[ "${brace_stack: -1}" == 'c' && -n "$extra_seps" && "$extra_seps" == *'('* ]]; then
+            brace_stack=${brace_stack%?}
+            stripped+=$'\n'
+          else
+            brace_stack=${brace_stack%?}
+            stripped+=$ch
+          fi
+        elif [[ -n "$extra_seps" && "$extra_seps" == *"$ch"* ]]; then
           # A zsh glob qualifier is attached to a word; keep the qualifier
           # pair together, including stacked qualifiers like *(N)(.).
           if [[ "$syntax_shell" == zsh && "$ch" == '(' ]]; then
