@@ -1277,6 +1277,14 @@ expect_masked_exact 'escaped quote authorization keeps piece close and tail' \
   'echo "x \"Authorization: Bearer SYNTHJWT8\" y"; echo KEEP' \
   SYNTHJWT8 ' y' \
   'echo "x \"Authorization: Bearer ***REDACTED***\" y"; echo KEEP'
+expect_masked_exact 'earlier balanced quote does not truncate authorization' \
+  "echo \"hi\"; curl -H 'Authorization: Bearer SECRETA1\" PARTB' https://x" \
+  SECRETA1 'https://x' \
+  "echo \"hi\"; curl -H 'Authorization: Bearer ***REDACTED***' https://x"
+expect_masked_exact 'escaped quote inside remote authorization stays masked' \
+  "echo 'say \"hi\"'; ssh host 'curl -H \"Authorization: Bearer SECRETA2\\\" PARTB\" https://x'" \
+  SECRETA2 'https://x' \
+  "echo 'say \"hi\"'; ssh host 'curl -H \"Authorization: Bearer ***REDACTED***\" https://x'"
 expect_masked_exact 'wrapped command keeps userinfo masking' \
   'sshpass -p PW curl -u user:SYNTHUSR1 https://api' SYNTHUSR1 'https://api' \
   'sshpass -p ***REDACTED*** curl -u user:***REDACTED*** https://api'

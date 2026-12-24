@@ -547,6 +547,47 @@ function auth_star_value_end(s, p,   e, ch, qend, limit, t, span_end, kind, f, f
   }
   return e
 }
+# Is the value at p inside a nested piece opened by inner_q (or by an
+# escaped-quote pair when inner_q is the two-character sequence \")?
+# Lex the prefix in the enclosing context: a quote opens a piece only
+# at a piece boundary and closes it only when followed by a non-word
+# character, so balanced earlier quotes and word-glued quotes (a
+# contraction apostrophe) cannot flip the state.
+function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state) {
+  open_state = 0
+  for (i = 1; i < p; i++) {
+    if (length(inner_q) == 2) {
+      if (scan_slice(s, i, 1) != "\\" || scan_slice(s, i + 1, 1) != "\"") continue
+      if (!open_state) {
+        if (i == 1) open_state = 1
+        else {
+          pc = scan_slice(s, i - 1, 1)
+          if (pc == " " || pc == "\t" || pc == "\n" || pc == ";" || pc == "|" || pc == "&" ||
+              pc == "(" || pc == ")" || pc == "<" || pc == ">" || pc == "=" || pc == ":" ||
+              pc == "/" || pc == "\"" || pc == sq) open_state = 1
+        }
+      } else {
+        nc = scan_slice(s, i + 2, 1)
+        if (!(nc ~ /^[A-Za-z0-9_]$/)) open_state = 0
+      }
+    } else {
+      if (scan_slice(s, i, 1) != inner_q) continue
+      if (!open_state) {
+        if (i == 1) open_state = 1
+        else {
+          pc = scan_slice(s, i - 1, 1)
+          if (pc == " " || pc == "\t" || pc == "\n" || pc == ";" || pc == "|" || pc == "&" ||
+              pc == "(" || pc == ")" || pc == "<" || pc == ">" || pc == "=" || pc == ":" ||
+              pc == "/" || pc == "\\" || pc == "\"" || pc == sq) open_state = 1
+        }
+      } else {
+        nc = scan_slice(s, i + 1, 1)
+        if (!(nc ~ /^[A-Za-z0-9_]$/)) open_state = 0
+      }
+    }
+  }
+  return open_state
+}
 function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e, ch, qend, step, next_field, qend_search, qend_next, qend_c, nested_end, limit, ls, lc, oq, qfound, bs, t, span_end, kind, f, fc, inner_q, inner_parity, inner_end, brace_end, brace_depth, esc_parity, esc_end, bs_run) {
   auth_unquoted_reset_quote = 0
   auth_breaks = ""
@@ -585,24 +626,14 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
   # quote or line end bounds the value.
   if (shell_in_s || shell_in_d) {
     inner_q = shell_in_d ? sq : "\""
-    # Only a quote at a piece boundary can open the nested piece: one
-    # glued between word characters (a contraction apostrophe and the
-    # like) is ordinary text and must not flip the parity.
-    inner_parity = 0
-    for (ls = p - 1; ls >= 1; ls--) {
-      if (scan_slice(s, ls, 1) != inner_q) continue
-      if (ls == 1) inner_parity++
-      else {
-        lc = scan_slice(s, ls - 1, 1)
-        if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
-            lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
-            lc == "/" || lc == "\\" || lc == "\"" || lc == sq) inner_parity++
-      }
-    }
-    if (inner_parity % 2 == 1) {
+    if (inner_piece_open(s, p, inner_q)) {
       for (ls = p; ls <= view_size[s]; ls++) {
         if (scan_slice(s, ls, 1) != inner_q) continue
         if (scan_slice(s, ls + 1, 1) ~ /[A-Za-z0-9_]/) continue
+        # An escaped quote is piece content, not its close.
+        bs = 0
+        for (qend_search = ls - 1; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs++
+        if (bs % 2 == 1) continue
         inner_end = ls
         break
       }
@@ -625,18 +656,7 @@ function auth_unquoted_value_end(s, p, shell_in_s, shell_in_d, join_commas,   e,
       # An escaped-quote piece inside double quotes bounds the value at
       # its closing \", by the same boundary-parity rule: only a \"
       # whose backslash sits at a piece boundary can open the piece.
-      esc_parity = 0
-      for (ls = p - 1; ls >= 1; ls--) {
-        if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
-        if (ls == 1) esc_parity++
-        else {
-          lc = scan_slice(s, ls - 1, 1)
-          if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
-              lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
-              lc == "/" || lc == "\"" || lc == sq) esc_parity++
-        }
-      }
-      if (esc_parity % 2 == 1) {
+      if (inner_piece_open(s, p, "\\\"")) {
         for (ls = p; ls <= view_size[s]; ls++) {
           if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
           # The backslash must itself be unescaped (odd run ending here).
@@ -809,17 +829,7 @@ function emit_quoted_auth(s, prefix, p, outer_quote, value_start, single_piece, 
       pc = -1
       if (outer_quote != "" && scan_slice(s, e, 1) != outer_quote &&
           (scan_slice(s, e, 1) == sq || scan_slice(s, e, 1) == "\"")) {
-        pc = 0
-        for (pp = p - 1; pp >= 1; pp--) {
-          if (scan_slice(s, pp, 1) != scan_slice(s, e, 1)) continue
-          if (pp == 1) pc++
-          else {
-            lc = scan_slice(s, pp - 1, 1)
-            if (lc == " " || lc == "\t" || lc == "\n" || lc == ";" || lc == "|" || lc == "&" ||
-                lc == "(" || lc == ")" || lc == "<" || lc == ">" || lc == "=" || lc == ":" ||
-                lc == "/" || lc == "\\" || lc == "\"" || lc == sq) pc++
-          }
-        }
+        pc = inner_piece_open(s, p, scan_slice(s, e, 1))
       }
       if (pc < 0 || pc % 2 == 0) e = auth_adjacent_end(s, e, "", 0, 0, outer_quote)
     }
