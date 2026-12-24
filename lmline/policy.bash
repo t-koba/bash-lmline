@@ -595,7 +595,7 @@ __lmline_split_pipeline() {
   local stripped="" i ch next quote="" prev="" dq_subst_depth=0 dq_opener=0 dq_backslash_odd=0 dq_escaped_dollar=0 bt_subst_depth=0 bt_exposed=0 bt_quote_return=0 bt_risky=0 bt_bs_run=0 bt_escaped_sep=0 bt_escaped_bt=0 dq_backtick_depth=0 zsh_glob_qualifier_depth=0 zsh_qualifier_just_closed=0 prior_zsh_qualifier_close
   local subst_boundary=$'\n'
   local quote_was_exposed=0
-  local dq_subst_quote=0 dq_subst_escape=0 dq_subst_dquote=0 dq_quote_stack="" dq_close_stack="" dq_brace_opener=0 brace_stack=""
+  local dq_subst_quote=0 dq_subst_escape=0 dq_subst_dquote=0 dq_quote_stack="" dq_close_stack="" dq_brace_opener=0 brace_stack="" brace_top=""
   (( emit_boundary )) || subst_boundary=
   # The cwd-pipeline view is opt-in, only after the caller proves the input
   # is a flat simple list. All other callers retain their existing view.
@@ -640,6 +640,34 @@ __lmline_split_pipeline() {
         if (( bt_subst_depth > 0 )) && [[ "$ch" == ')' ]]; then
           bt_subst_depth=$((bt_subst_depth - 1))
           if [[ -n "$subst_boundary" ]]; then
+            stripped+=$subst_boundary
+          else
+            (( keep_quoted )) && stripped+=$ch
+          fi
+          prev=$ch
+          continue
+        fi
+        if [[ "$ch" == '{' && "$prev" == '$' ]]; then
+          # The ${ command; } form inside backticks exposes its body like
+          # $(...) does; a parameter expansion brace stays balanced data.
+          if [[ "$next" == ' ' || "$next" == $'\t' || "$next" == $'\n' || "$next" == '|' ]]; then
+            brace_stack+='c'
+            if [[ -n "$subst_boundary" ]]; then
+              stripped+=$subst_boundary
+            else
+              (( keep_quoted )) && stripped+=$ch
+            fi
+          else
+            brace_stack+='p'
+            (( keep_quoted )) && stripped+=$ch
+          fi
+          prev=$ch
+          continue
+        fi
+        if [[ "$ch" == '}' && -n "$brace_stack" ]]; then
+          brace_top=${brace_stack: -1}
+          brace_stack=${brace_stack%?}
+          if [[ "$brace_top" == 'c' && -n "$subst_boundary" ]]; then
             stripped+=$subst_boundary
           else
             (( keep_quoted )) && stripped+=$ch
