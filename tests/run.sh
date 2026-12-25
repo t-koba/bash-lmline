@@ -232,9 +232,8 @@ start_worker() {
   if ((capture_output)); then
     bash -c "$worker_script" "${command[@]}" >"$log" 2>&1 &
   else
-    # Preserve the caller's stdin while this serial job starts in the
-    # background and is then foregrounded by run_serial_file.
-    bash -c "$worker_script" "${command[@]}" <&0 &
+    # Save stdin before the asynchronous-list default can replace fd 0.
+    { bash -c "$worker_script" "${command[@]}" <&3 3<&- & } 3<&0
   fi
   worker_pids+=("$!")
   worker_names+=("$name")
