@@ -66,6 +66,33 @@ fi
 assert_runner_clean "$serial_dir/tmp" serial
 ok "serial runner runs every test in order and reports failures"
 
+# A failed interrupt-wait setup must report its status and never start the test.
+wait_failure_dir="$runner_jobs_tmp/wait-failure"
+make_fixture "$wait_failure_dir"
+cat > "$wait_failure_dir/tests/test_should_not_run.sh" <<STUB
+touch "$wait_failure_dir/shared/ran"
+STUB
+mkdir -p "$wait_failure_dir/bin"
+real_sleep=$(command -v sleep)
+cat > "$wait_failure_dir/bin/sleep" <<STUB
+#!/bin/sh
+if [ "\${1-}" = 0.2 ]; then exit 23; fi
+exec "$real_sleep" "\$@"
+STUB
+chmod +x "$wait_failure_dir/bin/sleep"
+wait_failure_status=0
+PATH="$wait_failure_dir/bin:$PATH" TMPDIR="$wait_failure_dir/tmp" \
+  bash "$wait_failure_dir/tests/run.sh" >"$wait_failure_dir/out" 2>"$wait_failure_dir/err" \
+  || wait_failure_status=$?
+[[ $wait_failure_status == 1 ]] || fail "runner returned $wait_failure_status after interrupt-wait setup failure"
+[[ ! -e "$wait_failure_dir/shared/ran" ]] || fail "runner continued into test after interrupt-wait setup failure"
+grep -q '^lmline-worker: interrupt wait setup failed (status 23)$' "$wait_failure_dir/err" \
+  || fail "runner omitted interrupt-wait setup status"
+grep -q '^not ok - test_should_not_run.sh$' "$wait_failure_dir/err" \
+  || fail "runner did not report worker setup failure"
+assert_runner_clean "$wait_failure_dir/tmp" wait-failure
+ok "runner stops a worker when interrupt-wait setup fails"
+
 # Parallel mode starts at most --jobs workers, fills a freed slot, finishes
 # every test after a failure, and reports only the failing file.
 parallel_dir="$runner_jobs_tmp/parallel"

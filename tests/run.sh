@@ -117,32 +117,59 @@ worker_script='
 set +m
 runner_pid=$1
 ready=$2
-shift 2
+failed=$3
+shift 3
 trap '\''kill -INT "$runner_pid" 2>/dev/null || true'\'' INT
 (
-  exec {wait_fd}<> <(:)
   interrupt_seen=0
   interrupt_deadline=0
   trap '\''interrupt_seen=1; interrupt_deadline=$((SECONDS + 1)); kill -INT "$runner_pid" 2>/dev/null || true'\'' INT
   trap '\''exit 0'\'' TERM
+  fail_wait() {
+    printf "%s\n" "$1" > "$failed"
+    exit "$1"
+  }
+  sleep 0.2
+  wait_status=$?
+  if ((wait_status != 0 && !interrupt_seen)); then
+    fail_wait "$wait_status"
+  fi
   : > "$ready"
   while :; do
     if ((interrupt_seen)) && ((SECONDS >= interrupt_deadline)); then
       kill -TERM -- "-$$" 2>/dev/null || true
       exit 130
     fi
-    IFS= read -r -t 0.2 -u "$wait_fd" _ || true
+    sleep 0.2
+    wait_status=$?
+    if ((wait_status != 0 && !interrupt_seen)); then
+      fail_wait "$wait_status"
+    fi
   done
 ) &
 peer_pid=$!
-while [[ ! -e $ready ]]; do
+while [[ ! -e $ready && ! -e $failed ]]; do
   sleep 0.01 2>/dev/null || sleep 1
 done
-rm -f -- "$ready"
+if [[ -e $failed ]]; then
+  status=$(<"$failed")
+  wait "$peer_pid" 2>/dev/null || true
+  printf "lmline-worker: interrupt wait setup failed (status %s)\n" "$status" >&2
+  exit "$status"
+fi
+rm -f -- "$ready" "$failed"
 bash "$@"
 status=$?
 kill "$peer_pid" 2>/dev/null || true
-wait "$peer_pid" 2>/dev/null || true
+peer_status=0
+wait "$peer_pid" 2>/dev/null || peer_status=$?
+if [[ -s $failed ]]; then
+  wait_status=$(<"$failed")
+  printf "lmline-worker: interrupt wait failed (status %s)\n" "$wait_status" >&2
+  if ((status == 0)); then status=$wait_status; fi
+elif ((status == 0 && peer_status != 0)); then
+  status=$peer_status
+fi
 exit "$status"
 '
 
@@ -180,7 +207,7 @@ start_worker() {
   local test_file=$1
   shift
   local name=${test_file##*/}
-  local ready log=''
+  local ready failed log=''
   local -a args=("$@") command=(lmline-worker "$$")
   printf 'start - %s\n' "$name"
   if ((skip_shellcheck)) && [[ $name == test_shellcheck.sh ]]; then
@@ -189,7 +216,8 @@ start_worker() {
   fi
   worker_seq=$((worker_seq + 1))
   ready="$workdir/ready.$worker_seq"
-  command+=("$ready" "$test_file")
+  failed="$workdir/failed.$worker_seq"
+  command+=("$ready" "$failed" "$test_file")
   if ((${#args[@]} > 0)); then
     command+=("${args[@]}")
   fi
