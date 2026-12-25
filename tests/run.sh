@@ -69,7 +69,7 @@ for test_file in "$tests_dir"/test_*.sh; do
     parallel_tests+=("$test_file")
   fi
 done
-[[ -z "$shellcheck_test" ]] || test_files+=("$shellcheck_test")
+[[ -z $shellcheck_test ]] || test_files+=("$shellcheck_test")
 
 # Clamp --jobs to the parallel test count without overflowing Bash
 # arithmetic on huge arguments: compare decimal strings by length, then
@@ -90,351 +90,229 @@ else
   fi
 fi
 
-# Serial path preserves the historical start/result/duration output exactly.
-if ((jobs == 1)); then
-  # Keep each test in an owned process group so interruption cleanup cannot
-  # signal unrelated processes. A small pipe peer forwards group INT to the
-  # runner; the test itself stays a foreground command with normal signal
-  # dispositions, terminal/piped stdin, and unbuffered direct output.
-  set -m
-  serial_pid=""
-  serial_tmpdir=""
-  serial_ready_file=""
-  serial_status_file=""
-  serial_cleaning=0
-  serial_cleanup() {
-    local status=$1 gap_pid=""
-    # A second INT/TERM while cleanup runs is ignored so the first status
-    # wins; the ignore below takes effect for signals arriving after it.
-    if ((serial_cleaning)); then
-      return 0
+workdir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner.XXXXXX") \
+  || { printf 'could not create runner state directory\n' >&2; exit 1; }
+chmod u+rwx "$workdir" || {
+  printf 'could not access runner state directory\n' >&2
+  rm -rf -- "$workdir" 2>/dev/null || true
+  exit 1
+}
+
+worker_pids=()
+worker_names=()
+worker_logs=()
+worker_starts=()
+worker_seq=0
+started_index=0
+capture_output=0
+
+# One lifecycle for every test, serial or parallel: a supervisor process owns
+# one worker process group, runs the test with inherited stdin/stdout/stderr
+# and normal signal dispositions, and reports the test's own status as its
+# exit status. A small peer in the same group forwards terminal INT to the
+# runner so foreground Ctrl-C cancels cleanup instead of looking like a test
+# failure. The runner only signals process groups it owns.
+# shellcheck disable=SC2016
+worker_script='
+set +m
+runner_pid=$1
+ready=$2
+shift 2
+(
+  exec {wait_fd}<> <(:)
+  interrupt_seen=0
+  interrupt_deadline=0
+  trap '\''interrupt_seen=1; interrupt_deadline=$((SECONDS + 1)); kill -INT "$runner_pid" 2>/dev/null || true'\'' INT
+  trap '\''exit 0'\'' TERM
+  : > "$ready"
+  while :; do
+    if ((interrupt_seen)) && ((SECONDS >= interrupt_deadline)); then
+      kill -TERM -- "-$$" 2>/dev/null || true
+      exit 130
     fi
-    serial_cleaning=1
-    trap '' INT TERM
-    if [[ -n $serial_pid ]]; then
-      kill -TERM -- "-$serial_pid" 2>/dev/null || true
-      wait "$serial_pid" 2>/dev/null || true
-    else
-      # No registered test PID: either idle before launch/after wait (no
-      # owned jobs, so nothing is signaled) or inside the fork-to-register
-      # gap (exactly one owned job). Recover only owned background jobs so
-      # an unrelated process is never signaled.
-      while IFS= read -r gap_pid; do
-        [[ -n $gap_pid ]] || continue
-        kill -TERM -- "-$gap_pid" 2>/dev/null || true
-        wait "$gap_pid" 2>/dev/null || true
-      done < <(jobs -pr 2>/dev/null || true)
-    fi
-    if [[ -n $serial_tmpdir ]]; then
-      rm -rf -- "$serial_tmpdir" 2>/dev/null || true
-      serial_tmpdir=""
-    fi
-    trap - INT TERM
-    exit "$status"
-  }
-  trap 'serial_cleanup 143' TERM
-  trap 'serial_cleanup 130' INT
-  serial_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-serial.XXXXXX") \
-    || { printf 'could not create serial state directory\n' >&2; exit 1; }
-  chmod u+rwx "$serial_tmpdir" || {
-    printf 'could not access serial state directory\n' >&2
-    serial_cleanup 1
-  }
-  serial_ready_file="$serial_tmpdir/ready"
-  serial_status_file="$serial_tmpdir/status"
-  # The runner's job control isolates the wrapper group. Inside it, a
-  # foreground pipeline carries only the test status to a signal peer; the
-  # test's stdout/stderr go directly to their original descriptors, while
-  # its stdin remains the terminal or caller's pipe. The peer installs its
-  # trap before releasing the test, forwards INT, gives the test handler up
-  # to about a second to finish, then ends the group so fg cannot wait forever
-  # on a test that ignores INT. The test itself remains a foreground command
-  # with normal signal dispositions, preserving its ability to install traps.
-  serial_spawn() {
-    rm -f -- "$serial_ready_file" "$serial_status_file" || {
-      printf 'could not reset serial state files\n' >&2
-      serial_cleanup 1
-    }
-    bash -c '
-      serial_runner=$1
-      serial_ready_file=$2
-      serial_status_file=$3
-      shift 3
-      set +m
-      serial_group=$$
-      exec {serial_stdout}>&1
-      exec {serial_stderr}>&2
-      {
-        while [[ ! -e $serial_ready_file ]]; do
-          sleep 0.01
-        done
-        "$@" >&"$serial_stdout" 2>&"$serial_stderr" \
-          {serial_stdout}>&- {serial_stderr}>&-
-        serial_status=$?
-        # The private file carries the numeric status; the pipe carries only
-        # a completion marker so timed reads never consume a partial status.
-        # This test-only hook exposes incomplete status-file contents until the
-        # marker is written, exercising the same completion protocol.
-        if [[ -n ${LMLINE_TEST_FRAGMENT_STATUS_DELAY:-} ]]; then
-          printf "%s" "$serial_status" > "$serial_status_file" || exit 1
-          sleep "${LMLINE_TEST_FRAGMENT_STATUS_DELAY}" 2>/dev/null || sleep 1
-          printf "\n" >> "$serial_status_file" || exit 1
-        else
-          printf "%s\n" "$serial_status" > "$serial_status_file" || exit 1
-        fi
-        printf "x\n"
-      } | {
-        serial_interrupt_seen=0
-        serial_interrupt_waits=0
-        serial_forward_int() {
-          serial_interrupt_seen=1
-          kill -INT "$serial_runner" 2>/dev/null || true
-        }
-        trap serial_forward_int INT
-        : > "$serial_ready_file"
-        # A timed line read now sees only the completion marker, never the
-        # numeric status payload. If a timeout returns an empty successful
-        # read on an older Bash, keep polling; EOF without the marker fails.
-        while true; do
-          serial_marker=""
-          IFS= read -r -t 0.1 serial_marker
-          read_status=$?
-          if [[ $serial_marker == x ]]; then
-            IFS= read -r serial_status_buffer < "$serial_status_file" || exit 1
-            [[ $serial_status_buffer =~ ^[0-9]+$ ]] || exit 1
-            exit "$serial_status_buffer"
-          fi
-          if ((read_status == 0)); then
-            # Empty successful reads are not the nonempty completion marker.
-            continue
-          fi
-          if ((read_status > 128)); then
-            if ((serial_interrupt_seen)); then
-              serial_interrupt_waits=$((serial_interrupt_waits + 1))
-              if ((serial_interrupt_waits >= 10)); then
-                kill -TERM -- "-$serial_group" 2>/dev/null || true
-                exit 130
-              fi
-            fi
-            continue
-          fi
-          exit 1
-        done
-      }
-    # Explicitly carry stdin into the isolated async wrapper; Bash builds can otherwise lose a pipe.
-    ' lmline-serial "$$" "$serial_ready_file" "$serial_status_file" "$@" <&0 &
-    serial_pid=$!
-  }
-  # Serial wait preserves PTY stdin: a background job in its own process
-  # group cannot read the terminal (read fails with EIO), so foreground
-  # the serial job only when stdin is a TTY. Redirecting only fg's stdout
-  # suppresses the job banner without hiding child output; keep stderr and
-  # stdin attached for prompts and reads. Otherwise wait for the registered
-  # PID so piped stdin still works. The peer forwards a real terminal INT to the
-  # runner trap; a test's exit status 130 alone is an ordinary failure.
-  serial_wait() {
-    local __serial_status=0
-    if [[ -t 0 ]]; then
-      fg %+ >/dev/null
-      __serial_status=$?
-      return "$__serial_status"
-    fi
-    wait "$serial_pid"
-    return "$?"
-  }
-  for test_file in "${test_files[@]}"; do
-    name=$(basename "$test_file")
-    test_started=$SECONDS
-    # The builtin writes immediately, even when CI captures stdout.
-    printf 'start - %s\n' "$name"
-    if ((skip_shellcheck)) && [[ "$name" == "test_shellcheck.sh" ]]; then
-      printf 'skip - %s: full ShellCheck lint runs once on macOS; run suppression-ratchet check\n' "$name"
-      serial_spawn bash "$test_file" --suppression-ratchet-only
-      if ! serial_wait; then
-        printf 'not ok - %s (suppression ratchet)\n' "$name" >&2
-        failed+=("$name")
-      fi
-      serial_pid=""
-      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
-      continue
-    fi
-    serial_spawn bash "$test_file"
-    if ! serial_wait; then
-      printf 'not ok - %s\n' "$name" >&2
-      failed+=("$name")
-    fi
-    serial_pid=""
-    printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
+    IFS= read -r -t 0.2 -u "$wait_fd" _ || true
   done
-  if ! rm -rf -- "$serial_tmpdir"; then
-    printf 'could not remove serial state directory\n' >&2
-    failed+=("serial state cleanup")
-  else
-    serial_tmpdir=""
+) &
+peer_pid=$!
+while [[ ! -e $ready ]]; do
+  sleep 0.01 2>/dev/null || sleep 1
+done
+rm -f -- "$ready"
+bash "$@"
+status=$?
+kill "$peer_pid" 2>/dev/null || true
+wait "$peer_pid" 2>/dev/null || true
+exit "$status"
+'
+
+cleanup() {
+  local code=$1 pid
+  local -a owned=()
+  trap - EXIT INT TERM
+  trap '' INT TERM
+  while IFS= read -r pid; do
+    [[ -n $pid ]] && owned+=("$pid")
+  done < <(jobs -pr 2>/dev/null || true)
+  set +u
+  for pid in "${worker_pids[@]}"; do
+    [[ -n $pid ]] && owned+=("$pid")
+  done
+  for pid in "${owned[@]}"; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  for pid in "${owned[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  if [[ -n $workdir ]] && ! rm -rf -- "$workdir" 2>/dev/null; then
+    printf 'could not remove runner state directory\n' >&2
+    ((code != 0)) || code=1
   fi
-  trap - INT TERM
-  set +m
-else
-  parallel_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-parallel.XXXXXX") \
-    || { printf 'could not create parallel result directory\n' >&2; exit 1; }
-  # mktemp honors the caller umask, so a restrictive mask (e.g. 0222) would
-  # leave the directory without owner write/search; restore owner access
-  # without changing the umask test scripts inherit.
-  chmod u+rwx "$parallel_dir"
+  trap - EXIT
+  exit "$code"
+}
+trap 'cleanup $?' EXIT
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
+set -m
 
-  # Isolate each background test in its own process group so interruption
-  # cleanup can stop the test and its subprocesses without signaling others.
-  set -m
-  pids=()
-  parallel_names=()
-  parallel_logs=()
-  parallel_starts=()
+start_worker() {
+  local test_file=$1
+  shift
+  local name=${test_file##*/}
+  local ready log=''
+  local -a args=("$@") command=(lmline-worker "$$")
+  printf 'start - %s\n' "$name"
+  if ((skip_shellcheck)) && [[ $name == test_shellcheck.sh ]]; then
+    printf 'skip - %s: full ShellCheck lint runs once on macOS; run suppression-ratchet check\n' "$name"
+    args+=(--suppression-ratchet-only)
+  fi
+  worker_seq=$((worker_seq + 1))
+  ready="$workdir/ready.$worker_seq"
+  command+=("$ready" "$test_file")
+  if ((${#args[@]} > 0)); then
+    command+=("${args[@]}")
+  fi
+  if ((capture_output)); then
+    log="$workdir/log.$worker_seq"
+    if ! (umask 077; : >"$log") || ! chmod u+rw -- "$log" 2>/dev/null; then
+      printf 'could not create test log\n' >&2
+      cleanup 1
+    fi
+  fi
+  started_index=${#worker_pids[@]}
+  if ((capture_output)); then
+    bash -c "$worker_script" "${command[@]}" >"$log" 2>&1 &
+  else
+    bash -c "$worker_script" "${command[@]}" &
+  fi
+  worker_pids+=("$!")
+  worker_names+=("$name")
+  worker_logs+=("$log")
+  worker_starts+=("$SECONDS")
+}
 
-  runner_cleanup() {
-    local __runner_pid
-    local -a __runner_active=()
-    set +u
-    trap - EXIT
-    while IFS= read -r __runner_pid; do
-      [[ -z $__runner_pid ]] || __runner_active+=("$__runner_pid")
-    done < <(jobs -pr 2>/dev/null || true)
-    for __runner_pid in "${pids[@]}" "${__runner_active[@]}"; do
-      kill -TERM -- "-$__runner_pid" 2>/dev/null || true
-    done
-    for __runner_pid in "${pids[@]}" "${__runner_active[@]}"; do
-      wait "$__runner_pid" 2>/dev/null || true
-    done
-    set -u
-    rm -rf -- "$parallel_dir"
-  }
-  trap runner_cleanup EXIT
-
-  start_parallel_test() {
-    local test_file=$1 name log_file test_started
-    name=$(basename "$test_file")
-    printf 'start - %s\n' "$name"
-    log_file="$parallel_dir/$name.log"
-    # Create the capture log with owner read/write even under a restrictive
-    # caller umask (e.g. 0222) without changing the umask test scripts
-    # inherit: the subshell mask applies only to the truncation, and chmod
-    # restores owner access when the file already exists.
-    (umask 077; : >"$log_file")
-    chmod u+rw "$log_file"
-    test_started=$SECONDS
-    bash "$test_file" >"$log_file" 2>&1 &
-    pids+=("$!")
-    parallel_names+=("$name")
-    parallel_logs+=("$log_file")
-    parallel_starts+=("$test_started")
-  }
-
-  # Completion-driven scheduling stays Bash 4.2 compatible by polling the
-  # builtin job table every 50 ms: each pass frees the first PID no longer
-  # listed as running, then refills the slot, so a fast later test never
-  # waits behind a slow first test.
-  wait_for_any_completion() {
-    local __wait_idx pid __running __normalized
-    while true; do
-      __running=$(jobs -pr 2>/dev/null || true)
-      __normalized=" ${__running//$'\n'/ } "
-      for __wait_idx in "${!pids[@]}"; do
-        pid=${pids[$__wait_idx]}
-        if [[ $__normalized != *" $pid "* ]]; then
-          __completed_index=$__wait_idx
-          return 0
-        fi
-      done
-      sleep 0.05 2>/dev/null || sleep 1
-    done
-  }
-
-  reap_completed_test() {
-    local reap_idx=$1 pid test_name log_file test_started test_status=0 test_duration
-    local __keep_idx
-    local new_pids new_names new_logs new_starts
-    pid=${pids[$reap_idx]}
-    test_name=${parallel_names[$reap_idx]}
-    log_file=${parallel_logs[$reap_idx]}
-    test_started=${parallel_starts[$reap_idx]}
-    if wait "$pid"; then
-      test_status=0
+complete_worker() {
+  local index=$1 status=$2
+  local name log started duration i
+  local -a new_pids=() new_names=() new_logs=() new_starts=()
+  name=${worker_names[$index]}
+  log=${worker_logs[$index]}
+  started=${worker_starts[$index]}
+  if [[ -n $log && -s $log ]]; then
+    cat -- "$log"
+  fi
+  duration=$((SECONDS - started))
+  if ((status != 0)); then
+    if ((skip_shellcheck)) && [[ $name == test_shellcheck.sh ]]; then
+      printf 'not ok - %s (suppression ratchet)\n' "$name" >&2
     else
-      test_status=$?
+      printf 'not ok - %s\n' "$name" >&2
     fi
-    if [[ -s $log_file ]]; then
-      cat -- "$log_file"
-    fi
-    test_duration=$((SECONDS - test_started))
-    if ((test_status != 0)); then
-      printf 'not ok - %s\n' "$test_name" >&2
-      failed+=("$test_name")
-    fi
-    printf 'duration - %s: %ss\n' "$test_name" "$test_duration"
-    new_pids=()
-    new_names=()
-    new_logs=()
-    new_starts=()
-    for __keep_idx in "${!pids[@]}"; do
-      if ((__keep_idx != reap_idx)); then
-        new_pids+=("${pids[$__keep_idx]}")
-        new_names+=("${parallel_names[$__keep_idx]}")
-        new_logs+=("${parallel_logs[$__keep_idx]}")
-        new_starts+=("${parallel_starts[$__keep_idx]}")
+    failed+=("$name")
+  fi
+  printf 'duration - %s: %ss\n' "$name" "$duration"
+  for i in "${!worker_pids[@]}"; do
+    ((i == index)) && continue
+    new_pids+=("${worker_pids[$i]}")
+    new_names+=("${worker_names[$i]}")
+    new_logs+=("${worker_logs[$i]}")
+    new_starts+=("${worker_starts[$i]}")
+  done
+  set +u
+  worker_pids=("${new_pids[@]}")
+  worker_names=("${new_names[@]}")
+  worker_logs=("${new_logs[@]}")
+  worker_starts=("${new_starts[@]}")
+  set -u
+}
+
+wait_for_any_completion() {
+  local running normalized idx pid
+  while true; do
+    running=$(jobs -pr 2>/dev/null || true)
+    normalized=" ${running//$'\n'/ } "
+    for idx in "${!worker_pids[@]}"; do
+      pid=${worker_pids[$idx]}
+      if [[ $normalized != *" $pid "* ]]; then
+        completed_index=$idx
+        return 0
       fi
     done
-    set +u
-    pids=("${new_pids[@]}")
-    parallel_names=("${new_names[@]}")
-    parallel_logs=("${new_logs[@]}")
-    parallel_starts=("${new_starts[@]}")
-    set -u
-  }
+    sleep 0.05 2>/dev/null || sleep 1
+  done
+}
 
+run_serial_file() {
+  local test_file=$1 index status
+  capture_output=0
+  start_worker "$test_file"
+  index=$started_index
+  if [[ -t 0 ]]; then
+    fg %+ >/dev/null
+    status=$?
+  else
+    wait "${worker_pids[$index]}"
+    status=$?
+  fi
+  complete_worker "$index" "$status"
+}
+
+if ((jobs == 1)); then
+  for test_file in "${test_files[@]}"; do
+    run_serial_file "$test_file"
+  done
+else
   next_index=0
   total_parallel=${#parallel_tests[@]}
-  # Fill the initial wave without waiting.
-  while ((next_index < total_parallel)) && ((${#pids[@]} < jobs)); do
-    start_parallel_test "${parallel_tests[$next_index]}"
+  active=0
+  capture_output=1
+  while ((next_index < total_parallel)) && ((active < jobs)); do
+    start_worker "${parallel_tests[$next_index]}"
     next_index=$((next_index + 1))
+    active=$((active + 1))
   done
-  # Drain: each iteration frees the first finished slot, then refills it
-  # while work remains, so a fast later test never waits behind a slow
-  # first test.
-  while ((${#pids[@]} > 0)); do
+  while ((active > 0)); do
     wait_for_any_completion
-    reap_completed_test "$__completed_index"
-    while ((next_index < total_parallel)) && ((${#pids[@]} < jobs)); do
-      start_parallel_test "${parallel_tests[$next_index]}"
+    index=$completed_index
+    if wait "${worker_pids[$index]}"; then
+      status=0
+    else
+      status=$?
+    fi
+    complete_worker "$index" "$status"
+    active=$((active - 1))
+    while ((next_index < total_parallel)) && ((active < jobs)); do
+      start_worker "${parallel_tests[$next_index]}"
       next_index=$((next_index + 1))
+      active=$((active + 1))
     done
   done
-
-  # test_shellcheck.sh always runs last and serially, even with --jobs.
-  if [[ -n "$shellcheck_test" ]]; then
-    name=$(basename "$shellcheck_test")
-    test_started=$SECONDS
-    printf 'start - %s\n' "$name"
-    if ((skip_shellcheck)); then
-      printf 'skip - %s: full ShellCheck lint runs once on macOS; run suppression-ratchet check\n' "$name"
-      bash "$shellcheck_test" --suppression-ratchet-only & shellcheck_pid=$!
-      if ! wait "$shellcheck_pid"; then
-        printf 'not ok - %s (suppression ratchet)\n' "$name" >&2
-        failed+=("$name")
-      fi
-      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
-    else
-      bash "$shellcheck_test" & shellcheck_pid=$!
-      if ! wait "$shellcheck_pid"; then
-        printf 'not ok - %s\n' "$name" >&2
-        failed+=("$name")
-      fi
-      printf 'duration - %s: %ss\n' "$name" "$((SECONDS - test_started))"
-    fi
+  if [[ -n $shellcheck_test ]]; then
+    capture_output=0
+    run_serial_file "$shellcheck_test"
   fi
-
-  rm -rf -- "$parallel_dir"
-  trap - EXIT
 fi
+set +m
 
 suite_elapsed=$((SECONDS - suite_started))
 if ((${#failed[@]} > 0)); then
@@ -443,3 +321,4 @@ if ((${#failed[@]} > 0)); then
   exit 1
 fi
 printf 'all test files passed (%ss)\n' "$suite_elapsed"
+exit 0

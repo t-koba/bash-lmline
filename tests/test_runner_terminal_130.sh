@@ -37,7 +37,7 @@ def exit_code(status):
         return 128 + os.WTERMSIG(status)
     return 255
 
-def run_pty(run_path, work_dir, marker, started=None):
+def run_pty(run_path, work_dir, marker, started=None, handle_int=False):
     pid, fd = pty.fork()
     if pid == 0:
         env = os.environ.copy()
@@ -45,6 +45,8 @@ def run_pty(run_path, work_dir, marker, started=None):
         env['RUNNER_MARKER'] = marker
         if started:
             env['RUNNER_STARTED'] = started
+        if handle_int:
+            env['RUNNER_HANDLE_INT'] = '1'
         os.execvpe('bash', ['bash', run_path], env)
     output = bytearray()
     deadline = time.monotonic() + 15
@@ -101,6 +103,9 @@ shared = os.path.join(interrupt, 'shared')
 os.makedirs(shared)
 with open(os.path.join(interrupt, 'tests', 'test_aaa_waiting.sh'), 'w') as file:
     file.write('''shared_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../shared" && pwd)\n'''
+               '''if [[ ${RUNNER_HANDLE_INT:-0} == 1 ]]; then\n'''
+               '''  trap 'printf handled >"$shared_dir/handled"; exit 0' INT\n'''
+               '''fi\n'''
                '''sleep 60 & child=$!\n'''
                '''printf '%s\\n' "$$" > "$shared_dir/worker.pid"\n'''
                '''printf '%s\\n' "$child" > "$shared_dir/child.pid"\n'''
@@ -139,7 +144,37 @@ for recorded in stragglers:
         pass
 if stragglers:
     raise AssertionError(f'PTY Ctrl-C left processes alive: {stragglers}')
-if any(name.startswith('lmline-runner-serial.') for name in os.listdir(os.path.join(interrupt, 'tmp'))):
+if any(name.startswith('lmline-runner.') for name in os.listdir(os.path.join(interrupt, 'tmp'))):
     raise AssertionError('PTY Ctrl-C left serial runner state behind')
+
+# A test's own INT handler runs before the runner forces process-group cleanup.
+for path in ('worker.pid', 'child.pid', 'started', 'handled'):
+    try:
+        os.remove(os.path.join(shared, path))
+    except FileNotFoundError:
+        pass
+handled_marker = os.path.join(interrupt, 'handled-second-marker')
+status, output, sent = run_pty(os.path.join(interrupt, 'tests', 'run.sh'), interrupt,
+                               handled_marker, os.path.join(shared, 'started'), handle_int=True)
+if not sent or status != 130 or not os.path.exists(os.path.join(shared, 'handled')):
+    raise AssertionError(f'PTY Ctrl-C did not let the test handler run (sent={sent}, status={status}, output={output!r})')
+if os.path.exists(handled_marker):
+    raise AssertionError(f'handled PTY Ctrl-C allowed a later test to run: {output!r}')
+stragglers = []
+for pid_file in ('worker.pid', 'child.pid'):
+    path = os.path.join(shared, pid_file)
+    if os.path.exists(path):
+        recorded = int(open(path).read().strip())
+        if alive(recorded):
+            stragglers.append(recorded)
+for recorded in stragglers:
+    try:
+        os.kill(recorded, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+if stragglers:
+    raise AssertionError(f'handled PTY Ctrl-C left processes alive: {stragglers}')
+if any(name.startswith('lmline-runner.') for name in os.listdir(os.path.join(interrupt, 'tmp'))):
+    raise AssertionError('handled PTY Ctrl-C left runner state behind')
 PY
-ok 'serial runner distinguishes child status 130 from terminal Ctrl-C'
+ok 'serial runner distinguishes child status 130 and lets test INT handlers run'
