@@ -162,7 +162,7 @@ scan_work_count() {
   rm -f "$count_file"
   (
     __LMLINE_ACTIONS_DIR=$growth_work_dir
-    LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
+    export LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
     unset LMLINE_CREDENTIAL_ARGUMENTS_FILE LMLINE_CLIP_USERINFO_MIN
     if [[ $shape == records ]]; then
       LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_input "$n") >/dev/null
