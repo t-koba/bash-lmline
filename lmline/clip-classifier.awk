@@ -46,21 +46,55 @@ function pem_footer_at(s, at, quote,   e, p, c) {
   }
   return 1
 }
-function subst_end(s, p,   i, c, n, e, q, level, opens) {
+function subst_keyword_at(s, p, word,   n, nextc) {
+  n = length(word)
+  if (scan_slice(s, p, n) != word) return 0
+  nextc = scan_slice(s, p + n, 1)
+  return nextc == "" || nextc ~ /[[:space:];|&(){}<>]/
+}
+# A ')' inside a case statement ends an arm pattern or group, not its $(...).
+function subst_end(s, p,   i, c, n, e, q, level, opens, case_enabled, case_track, cases, command_start, comment, token_active) {
   opens[level = 1] = scan_slice(s, p, 1)
+  case_enabled[level] = (opens[level] == "(" || (opens[level] == "{" && scan_slice(s, p + 1, 1) ~ /[ \t\n|]/))
+  case_track[level] = case_enabled[level]
+  command_start[level] = case_enabled[level]
+  token_active[level] = 0
   for (i = p + 1; i <= view_size[s]; i++) {
     c = scan_slice(s, i, 1)
+    if (comment[level]) {
+      if (c == "\n" || c == "\r") { comment[level] = 0; command_start[level] = 1; token_active[level] = 0 }
+      continue
+    }
     if (c == "\\") {
+      command_start[level] = 0
+      token_active[level] = 1
       if (scan_slice(s, i + 1, 1) == "\r" && scan_slice(s, i + 2, 1) == "\n") i += 2
       else i++
       continue
     }
-    if (q != "") {
-      if (c == q) q = ""
+    if (q != "") { if (c == q) q = ""; continue }
+    if (c == "\"" || c == sq) { command_start[level] = 0; token_active[level] = 1; q = c; continue }
+    if (c == "#" && case_enabled[level] && !token_active[level]) {
+      comment[level] = 1
       continue
     }
-    if (c == "\"" || c == sq) { q = c; continue }
+    if (command_start[level] == 1 && case_track[level] && subst_keyword_at(s, i, "case")) {
+      cases[level]++
+      command_start[level] = 0
+    } else if (command_start[level] == 1 && case_track[level] && cases[level] > 0 && subst_keyword_at(s, i, "esac")) {
+      cases[level]--
+      command_start[level] = 0
+    } else if (command_start[level] == 1 && case_track[level] &&
+               (subst_keyword_at(s, i, "if") || subst_keyword_at(s, i, "then") ||
+                subst_keyword_at(s, i, "else") || subst_keyword_at(s, i, "elif") ||
+                subst_keyword_at(s, i, "while") || subst_keyword_at(s, i, "until") ||
+                subst_keyword_at(s, i, "do") || subst_keyword_at(s, i, "for") ||
+                subst_keyword_at(s, i, "select") || subst_keyword_at(s, i, "time") ||
+                subst_keyword_at(s, i, "fi") || subst_keyword_at(s, i, "done") || subst_keyword_at(s, i, "!"))) {
+      command_start[level] = 2
+    } else if (command_start[level] == 1 && c !~ /[ \t\n\r;|&]/) command_start[level] = 0
     if (c == "`") {
+      token_active[level] = 1
       e = auth_shell_quote_end(s, i + 1, "`", 1, 0, 1)
       if (!auth_shell_quote_closed) e = 0
       if (!e) return 0
@@ -70,13 +104,50 @@ function subst_end(s, p,   i, c, n, e, q, level, opens) {
     if (c == "$") {
       n = scan_slice(s, i + 1, 1)
       if (n == "(" || n == "{") {
+        command_start[level] = 0
+        token_active[level] = 1
         opens[++level] = n
+        case_enabled[level] = (n == "(" || (n == "{" && scan_slice(s, i + 2, 1) ~ /[ \t\n|]/))
+        case_track[level] = case_track[level - 1] && case_enabled[level]
+        command_start[level] = case_enabled[level]
+        cases[level] = 0
+        comment[level] = 0
+        token_active[level] = 0
         i++
         continue
       }
     }
-    if (c == opens[level]) opens[++level] = c
-    else if (c == (opens[level] == "(" ? ")" : "}") && --level == 0) return i
+    if (c ~ /[ \t]/) { if (command_start[level] == 2) command_start[level] = 1; token_active[level] = 0; continue }
+    if (c == "\n" || c == "\r" || c == ";" || c == "&" || c == "|") { command_start[level] = 1; token_active[level] = 0; continue }
+    if (c == "<" || c == ">") {
+      token_active[level] = 0
+      if (c == "<" && scan_slice(s, i + 1, 1) == "<" && scan_slice(s, i + 2, 1) != "<") {
+        # Do not treat here-document data as shell command words.
+        case_track[level] = 0
+        cases[level] = 0
+      }
+      continue
+    }
+    if (c == opens[level]) {
+      command_start[level] = 0
+      token_active[level] = 0
+      opens[++level] = c
+      case_enabled[level] = (c == "(" || (c == "{" && scan_slice(s, i + 1, 1) ~ /[ \t\n|]/))
+      case_track[level] = case_track[level - 1] && case_enabled[level]
+      command_start[level] = case_enabled[level]
+      cases[level] = 0
+      comment[level] = 0
+      token_active[level] = 0
+      continue
+    }
+    if (c == (opens[level] == "(" ? ")" : "}")) {
+      if (c == ")" && case_enabled[level] && cases[level] > 0) { command_start[level] = 1; token_active[level] = 0; continue }
+      if (--level == 0) return i
+      continue
+    }
+    if (command_start[level] == 2) { token_active[level] = 1; continue }
+    command_start[level] = 0
+    token_active[level] = 1
   }
   return 0
 }

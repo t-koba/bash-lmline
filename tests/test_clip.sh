@@ -1260,6 +1260,22 @@ expect_masked_exact 'brace substitution authorization keeps close and tail' \
   'echo "x ${ echo Authorization: Bearer SYNTHJWT4; } y"' \
   SYNTHJWT4 ' y' \
   'echo "x ${ echo Authorization: Bearer ***REDACTED***; } y"'
+expect_masked_exact 'case pattern substitution authorization keeps close and tail' \
+  'echo "$(case x in x) echo Authorization: Bearer SYNTHCASE; esac) tail"; echo KEEP' \
+  SYNTHCASE 'esac) tail' \
+  'echo "$(case x in x) echo Authorization: Bearer ***REDACTED***; esac) tail"; echo KEEP'
+case_substitution_expected='echo "$(case x in x) echo Authorization: Bearer ***REDACTED***; esac) tail"; echo KEEP'
+expect_exact 'case pattern substitution redaction is idempotent' "$case_substitution_expected" "$case_substitution_expected"
+bash -n <<<"$case_substitution_expected" || fail 'case pattern substitution redaction is not valid shell'
+case_substitution_comment=$'echo "$(echo pre # case x in x) not a close\necho Authorization: Bearer SYNTHCASECOMMENT\n) tail"; echo KEEP'
+case_substitution_comment_expected=$'echo "$(echo pre # case x in x) not a close\necho Authorization: Bearer ***REDACTED***\n) tail"; echo KEEP'
+expect_masked_exact 'case-like comment text does not alter substitution close' \
+  "$case_substitution_comment" SYNTHCASECOMMENT 'tail' "$case_substitution_comment_expected"
+bash -n <<<"$case_substitution_comment_expected" || fail 'case-like comment redaction is not valid shell'
+case_substitution_heredoc=$'echo "$(cat <<EOF\ncase x in x) echo data;;\nEOF\n) tail"; echo KEEP'
+expect_exact 'case-like here-doc data does not alter substitution close' \
+  "$case_substitution_heredoc" "$case_substitution_heredoc"
+bash -n <<<"$case_substitution_heredoc" || fail 'case-like here-doc control is not valid shell'
 expect_masked_exact 'expansion authorization keeps close and tail' \
   'echo "x ${UNSET:-Authorization: Bearer SYNTHJWT5} y"; echo KEEP' \
   SYNTHJWT5 ' y' \
