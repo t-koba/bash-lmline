@@ -2,8 +2,8 @@
 # shellcheck source=tests/lib.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: the runner's public contract is discovering and running tests once,
-# reporting failures, bounding workers with --jobs, and cancelling only the
-# worker process groups it owns.
+# reporting failures, bounding workers with --jobs, preserving foreground
+# PTY input and interrupts, and cancelling only owned worker process groups.
 
 runner_jobs_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-runner-jobs.XXXXXX")
 trap 'rm -rf -- "$runner_jobs_tmp"' EXIT
@@ -451,3 +451,46 @@ grep -q 'got:hello-pty' "$stdin_dir/pty-out" || fail "serial runner did not expo
 grep -q 'all test files passed' "$stdin_dir/pty-out" || fail "serial runner did not report success for PTY stdin"
 assert_runner_clean "$stdin_dir/tmp" stdin
 ok "serial runner preserves piped and PTY stdin with normal signal dispositions"
+
+# A terminal interrupt reaches the foreground worker and its test before the
+# runner shuts down the owned process group.
+interrupt_dir="$runner_jobs_tmp/interrupt"
+make_fixture "$interrupt_dir"
+cat > "$interrupt_dir/tests/test_interrupt.sh" <<'STUB'
+shared=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../shared" && pwd)
+trap 'printf handled >"$shared/handled"; exit 130' INT
+: >"$shared/ready"
+sleep 5
+STUB
+mkfifo "$interrupt_dir/input"
+exec {interrupt_input}<> "$interrupt_dir/input"
+(
+  deadline=$((SECONDS + 5))
+  while [[ ! -e $interrupt_dir/shared/ready ]]; do
+    ((SECONDS < deadline)) || exit 1
+    sleep 0.05
+  done
+  # Let the runner finish handing the PTY to its worker before sending Ctrl-C.
+  sleep 0.25
+  printf '\003' >&"$interrupt_input"
+) &
+interrupt_feeder=$!
+if script -q -c 'exit 0' /dev/null </dev/null >/dev/null 2>&1; then
+  interrupt_pty_cmd=(script -q -e -c "bash '$interrupt_dir/tests/run.sh'" /dev/null)
+else
+  interrupt_pty_cmd=(script -q -e /dev/null bash "$interrupt_dir/tests/run.sh")
+fi
+interrupt_status=0
+TMPDIR="$interrupt_dir/tmp" "${interrupt_pty_cmd[@]}" \
+  <&"$interrupt_input" >"$interrupt_dir/out" 2>"$interrupt_dir/err" \
+  || interrupt_status=$?
+interrupt_feeder_status=0
+wait "$interrupt_feeder" || interrupt_feeder_status=$?
+[[ $interrupt_feeder_status == 0 ]] || fail "serial PTY interrupt feeder did not reach the test"
+[[ $interrupt_status == 130 ]] || {
+  cat "$interrupt_dir/out" "$interrupt_dir/err" >&2
+  fail "serial runner exited $interrupt_status after PTY Ctrl-C, expected 130"
+}
+[[ -f $interrupt_dir/shared/handled ]] || fail "serial runner did not deliver PTY Ctrl-C to the test handler"
+assert_runner_clean "$interrupt_dir/tmp" interrupt
+ok "serial runner forwards PTY Ctrl-C and preserves the test's INT handler"
