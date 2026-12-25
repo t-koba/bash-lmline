@@ -9,8 +9,8 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 #   - the secret never survives, not even after a second pass,
 #   - a following shell command survives,
 #   - valid input stays valid shell after redaction,
-#   - the work stays linear in the pasted size (doubling the input does
-#     not quadruple the time).
+#   - the scanner work stays linear in the pasted size (doubling the input
+#     does not quadruple the measured character lookups).
 # Exact output is not asserted here; test_clip.sh pins the documented shapes.
 __lmline_tmp_root() { :; }
 __lmline_engine_error_message() { :; }
@@ -113,10 +113,9 @@ for template in "${templates[@]}"; do
   template_index=$((template_index + 1))
 done
 
-# Growth contract: repeated ordinary records and headers inside one
-# quoted multiline remote script must not make doubling the input approach
-# four times the work. Timing uses min-of-3 runs and generous slack to pin
-# the growth class, not a duration.
+# Growth contract: count requested scanner bytes instead of comparing elapsed
+# time. Instrument only a disposable classifier copy at scan_slice, the shared
+# character-access owner; production code gets no counter or test hook.
 growth_input() {
   local n=$1 i
   for ((i = 0; i < n; i++)); do
@@ -132,30 +131,71 @@ growth_remote_input() {
   printf 'echo KEEP_AFTER\n'
   printf "'\n"
 }
-growth_time() {
-  local input=$1 best='' elapsed iteration
-  for ((iteration = 0; iteration < 3; iteration++)); do
-    elapsed=$({ TIMEFORMAT='%R'; time (printf '%s' "$input" | __lmline_redact_clip_text >/dev/null); } 2>&1)
-    if [[ -z $best ]] || awk -v a="$elapsed" -v b="$best" 'BEGIN { exit !(a < b) }'; then
-      best=$elapsed
-    fi
-  done
-  printf '%s' "$best"
+growth_work_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-clip-work.XXXXXX") || fail 'could not create work-count fixture'
+trap 'rm -rf "$growth_work_dir"' EXIT
+instrumented_classifier=$growth_work_dir/clip-classifier.awk
+if ! awk '
+  BEGIN { in_scan = 0; found = 0; inserted = 0 }
+  /^function scan_slice\(/ { in_scan = 1; found++ }
+  in_scan && $0 == "  if (size <= 0) return \"\"" {
+    print
+    print "  test_scan_work += size"
+    inserted++
+    next
+  }
+  { print }
+  in_scan && $0 == "}" { in_scan = 0 }
+  END { if (found != 1 || inserted != 1) exit 1 }
+' "$repo_dir/lmline/clip-classifier.awk" >"$instrumented_classifier"; then
+  fail 'could not instrument the shared scanner for work counting'
+fi
+cat >>"$instrumented_classifier" <<'AWK'
+END {
+  if (ENVIRON["LMLINE_TEST_WORK_COUNT_FILE"] != "") {
+    print test_scan_work > ENVIRON["LMLINE_TEST_WORK_COUNT_FILE"]
+    close(ENVIRON["LMLINE_TEST_WORK_COUNT_FILE"])
+  }
 }
-growth_small=$(growth_time "$(growth_input 400)")
-growth_large=$(growth_time "$(growth_input 800)")
-awk -v s="$growth_small" -v l="$growth_large" 'BEGIN { exit !(l <= 2.6 * s + 0.25) }' ||
-  fail "redaction time grows superlinearly: 400 lines ${growth_small}s, 800 lines ${growth_large}s"
+AWK
+scan_work_count() {
+  local shape=$1 n=$2 count_file="$growth_work_dir/work-count" count
+  rm -f "$count_file"
+  (
+    __LMLINE_ACTIONS_DIR=$growth_work_dir
+    LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
+    unset LMLINE_CREDENTIAL_ARGUMENTS_FILE LMLINE_CLIP_USERINFO_MIN
+    if [[ $shape == records ]]; then
+      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_input "$n") >/dev/null
+    else
+      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_remote_input "$n") >/dev/null
+    fi
+  ) || fail "scanner failed on $shape work-count fixture"
+  [[ -s $count_file ]] || fail "scanner did not report work for $shape fixture"
+  IFS= read -r count <"$count_file"
+  [[ $count =~ ^[1-9][0-9]*$ ]] || fail "invalid scanner work count for $shape fixture: $count"
+  printf '%s' "$count"
+}
+assert_linear_work() {
+  local small=$1 large=$2 label=$3
+  # The fixtures double their record count; their byte size also nearly
+  # doubles. A 2.2x ceiling tolerates fixed wrapper cost but rejects the 4x
+  # growth of a repeated-prefix scan.
+  awk -v small="$small" -v large="$large" 'BEGIN { exit !(small > 0 && large <= 2.2 * small) }' ||
+    fail "$label scanner work grew superlinearly: small=$small large=$large"
+}
+record_work_small=$(scan_work_count records 400)
+record_work_large=$(scan_work_count records 800)
+assert_linear_work "$record_work_small" "$record_work_large" 'ordinary-record'
+
+# Several sensitive values share one enclosing quote, the shape that used to
+# rescan its prefix for each value.
+remote_work_small=$(scan_work_count remote 200)
+remote_work_large=$(scan_work_count remote 400)
+assert_linear_work "$remote_work_small" "$remote_work_large" 'quoted-script'
 growth_out=$(printf '%s' "$(growth_input 50)" | __lmline_redact_clip_text)
 [[ $growth_out != *'Bearer tok7'* && $growth_out == *'***REDACTED***'* ]] ||
   fail "growth input not redacted: $growth_out"
 
-# A multiline remote script is one shell argument, so every value shares the
-# same enclosing quote span. Closing that span must not be rescanned per value.
-remote_growth_small=$(growth_time "$(growth_remote_input 200)")
-remote_growth_large=$(growth_time "$(growth_remote_input 400)")
-awk -v s="$remote_growth_small" -v l="$remote_growth_large" 'BEGIN { exit !(l <= 2.6 * s + 0.25) }' ||
-  fail "quoted-script redaction grows superlinearly: 200 lines ${remote_growth_small}s, 400 lines ${remote_growth_large}s"
 remote_input=$(growth_remote_input 20)
 bash -n <<<"$remote_input" 2>/dev/null || fail 'quoted-script fixture is invalid shell'
 remote_out=$(printf '%s' "$remote_input" | __lmline_redact_clip_text)
