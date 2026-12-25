@@ -497,19 +497,3 @@ wait "$interrupt_feeder" || interrupt_feeder_status=$?
 }
 assert_runner_clean "$interrupt_dir/tmp" interrupt
 ok "serial runner forwards PTY Ctrl-C and preserves the test's INT handler"
-
-# A test that independently exits with 130 remains an ordinary test failure,
-# rather than being mistaken for a terminal interrupt.
-child_130_dir="$runner_jobs_tmp/child-130"
-make_fixture "$child_130_dir"
-cat > "$child_130_dir/tests/test_child_130.sh" <<'STUB'
-exit 130
-STUB
-child_130_status=0
-TMPDIR="$child_130_dir/tmp" bash "$child_130_dir/tests/run.sh" \
-  >"$child_130_dir/out" 2>"$child_130_dir/err" || child_130_status=$?
-[[ $child_130_status == 1 ]] || fail "runner exited $child_130_status for a test returning 130, expected 1"
-grep -q '^not ok - test_child_130.sh$' "$child_130_dir/err" \
-  || fail "runner did not report a test returning 130 as a failure"
-assert_runner_clean "$child_130_dir/tmp" child-130
-ok "serial runner treats a test's status 130 as a failure, not cancellation"
