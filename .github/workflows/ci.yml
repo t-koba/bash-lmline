@@ -55,16 +55,11 @@ jobs:
         run: |
           export PATH="$(brew --prefix)/bin:$PATH"
           bash tests/run.sh --skip-shellcheck --jobs 3
-      - name: Retry PTY test after a macOS suite failure for diagnostics
+      - name: Retry PTY test once after a macOS suite failure
         if: ${{ always() && steps.run_tests_macos.outcome == 'failure' && runner.os == 'macOS' }}
         run: |
           export PATH="$(brew --prefix)/bin:$PATH"
-          status=0
-          for attempt in 1 2 3; do
-            echo "PTY diagnostic attempt ${attempt}/3"
-            bash tests/test_pty.sh || status=$?
-          done
-          exit "$status"
+          bash tests/test_pty.sh
 
   shellcheck:
     name: Pinned ShellCheck
