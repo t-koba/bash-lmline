@@ -439,8 +439,7 @@ STUB
 done
 ok "runner cancellation stops owned workers in serial and parallel modes"
 
-# Serial mode keeps piped and PTY stdin available and normal signal
-# dispositions for the test process.
+# Serial mode keeps piped stdin and normal signal dispositions for tests.
 stdin_dir="$runner_jobs_tmp/stdin"
 make_fixture "$stdin_dir"
 cat > "$stdin_dir/tests/test_stdin.sh" <<'STUB'
@@ -463,21 +462,8 @@ if ! printf 'hello-pipe\n' | CHECK_TRAPS=1 TMPDIR="$stdin_dir/tmp" \
 fi
 grep -q '^got:hello-pipe$' "$stdin_dir/pipe-out" || fail "serial runner did not expose piped stdin"
 grep -q '^all test files passed' "$stdin_dir/pipe-out" || fail "serial runner did not report success for piped stdin"
-command -v script >/dev/null 2>&1 || fail "serial PTY test requires the standard script utility"
-if script -q -c 'exit 0' /dev/null </dev/null >/dev/null 2>&1; then
-  pty_cmd=(script -q -c "bash '$stdin_dir/tests/run.sh'" /dev/null)
-else
-  pty_cmd=(script -q /dev/null bash "$stdin_dir/tests/run.sh")
-fi
-if ! printf 'hello-pty\n' | CHECK_TRAPS=1 TMPDIR="$stdin_dir/tmp" \
-  "${pty_cmd[@]}" >"$stdin_dir/pty-out" 2>"$stdin_dir/pty-err"; then
-  cat "$stdin_dir/pty-out" "$stdin_dir/pty-err" >&2
-  fail "serial runner lost PTY stdin"
-fi
-grep -q 'got:hello-pty' "$stdin_dir/pty-out" || fail "serial runner did not expose PTY stdin"
-grep -q 'all test files passed' "$stdin_dir/pty-out" || fail "serial runner did not report success for PTY stdin"
 assert_runner_clean "$stdin_dir/tmp" stdin
-ok "serial runner preserves piped and PTY stdin with normal signal dispositions"
+ok "serial runner preserves piped stdin with normal signal dispositions"
 
 # A terminal interrupt reaches the foreground worker and its test before the
 # runner shuts down the owned process group.

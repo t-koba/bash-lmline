@@ -37,7 +37,8 @@ def exit_code(status):
         return 128 + os.WTERMSIG(status)
     return 255
 
-def run_pty(run_path, work_dir, marker, started=None, handle_int=False):
+def run_pty(run_path, work_dir, marker, started=None, handle_int=False,
+            input_after=None, input_data=b''):
     pid, fd = pty.fork()
     if pid == 0:
         env = os.environ.copy()
@@ -51,6 +52,7 @@ def run_pty(run_path, work_dir, marker, started=None, handle_int=False):
     output = bytearray()
     deadline = time.monotonic() + 15
     sent_interrupt = False
+    sent_input = False
     status = None
     while time.monotonic() < deadline:
         ready, _, _ = select.select([fd], [], [], 0.1)
@@ -59,6 +61,9 @@ def run_pty(run_path, work_dir, marker, started=None, handle_int=False):
                 chunk = os.read(fd, 65536)
                 if chunk:
                     output.extend(chunk)
+                    if input_after is not None and not sent_input and input_after in output:
+                        os.write(fd, input_data)
+                        sent_input = True
             except OSError as exc:
                 if exc.errno != errno.EIO:
                     raise
@@ -88,6 +93,21 @@ def run_pty(run_path, work_dir, marker, started=None, handle_int=False):
                 raise
             break
     return status, bytes(output), sent_interrupt
+
+stdin_case = os.path.join(work, 'stdin')
+os.makedirs(os.path.join(stdin_case, 'tests'))
+os.makedirs(os.path.join(stdin_case, 'tmp'))
+shutil.copyfile(run, os.path.join(stdin_case, 'tests', 'run.sh'))
+with open(os.path.join(stdin_case, 'tests', 'test_stdin.sh'), 'w') as file:
+    file.write('''printf 'ready\\n'\n'''
+               '''if IFS= read -r line; then\n'''
+               '''  printf 'got:%s\\n' "$line"\n'''
+               '''else\n  printf 'stdin read failed\\n' >&2\n  exit 1\nfi\n''')
+stdin_status, stdin_output, _ = run_pty(
+    os.path.join(stdin_case, 'tests', 'run.sh'), stdin_case,
+    os.path.join(stdin_case, 'marker'), input_after=b'ready', input_data=b'hello-pty\n')
+if stdin_status != 0 or b'got:hello-pty' not in stdin_output or b'all test files passed' not in stdin_output:
+    raise AssertionError(f'PTY runner did not preserve stdin (status={stdin_status}, output={stdin_output!r})')
 
 status, output, _ = run_pty(run, work, os.path.join(work, 'pty-marker'))
 if status != 1 or not os.path.exists(os.path.join(work, 'pty-marker')):
@@ -177,4 +197,4 @@ if stragglers:
 if any(name.startswith('lmline-runner.') for name in os.listdir(os.path.join(interrupt, 'tmp'))):
     raise AssertionError('handled PTY Ctrl-C left runner state behind')
 PY
-ok 'serial runner distinguishes child status 130 and lets test INT handlers run'
+ok 'serial runner preserves PTY stdin and handles status 130 and Ctrl-C correctly'
