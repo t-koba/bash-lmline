@@ -109,15 +109,16 @@ capture_output=0
 # One lifecycle for every test, serial or parallel: a supervisor process owns
 # one worker process group, runs the test with inherited stdin/stdout/stderr
 # and normal signal dispositions, and reports the test's own status as its
-# exit status. A small peer in the same group forwards terminal INT to the
-# runner so foreground Ctrl-C cancels cleanup instead of looking like a test
-# failure. The runner only signals process groups it owns.
+# exit status. The worker and a small peer forward terminal INT to the runner
+# so foreground Ctrl-C cancels cleanup instead of looking like a test failure.
+# The runner only signals process groups it owns.
 # shellcheck disable=SC2016
 worker_script='
 set +m
 runner_pid=$1
 ready=$2
 shift 2
+trap '\''kill -INT "$runner_pid" 2>/dev/null || true'\'' INT
 (
   exec {wait_fd}<> <(:)
   interrupt_seen=0

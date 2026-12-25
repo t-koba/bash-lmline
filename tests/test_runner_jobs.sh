@@ -487,10 +487,29 @@ TMPDIR="$interrupt_dir/tmp" "${interrupt_pty_cmd[@]}" \
 interrupt_feeder_status=0
 wait "$interrupt_feeder" || interrupt_feeder_status=$?
 [[ $interrupt_feeder_status == 0 ]] || fail "serial PTY interrupt feeder did not reach the test"
+[[ -f $interrupt_dir/shared/handled ]] || {
+  cat "$interrupt_dir/out" "$interrupt_dir/err" >&2
+  fail "serial runner did not deliver PTY Ctrl-C to the test handler (runner status $interrupt_status)"
+}
 [[ $interrupt_status == 130 ]] || {
   cat "$interrupt_dir/out" "$interrupt_dir/err" >&2
   fail "serial runner exited $interrupt_status after PTY Ctrl-C, expected 130"
 }
-[[ -f $interrupt_dir/shared/handled ]] || fail "serial runner did not deliver PTY Ctrl-C to the test handler"
 assert_runner_clean "$interrupt_dir/tmp" interrupt
 ok "serial runner forwards PTY Ctrl-C and preserves the test's INT handler"
+
+# A test that independently exits with 130 remains an ordinary test failure,
+# rather than being mistaken for a terminal interrupt.
+child_130_dir="$runner_jobs_tmp/child-130"
+make_fixture "$child_130_dir"
+cat > "$child_130_dir/tests/test_child_130.sh" <<'STUB'
+exit 130
+STUB
+child_130_status=0
+TMPDIR="$child_130_dir/tmp" bash "$child_130_dir/tests/run.sh" \
+  >"$child_130_dir/out" 2>"$child_130_dir/err" || child_130_status=$?
+[[ $child_130_status == 1 ]] || fail "runner exited $child_130_status for a test returning 130, expected 1"
+grep -q '^not ok - test_child_130.sh$' "$child_130_dir/err" \
+  || fail "runner did not report a test returning 130 as a failure"
+assert_runner_clean "$child_130_dir/tmp" child-130
+ok "serial runner treats a test's status 130 as a failure, not cancellation"
