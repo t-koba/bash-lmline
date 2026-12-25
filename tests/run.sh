@@ -194,7 +194,7 @@ start_worker() {
   fi
   if ((capture_output)); then
     log="$workdir/log.$worker_seq"
-    if ! (umask 077; : >"$log") || ! chmod u+rw -- "$log" 2>/dev/null; then
+    if ! (umask 077; : >"$log"); then
       printf 'could not create test log\n' >&2
       cleanup 1
     fi
