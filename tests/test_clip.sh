@@ -16,6 +16,10 @@ mkdir -p "$clip_test_dir/bin" "$clip_test_dir/config"
 # reaches the engine redacted, the shell tail intact, and secrets absent.
 cat >"$clip_test_dir/bin/fakeclip" <<'EOF'
 #!/usr/bin/env bash
+if [[ -n ${LMLINE_TEST_CLIP_FILE:-} ]]; then
+  cat "$LMLINE_TEST_CLIP_FILE"
+  exit
+fi
 printf '%s\n' 'API_KEY=secret-value'
 printf '%s\n' 'Authorization: Bearer SmokeTailToken123; echo KEEP'
 EOF
@@ -59,6 +63,50 @@ clip_out=$(LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_ENGINE="$clip_test_d
 grep -q 'clipboard provider=fake' <<<"$clip_out" || fail "clip provider output"
 grep -q 'm=clip-model; tok=7/3/10' <<<"$clip_out" || fail "clip metadata"
 grep -q 'clip answer' <<<"$clip_out" || fail "clip answer"
+
+# A public CLI paste larger than the send budget must not be loaded into a
+# Bash variable. Keep a Linux-only address-space probe for the original
+# xrealloc failure while asserting truthful file-based byte metadata.
+if [[ $(uname -s) == Linux ]] && (ulimit -v 20480) 2>/dev/null; then
+  large_clip_file="$clip_test_dir/large-capture"
+  head -c $((24 * 1024 * 1024)) /dev/zero | tr '\000' A >"$large_clip_file"
+  printf '\n' >>"$large_clip_file"
+  large_clip_bytes=$(wc -c <"$large_clip_file")
+  large_clip_bytes=${large_clip_bytes//[[:space:]]/}
+  cat >"$clip_test_dir/intake-engine" <<'EOF'
+#!/usr/bin/env bash
+line_file=
+while (($#)); do
+  case "$1" in
+    --line-file) line_file=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -r $line_file ]] || exit 2
+grep -Fq "Clipboard original bytes: $LMLINE_TEST_CLIP_BYTES" "$line_file" || exit 3
+grep -Fq 'Clipboard truncated: 1' "$line_file" || exit 4
+: >"$LMLINE_TEST_ENGINE_CALLED"
+printf 'bounded paste answer\n'
+EOF
+  chmod +x "$clip_test_dir/intake-engine"
+  rm -f "$clip_test_dir/intake-engine-called"
+  large_clip_status=0
+  (
+    ulimit -v 20480 || exit 99
+    LMLINE_CONFIG_DIR="$clip_test_dir/config" \
+      LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/config/clipboard_providers.tsv" \
+      LMLINE_CLIPBOARD_PROVIDER=fake LMLINE_CLIP_MAX_INPUT_BYTES=256 \
+      LMLINE_TEST_CLIP_FILE="$large_clip_file" LMLINE_TEST_CLIP_BYTES="$large_clip_bytes" \
+      LMLINE_TEST_ENGINE_CALLED="$clip_test_dir/intake-engine-called" \
+      LMLINE_ENGINE="$clip_test_dir/intake-engine" TMPDIR="$clip_test_dir" \
+      "$repo_dir/lmline/lmline" clip probe >"$clip_test_dir/intake-out" 2>"$clip_test_dir/intake-err"
+  ) || large_clip_status=$?
+  (( large_clip_status == 0 )) || fail "large clipboard stays bounded under a 20 MiB process limit"
+  [[ -e $clip_test_dir/intake-engine-called ]] || fail 'large clipboard did not reach the engine'
+  grep -q 'bounded paste answer' "$clip_test_dir/intake-out" || fail 'large clipboard answer missing'
+  ok 'large public clipboard intake is bounded before Bash materialization'
+fi
+
 # Behavioral checks exercise the shipped redactor only; no source text is rewritten.
 # Load it once, but run each case in a plain subshell to isolate shell state.
 __lmline_tmp_root() { :; }
@@ -601,11 +649,12 @@ expect_absent() {
 }
 # Check the body at the prompt boundary without invoking any clipboard provider or model.
 expect_clip_auth_quotes() {
-  local label=$1 fixture=$2 secret=$3 expected=$4 prompt body
+  local label=$1 fixture=$2 secret=$3 expected=$4 prompt body capture_file="$clip_test_dir/prompt-capture"
+  printf '%s' "$fixture" >"$capture_file"
   prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 bash -c '
     source "$1"
     __lmline_prepare_clip_input "Check fixture" "$2" synthetic
-  ' _ "$repo_dir/lmline/actions.bash" "$fixture") || fail "$label: prompt preparation failed"
+  ' _ "$repo_dir/lmline/actions.bash" "$capture_file") || fail "$label: prompt preparation failed"
   expect_absent "$label" "$secret" <<<"$prompt"
   body=${prompt#*$'Pasted terminal or clipboard text:\n'}
   [[ $body == "$expected" ]] || fail "$label: redacted prompt body mismatch"
@@ -640,13 +689,16 @@ ok 'clipboard prompts redact adjacent Authorization quotes'
 # pasted beyond the bound never reaches the classifier or the prompt.
 clip_oversized=$'Authorization: Bearer SYNTHBOUNDSECRET\necho STARTMARKER\n'
 clip_oversized+=$(printf 'echo filler line %s\n' $(seq 1 4000))
-clip_oversized+=$'echo past-marker\nAuthorization: Bearer SYNTHBEYONDSECRET\necho ENDMARKER'
-clip_oversized_bytes=$(printf '%s' "$clip_oversized" | wc -c | tr -d ' ')
+clip_oversized+=$'echo past-marker\nAuthorization: Bearer SYNTHBEYONDSECRET\necho ENDMARKER\n'
+clip_oversized_file="$clip_test_dir/oversized-capture"
+printf '%s' "$clip_oversized" >"$clip_oversized_file"
+clip_oversized_bytes=$(wc -c <"$clip_oversized_file")
+clip_oversized_bytes=${clip_oversized_bytes//[[:space:]]/}
 clip_oversized_prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=1000 bash -c '
   source "$1/lmline/actions.bash"
   source "$1/lmline/context.bash"
   __lmline_prepare_clip_input "Check fixture" "$2" synthetic
-' _ "$repo_dir" "$clip_oversized") || fail 'oversized clipboard prompt preparation failed'
+' _ "$repo_dir" "$clip_oversized_file") || fail 'oversized clipboard prompt preparation failed'
 grep -Fq "Clipboard original bytes: $clip_oversized_bytes" <<<"$clip_oversized_prompt" || fail 'oversized clipboard lost the full original byte count'
 grep -Fq 'Clipboard truncated: 1' <<<"$clip_oversized_prompt" || fail 'oversized clipboard was not reported truncated'
 grep -Fq '***REDACTED***' <<<"$clip_oversized_prompt" || fail 'oversized clipboard early secret was not redacted'

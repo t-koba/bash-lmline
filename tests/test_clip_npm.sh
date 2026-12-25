@@ -6,11 +6,14 @@ source "$(dirname -- "$0")/lib.sh"
 source "$repo_dir/lmline/actions.bash"
 unset LMLINE_CREDENTIAL_ARGUMENTS_FILE
 LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
+clip_npm_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-clip-npm.XXXXXX")
+trap 'rm -rf "$clip_npm_tmp"' EXIT
 
 redact() {
-  local prompt
+  local prompt capture_file="$clip_npm_tmp/capture"
+  printf '%s' "$1" >"$capture_file"
   prompt=$(LMLINE_CLIP_MAX_INPUT_BYTES=65536 __lmline_prepare_clip_input \
-    'Check fixture' "$1" synthetic) || return 1
+    'Check fixture' "$capture_file" synthetic) || return 1
   printf '%s\n' "${prompt#*$'Pasted terminal or clipboard text:\n'}"
 }
 

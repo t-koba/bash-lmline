@@ -381,23 +381,49 @@ __lmline_bound_clip_text() {
   printf '%s' "$bounded"
 }
 
-__lmline_prepare_clip_input() {
-  local question=$1 clipboard=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
-  local raw_bytes redacted input_bytes truncated=0 patterns_file bound=''
-  [[ "$max_input" =~ ^[1-9][0-9]*$ ]] || max_input=65536
-  raw_bytes=$(LC_ALL=C printf '%s' "$clipboard" | wc -c | tr -d ' ')
-  # Bound redaction work by the send limit plus a margin for spans
-  # intersecting the kept region; the count above still reports the full
-  # paste. Absurd limits skip bounding: such a paste cannot exist in
-  # memory, and the arithmetic must not overflow.
-  if (( ${#max_input} <= 12 )); then
-    bound=$((max_input + 65536))
+# Validate and bound the provider capture while it is still a file. The raw
+# byte count comes from the original capture; only a bounded prefix is ever
+# expanded into a shell variable. This capture is private to the current
+# clipboard request, so truncation may replace it in place.
+__lmline_prepare_clip_capture() {
+  local capture_file=$1 max_bytes=$2 raw_bytes nul_free_bytes bounded truncated=0 bound
+  if ! raw_bytes=$(LC_ALL=C wc -c <"$capture_file" 2>/dev/null) ||
+     ! nul_free_bytes=$(set -o pipefail; LC_ALL=C tr -d '\000' <"$capture_file" | LC_ALL=C wc -c) 2>/dev/null; then
+    return 2
+  fi
+  raw_bytes=${raw_bytes//[[:space:]]/}
+  nul_free_bytes=${nul_free_bytes//[[:space:]]/}
+  [[ $raw_bytes == "$nul_free_bytes" ]] || return 2
+  [[ $max_bytes =~ ^[0-9]+$ ]] || return 1
+  max_bytes=${max_bytes#"${max_bytes%%[!0]*}"}
+  max_bytes=${max_bytes:-0}
+  # The extra margin keeps credentials intersecting the send boundary whole
+  # for the classifier. Very large configured limits cannot be added safely.
+  if (( ${#max_bytes} <= 12 )); then
+    bound=$((max_bytes + 65536))
     if (( raw_bytes > bound )); then
-      clipboard=$(__lmline_bound_clip_text "$clipboard" "$bound")
+      bounded=$(LC_ALL=C head -c "$bound" "$capture_file") || return 1
+      bounded=$(__lmline_bound_clip_text "$bounded" "$raw_bytes") || return 1
+      printf '%s' "$bounded" >"$capture_file" || return 1
       truncated=1
     fi
   fi
-  redacted=$(printf '%s' "$clipboard" | __lmline_redact_clip_text) || return 1
+  printf '%s\t%s\n' "$raw_bytes" "$truncated"
+}
+
+# The public clip path validates and bounds the capture before redaction.
+# Only that bounded input is materialized for condensation and prompt output.
+__lmline_prepare_clip_input() {
+  local question=$1 capture_file=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
+  local raw_bytes truncated metadata input_bytes redacted status patterns_file
+  [[ "$max_input" =~ ^[1-9][0-9]*$ ]] || max_input=65536
+  if metadata=$(__lmline_prepare_clip_capture "$capture_file" "$max_input"); then
+    IFS=$'\t' read -r raw_bytes truncated <<<"$metadata"
+  else
+    status=$?
+    return "$status"
+  fi
+  redacted=$(__lmline_redact_clip_text <"$capture_file") || return 1
   input_bytes=$(LC_ALL=C printf '%s' "$redacted" | wc -c | tr -d ' ')
   if (( input_bytes > max_input )); then
     patterns_file=$(__lmline_condense_patterns_file) || return 1
@@ -421,36 +447,29 @@ EOF
 
 __lmline_print_clip() {
   local engine=$1 shell_name=$2 question=$3 prefix=$4
-  local tmp clipboard clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_provider display_status raw_bytes nul_free_bytes
+  local tmp clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_provider display_status prepare_status
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
   __lmline_clipboard_read "$tmp/clipboard" || {
     rm -rf "$tmp"
     return 1
   }
-  # Bash command substitution discards NULs. Validate the raw bytes first.
-  if ! raw_bytes=$(LC_ALL=C wc -c <"$tmp/clipboard" 2>/dev/null) ||
-     ! nul_free_bytes=$(set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | LC_ALL=C wc -c) 2>/dev/null ||
-     [ "${raw_bytes//[[:space:]]/}" != "${nul_free_bytes//[[:space:]]/}" ]; then
-    rm -rf "$tmp"
-    printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
-    return 1
-  fi
-  clipboard=$(cat "$tmp/clipboard" 2>/dev/null) || {
-    rm -rf "$tmp"
-    printf '%scould not read clipboard capture\n' "$prefix" >&2
-    return 1
-  }
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
   display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
-  [[ -n "$clipboard" ]] || {
+  [[ -s "$tmp/clipboard" ]] || {
     rm -rf "$tmp"
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider"
     return 1
   }
-  clip_input=$(__lmline_prepare_clip_input "$question" "$clipboard" "$provider") || {
+  if clip_input=$(__lmline_prepare_clip_input "$question" "$tmp/clipboard" "$provider"); then
+    :
+  else
+    prepare_status=$?
     rm -rf "$tmp"
+    if (( prepare_status == 2 )); then
+      printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
+    fi
     return 1
-  }
+  fi
   printf '%s' "$clip_input" >"$tmp/line"
   __lmline_context_file "$tmp/context" "$question" clip || {
     rm -rf "$tmp"
@@ -625,7 +644,7 @@ __lmline_fix_generate_candidates() {
 # pipeline (engine or Copilot), like the rerun path.
 __lmline_fix_run_clipboard() {
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
-  local max_output tmp raw_bytes nul_free_bytes bounded_limit='' bounded_text raw_count
+  local max_output tmp intake_status
   local provider display_provider engine_status context_text
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
@@ -637,14 +656,6 @@ __lmline_fix_run_clipboard() {
     rm -rf "$tmp"
     return 3
   fi
-  # Bash command substitution discards NULs. Validate the raw bytes first.
-  if ! raw_bytes=$(LC_ALL=C wc -c <"$tmp/clipboard" 2>/dev/null) ||
-     ! nul_free_bytes=$(set -o pipefail; LC_ALL=C tr -d '\000' <"$tmp/clipboard" | LC_ALL=C wc -c) 2>/dev/null ||
-     [ "${raw_bytes//[[:space:]]/}" != "${nul_free_bytes//[[:space:]]/}" ]; then
-    rm -rf "$tmp"
-    printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
-    return 3
-  fi
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
   display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
   [[ -s "$tmp/clipboard" ]] || {
@@ -652,25 +663,18 @@ __lmline_fix_run_clipboard() {
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider" >&2
     return 3
   }
-  raw_count=${raw_bytes//[[:space:]]/}
-  # Bound redaction work by the send limit plus a margin (see
-  # __lmline_prepare_clip_input); modest pastes keep streaming whole-file.
-  if (( ${#max_output} <= 12 )); then
-    bounded_limit=$((max_output + 65536))
+  if __lmline_prepare_clip_capture "$tmp/clipboard" "$max_output" >/dev/null; then
+    :
+  else
+    intake_status=$?
+    rm -rf "$tmp"
+    if (( intake_status == 2 )); then
+      printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
+      return 3
+    fi
+    return 1
   fi
-  if [[ -n $bounded_limit ]] && (( raw_count > bounded_limit )); then
-    bounded_text=$(head -c "$bounded_limit" "$tmp/clipboard") || {
-      rm -rf "$tmp"
-      return 1
-    }
-    bounded_text=$(__lmline_bound_clip_text "$bounded_text" "$raw_count")
-    printf '%s' "$bounded_text" | __lmline_redact_clip_text \
-      >"$tmp/clipboard.redacted" || {
-      rm -rf "$tmp"
-      return 1
-    }
-  elif ! __lmline_redact_clip_text \
-    <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
+  if ! __lmline_redact_clip_text <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
     rm -rf "$tmp"
     return 1
   fi

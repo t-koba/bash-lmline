@@ -68,12 +68,13 @@ done
 
 # Check the prompt builder itself with the caller's default pipefail setting.
 # A failed classifier may emit bytes, but the builder must emit no prompt.
+printf '%s' REDACTIONFAILNONEMPTY >"$cfg_tmp/prompt-input"
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
   classifier="$cfg_tmp/classifier-called-$shell"
   if LMLINE_TEST_FAILURE=nonemptyfail LMLINE_TEST_CLASSIFIER_CALLED="$classifier" LMLINE_BIND_KEYS=0 \
-     "$shell" -f -c 'source "$1/lmline/actions.bash"; __lmline_prepare_clip_input explain REDACTIONFAILNONEMPTY test' \
-     _ "$repo_dir" >"$cfg_tmp/prompt-$shell" 2>"$cfg_tmp/err-$shell"; then
+     "$shell" -f -c 'source "$1/lmline/actions.bash"; __lmline_prepare_clip_input explain "$2" test' \
+     _ "$repo_dir" "$cfg_tmp/prompt-input" >"$cfg_tmp/prompt-$shell" 2>"$cfg_tmp/err-$shell"; then
     fail "$shell accepted a failed redaction classifier"
   fi
   [[ -e $classifier ]] || fail "$shell classifier not exercised"
