@@ -165,22 +165,38 @@ profile_split_tsv() {
 
 # Under the config lock, replace matching rows (or delete if no row is
 # supplied). Stage beside the catalog so mv never copies across filesystems.
-profile_replace_rows() {
-  local file=$1 endpoint=$2 model=${3-} row=${4-} tmp
+profile_stage_replace_rows() {
+  local output_var=${1-} file=${2-} endpoint=${3-} model=${4-} row=${5-} staged_tmp
+  [[ -n "$output_var" && -n "$file" && -n "$endpoint" ]] || return 1
   [[ ! -e "$file" || -f "$file" ]] || return 1
-  __lmline_mktemp tmp "${file}.XXXXXX"
+  # Stage beside the destination so committing the replacement is one
+  # same-filesystem rename. Callers that must prepare several replacements
+  # before an irreversible step can stage them all first.
+  __lmline_mktemp staged_tmp "${file}.XXXXXX"
   if [[ -f "$file" ]]; then
     # ENVIRON preserves backslashes; force text comparisons for 01 versus 1.
-    LM_PROFILE_KEY_1=$endpoint LM_PROFILE_KEY_2=$model awk -F '\t' '
+    LM_PROFILE_KEY_1="$endpoint" LM_PROFILE_KEY_2="$model" awk -F '\t' '
       BEGIN { ep=ENVIRON["LM_PROFILE_KEY_1"]; model=ENVIRON["LM_PROFILE_KEY_2"] }
       ($1 "") != (ep "") || (model != "" && ($2 "") != (model ""))
-    ' <"$file" >"$tmp" || return 1
+    ' <"$file" >"$staged_tmp" || return 1
   fi
   if [[ -n "$row" ]]; then
-    printf '%s\n' "$row" >>"$tmp" || return 1
+    printf '%s\n' "$row" >>"$staged_tmp" || return 1
   fi
+  printf -v "$output_var" '%s' "$staged_tmp"
+}
+
+profile_commit_replace_rows() {
+  local tmp=${1-} file=${2-}
+  [[ -n "$tmp" && -n "$file" ]] || return 1
   mv "$tmp" "$file" || return 1
   __lmline_forget_tmp "$tmp"
+}
+
+profile_replace_rows() {
+  local tmp=''
+  profile_stage_replace_rows tmp "$@"
+  profile_commit_replace_rows "$tmp" "$1"
 }
 
 profile_find_line() {
@@ -360,7 +376,7 @@ profile_endpoint_set_secret() {
 }
 
 profile_endpoint_remove() {
-  local name=${1-} keep_secret=0 line api_key_file tmp secret_dir
+  local name=${1-} keep_secret=0 line api_key_file secret_dir endpoints_tmp='' models_tmp=''
   [[ -n "$name" ]] || { usage; exit 2; }
   shift
   while (($#)); do
@@ -372,6 +388,12 @@ profile_endpoint_remove() {
   profile_require_name endpoint "$name"
   line=$(profile_find_line "$endpoints_file" "$name") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$name" )" >&2; exit 2; }
   profile_split_tsv "$line" _ _ _ _ api_key_file _
+  # Stage both catalog replacements before deleting the credential so a
+  # failed replacement cannot leave the endpoint pointing at a deleted key.
+  profile_stage_replace_rows endpoints_tmp "$endpoints_file" "$name" || return 1
+  if [[ -f "$models_file" ]]; then
+    profile_stage_replace_rows models_tmp "$models_file" "$name" || return 1
+  fi
   if (( keep_secret == 0 )) && [[ -n "$api_key_file" ]]; then
     secret_dir=$config_dir/secrets
     case "$api_key_file" in
@@ -389,10 +411,11 @@ profile_endpoint_remove() {
       *) printf 'lmline: secret file outside %s/secrets was kept: %s\n' "$(profile_display_path "$config_dir")" "$(profile_display_path "$api_key_file")" >&2 ;;
     esac
   fi
-  profile_replace_rows "$endpoints_file" "$name"
-  if [[ -f "$models_file" ]]; then
-    profile_replace_rows "$models_file" "$name"
+  # Commit models first so a failed endpoint rename stays retryable.
+  if [[ -n "$models_tmp" ]]; then
+    profile_commit_replace_rows "$models_tmp" "$models_file" || return 1
   fi
+  profile_commit_replace_rows "$endpoints_tmp" "$endpoints_file" || return 1
   if [[ "${LMLINE_ACTIVE_ENDPOINT:-}" == "$name" ]]; then
     printf 'lmline: removed endpoint %s was active; run lmline use ENDPOINT [MODEL] to select another\n' "$( __lmline_display_endpoint "$name" )" >&2
   fi

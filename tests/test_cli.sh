@@ -1804,6 +1804,38 @@ if awk -F'\t' '$1=="retry" {found=1} END {exit !found}' "$retry_remove_tmp/confi
   fail "retry left the endpoint behind"
 fi
 rm -rf "$retry_remove_tmp"
+# Endpoint removal stages both catalog replacements before deleting the
+# credential, so a failed replacement leaves the endpoint, its models and
+# its key intact for a normal retry.
+stage_remove_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-remove-stage.XXXXXX")
+mkdir -p "$stage_remove_tmp/config" "$stage_remove_tmp/fail-bin"
+LMLINE_CONFIG_DIR="$stage_remove_tmp/config" "$repo_dir/lmline/lmline" endpoint add staged https://example.invalid/v1 >/dev/null
+printf 'staged-secret' | LMLINE_CONFIG_DIR="$stage_remove_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret staged >/dev/null
+LMLINE_CONFIG_DIR="$stage_remove_tmp/config" "$repo_dir/lmline/lmline" model add staged foo >/dev/null
+stage_secret=$(awk -F '\t' '$5 {print $5}' "$stage_remove_tmp/config/endpoints.tsv")
+printf '#!/bin/sh\nexit 1\n' >"$stage_remove_tmp/fail-bin/awk"
+chmod +x "$stage_remove_tmp/fail-bin/awk"
+if env -i HOME="$stage_remove_tmp" PATH="$stage_remove_tmp/fail-bin:$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+  LMLINE_CONFIG_DIR="$stage_remove_tmp/config" "$repo_dir/lmline/lmline" \
+  endpoint remove staged >"$stage_remove_tmp/out" 2>"$stage_remove_tmp/err"; then
+  fail "endpoint remove succeeded when catalog staging failed"
+fi
+cmp -s <(printf 'staged-secret') "$stage_secret" || fail "failed catalog staging deleted the credential"
+awk -F'\t' '$1=="staged" {found=1} END {exit !found}' "$stage_remove_tmp/config/endpoints.tsv" || fail "failed catalog staging removed the endpoint"
+awk -F'\t' '$1=="staged" && $2=="foo" {found=1} END {exit !found}' "$stage_remove_tmp/config/models.tsv" || fail "failed catalog staging removed the model"
+[[ -z $(find "$stage_remove_tmp/config" -name '*.XXXXXX' -print) ]] || fail "failed catalog staging left a staged replacement behind"
+rm "$stage_remove_tmp/fail-bin/awk"
+env -i HOME="$stage_remove_tmp" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+  LMLINE_CONFIG_DIR="$stage_remove_tmp/config" "$repo_dir/lmline/lmline" \
+  endpoint remove staged >"$stage_remove_tmp/retry.out" 2>"$stage_remove_tmp/retry.err" || fail "staged endpoint remove retry failed"
+[[ ! -e "$stage_secret" ]] || fail "staged endpoint remove retry kept the credential"
+if awk -F'\t' '$1=="staged" {found=1} END {exit !found}' "$stage_remove_tmp/config/endpoints.tsv"; then
+  fail "staged endpoint remove retry kept the endpoint"
+fi
+if awk -F'\t' '$1=="staged" {found=1} END {exit !found}' "$stage_remove_tmp/config/models.tsv"; then
+  fail "staged endpoint remove retry kept the model"
+fi
+rm -rf "$stage_remove_tmp"
 # A symlinked config directory spelled with a dot component is refused by the
 # shared private-directory guard just like a directly symlinked secrets dir.
 dot_secret_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-dot-secret.XXXXXX")
