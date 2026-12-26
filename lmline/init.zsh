@@ -146,10 +146,10 @@ __lmline_zsh_load_all_config() {
       __lmline_load_all_config || exit 1
       printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}" || exit 1
       printf "%s\0%s\0" "__LMLINE_ZSH_PROJECT_CKSUM" "${__LMLINE_PROJECT_CKSUM-}" || exit 1
-      while IFS= read -r key; do
-        [[ "$key" =~ ^LMLINE_[A-Z0-9_]*$ ]] || continue
+      # Only file-owned keys may be restored or dropped on the next reload.
+      for key in $__LMLINE_FILE_KEYS; do
         printf "%s\0%s\0" "$key" "${!key}" || exit 1
-      done < <(compgen -e LMLINE_)
+      done
     '
     if (( anonymous_export )); then
       LMLINE_CONFIG_DIR="$LMLINE_CONFIG_DIR" \

@@ -440,12 +440,14 @@ if command -v zsh >/dev/null 2>&1; then
     cd "$2/A"
     __lmline_zsh_load_all_config
     [[ $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 51
+    export LMLINE_MODEL=caller-choice
     cd "$2/none"
     __lmline_zsh_reload_settings_if_changed
     [[ $LMLINE_SPINNER == 2 && $LMLINE_API_KEY_FILE == global-path && $LMLINE_MODELS_URL == https://a.invalid/models ]] || exit 52
     cd "$2/B"
     __lmline_zsh_reload_settings_if_changed
     [[ $LMLINE_SPINNER == 0 && $LMLINE_API_KEY_FILE == project-path ]] || exit 53
+    [[ $LMLINE_MODEL == caller-choice ]] || exit 54
   ' _ "$repo_dir" "$reload_context" >/dev/null 2>&1 \
     || fail "zsh reload keeps stale project settings after cd"
   ok "shell reloads re-evaluate project settings after cd"
