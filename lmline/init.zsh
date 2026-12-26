@@ -354,6 +354,7 @@ typeset -ga __LMLINE_ZSH_REASONS
 typeset -ga __LMLINE_ZSH_FLAGS
 typeset -gi __LMLINE_ZSH_INDEX=1
 typeset -g __LMLINE_ZSH_LAST_ORIGINAL=
+typeset -g __LMLINE_ZSH_CANDIDATE_PWD="$PWD"
 typeset -g __LMLINE_ZSH_LAST_MODE=
 (( ${+__LMLINE_ZSH_ASYNC_MODE} )) || typeset -g __LMLINE_ZSH_ASYNC_MODE=
 (( ${+__LMLINE_ZSH_ASYNC_KEY} )) || typeset -g __LMLINE_ZSH_ASYNC_KEY=
@@ -516,6 +517,7 @@ __lmline_zsh_clear_candidates() {
 # Never cycle a previous result under a new recording mode, even while pending.
 __lmline_zsh_begin_request() {
   __lmline_zsh_clear_candidates
+  __LMLINE_ZSH_CANDIDATE_PWD=$PWD
   __LMLINE_ZSH_LAST_MODE=$1
   __LMLINE_ZSH_LAST_ORIGINAL=$2
   typeset -g __LMLINE_ZSH_ORIGINAL_CURSOR=${CURSOR:-${#2}}
@@ -1353,6 +1355,14 @@ __lmline_zsh_preview_clear() {
   builtin zle -M -- '' 2>/dev/null || true
 }
 
+__lmline_zsh_reuse_candidates() {
+  if [ "$PWD" != "$__LMLINE_ZSH_CANDIDATE_PWD" ] || ! __lmline_zsh_reload_settings_if_changed; then
+    __lmline_zsh_preview_clear
+    __lmline_zsh_clear_candidates
+    return 1
+  fi
+}
+
 __lmline_zsh_preview_matches() {
   emulate -L zsh
   [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} && $KEYMAP == "$__LMLINE_ZSH_PREVIEW_KEYMAP" ]] || return 1
@@ -1388,6 +1398,7 @@ __lmline_zsh_preview_accept_word() {
   emulate -L zsh
   setopt extendedglob
   local index=$__LMLINE_ZSH_INDEX
+  __lmline_zsh_reuse_candidates || return 0
   if ! __lmline_zsh_preview_matches; then
     __lmline_zsh_preview_cancel
     return 0
@@ -1422,6 +1433,7 @@ __lmline_zsh_preview_accept_word() {
 
 __lmline_zsh_preview_accept() {
   local index=$__LMLINE_ZSH_INDEX
+  __lmline_zsh_reuse_candidates || return 0
   if ! __lmline_zsh_preview_matches; then
     __lmline_zsh_preview_cancel
     return 0
@@ -1645,6 +1657,7 @@ __lmline_zsh_generate_or_rewrite() {
 __lmline_zsh_cycle() {
   local count=${#__LMLINE_ZSH_CANDIDATES[@]}
   (( count )) || return 0
+  __lmline_zsh_reuse_candidates || return 0
   # Queued keys can arrive before pre-redraw checks the previous prefix.
   if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] && ! __lmline_zsh_preview_matches redraw; then
     __lmline_zsh_preview_cancel

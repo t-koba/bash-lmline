@@ -1181,7 +1181,8 @@ The first inserted candidate shows the candidate count and model metadata.
 Cycling with `Ctrl-x Ctrl-n` / `Ctrl-x Ctrl-p` shows the current position
 (for example `2/3`) so moving through candidates never feels like a no-op;
 truncated candidates and the preserved original (rewrite mode) are flagged in
-the same indicator.
+the same indicator. Cycling outside the request directory discards the list
+without changing the line.
 
 `Ctrl-x Ctrl-f` is the only key binding that can execute the current line; the other execution paths are the explicit `lmline sandbox run` command and the opt-in bounded `command_info` version probe (see intro and SECURITY.md).
 In its default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode it re-runs the line once

@@ -153,6 +153,7 @@ declare -ga __LMLINE_CANDIDATE_RISKS=()
 declare -ga __LMLINE_CANDIDATE_REASONS=()
 declare -ga __LMLINE_CANDIDATE_FLAGS=()
 declare -gi __LMLINE_INDEX=0
+declare -g __LMLINE_CANDIDATE_PWD="$PWD"
 declare -g __LMLINE_LAST_MODE=""
 declare -g __LMLINE_LAST_ORIGINAL=""
 declare -gi __LMLINE_ENGINE_STATUS=0
@@ -257,6 +258,7 @@ __lmline_clear_candidates() {
 # Never cycle a previous result under a new recording mode, even while pending.
 __lmline_begin_request() {
   __lmline_clear_candidates
+  __LMLINE_CANDIDATE_PWD=$PWD
   __LMLINE_LAST_MODE=$1
   __LMLINE_LAST_ORIGINAL=$2
   __LMLINE_ORIGINAL_POINT=${READLINE_POINT:-${#2}}
@@ -1073,21 +1075,21 @@ __lmline_fix_request() {
   __lmline_complete_generation
 }
 
-__lmline_next_widget() {
+__lmline_cycle() {
   local n=${#__LMLINE_CANDIDATES[@]}
   (( n > 0 )) || return 0
+  if [ "$PWD" != "$__LMLINE_CANDIDATE_PWD" ]; then
+    __lmline_clear_candidates
+    return 0
+  fi
+  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __LMLINE_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_INDEX=$(( __LMLINE_INDEX + 1 >= n ? 0 : __LMLINE_INDEX + 1 ))
+  __LMLINE_INDEX=$(( (__LMLINE_INDEX + n + $1) % n ))
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 
-__lmline_prev_widget() {
-  local n=${#__LMLINE_CANDIDATES[@]}
-  (( n > 0 )) || return 0
-  __LMLINE_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_INDEX=$(( (__LMLINE_INDEX + n - 1) % n ))
-  __lmline_apply_candidate "$__LMLINE_INDEX"
-}
+__lmline_next_widget() { __lmline_cycle 1; }
+__lmline_prev_widget() { __lmline_cycle -1; }
 
 __lmline_explain_widget() { __lmline_widget_request __lmline_explain_request; }
 

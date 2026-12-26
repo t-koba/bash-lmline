@@ -1890,6 +1890,9 @@ echo old"
     BUFFER="echo zsh-one"
     lmline-zsh-rewrite-widget 2>>"$zsh_tmp/rewrite.err"
     [[ "$BUFFER" == "echo zsh-two" ]]
+    cd "$zsh_tmp"
+    lmline-zsh-prev-widget
+    [[ "$BUFFER" == "echo zsh-two" ]]
   ' _ "$repo_dir" || fail "zsh rewrite candidate cycling"
   # The suggestion log holds the user own command lines, so it stays user-only.
   LMLINE_CONFIG_DIR="$zsh_tmp/config" LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_HISTORY_DIR="$zsh_tmp/history-mode" LMLINE_RECORD_SUGGESTIONS=1 zsh -efic '

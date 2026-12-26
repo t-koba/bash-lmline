@@ -1258,6 +1258,9 @@ echo old"
   [ "$READLINE_LINE" = "echo one" ] && [ "$READLINE_POINT" = 8 ] || exit 1
   __lmline_prev_widget
   [ "$READLINE_LINE" = "echo ONE" ] && [ "$READLINE_POINT" = 3 ] || exit 1
+  cd "$widget_tmp"
+  __lmline_next_widget
+  [ "$READLINE_LINE" = "echo ONE" ] && [ "$READLINE_POINT" = 3 ] || exit 1
   shopt -q nocasematch
   READLINE_LINE="echo one"
   LMLINE_ENGINE="$widget_tmp/engine-copilot-token" __lmline_rewrite_widget 2>"$widget_tmp/rewrite-echo.err"
