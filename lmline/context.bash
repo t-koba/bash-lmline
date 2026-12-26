@@ -2,21 +2,6 @@
 
 # Context collection for lmline. This file is meant to be sourced.
 
-: "${LMLINE_MAX_PIPELINE_COMMANDS:=30}"
-: "${LMLINE_TOOL_COMMANDS_LIMIT:=120}"
-: "${LMLINE_TOOL_FILES_LIMIT:=80}"
-: "${LMLINE_TOOL_INFO_LINES:=40}"
-: "${LMLINE_TOOL_INFO_LINE_BYTES:=240}"
-: "${LMLINE_TOOL_INFO_TIMEOUT:=2}"
-: "${LMLINE_INCLUDE_SUGGESTED_COMMANDS:=1}"
-: "${LMLINE_INCLUDE_SHELL_CONTEXT:=1}"
-: "${LMLINE_INCLUDE_CWD_CONTEXT:=1}"
-: "${LMLINE_INCLUDE_GIT_CONTEXT:=1}"
-: "${LMLINE_INCLUDE_PROJECT_CONTEXT:=1}"
-: "${LMLINE_TOOL_MODE:=auto}"
-: "${LMLINE_TOOL_GIT_STATUS_LINES:=80}"
-: "${LMLINE_TOOL_FILE_EXCERPT_LINES:=80}"
-
 __LMLINE_CONTEXT_DIR=${BASH_SOURCE[0]%/*}
 [[ $__LMLINE_CONTEXT_DIR == "${BASH_SOURCE[0]}" ]] && __LMLINE_CONTEXT_DIR=.
 if [[ ${__LMLINE_DIR-} != "$__LMLINE_CONTEXT_DIR" ]]; then
@@ -41,13 +26,8 @@ __lmline_init_dirs "$__LMLINE_CONTEXT_DIR"
 # Command and project context collection
 
 __lmline_context_enabled() {
-  local var=$1 default=${2:-1} value
-  if declare -p "$var" >/dev/null 2>&1; then
-    value=${!var}
-    [[ -n "$value" ]] || value=$default
-  else
-    value=$default
-  fi
+  local var=$1 value
+  value=${!var:-1}
   # Unlike case/[[ == ]], exact test comparisons ignore Bash nocasematch.
   if builtin test "$value" = 0 || builtin test "$value" = false ||
      builtin test "$value" = FALSE || builtin test "$value" = off ||
@@ -531,7 +511,7 @@ __lmline_validate_tool_info_timeout() {
 }
 
 # Reject malformed caps before collection: awk accepts numeric prefixes.
-# Empty settings use the defaults installed when this file is sourced.
+# Empty settings use the defaults at collection time.
 __lmline_validate_tool_limits() {
   local key value display_value
   for key in LMLINE_TOOL_INFO_LINES LMLINE_TOOL_INFO_LINE_BYTES LMLINE_TOOL_COMMANDS_LIMIT \
