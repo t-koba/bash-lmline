@@ -321,10 +321,6 @@ profile_endpoint_list_display() {
   done
 }
 
-profile_restore_echo() {
-  stty echo 2>/dev/null || true
-}
-
 # Credentials are long-lived, so never write them through a symlinked or
 # loosely owned secrets directory. Establish and verify its privacy first.
 __lmline_secrets_dir_ready() {
@@ -348,15 +344,11 @@ profile_endpoint_set_secret() {
     printf 'lmline: warning: secrets passed as command arguments can leak via shell history and ps; prefer the prompt: lmline endpoint set-secret %s\n' "$quoted_name" >&2
   fi
   if [[ -z "$value" ]]; then
-    local saved_exit_trap
-    saved_exit_trap=$(trap -p EXIT)
-    trap 'profile_restore_echo; if declare -F __lmline_cleanup >/dev/null; then __lmline_cleanup; fi' EXIT
-    printf 'endpoint %s API key: ' "$( __lmline_display_endpoint "$name" )" >&2
-    stty -echo 2>/dev/null || true
-    IFS= read -r value || true
-    profile_restore_echo
-    trap - EXIT
-    eval "$saved_exit_trap"
+    local prompt
+    prompt="endpoint $( __lmline_display_endpoint "$name" ) API key: "
+    # read -p prompts only on terminals; keep the diagnostic for piped input.
+    [[ -t 0 ]] || printf '%s' "$prompt" >&2
+    IFS= read -rs -p "$prompt" value || true
     printf '\n' >&2
   fi
   [[ -n "$value" ]] || { printf 'lmline: empty secret not stored\n' >&2; exit 2; }

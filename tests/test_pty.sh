@@ -22,17 +22,11 @@ spawn $shell --noprofile --norc -c {
   stty -a
 } bash $root $tmp
 expect_required -exact "API key: "
-# The prompt can arrive before stty finishes disabling echo. Observe the slave
-# mode before interrupting, rather than letting that race hide the defect.
-set deadline [expr {[clock milliseconds] + 5000}]
-while {1} {
-  set modes [exec stty -a < $spawn_out(slave,name)]
-  if {[regexp {(^|[[:space:];])-echo([[:space:];]|$)} $modes]} {break}
-  if {[clock milliseconds] >= $deadline} {
-    puts stderr "secret PTY did not disable echo"
-    exit 1
-  }
-  after 10
+# Input must already be hidden when the prompt invites typing.
+set modes [exec stty -a < $spawn_out(slave,name)]
+if {![regexp {(^|[[:space:];])-echo([[:space:];]|$)} $modes]} {
+  puts stderr "secret PTY did not disable echo before prompting"
+  exit 1
 }
 send -- "\003"
 expect_required -exact "CLI_EXIT=130\r\n"
