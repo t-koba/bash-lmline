@@ -298,7 +298,8 @@ __lmline_parse_candidates() {
     esac
     seen=0
     for existing in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
-      [[ "$existing" == "$candidate" ]] && { seen=1; break; }
+      # Command identity must not follow the caller's nocasematch setting.
+      [ "$existing" = "$candidate" ] && { seen=1; break; }
     done
     (( seen == 1 )) && continue
     __LMLINE_CANDIDATES+=("$candidate")
@@ -311,7 +312,7 @@ __lmline_parse_candidates() {
 __lmline_append_original_candidate() {
   local original=$1 candidate
   for candidate in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
-    [[ "$candidate" == "$original" ]] && return 0
+    [ "$candidate" = "$original" ] && return 0
   done
   __LMLINE_CANDIDATES+=("$original")
   __LMLINE_CANDIDATE_RISKS+=(low)
@@ -816,7 +817,7 @@ __lmline_apply_candidate() {
   # only as a whole one: a token that merely carries the word does not
   # mark the candidate.
   [[ ",$flags," == *,truncated,* || "$cmd" == "# TRUNCATED: "* ]] && truncated=1
-  if [[ "${__LMLINE_LAST_MODE:-}" == rewrite && "$cmd" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+  if [ "${__LMLINE_LAST_MODE:-}" = rewrite ] && [ "$cmd" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
     READLINE_LINE=$cmd
     READLINE_POINT=${__LMLINE_ORIGINAL_POINT:-${#cmd}}
     if (( __LMLINE_SHOW_CANDIDATE_COUNT == 1 )); then
@@ -953,7 +954,7 @@ __lmline_complete_generation() {
     # In rewrite mode the unchanged line is still a cycling candidate; keep
     # next/prev anchored to it without applying anything.
     for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
-      if [[ "${__LMLINE_CANDIDATES[$i]}" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+      if [ "${__LMLINE_CANDIDATES[$i]}" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
         __LMLINE_INDEX=$i
         break
       fi
@@ -968,7 +969,7 @@ __lmline_complete_generation() {
     return 0
   fi
   selected=${__LMLINE_CANDIDATES[$selected_index]}
-  if [[ "$selected" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+  if [ "$selected" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
     if [[ "$selection_kind" == selected ]]; then
       __LMLINE_INDEX=$selected_index
       __LMLINE_SHOW_CANDIDATE_COUNT=0
@@ -978,7 +979,7 @@ __lmline_complete_generation() {
     # Automatic defaulting prefers a rewrite; the original remains a cycling target.
     selected=""
     for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
-      if [[ "${__LMLINE_CANDIDATES[$i]}" != "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
+      if [ "${__LMLINE_CANDIDATES[$i]}" != "${__LMLINE_LAST_ORIGINAL:-}" ]; then
         selected_index=$i
         selected=${__LMLINE_CANDIDATES[$i]}
         break
