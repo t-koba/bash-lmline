@@ -392,7 +392,7 @@ grep -q $'^local\thttp://127.0.0.1:1234/v1' <<<"$endpoint_list" || fail "endpoin
 grep -q $'^cloud\thttps://llm.example/v2\tX-Api-Key\t\tconfigured' <<<"$endpoint_list" || fail "endpoint upsert preserves auth and secret"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add local local-test-model
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add local local-test-model --temperature 0.3 --tool-mode auto --api-format chat
-LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add cloud openai/gpt-test --max-tokens 700
+LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model add cloud openai/gpt-test:latest --max-tokens 700
 model_list=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" model list local)
 grep -q $'^local\tlocal-test-model\t0.3\t\tauto\tchat$' <<<"$model_list" || fail "model add upsert"
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add plan https://api.openai.com/v1 --auth-mode chatgpt
@@ -410,7 +410,7 @@ grep -q $'^plan\tchat-model\t\t\t\tchat$' <<<"$plan_chat_list" || fail "chatgpt 
 complete_endpoints=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" complete endpoints)
 grep -q '^local$' <<<"$complete_endpoints" || fail "complete endpoints"
 complete_models=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" complete models cloud)
-grep -q '^openai/gpt-test$' <<<"$complete_models" || fail "complete models"
+grep -q '^openai/gpt-test:latest$' <<<"$complete_models" || fail "complete models"
 printf 'custom provider\tprintf\n' >"$cfg_tmp/clipboard-providers.tsv"
 clipboard_candidates=$(LMLINE_CONFIG_DIR="$profiles_dir" \
   LMLINE_CLIPBOARD_PROVIDERS_FILE="$cfg_tmp/clipboard-providers.tsv" \
@@ -453,10 +453,12 @@ PATH="$repo_dir/lmline:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" \
   COMP_CWORD=2
   __lmline_cli_complete
   printf "%s\n" "${COMPREPLY[@]}" | grep -q "^local$" || exit 1
-  COMP_WORDS=(lmline use cloud "")
-  COMP_CWORD=3
+  COMP_WORDS=(lmline use cloud openai/gpt-test : la)
+  COMP_CWORD=5
+  COMP_LINE="lmline use cloud openai/gpt-test:la"
+  COMP_POINT=${#COMP_LINE}
   __lmline_cli_complete
-  printf "%s\n" "${COMPREPLY[@]}" | grep -q "^openai/gpt-test$" || exit 1
+  [[ ${#COMPREPLY[@]} == 1 && ${COMPREPLY[0]} == latest ]] || exit 1
   COMP_WORDS=(lmline clip --provider custom)
   COMP_CWORD=3
   COMP_LINE="lmline clip --provider custom"
@@ -564,7 +566,7 @@ EOF
     words=(lmline use cloud "")
     CURRENT=4
     _lmline
-    grep -q "^openai/gpt-test$" "$cfg_tmp/zsh-complete-models.out" || exit 1
+    grep -q "^openai/gpt-test:latest$" "$cfg_tmp/zsh-complete-models.out" || exit 1
     OUT="$cfg_tmp/zsh-complete-clipboard-providers.out"
     : >"$OUT"
     words=(lmline clip --provider "")

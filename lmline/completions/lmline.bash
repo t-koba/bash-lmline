@@ -34,7 +34,7 @@ __lmline_bash_prefix_is_shell_safe() {
 # corrupting existing quoting.
 __lmline_complete_names_bash() {
   local kind=$1 endpoint=$2 cur=$3 id suffix encoded_suffix line point point_out raw_word
-  local quoted_context=0
+  local quoted_context=0 fixed=
   local -a candidates=() completion_args=()
   case "$kind" in
     endpoints) completion_args=(complete endpoints --raw) ;;
@@ -46,15 +46,26 @@ __lmline_complete_names_bash() {
   point=$point_out
   line=${COMP_LINE:0:point}
   raw_word=${line##*[[:space:]]}
+  # Bash splits tagged models at colons. Match the whole name, but
+  # Readline only replaces the part following the last word break.
+  if [[ $kind == models && $COMP_CWORD -gt $4 ]]; then
+    local IFS=
+    fixed="${COMP_WORDS[*]:$4:COMP_CWORD-$4}"
+    [[ $cur != : ]] || fixed+=:
+    COMPREPLY=()
+    [[ $fixed == *: && $raw_word == "$fixed"* ]] || return 0
+    cur=${raw_word#"$fixed"}
+  fi
   if [[ $raw_word == *\"* || $raw_word == *\'* || $raw_word == *\\* ]]; then
     quoted_context=1
   fi
-  if [[ -n "$cur" ]] && ! __lmline_bash_prefix_is_shell_safe "$cur"; then
+  if [[ -n "$fixed$cur" ]] && ! __lmline_bash_prefix_is_shell_safe "$fixed$cur"; then
     COMPREPLY=()
     return 0
   fi
   while IFS= read -r id; do
-    [[ "$id" == "$cur"* ]] || continue
+    [[ "$id" == "$fixed$cur"* ]] || continue
+    id=${id#"$fixed"}
     suffix=${id#"$cur"}
     printf -v encoded_suffix '%q' "$suffix"
     if (( quoted_context )); then
@@ -98,8 +109,8 @@ __lmline_cli_complete() {
     __lmline_compgen_bash "$subcommands" "$cur"
   elif [[ $command == use && $COMP_CWORD == 2 ]]; then
     __lmline_complete_names_bash endpoints "" "$cur"
-  elif [[ $command == use && $COMP_CWORD == 3 ]]; then
-    __lmline_complete_names_bash models "${COMP_WORDS[2]}" "$cur"
+  elif [[ $command == use && $COMP_CWORD -ge 3 ]]; then
+    __lmline_complete_names_bash models "${COMP_WORDS[2]}" "$cur" 3
   elif [[ $command == generate && $COMP_CWORD == 2 ||
           $command == payload && $sub == generate && $COMP_CWORD == 3 ]]; then
     __lmline_compgen_bash "--stdin-context --help --" "$cur"
@@ -147,8 +158,8 @@ __lmline_cli_complete() {
     __lmline_compgen_bash "add list refresh remove" "$cur"
   elif [[ $command == model && $COMP_CWORD == 3 && ${sub} =~ ^(add|list|refresh|remove)$ ]]; then
     __lmline_complete_names_bash endpoints "" "$cur"
-  elif [[ $command == model && $COMP_CWORD == 4 && ${sub} == remove ]]; then
-    __lmline_complete_names_bash models "${COMP_WORDS[3]}" "$cur"
+  elif [[ $command == model && $COMP_CWORD -ge 4 && ${sub} == remove ]]; then
+    __lmline_complete_names_bash models "${COMP_WORDS[3]}" "$cur" 4
   elif [[ $command == model && $sub == add && $COMP_CWORD -ge 5 ]]; then
     if [[ $prev == --tool-mode ]]; then
       __lmline_compgen_bash "auto openai text none" "$cur"
