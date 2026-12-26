@@ -336,6 +336,9 @@ mode left on `engine` still needs a configured endpoint and model.
 Copilot requires Node.js 20.8+ and npm. The package is installed under
 `$LMLINE_CONFIG_DIR/copilot`; `install.sh` never downloads it. A per-user
 daemon is started on the first Copilot command and shared by Bash and zsh.
+The daemon skips edits if it detects a client disconnect while they are
+queued or waiting for server startup. Cancelling cannot recall text already
+sent to the language server.
 
 All three modes use the language server's `textDocument/inlineCompletion`
 (completion engine, not chat): generate completes at the cursor and keeps the

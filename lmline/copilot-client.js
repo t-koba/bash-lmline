@@ -402,7 +402,7 @@ async function runDaemon() {
   }
   let queue = Promise.resolve();
 
-  async function handle(request) {
+  async function handle(request, socket) {
     if (stopping) throw new Error('daemon is stopping');
     if (request.op === 'restart') return { ok: true };
     if (request.op === 'accept') {
@@ -449,6 +449,8 @@ async function runDaemon() {
     }
     if (request.op === 'logout') return { ok: true, result: await lsp.request('signOut', {}) };
     if (request.op !== 'edit') throw new Error('unknown operation');
+    // The client can time out during Language Server initialization.
+    if (!socket.writable) return;
     const mode = (request.mode === 'generate' || request.mode === 'fix') ? request.mode : 'rewrite';
     const line = String(request.line || '');
     const cwd = path.resolve(request.cwd || process.cwd());
@@ -486,6 +488,7 @@ async function runDaemon() {
         context: { triggerKind: 1 },
         formattingOptions: { tabSize: 4, insertSpaces: true }
       });
+      if (!socket.writable) return;
       for (const item of result?.items || []) {
         const text = applyInlineItem(line, rows, item, cursor);
         if (text === null || (mode === 'generate' && !text.startsWith(prefix)) || candidates.some(candidate => candidate.text === text)) continue;
@@ -502,18 +505,26 @@ async function runDaemon() {
   const server = net.createServer(socket => {
     let input = '';
     socket.setEncoding('utf8');
-    socket.on('data', chunk => {
+    socket.on('error', () => socket.destroy());
+    socket.on('data', function receive(chunk) {
       input += chunk;
       const newline = input.indexOf('\n');
       if (newline < 0) return;
+      socket.off('data', receive); // One request per connection.
       let request;
       try { request = JSON.parse(input.slice(0, newline)); } catch (error) { socket.end(`${JSON.stringify({ ok: false, error: error.message })}\n`); return; }
-      queue = queue.then(() => handle(request)).then(
-        response => socket.end(`${JSON.stringify(response)}\n`, () => {
-          if (request.op === 'restart') stop();
-        }),
-        error => socket.end(`${JSON.stringify({ ok: false, error: error.message })}\n`)
-      );
+      input = '';
+      // Drop queued buffers as soon as their owner disconnects.
+      if (request?.op === 'edit') socket.once('close', () => { request = null; });
+      queue = queue.then(async () => {
+        if (!socket.writable) return;
+        let response;
+        try { response = await handle(request, socket); }
+        catch (error) { response = { ok: false, error: error.message }; }
+        if (socket.writable) socket.end(`${JSON.stringify(response)}\n`, () => {
+          if (request?.op === 'restart') stop();
+        });
+      });
     });
   });
   let identity = null;
