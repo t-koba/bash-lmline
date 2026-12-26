@@ -1660,7 +1660,7 @@ __lmline_stream_chat() {
   else
     stream_budget=${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES:-65536}
   fi
-  [[ "$stream_budget" =~ ^[1-9][0-9]*$ ]] || stream_budget=65536
+  __lmline_clamp_int stream_budget 65536
   # stream_options.include_usage enables token counts in the status line, but
   # some providers reject it; retry once without it when no SSE data arrived.
   for attempt in with-usage plain; do

@@ -2531,11 +2531,12 @@ for action in clip explain; do
     heading='model explanation:'
     notice=explanation-truncated
   fi
-  for limit_case in multiline below exact bytes; do
+  for limit_case in multiline below exact bytes invalid; do
     limit=8
     original_bytes=
     case "$limit_case" in
       multiline) answer=$'abcd\nefgh\nijkl'; expected=$'abcd\nefg'; original_bytes=14 ;;
+      invalid) answer=abcdefgh; expected=$answer; limit="2+1" ;;
       below) answer=$'abc\ndef'; expected=$answer ;;
       exact) answer=$'abcd\nefg'; expected=$answer ;;
       # Three UTF-8 e-acute characters, then a newline and ASCII. The

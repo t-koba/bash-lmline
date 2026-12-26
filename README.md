@@ -2078,8 +2078,8 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_EXPLAIN_MAX_TOKENS` | `1200` | max response tokens for `explain` |
 | `LMLINE_CLIP_MAX_TOKENS` | `1200` | max response tokens for `clip` |
 | `LMLINE_EXPLAIN_DETAIL` | `normal` | `brief`, `normal`, or `detailed` |
-| `LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` | `65536` | displayed explanation byte limit |
-| `LMLINE_CLIP_MAX_OUTPUT_BYTES` | `65536` | displayed clip response byte limit |
+| `LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` | `65536` | displayed explanation byte limit before sanitization; use a positive decimal integer without leading zeros, otherwise the default applies |
+| `LMLINE_CLIP_MAX_OUTPUT_BYTES` | `65536` | displayed clip response byte limit before sanitization; use a positive decimal integer without leading zeros, otherwise the default applies |
 | `LMLINE_MAX_CANDIDATE_BYTES` | `4096` | candidate byte limit |
 | `LMLINE_ENGINE` | installed engine | engine executable |
 | `LMLINE_REWRITE_BACKEND` | `engine` | rewrite provider: `engine` or `copilot` |

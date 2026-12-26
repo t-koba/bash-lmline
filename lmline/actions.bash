@@ -441,9 +441,30 @@ $redacted
 EOF
 }
 
+__lmline_action_buffered_answer() {
+  local prefix=$1 engine_status=$2 output=$3 max_output=$4 notice=$5
+  local error meta_status display_status=0 LC_ALL=C
+  if (( engine_status != 0 )); then
+    error=$(printf '%s' "${output:-engine exited with status $engine_status}" | __lmline_display_error_line 300)
+    __lmline_engine_error_message "$prefix" "$error"
+    return "$engine_status"
+  fi
+  meta_status=$(__lmline_action_meta_status "$output")
+  output=$(printf '%s\n' "$output" | __lmline_action_strip_runtime_lines)
+  [[ -n "$meta_status" ]] && printf '%s%s\n' "$prefix" "$meta_status"
+  # Apply the byte budget to the raw answer, before terminal sanitization.
+  __lmline_clamp_int max_output 65536
+  if (( ${#output} > max_output )); then
+    printf '%s\n' "${output:0:max_output}" | __lmline_display_answer || display_status=$?
+    printf '\n%s%s original_bytes=%s max_bytes=%s\n' "$prefix" "$notice" "${#output}" "$max_output"
+    return "$display_status"
+  fi
+  printf '%s\n' "$output" | __lmline_display_answer
+}
+
 __lmline_print_clip() {
   local engine=$1 shell_name=$2 question=$3 prefix=$4
-  local tmp clip_input engine_output engine_status error had_errexit=0 max_output output_bytes meta_status provider display_provider display_status prepare_status
+  local tmp clip_input engine_output engine_status had_errexit=0 provider display_provider prepare_status
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
   __lmline_clipboard_read "$tmp/clipboard" || {
     rm -rf "$tmp"
@@ -490,31 +511,13 @@ __lmline_print_clip() {
   engine_status=$?
   (( had_errexit == 1 )) && set -e
   rm -rf "$tmp"
-  if (( engine_status != 0 )); then
-    error=$(printf '%s' "${engine_output:-engine exited with status $engine_status}" | __lmline_display_error_line 300)
-    __lmline_engine_error_message "$prefix" "$error"
-    return "$engine_status"
-  fi
-  meta_status=$(__lmline_action_meta_status "$engine_output")
-  engine_output=$(printf '%s\n' "$engine_output" | __lmline_action_strip_runtime_lines)
-  [[ -n "$meta_status" ]] && printf '%s%s\n' "$prefix" "$meta_status"
-  max_output=${LMLINE_CLIP_MAX_OUTPUT_BYTES:-65536}
-  [[ "$max_output" =~ ^[1-9][0-9]*$ ]] || max_output=65536
-  output_bytes=$(LC_ALL=C printf '%s' "$engine_output" | wc -c | tr -d ' ')
-  if (( output_bytes > max_output )); then
-    # Set the byte locale before expanding the substring, without changing the caller.
-    display_status=0
-    (LC_ALL=C; printf '%s\n' "${engine_output:0:max_output}") | __lmline_display_answer || display_status=$?
-    printf '\n%sclip-output-truncated original_bytes=%s max_bytes=%s\n' "$prefix" "$output_bytes" "$max_output"
-    (( display_status != 0 )) && return "$display_status"
-    return 0
-  fi
-  printf '%s\n' "$engine_output" | __lmline_display_answer
+  __lmline_action_buffered_answer "$prefix" "$engine_status" "$engine_output" \
+    "${LMLINE_CLIP_MAX_OUTPUT_BYTES-}" clip-output-truncated
 }
 
 __lmline_print_explanation() {
   local engine=$1 shell_name=$2 line=$3 point=$4 prefix=$5
-  local tmp risk reason risk_match engine_output engine_status error had_errexit=0 max_output output_bytes meta_status display_status display_line display_reason
+  local tmp risk reason risk_match engine_output engine_status had_errexit=0 display_line display_reason
   [[ -n "${line//[[:space:]]/}" ]] || {
     printf '%sno command to explain\n' "$prefix"
     return 0
@@ -561,29 +564,8 @@ __lmline_print_explanation() {
   engine_status=$?
   (( had_errexit == 1 )) && set -e
   rm -rf "$tmp"
-  if (( engine_status != 0 )); then
-    if [[ -n "$engine_output" ]]; then
-      error=$(printf '%s' "$engine_output" | __lmline_display_error_line 300)
-    else
-      error="engine exited with status $engine_status"
-    fi
-    __lmline_engine_error_message "$prefix" "$error"
-    return "$engine_status"
-  fi
-  meta_status=$(__lmline_action_meta_status "$engine_output")
-  engine_output=$(printf '%s\n' "$engine_output" | __lmline_action_strip_runtime_lines)
-  [[ -n "$meta_status" ]] && printf '%s%s\n' "$prefix" "$meta_status"
-  max_output=${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES:-65536}
-  output_bytes=$(LC_ALL=C printf '%s' "$engine_output" | wc -c | tr -d ' ')
-  if (( output_bytes > max_output )); then
-    # Set the byte locale before expanding the substring, without changing the caller.
-    display_status=0
-    (LC_ALL=C; printf '%s\n' "${engine_output:0:max_output}") | __lmline_display_answer || display_status=$?
-    printf '\n%sexplanation-truncated original_bytes=%s max_bytes=%s\n' "$prefix" "$output_bytes" "$max_output"
-    (( display_status != 0 )) && return "$display_status"
-    return 0
-  fi
-  printf '%s\n' "$engine_output" | __lmline_display_answer
+  __lmline_action_buffered_answer "$prefix" "$engine_status" "$engine_output" \
+    "${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES-}" explanation-truncated
 }
 
 # Shared validated candidate-generation path for fix (rerun and clipboard).
