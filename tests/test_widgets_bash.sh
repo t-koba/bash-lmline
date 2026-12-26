@@ -1249,14 +1249,16 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp
   READLINE_POINT=0
   __lmline_rewrite_widget >"$widget_tmp/rewrite-empty.out" 2>"$widget_tmp/rewrite-empty.err"
   [[ "$READLINE_LINE" == "" ]]
-  READLINE_LINE="echo old"
-  READLINE_POINT=${#READLINE_LINE}
+  original="echo 日本
+echo old"
+  READLINE_LINE=$original
+  READLINE_POINT=6
   __lmline_rewrite_widget >"$widget_tmp/rewrite.out" 2>"$widget_tmp/rewrite.err"
   [[ "$READLINE_LINE" == "echo one" ]]
   __lmline_next_widget
   [[ "$READLINE_LINE" == "echo two" ]]
   __lmline_next_widget
-  [[ "$READLINE_LINE" == "echo old" ]]
+  [[ "$READLINE_LINE" == "$original" && "$READLINE_POINT" == 6 ]]
   __lmline_prev_widget
   [[ "$READLINE_LINE" == "echo two" ]]
   LMLINE_SELECTOR=definitely-not-a-selector

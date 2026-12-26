@@ -1848,7 +1848,8 @@ Without a configured selector, lmline chooses the first suggestion; a
 configured selector that is unavailable, cancels, returns no row, or returns
 an unknown row leaves the current line and cursor unchanged. When the selector
 runs in rewrite mode, the original line appears alongside suggestions; choosing
-it retains the original buffer and cursor. For fzf, use
+it retains the original buffer and cursor. Cycling back to the original in Bash
+or zsh also restores the cursor, including in multiline commands. For fzf, use
 `fzf --with-nth=2..` to hide the ID field.
 
 `LMLINE_STREAM=1` streams `explain` and `clip` responses on the `chat` format. Tool rounds still run

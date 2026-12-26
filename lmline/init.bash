@@ -261,6 +261,7 @@ __lmline_begin_request() {
   __lmline_clear_candidates
   __LMLINE_LAST_MODE=$1
   __LMLINE_LAST_ORIGINAL=$2
+  __LMLINE_ORIGINAL_POINT=${READLINE_POINT:-${#2}}
 }
 
 # Parses "lmline-candidate:" protocol lines from stdin into the candidate
@@ -816,7 +817,8 @@ __lmline_apply_candidate() {
   # mark the candidate.
   [[ ",$flags," == *,truncated,* || "$cmd" == "# TRUNCATED: "* ]] && truncated=1
   if [[ "${__LMLINE_LAST_MODE:-}" == rewrite && "$cmd" == "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
-    __lmline_set_line "$cmd"
+    READLINE_LINE=$cmd
+    READLINE_POINT=${__LMLINE_ORIGINAL_POINT:-${#cmd}}
     if (( __LMLINE_SHOW_CANDIDATE_COUNT == 1 )); then
       __lmline_candidate_position_hint "$n"
     elif (( n > 1 )); then

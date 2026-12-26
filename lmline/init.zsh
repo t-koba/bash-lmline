@@ -509,6 +509,7 @@ __lmline_zsh_begin_request() {
   __lmline_zsh_clear_candidates
   __LMLINE_ZSH_LAST_MODE=$1
   __LMLINE_ZSH_LAST_ORIGINAL=$2
+  typeset -g __LMLINE_ZSH_ORIGINAL_CURSOR=${CURSOR:-${#2}}
 }
 
 # Parses "lmline-candidate:" protocol lines into the candidate arrays. The
@@ -555,6 +556,14 @@ __lmline_zsh_set_candidates() {
     __LMLINE_ZSH_REASONS+=("$reason")
     __LMLINE_ZSH_FLAGS+=("${flags:--}")
   done
+  # The original is editor state, not a line-oriented engine record.
+  if [[ $__LMLINE_ZSH_LAST_MODE == rewrite && -n $__LMLINE_ZSH_LAST_ORIGINAL ]] &&
+     (( ! ${__LMLINE_ZSH_CANDIDATES[(Ie)$__LMLINE_ZSH_LAST_ORIGINAL]} )); then
+    __LMLINE_ZSH_CANDIDATES+=("$__LMLINE_ZSH_LAST_ORIGINAL")
+    __LMLINE_ZSH_RISKS+=(low)
+    __LMLINE_ZSH_REASONS+=('-')
+    __LMLINE_ZSH_FLAGS+=(original)
+  fi
 }
 
 __lmline_zsh_wait_with_spinner() {
@@ -784,9 +793,6 @@ __lmline_zsh_bridge() {
             LMLINE_SHELL_ALIASES="$__LMLINE_CALLER_ALIASES" LMLINE_SHELL_FUNCTIONS="$__LMLINE_CALLER_FUNCTIONS" LMLINE_EXPORTED_FUNCTIONS="$__LMLINE_EXPORTED_FUNCTIONS" "$LMLINE_ENGINE" --mode "$mode" --shell zsh --cwd "$PWD" --point "$point" --line-file "$tmp/line" --context-file "$tmp/context" --n "$LMLINE_CANDIDATE_COUNT" >"$engine_file" || status=$?
           fi
           grep "^lmline-candidate: " "$engine_file" || true
-          if [[ "$status" == 0 && "$mode" == rewrite ]]; then
-            printf "lmline-candidate: low\t-\toriginal\t%s\n" "$line"
-          fi
           exit "$status"
           ;;
         explain)
@@ -1279,7 +1285,7 @@ __lmline_zsh_apply_index() {
   [[ ",$flags," == *,truncated,* || "$candidate" == "# TRUNCATED: "* ]] && truncated=1
   if [[ "${__LMLINE_ZSH_LAST_MODE:-}" == rewrite && "$candidate" == "${__LMLINE_ZSH_LAST_ORIGINAL:-}" ]]; then
     BUFFER=$candidate
-    CURSOR=${#BUFFER}
+    CURSOR=${__LMLINE_ZSH_ORIGINAL_CURSOR:-${#BUFFER}}
     if (( __LMLINE_ZSH_SHOW_CANDIDATE_COUNT == 1 && n > 1 )); then
       __lmline_zsh_candidate_count_hint "$n"
     elif (( n > 1 )); then
@@ -1451,6 +1457,7 @@ __lmline_zsh_preview_word_hint() {
   fi
   candidate=${candidate//$'\r'/^M}
   candidate=${candidate//$'\t'/^I}
+  [[ $flags != original ]] || candidate=${(V)candidate}
   builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] word-accept unavailable for this candidate; Tab accepts full candidate / Ctrl-G cancels"$'\n'"$candidate"
 }
 
@@ -1531,6 +1538,7 @@ __lmline_zsh_preview_message() {
   # terminal message. The accepted command remains unchanged.
   candidate=${candidate//$'\r'/^M}
   candidate=${candidate//$'\t'/^I}
+  [[ $flags != original ]] || candidate=${(V)candidate}
   builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] $word_action / Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
 }
 

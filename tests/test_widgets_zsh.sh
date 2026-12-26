@@ -1916,8 +1916,10 @@ EOF
     CURSOR=0
     lmline-zsh-rewrite-widget >"$zsh_tmp/rewrite-empty.out" 2>"$zsh_tmp/rewrite-empty.err"
     [[ "$BUFFER" == "" ]]
-    BUFFER="echo old"
-    CURSOR=${#BUFFER}
+    original="echo 日本
+echo old"
+    BUFFER=$original
+    CURSOR=6
     lmline-zsh-rewrite-widget >"$zsh_tmp/rewrite.out" 2>"$zsh_tmp/rewrite.err"
     [[ "$BUFFER" == "echo zsh-one" ]]
     grep -q "3 candidates; m=zsh-model; tok=80/8/88" "$zsh_tmp/rewrite.err"
@@ -1925,7 +1927,7 @@ EOF
     [[ "$BUFFER" == "echo zsh-two" ]]
     if grep -q "2/3" "$zsh_tmp/rewrite.err"; then exit 1; fi
     lmline-zsh-next-widget
-    [[ "$BUFFER" == "echo old" ]]
+    [[ "$BUFFER" == "$original" && "$CURSOR" == 6 ]]
     if grep -q "3/3" "$zsh_tmp/rewrite.err"; then exit 1; fi
     lmline-zsh-prev-widget
     [[ "$BUFFER" == "echo zsh-two" ]]
