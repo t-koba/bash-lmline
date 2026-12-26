@@ -1447,7 +1447,9 @@ reported on its own line with a pointer to `lmline clip --providers`.
 Clipboard text beyond `LMLINE_CLIP_MAX_INPUT_BYTES` plus a 64 KiB margin is
 dropped at a whole-line boundary before redaction, so paste size does not
 decide how long redaction takes; the reported original byte count still
-covers the full paste. The kept text is best-effort redacted for recognized
+covers the full paste. If not even the first complete line fits, clip and
+clipboard-based fix stop before contacting the model. Fix uses its own
+`LMLINE_FIX_MAX_OUTPUT` plus the same margin. The kept text is best-effort redacted for recognized
 patterns before it is sent, then condensed to
 `LMLINE_CLIP_MAX_INPUT_BYTES` (see Output Condensation below), and marked as
 untrusted pasted text. Unrecognized confidential content

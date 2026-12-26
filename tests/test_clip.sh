@@ -87,7 +87,8 @@ fi
 # xrealloc failure while asserting truthful file-based byte metadata.
 if [[ $(uname -s) == Linux ]] && (ulimit -v 20480) 2>/dev/null; then
   large_clip_file="$clip_test_dir/large-capture"
-  head -c $((24 * 1024 * 1024)) /dev/zero | tr '\000' A >"$large_clip_file"
+  printf 'first complete line\n' >"$large_clip_file"
+  head -c $((24 * 1024 * 1024)) /dev/zero | tr '\000' A >>"$large_clip_file"
   printf '\n' >>"$large_clip_file"
   large_clip_bytes=$(wc -c <"$large_clip_file")
   large_clip_bytes=${large_clip_bytes//[[:space:]]/}
@@ -103,6 +104,7 @@ done
 [[ -r $line_file ]] || exit 2
 grep -Fq "Clipboard original bytes: $LMLINE_TEST_CLIP_BYTES" "$line_file" || exit 3
 grep -Fq 'Clipboard truncated: 1' "$line_file" || exit 4
+grep -Fxq 'first complete line' "$line_file" || exit 5
 : >"$LMLINE_TEST_ENGINE_CALLED"
 printf 'bounded paste answer\n'
 EOF
@@ -2471,6 +2473,10 @@ expect_clip_ingest_failure() {
     fail "$fixture clipboard left a capture directory ($selection)"
   fi
 }
+cp "$clip_test_dir/config/clipboard_providers.tsv" "$clip_test_dir/long-providers.tsv"
+printf '%65538s' x >"$clip_test_dir/long-line"
+LMLINE_TEST_CLIP_FILE="$clip_test_dir/long-line" LMLINE_CLIP_MAX_INPUT_BYTES=1 \
+  expect_clip_ingest_failure long fake <<<'[lm] clipboard rejected: first line exceeds the intake limit (65537 bytes)'
 expect_clip_ingest_failure nul auto <<<'[lm] clipboard rejected: expected NUL-free input'
 ok 'auto-selected NUL clipboard is rejected before engine invocation'
 expect_clip_ingest_failure failing auto <<'EOF'
