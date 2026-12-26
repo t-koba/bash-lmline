@@ -822,6 +822,12 @@ __lmline_apply_candidate() {
     fi
     return 0
   fi
+  # The user can change comment parsing between generation and cycling.
+  if [[ $risk == high || $cmd == '#'* ]] && ! builtin shopt -q interactive_comments; then
+    __LMLINE_SHOW_CANDIDATE_COUNT=0
+    __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} not inserted; requires shopt -s interactive_comments"
+    return 0
+  fi
   if [[ "$risk" == high || "$risk" == medium ]]; then
     display_reason=$(__lmline_display_field "$reason") || display_reason='[unavailable]'
   fi

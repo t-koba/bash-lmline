@@ -294,7 +294,10 @@ shopt -s nocasematch
 __lmline_parse_candidates <<<$'lmline-candidate: LOW\t-\tmultiline\techo hi\\necho after'
 __lmline_apply_candidate 0
 [[ "$READLINE_LINE" == $'# REVIEW REQUIRED: echo hi\n# echo after' ]] || exit 74
-[[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || exit 75
+shopt -u interactive_comments
+READLINE_LINE=keep; READLINE_POINT=2
+__lmline_apply_candidate 0
+[[ $READLINE_LINE == keep && $READLINE_POINT == 2 ]] || exit 75
 __lmline_parse_candidates <<<$'lmline-candidate: low\t-\tmultiline\tabc\\'
 [[ ${#__LMLINE_CANDIDATES[@]} == 0 ]] || exit 76
 BASHFRONT
@@ -336,6 +339,10 @@ __LMLINE_ZSH_REASONS=("recursive remove")
 __LMLINE_ZSH_FLAGS=(multiline)
 __lmline_zsh_apply_index 1
 [[ "$BUFFER" == $'# REVIEW REQUIRED: echo zone\n# echo ztwo' ]] || exit 84
+histchars='!^%'
+BUFFER=keep; CURSOR=2
+__lmline_zsh_apply_index 1
+[[ $BUFFER == keep && $CURSOR == 2 ]] || exit 100
 __lmline_zsh_set_candidates $'lmline-candidate: low\t-\tmultiline\tabc\\'
 (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )) || exit 85
 if __lmline_zsh_decode_candidate $'bad\\q'; then exit 88; fi

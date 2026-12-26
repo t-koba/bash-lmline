@@ -1288,7 +1288,11 @@ __lmline_zsh_apply_index() {
     # Zsh's V expansion renders nonprinting characters visibly for zle hints.
     display_reason=${(V)reason}
   fi
-  __lmline_zsh_render_candidate "$candidate" "$risk"
+  if ! __lmline_zsh_render_candidate "$candidate" "$risk"; then
+    __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
+    __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} not inserted; requires interactive # comments"
+    return 0
+  fi
   BUFFER=$REPLY
   case "$risk" in
     high)
@@ -1448,6 +1452,10 @@ __lmline_zsh_preview_accept() {
 
 __lmline_zsh_render_candidate() {
   local candidate=$1 risk=$2
+  # Both the option and the third histchars character govern ZLE comments.
+  if [[ $risk == high || $candidate == '#'* ]]; then
+    [[ -o interactivecomments && ${histchars-} == ??'#'* ]] || return 1
+  fi
   if [[ "$risk" == high ]]; then
     local comment_break=$'\n# '
     candidate=${candidate//$'\r'/^M}
@@ -1476,7 +1484,10 @@ __lmline_zsh_preview_message() {
     high) annotation='; high risk, accepted as a comment' ;;
     medium) annotation='; medium risk, review before Enter' ;;
   esac
-  __lmline_zsh_render_candidate "$candidate" "$risk"
+  if ! __lmline_zsh_render_candidate "$candidate" "$risk"; then
+    builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}] requires interactive # comments / Ctrl-G cancels"
+    return 0
+  fi
   candidate=$REPLY
   if [[ ",$flags," == *,truncated,* || "$candidate" == '# TRUNCATED: '* ]]; then
     annotation+='; candidate truncated'
