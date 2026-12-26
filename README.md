@@ -745,7 +745,7 @@ and provider, overriding your personal settings.
 | `Ctrl-x Ctrl-r` | Rewrite the current line |
 | `Ctrl-x Ctrl-n` | Insert the next candidate |
 | `Ctrl-x Ctrl-p` | Insert the previous candidate |
-| `Ctrl-x Ctrl-e` | Explain the current line |
+| `Ctrl-x Ctrl-e` | Explain the current line (an empty line sends nothing) |
 | `Ctrl-x Ctrl-f` | Execute the current line once and ask for a fix |
 | `Ctrl-x Ctrl-v` | Ask about current clipboard text |
 | `Ctrl-x Ctrl-h` | Search shell history with a natural-language query (opt-in; off by default) |
@@ -904,6 +904,8 @@ requote, restructure, or replace the whole command. For example, generate can
 complete `find . |`, while rewrite can replace a fragile file-processing loop
 with an equivalent pipeline. By default lmline inserts the first candidate
 immediately; use next/previous to compare alternatives without executing them.
+Outside preview mode these keys replace the whole buffer, including any edits,
+with a candidate from the last list.
 Rewrite lists the original command last, after any changed suggestions. If nothing differs, the buffer
 and cursor stay put and no suggestion is recorded.
 

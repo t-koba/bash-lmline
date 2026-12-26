@@ -1027,6 +1027,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-cycle-noexec" LMLINE_ASYNC=0 LMLINE_ENGINE
   [[ "$READLINE_LINE" == "touch $LMLINE_TEST_NOEXEC_MARKER-second" ]]
   __lmline_prev_widget
   [[ "$READLINE_LINE" == "touch $LMLINE_TEST_NOEXEC_MARKER" ]]
+  READLINE_LINE= READLINE_POINT=0
+  __lmline_explain_widget 2>"$widget_tmp/empty-explain.err"
+  grep -q "no command to explain" "$widget_tmp/empty-explain.err"
   [[ ! -e "$LMLINE_TEST_NOEXEC_MARKER" && ! -e "$LMLINE_TEST_NOEXEC_MARKER-second" ]]
 ' _ "$repo_dir" || fail "bash candidate cycling does not execute candidates"
 # A restrictive caller umask must not break synchronous generation or leak

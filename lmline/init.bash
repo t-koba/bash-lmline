@@ -1035,7 +1035,7 @@ __lmline_fix_widget() {
   __lmline_begin_request "fix" "$original"
   __LMLINE_ENGINE_OUTPUT=""
   engine_status=0
-  __lmline_run_internal_job "fixing command" "$tmp/engine" __lmline_fix_run "$original" bash "${#original}" "$LMLINE_ENGINE" "$LMLINE_CANDIDATE_COUNT" "$LMLINE_PS0" || engine_status=$?
+  __lmline_run_internal_job "fixing command" "$tmp/engine" __lmline_fix_run "$original" bash "$__LMLINE_ORIGINAL_POINT" "$LMLINE_ENGINE" "$LMLINE_CANDIDATE_COUNT" "$LMLINE_PS0" || engine_status=$?
   __lmline_read_engine_meta "$tmp/engine"
   engine_output=$(__lmline_strip_progress_lines <"$tmp/engine" 2>/dev/null || true)
   if (( engine_status == 3 )); then
@@ -1074,9 +1074,7 @@ __lmline_prev_widget() {
 __lmline_explain_widget() {
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __lmline_load_runtime || return 0
-  local target
-  target=${READLINE_LINE:-${__LMLINE_CANDIDATES[$__LMLINE_INDEX]-}}
-  __lmline_print_explanation "$LMLINE_ENGINE" bash "$target" "${#target}" "$LMLINE_PS0" >&2 || return 0
+  __lmline_print_explanation "$LMLINE_ENGINE" bash "$READLINE_LINE" "${READLINE_POINT:-${#READLINE_LINE}}" "$LMLINE_PS0" >&2 || return 0
 }
 
 __lmline_clip_widget() {
