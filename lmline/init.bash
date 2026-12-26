@@ -872,7 +872,7 @@ __lmline_apply_candidate() {
   # The user can change comment parsing between generation and cycling.
   # Check possible word starts without trying to parse shell quoting.
   if ! builtin shopt -q interactive_comments &&
-     [[ $risk == high || " $cmd" == *[[:space:]';&|()<>']'#'* ]]; then
+     [[ $risk == high || " $cmd" =~ [[:space:]\;\&\|\(\)\<\>]# ]]; then
     __LMLINE_SHOW_CANDIDATE_COUNT=0
     __lmline_candidate_notice "${LMLINE_PS0}${pos}/${n} not inserted; requires shopt -s interactive_comments"
     return 0
