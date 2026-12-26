@@ -373,7 +373,9 @@ the original backend with `lmline config set LMLINE_REWRITE_BACKEND engine`.
 After updating lmline, restart the Copilot daemon and start a new shell: the
 daemon is a long-lived process that keeps running the code it was started
 with, and the shell loads the widget functions at startup. Run
-`lmline copilot restart` after updating, then open a new shell.
+`lmline copilot restart` after updating, then open a new shell. Restart asks
+via the private socket and fails if the daemon keeps listening. It never
+signals a process by a saved PID.
 
 Common endpoint bases:
 

@@ -12,9 +12,7 @@ const terminalText = require('./terminal-text');
 const configDir = process.env.LMLINE_CONFIG_DIR || path.join(os.homedir(), '.config', 'lmline');
 const runtimeDir = process.env.LMLINE_COPILOT_RUNTIME_DIR || path.join(configDir, 'copilot', 'runtime');
 const socketPath = path.join(runtimeDir, 'daemon.sock');
-const pidPath = path.join(runtimeDir, 'daemon.pid');
 const logPath = path.join(runtimeDir, 'daemon.log');
-const lockPath = path.join(runtimeDir, 'daemon.lock');
 const timeoutMs = positiveInt(process.env.LMLINE_COPILOT_TIMEOUT, 15000);
 
 function positiveInt(value, fallback) {
@@ -109,9 +107,8 @@ function socketIdentity() {
 }
 
 async function listen(server) {
-  // Binding the socket, not the PID or the old lock directory, arbitrates
-  // startup. Recheck a refused socket's identity before removing it: a
-  // concurrent starter may have replaced the stale record during the probe.
+  // Binding the socket arbitrates startup. Recheck a refused socket's
+  // identity before unlinking: another starter may have replaced it.
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     const error = await new Promise(resolve => {
@@ -544,46 +541,16 @@ async function runDaemon() {
       child.kill('SIGTERM');
     } else process.exit(code);
   }
-  process.on('exit', () => { if (identity !== null) cleanupRuntime(identity); });
+  process.on('exit', () => {
+    if (identity !== null && socketIdentity() === identity) {
+      try { fs.unlinkSync(socketPath); } catch (_) {}
+    }
+  });
   process.on('SIGTERM', () => stop());
   if (!await listen(server)) return;
   fs.chmodSync(socketPath, 0o600);
   identity = socketIdentity();
   server.on('error', error => { fs.appendFileSync(logPath, `daemon socket error: ${error.message}\n`, { mode: 0o600 }); stop(1); });
-  fs.writeFileSync(pidPath, `${process.pid}\n`, { mode: 0o600 });
-  // Retain the directory as a runtime marker, never as evidence of liveness.
-  fs.mkdirSync(lockPath, { recursive: true, mode: 0o700 });
-}
-
-function cleanupRuntime(identity) {
-  if (socketIdentity() !== identity) return;
-  try { fs.unlinkSync(pidPath); } catch (_) {}
-  try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (_) {}
-  if (identity !== null && socketIdentity() === identity) {
-    try { fs.unlinkSync(socketPath); } catch (_) {}
-  }
-}
-
-function recordedDaemonPid() {
-  let text;
-  try { text = fs.readFileSync(pidPath, 'utf8').trim(); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-  const pid = /^\d+$/.test(text) ? Number(text) : 0;
-  // Node accepts signed 32-bit PIDs. Exclude special targets and this client.
-  return pid > 1 && pid <= 0x7fffffff && pid !== process.pid ? pid : null;
-}
-
-async function sameDaemonAlive(identity) {
-  return identity !== null && socketIdentity() === identity && await daemonAlive() && socketIdentity() === identity;
-}
-
-async function waitForDaemonStop(identity, timeout) {
-  const deadline = Date.now() + timeout;
-  while (await sameDaemonAlive(identity)) {
-    if (Date.now() >= deadline) return false;
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  return true;
 }
 
 async function restartDaemon() {
@@ -595,32 +562,14 @@ async function restartDaemon() {
     if (['ENOENT', 'ECONNREFUSED'].includes(error.code)) return;
     throw error;
   }
-  if (await waitForDaemonStop(identity, 5000)) return;
 
-  // Older daemons acknowledge restart but only stop their LSP child. Signal
-  // the recorded PID only while the same private socket is still listening.
-  const pid = recordedDaemonPid();
-  let signaled = false;
-  for (const signal of ['SIGTERM', 'SIGKILL']) {
-    if (await sameDaemonAlive(identity)) {
-      if (pid === null || recordedDaemonPid() !== pid) break;
-      try {
-        process.kill(pid, 0);
-        process.kill(pid, signal);
-        signaled = true;
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
-    }
-    if (await waitForDaemonStop(identity, 1000)) {
-      if (signaled) {
-        const current = socketIdentity();
-        if (current === identity || (current === null && recordedDaemonPid() === pid)) cleanupRuntime(current);
-      }
-      return;
-    }
+  // Only the daemon owns the Language Server process. A PID file cannot
+  // prove ownership, even if a listener acknowledged the request.
+  const deadline = Date.now() + 5000;
+  while (identity !== null && socketIdentity() === identity && await daemonAlive()) {
+    if (Date.now() >= deadline) throw new Error('daemon did not stop');
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error('daemon did not stop');
 }
 
 async function main() {

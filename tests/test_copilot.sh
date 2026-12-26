@@ -35,8 +35,7 @@ copilot_env=(
   LMLINE_COPILOT_TIMEOUT=3000
 )
 
-# Lifecycle safety uses an owned, harmless IPC child to model PID reuse. No
-# signal, even a liveness probe, should use a PID record without a live socket.
+# Socket ownership and shutdown of the daemon and its Language Server.
 (
   lifecycle_env=(
     "${copilot_env[@]}"
@@ -47,7 +46,7 @@ copilot_env=(
     LMLINE_TEST_LSP_STOPPED="$copilot_tmp/lifecycle-stopped"
     LMLINE_TEST_LSP_PID_FILE="$copilot_tmp/lifecycle-lsp.pid"
   )
-  # Observe the fake LSP's exit without probing or signaling its recorded PID.
+  # Distinguish graceful shutdown from forced termination.
   cat >"$copilot_tmp/lifecycle-lsp.js" <<'JS'
 if (process.env.LMLINE_TEST_LSP_PID_FILE) {
   require('fs').writeFileSync(process.env.LMLINE_TEST_LSP_PID_FILE, `${process.pid}\n`);
@@ -67,32 +66,10 @@ const { spawn, execFile } = require('child_process');
 const { once } = require('events');
 const exec = require('util').promisify(execFile);
 const runtime = process.env.LMLINE_COPILOT_RUNTIME_DIR;
-const record = name => path.join(runtime, `daemon.${name}`);
+const socket = path.join(runtime, 'daemon.sock');
 const cli = command => exec(process.execPath, [process.argv[2], command], { timeout: 10000 });
-const child = spawn(process.execPath, ['-e', `
-  process.on('message', () => process.send('alive'));
-  process.send('ready');
-`], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-async function alive() {
-  assert.strictEqual(child.exitCode, null, 'unrelated child exited');
-  assert.strictEqual(child.signalCode, null, 'unrelated child was signaled');
-  const reply = once(child, 'message');
-  child.send('ping');
-  let timer;
-  try {
-    await Promise.race([reply, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('unrelated child did not reply')), 1000);
-    })]);
-  } finally { clearTimeout(timer); }
-}
-function staleRecords() {
-  fs.writeFileSync(record('pid'), `${child.pid}\n`);
-  fs.mkdirSync(record('lock'), { recursive: true });
-}
 async function cleaned(expectStopped = true) {
-  for (const name of ['sock', 'pid', 'lock']) {
-    assert(!fs.existsSync(record(name)), `restart left daemon.${name}`);
-  }
+  assert(!fs.existsSync(socket), 'restart left daemon socket');
   // Termination and graceful exit are separate observations. The stopped
   // marker is written synchronously in the fixture's exit handler, so a
   // force-stopped child (the daemon's SIGKILL escalation) never writes
@@ -161,7 +138,7 @@ async function directSignalShutdown(withChild) {
     const [code, signal] = await exited;
     assert.strictEqual(code, 0, `SIGTERM shutdown exited ${code}: ${stderr}`);
     assert.strictEqual(signal, null, 'daemon terminated by signal instead of its handler');
-    assert(['sock', 'pid', 'lock'].every(name => !fs.existsSync(recordAt(name))), 'SIGTERM left runtime records');
+    assert(!fs.existsSync(recordAt('sock')), 'SIGTERM left daemon socket');
     if (withChild) assert(fs.existsSync(stopped), 'SIGTERM did not stop the owned LSP child');
   } finally {
     if (daemon.exitCode === null && daemon.signalCode === null) {
@@ -217,8 +194,6 @@ async function earlySignalShutdown() {
     assert.strictEqual(code, 0, `early SIGTERM exited ${code}: ${stderr}`);
     assert.strictEqual(signal, null, 'early SIGTERM killed the daemon by signal');
     assert(!fs.existsSync(recordAt('sock')), 'early SIGTERM left a socket');
-    assert(!fs.existsSync(recordAt('pid')), 'early SIGTERM left a pid record');
-    assert(!fs.existsSync(recordAt('lock')), 'early SIGTERM left a lock');
   } finally {
     if (daemon.exitCode === null && daemon.signalCode === null) {
       const exited = once(daemon, 'exit');
@@ -228,53 +203,11 @@ async function earlySignalShutdown() {
   }
 }
 
-async function legacyRestart() {
-  const term = path.join(runtime, 'legacy-term');
-  const daemon = spawn(process.execPath, ['-e', `
-    const fs = require('fs');
-    const record = name => require('path').join(process.argv[1], 'daemon.' + name);
-    process.on('SIGTERM', () => fs.writeFileSync(process.argv[2], 'received'));
-    require('net').createServer(socket => {
-      require('readline').createInterface({ input: socket }).once('line', line => {
-        require('assert').strictEqual(JSON.parse(line).op, 'restart');
-        socket.end('{"ok":true}\\n'); // Old daemons acknowledge without shutting down.
-      });
-    }).listen(record('sock'), () => {
-      fs.mkdirSync(record('lock'));
-      fs.writeFileSync(record('pid'), String(process.pid));
-    });
-  `, runtime, term], { stdio: ['ignore', 'ignore', 'inherit'] });
-  try {
-    await waitFor(daemon, () => fs.existsSync(record('pid')), 'legacy daemon readiness');
-    const { stdout } = await cli('restart');
-    assert.strictEqual(stdout, 'copilot daemon stopped\n');
-    await waitFor(daemon, () => daemon.signalCode !== null || daemon.exitCode !== null, 'legacy daemon exit');
-    assert.strictEqual(daemon.signalCode, 'SIGKILL', 'legacy daemon ignored SIGTERM but was not force-stopped');
-    assert(fs.existsSync(term), 'legacy daemon was not sent SIGTERM before escalation');
-    for (const name of ['sock', 'pid', 'lock']) {
-      assert(!fs.existsSync(record(name)), `legacy restart left daemon.${name}`);
-    }
-  } finally {
-    if (daemon.exitCode === null && daemon.signalCode === null) {
-      const exited = once(daemon, 'exit');
-      daemon.kill('SIGKILL');
-      await exited;
-    }
-  }
-}
 (async () => {
   try {
-    await once(child, 'message');
     fs.mkdirSync(runtime, { recursive: true });
-    staleRecords();
-    await cli('restart'); // No socket: the persisted live PID is not authority.
-    await alive();
-    assert(!fs.existsSync(record('sock')), 'inactive restart started a daemon');
-
-    await cli('status'); // A reused PID and abandoned lock must not block start.
-    assert.notStrictEqual(fs.readFileSync(record('pid'), 'utf8').trim(), String(child.pid));
-    await alive();
-    staleRecords(); // An active daemon must also ignore a corrupted PID record.
+    await cli('restart');
+    assert(!fs.existsSync(socket), 'inactive restart started a daemon');
     await cli('status');
     await cli('restart');
     await cleaned();
@@ -293,9 +226,8 @@ async function legacyRestart() {
     // A listener that exits without closing leaves a genuinely stale socket.
     await exec(process.execPath, ['-e', `
       require('net').createServer().listen(process.argv[1], () => process.exit(0));
-    `, record('sock')]);
-    assert(fs.existsSync(record('sock')), 'stale socket fixture missing');
-    staleRecords();
+    `, socket]);
+    assert(fs.existsSync(socket), 'stale socket fixture missing');
     fs.unlinkSync(process.env.LMLINE_TEST_LSP_STOPPED);
     const countInitializations = () => fs.readFileSync(process.env.LMLINE_FAKE_COPILOT_LOG, 'utf8')
       .split('\n').filter(line => line === 'initialize').length;
@@ -305,19 +237,12 @@ async function legacyRestart() {
       'concurrent stale recovery started duplicate LSPs');
     await cli('restart');
     await cleaned();
-    await alive();
 
     await directSignalShutdown(false); // No LSP child: the signal handler must exit normally.
     await directSignalShutdown(true); // An owned child must also drain before normal exit.
     await earlySignalShutdown(); // A signal before the socket binds must still shut down cleanly.
-    await legacyRestart();
   } finally {
     await cli('restart').catch(() => {});
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = once(child, 'exit');
-      child.kill(); // The owned ChildProcess, never the PID record.
-      await exited;
-    }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 JS
@@ -425,7 +350,6 @@ grep -q '^didFocus-uri=yes$' "$copilot_tmp/lsp.log" || fail "Copilot didFocus ca
   grep -q $'\techo 😀 new$' <<<"$before_kill" || fail "Copilot candidate before child death"
   before_token=${before_kill%%$'\t'*}
   [[ -n "$before_token" ]] || fail "Copilot candidate has an acceptance token"
-  daemon_pid=$(cat "$recovery_runtime/daemon.pid")
   lsp_pid=$(cat "$copilot_tmp/recovery-lsp.pid")
   kill -KILL "$lsp_pid" || fail "kill Copilot LSP child"
   # Wait for the daemon to reap the child; the next edit is not an in-flight
@@ -444,11 +368,9 @@ grep -q '^didFocus-uri=yes$' "$copilot_tmp/lsp.log" || fail "Copilot didFocus ca
   }
   grep -q $'\techo 😀 new$' <<<"$after_kill" || fail "Copilot candidate after child death"
   [[ $(cat "$copilot_tmp/recovery-lsp.pid") != "$lsp_pid" ]] || fail "Copilot starts a new LSP child"
-  [[ $(cat "$recovery_runtime/daemon.pid") == "$daemon_pid" ]] || fail "Copilot preserves daemon after child death"
   env "${recovery_env[@]}" node "$repo_dir/lmline/copilot-client.js" logout >/dev/null
   env "${recovery_env[@]}" node "$repo_dir/lmline/copilot-client.js" accept "${after_kill%%$'\t'*}" >/dev/null
   [[ $(grep -cx 'github.copilot.didAcceptCompletionItem' "$copilot_tmp/recovery-lsp.log") == 1 ]] || fail "Copilot forwarded feedback after logout"
-  kill -0 "$daemon_pid" || fail "Copilot daemon stays alive"
   ! grep -Eqi 'unhandled|throw er;' "$recovery_runtime/daemon.log" || fail "Copilot daemon has no unhandled pipe error"
   [[ $(grep -c '^initialize$' "$copilot_tmp/recovery-lsp.log") == 2 ]] || fail "Copilot initializes replacement child"
   [[ $(grep -c '^workspace/didChangeWorkspaceFolders$' "$copilot_tmp/recovery-lsp.log") == 2 ]] || fail "Copilot restores workspace for replacement child"
