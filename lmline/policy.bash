@@ -1583,9 +1583,11 @@ __lmline_risk_level_rank() {
   esac
 }
 
+# Write to the caller-local words array; only stream callers need serialization.
 # Split a command into words: quotes group words, a backslash escapes the next character; words are data, never executed.
 # shellcheck disable=SC1003 # Backslashes are literal here; site directives exceed the pinned lint memory ceiling.
-__lmline_risk_split_words() {
+__lmline_risk_collect_words() {
+  words=()
   local str=$1 keep_backticks=${2:-0} keep_escapes=${3:-0} word="" ch quote="" i n
   n=${#str}
   for ((i = 0; i < n; i++)); do
@@ -1633,7 +1635,7 @@ __lmline_risk_split_words() {
         ;;
       ' '|$'\t')
         if [[ -n "$word" ]]; then
-          printf '%s\n' "$word"
+          words+=("$word")
           word=""
         fi
         ;;
@@ -1641,9 +1643,15 @@ __lmline_risk_split_words() {
     esac
   done
   if [[ -n "$word" ]]; then
-    printf '%s\n' "$word"
+    words+=("$word")
   fi
   return 0
+}
+
+__lmline_risk_split_words() {
+  local -a words
+  __lmline_risk_collect_words "$@"
+  if ((${#words[@]})); then printf '%s\n' "${words[@]}"; fi
 }
 
 # The flags rm writes: a cluster it owns may carry the recursive flag in any
@@ -1813,14 +1821,17 @@ __lmline_risk_carried_command_index_with() {
 # another program hands the command it runs to the next program, so the chain
 # is followed to the command that runs.
 __lmline_risk_segment_command_index() {
-  __lmline_risk_segment_command_index_with "" "$@"
+  local cmd_index
+  __lmline_risk_segment_command_index_with "" "$@" || return 1
+  printf '%s\n' "$cmd_index"
 }
 
+# Set the caller-local cmd_index on success.
 __lmline_risk_segment_command_index_with() {
   local structural_source_text=$1
   shift
   local -a words=("$@")
-  local index=0 word base cmd_index sliced_source
+  local index=0 word base offset sliced_source
   while :; do
     # The command word of the simple command: the first word that is not an
     # assignment and not an option. A word that can stand before the command
@@ -1842,16 +1853,16 @@ __lmline_risk_segment_command_index_with() {
     word=${words[index]}
     base=${word##*/}
     if __lmline_word_is_shell "$base"; then
-      printf '%s\n' "$index"
+      cmd_index=$index
       return 0
     fi
     if __lmline_risk_is_runner "$base"; then
       sliced_source=$(__lmline_risk_structural_source_from_word "$structural_source_text" "$index")
-      cmd_index=$(__lmline_risk_carried_command_index_with "$sliced_source" "${words[@]:index}") || return 1
-      index=$((index + cmd_index))
+      offset=$(__lmline_risk_carried_command_index_with "$sliced_source" "${words[@]:index}") || return 1
+      index=$((index + offset))
       continue
     fi
-    printf '%s\n' "$index"
+    cmd_index=$index
     return 0
   done
 }
@@ -2080,24 +2091,22 @@ __lmline_risk_shell_c_command_strings_in() {
     raw_words=()
     source_words=()
     mapfile -t raw_words < <(__lmline_risk_split_words "$cmd")
-    mapfile -t source_words < <(__lmline_risk_split_words "$cmd" 1 "$preserve_escapes")
     raw_index=$(__lmline_risk_segment_command_index "${raw_words[@]}") || raw_index=-1
     if (( raw_index >= 0 )) && __lmline_risk_word_runs_shell "${raw_words[raw_index]}"; then
+      mapfile -t source_words < <(__lmline_risk_split_words "$cmd" 1 "$preserve_escapes")
       __lmline_risk_shell_c_command_strings "${source_words[@]:raw_index+1}"
       return 0
     fi
   fi
   while IFS= read -r segment || [[ -n $segment ]]; do
     [[ -n "${segment//[[:space:]]/}" ]] || continue
-    words=()
-    source_words=()
-    mapfile -t words < <(__lmline_risk_split_words "$segment")
-    mapfile -t source_words < <(__lmline_risk_split_words "$segment" 1 "$preserve_escapes")
+    __lmline_risk_collect_words "$segment"
     ((${#words[@]})) || continue
-    cmd_index=$(__lmline_risk_segment_command_index_with "$segment" "${words[@]}") || continue
+    __lmline_risk_segment_command_index_with "$segment" "${words[@]}" || continue
     word=${words[cmd_index]}
     __lmline_risk_word_runs_shell "$word" || continue
-    __lmline_risk_shell_c_command_strings "${source_words[@]:cmd_index+1}"
+    __lmline_risk_collect_words "$segment" 1 "$preserve_escapes"
+    __lmline_risk_shell_c_command_strings "${words[@]:cmd_index+1}"
   done <<<"$(__lmline_split_pipeline "$cmd" 1 "()" bash structural-substitution)"
   return 0
 }
@@ -2335,17 +2344,14 @@ __lmline_risk_recursive_remove() {
   while IFS= read -r segment || [[ -n $segment ]]; do
     [[ -n "${segment//[[:space:]]/}" ]] || continue
     [[ $segment == *r*m* ]] || continue
-    words=()
-    while IFS= read -r word || [[ -n $word ]]; do
-      words+=("$word")
-    done < <(__lmline_risk_split_words "$segment")
+    __lmline_risk_collect_words "$segment"
     count=${#words[@]}
     # The command the segment runs. A program that runs another program hands
     # the command it runs to the next program, so the chain is followed to
     # the command that runs.
     # The decoded words lose quoting, so carry the segment itself for the
     # coproc name check.
-    cmd_index=$(__lmline_risk_segment_command_index_with "$segment" "${words[@]}") || continue
+    __lmline_risk_segment_command_index_with "$segment" "${words[@]}" || continue
     word=${words[cmd_index]}
     if __lmline_risk_word_runs_shell "$word"; then
       # A shell command word runs the command string it is given after -c.
@@ -2544,7 +2550,7 @@ __lmline_risk_canonicalize_kill_signal() {
 # place. Walking segments preserves command boundaries that the final flat
 # view no longer shows.
 __lmline_risk_map_segments() {
-  local view=$1 transform=$2 segment rest prefix out="" cursor=0
+  local view=$1 transform=$2 segment rest prefix cursor=0
   local lead trail body
   while IFS= read -r segment; do
     rest=${view:cursor}
@@ -2552,20 +2558,20 @@ __lmline_risk_map_segments() {
       continue
     fi
     prefix=${rest%%"$segment"*}
-    out+=$prefix
+    printf '%s' "$prefix"
     if [[ -z ${segment//[[:space:]]/} ]]; then
-      out+=$segment
+      printf '%s' "$segment"
     else
       lead=${segment%%[![:space:]]*}
       trail=${segment##*[![:space:]]}
       body=${segment:${#lead}:${#segment}-${#lead}-${#trail}}
-      out+=$lead
-      out+=$("$transform" "$body")
-      out+=$trail
+      printf '%s' "$lead"
+      "$transform" "$body"
+      printf '%s' "$trail"
     fi
     cursor=$((cursor + ${#prefix} + ${#segment}))
   done < <(__lmline_split_pipeline "$view" 1)
-  printf '%s' "$out${view:cursor}"
+  printf '%s' "${view:cursor}"
 }
 
 # Decode quoting, ${IFS} and escapes in one simple command before the policy
