@@ -76,39 +76,42 @@ if [[ -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
 else
   __LMLINE_SETTINGS_CKSUM=no-settings-file
 fi
+# Reapply defaults after each full load, not just at shell startup. Removing
+# a file-owned value otherwise leaves no executable or candidate count.
+__lmline_widget_defaults() {
+  : "${LMLINE_ENGINE:=$__LMLINE_DIR/engine}"
+  : "${LMLINE_HISTORY_DIR:=$__LMLINE_CONFIG_DIR/history}"
+  : "${LMLINE_BIND_KEYS:=1}"
+  : "${LMLINE_ASYNC:=0}"
+  : "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:=0}"
+  : "${LMLINE_STATUS_MODE:=inline}"
+  : "${LMLINE_SPINNER:=1}"
+  : "${LMLINE_SPINNER_INTERVAL:=0.2}"
+  : "${LMLINE_DEBUG:=0}"
+  : "${LMLINE_CANDIDATE_COUNT:=3}"
+  : "${LMLINE_REWRITE_BACKEND:=engine}"
+  : "${LMLINE_GENERATE_BACKEND:=engine}"
+  : "${LMLINE_FIX_BACKEND:=engine}"
+  : "${LMLINE_FIX_CONTEXT_SOURCE:=rerun}"
+  : "${LMLINE_KEY_GENERATE:=\C-x\C-g}"
+  : "${LMLINE_KEY_REWRITE:=\C-x\C-r}"
+  : "${LMLINE_KEY_NEXT:=\C-x\C-n}"
+  : "${LMLINE_KEY_PREV:=\C-x\C-p}"
+  : "${LMLINE_KEY_EXPLAIN:=\C-x\C-e}"
+  : "${LMLINE_KEY_FIX:=\C-x\C-f}"
+  : "${LMLINE_KEY_CLIP:=\C-x\C-v}"
+  : "${LMLINE_HISTORY_SEARCH:=0}"
+  : "${LMLINE_KEY_HISTORY_SEARCH:=\C-x\C-h}"
+  : "${LMLINE_HISTORY_SEARCH_ENTRIES:=50}"
+  : "${LMLINE_HISTORY_SEARCH_BYTES:=12000}"
+  : "${LMLINE_FIX_TIMEOUT:=12}"
+  : "${LMLINE_FIX_MAX_OUTPUT:=12000}"
+  : "${LMLINE_FIX_ALLOW_MEDIUM:=0}"
+  : "${LMLINE_PS0:=🍋‍🟩 }"
+}
 declare -g +x __LMLINE_WIDGET_SHELL=1
 __lmline_load_all_config
 __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
-
-: "${LMLINE_ENGINE:=$__LMLINE_DIR/engine}"
-: "${LMLINE_HISTORY_DIR:=$__LMLINE_CONFIG_DIR/history}"
-: "${LMLINE_BIND_KEYS:=1}"
-: "${LMLINE_ASYNC:=0}"
-: "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:=0}"
-: "${LMLINE_STATUS_MODE:=inline}"
-: "${LMLINE_SPINNER:=1}"
-: "${LMLINE_SPINNER_INTERVAL:=0.2}"
-: "${LMLINE_DEBUG:=0}"
-: "${LMLINE_CANDIDATE_COUNT:=3}"
-: "${LMLINE_REWRITE_BACKEND:=engine}"
-: "${LMLINE_GENERATE_BACKEND:=engine}"
-: "${LMLINE_FIX_BACKEND:=engine}"
-: "${LMLINE_FIX_CONTEXT_SOURCE:=rerun}"
-: "${LMLINE_KEY_GENERATE:=\C-x\C-g}"
-: "${LMLINE_KEY_REWRITE:=\C-x\C-r}"
-: "${LMLINE_KEY_NEXT:=\C-x\C-n}"
-: "${LMLINE_KEY_PREV:=\C-x\C-p}"
-: "${LMLINE_KEY_EXPLAIN:=\C-x\C-e}"
-: "${LMLINE_KEY_FIX:=\C-x\C-f}"
-: "${LMLINE_KEY_CLIP:=\C-x\C-v}"
-: "${LMLINE_HISTORY_SEARCH:=0}"
-: "${LMLINE_KEY_HISTORY_SEARCH:=\C-x\C-h}"
-: "${LMLINE_HISTORY_SEARCH_ENTRIES:=50}"
-: "${LMLINE_HISTORY_SEARCH_BYTES:=12000}"
-: "${LMLINE_FIX_TIMEOUT:=12}"
-: "${LMLINE_FIX_MAX_OUTPUT:=12000}"
-: "${LMLINE_FIX_ALLOW_MEDIUM:=0}"
-: "${LMLINE_PS0:=🍋‍🟩 }"
 
 __lmline_source_runtime() {
   # shellcheck source=lmline/context.bash

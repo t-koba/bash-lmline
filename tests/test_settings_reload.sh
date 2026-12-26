@@ -208,7 +208,7 @@ if command -v zsh >/dev/null 2>&1; then
     [[ "${LMLINE_ASYNC:-}" == 1 ]] || exit 13
     rm "$cfg/settings.bash"
     R
-    [[ -z "${LMLINE_ASYNC-}" ]] || exit 14
+    [[ $LMLINE_ASYNC == 0 ]] || exit 14
     "$cli" config set LMLINE_PROGRESS file-value >/dev/null
     R
     [[ "${LMLINE_PROGRESS:-}" == file-value ]] || exit 15
@@ -394,15 +394,16 @@ printf '%s\n' \
   'export LMLINE_API_KEY_FILE=global-path' 'export LMLINE_MODELS_URL=https://a.invalid/models' \
   'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_SPINNER=2' \
   >"$reload_context/config/settings.bash"
-printf '%s\n' 'export LMLINE_SPINNER=1' 'export LMLINE_BASE_URL=https://b.invalid' 'export LMLINE_CONFIG_DIR=redirected' >"$reload_context/A/.lmline.bash"
+printf '%s\n' 'export LMLINE_SPINNER=1' 'export LMLINE_BASE_URL=https://b.invalid' 'export LMLINE_CONFIG_DIR=redirected' 'export LMLINE_ENGINE=project-engine' 'export LMLINE_CANDIDATE_COUNT=8' >"$reload_context/A/.lmline.bash"
 printf '%s\n' 'export LMLINE_SPINNER=0' 'export LMLINE_API_KEY_FILE=project-path' 'export LMLINE_BASE_URL=https://c.invalid' >"$reload_context/B/.lmline.bash"
 LMLINE_CONFIG_DIR="$reload_context/config" bash --norc -ic '
   cd "$2/A"
   source "$1/lmline/init.bash"
-  [[ $LMLINE_CONFIG_DIR == "$2/config" && $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 41
+  [[ $LMLINE_CONFIG_DIR == "$2/config" && $LMLINE_ENGINE == project-engine && $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 41
   cd "$2/none"
   if printenv LMLINE_BASE_URL >/dev/null; then exit 55; fi
   __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_ENGINE -ef "$1/lmline/engine" && $LMLINE_CANDIDATE_COUNT == 3 ]] || exit 56
   [[ $LMLINE_SPINNER == 2 && $LMLINE_API_KEY_FILE == global-path && $LMLINE_MODELS_URL == https://a.invalid/models ]] || exit 42
   cd "$2/B"
   __lmline_reload_settings_if_changed "$3"
@@ -415,11 +416,12 @@ if command -v zsh >/dev/null 2>&1; then
     source "$1/lmline/init.zsh"
     cd "$2/A"
     __lmline_zsh_load_all_config
-    [[ $LMLINE_CONFIG_DIR == "$2/config" && $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 51
+    [[ $LMLINE_CONFIG_DIR == "$2/config" && $LMLINE_ENGINE == project-engine && $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 51
     export LMLINE_MODEL=caller-choice
     cd "$2/none"
     if printenv LMLINE_BASE_URL >/dev/null; then exit 55; fi
     __lmline_zsh_reload_settings_if_changed
+    [[ $LMLINE_ENGINE -ef "$1/lmline/engine" && $LMLINE_CANDIDATE_COUNT == 3 ]] || exit 56
     [[ $LMLINE_SPINNER == 2 && $LMLINE_API_KEY_FILE == global-path && $LMLINE_MODELS_URL == https://a.invalid/models ]] || exit 52
     cd "$2/B"
     __lmline_zsh_reload_settings_if_changed

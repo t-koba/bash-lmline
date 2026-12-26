@@ -550,11 +550,14 @@ __lmline_load_all_config() {
   fi
   # Widget settings are not the environment of the next standalone CLI.
   # In particular, after cd that CLI must not inherit a previous project's URL.
-  if [[ ${__LMLINE_WIDGET_SHELL-} == 1 && -n $__LMLINE_FILE_KEYS ]]; then
-    local IFS=$'\n'
-    # Only validated names, delimited by newlines.
-    # shellcheck disable=SC2086
-    builtin export -n $__LMLINE_FILE_KEYS
+  if [[ ${__LMLINE_WIDGET_SHELL-} == 1 ]]; then
+    if [[ -n $__LMLINE_FILE_KEYS ]]; then
+      local IFS=$'\n'
+      # Only validated names, delimited by newlines.
+      # shellcheck disable=SC2086
+      builtin export -n $__LMLINE_FILE_KEYS
+    fi
+    __lmline_widget_defaults
   fi
   # Record the directory whose project files were just applied. The reload
   # helper compares it so a cd into another project forces re-evaluation
