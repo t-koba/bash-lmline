@@ -90,7 +90,7 @@ __lmline_timeout_run_supervised() {
   shift
   __lmline_timeout_seconds_valid "$timeout_s" || timeout_s=3
   (
-    local child i status=0 pending=
+    local child i j status=0 pending=
     # Record cancellation before launch, including while the PGID is unvalidated.
     # These traps and monitor mode changes are confined to this supervisor.
     trap 'pending=${pending:-130}' INT
@@ -127,9 +127,13 @@ __lmline_timeout_run_supervised() {
     trap '__lmline_timeout_cancel 129' HUP
     trap '__lmline_timeout_cancel 143' TERM
     [[ -z $pending ]] || __lmline_timeout_cancel "$pending"
+    # Poll in tenths: a full-second granularity would tax every fast
+    # command (clipboard providers especially) with a second of latency.
     for ((i = 0; i < timeout_s; i++)); do
-      sleep 1
-      kill -0 "$child" 2>/dev/null || break
+      for ((j = 0; j < 10; j++)); do
+        sleep 0.1
+        kill -0 "$child" 2>/dev/null || break 2
+      done
     done
     if kill -0 "$child" 2>/dev/null; then
       __lmline_timeout_cancel 124

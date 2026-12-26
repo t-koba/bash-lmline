@@ -2634,6 +2634,10 @@ case "${1:-}" in
     printf 'tick\n' >>"${LMLINE_FAKE_SLEEP_TICKS:?}"
     exec /bin/sleep 0.25
     ;;
+  0.1)
+    printf 'tick\n' >>"${LMLINE_FAKE_SLEEP_TICKS:?}"
+    exec /bin/sleep 0.05
+    ;;
   5|10) exec /bin/sleep 60 ;;
   *) exec /bin/sleep "$@" ;;
 esac
@@ -2679,7 +2683,7 @@ for monitor in off on; do
     (( status == 124 )) || exit 5
     tick_count=0
     while IFS= read -r _; do tick_count=$((tick_count + 1)); done <"$LMLINE_FAKE_SLEEP_TICKS"
-    (( tick_count == 3 )) || exit 6
+    (( tick_count == 21 )) || exit 6
     [[ $- == "$before" && $(trap -p INT HUP TERM) == "$before_traps" ]] || exit 7
     [[ -s "$2/ready-$3" && -s "$2/term-$3" ]] || exit 8
     IFS= read -r child_shell <"$2/child-shell-$3" || exit 8
@@ -2708,7 +2712,7 @@ for monitor in off on; do
     (( status == 124 )) || exit 14
     tick_count=0
     while IFS= read -r _; do tick_count=$((tick_count + 1)); done <"$LMLINE_FAKE_SLEEP_TICKS"
-    (( tick_count == 4 )) || exit 15
+    (( tick_count == 31 )) || exit 15
     printf "portable-%s-ok\n" "$3"
   ' _ "$repo_dir" "$notimeout_bin" "$monitor" >"$notimeout_bin/out" 2>"$notimeout_bin/err"; then
     cat "$notimeout_bin/out" "$notimeout_bin/err" >&2

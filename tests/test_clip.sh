@@ -143,6 +143,26 @@ if LMLINE_CONFIG_DIR="$timeout_config" \
 fi
 grep -Fq 'invalid LMLINE_CLIPBOARD_TIMEOUT: 1x (expected a positive integer no greater than 2147483647)' \
   "$clip_test_dir/timeout-err" || fail 'invalid LMLINE_CLIPBOARD_TIMEOUT diagnostic missing'
+# A fast provider must return promptly: with sleep faked to log its argument,
+# a successful read never takes the 1-second polling sleep or grace.
+real_sleep=$(command -v sleep) || fail 'sleep is required for the prompt-return probe'
+cat >"$clip_test_dir/bin/sleep" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\${1-}" >>"\$LMLINE_TEST_SLEEP_LOG"
+if [[ \${1-} == 0.1 ]]; then exec "$real_sleep" 0.01; fi
+exec "$real_sleep" "\${1:-0}"
+EOF
+chmod +x "$clip_test_dir/bin/sleep"
+: >"$clip_test_dir/sleep-log"
+PATH="$clip_test_dir/bin:$PATH" LMLINE_TEST_SLEEP_LOG="$clip_test_dir/sleep-log" \
+  LMLINE_CONFIG_DIR="$timeout_config" \
+  LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/timeout-providers.tsv" \
+  LMLINE_CLIPBOARD_PROVIDER=fake LMLINE_CLIPBOARD_TIMEOUT=10 \
+  LMLINE_ENGINE="$clip_test_dir/engine" \
+  "$repo_dir/lmline/lmline" clip probe >/dev/null || fail 'fast clipboard provider read failed'
+if grep -Fxq '1' "$clip_test_dir/sleep-log"; then
+  fail 'fast clipboard provider waited through a 1-second sleep'
+fi
 ok 'clipboard provider attempts are deadline-bounded with process-group cleanup'
 
 # A public CLI paste larger than the send budget must not be loaded into a
