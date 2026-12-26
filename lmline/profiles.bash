@@ -1166,7 +1166,7 @@ profile_model_catalog_max_pages() {
 }
 
 profile_model_refresh() {
-  local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp merge_tmp records_file catalog_file catalog_page_ids_file catalog_raw dedup_tmp records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display old_ids removed_labels_text removed_index awk_models_file
+  local endpoint=${1-} line base auth_header auth_scheme api_key_file body_file tmp records_file catalog_file catalog_page_ids_file catalog_raw records id api_format header_tmp models_url models_jq models_prefix models_include models_exclude catalog_url catalog_jq membership_jq final_count added_count updated_count removed_count removed_names removed_display summary removed_labels_text removed_index awk_models_file
   local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope page_metadata default_envelope_check
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
@@ -1291,100 +1291,80 @@ profile_model_refresh() {
   [[ -s "$catalog_file" ]] || { printf 'lmline: model refresh response did not contain model IDs\n' >&2; exit 1; }
   mkdir -p "$config_dir"
   touch "$models_file"
-  # De-duplicate filtered records, keeping the first api_format per ID so the
-  # endpoint/model key stays unique in models.tsv.
-  __lmline_mktemp dedup_tmp "$(__lmline_tmp_root)/lmline-model-dedup.XXXXXX"
-  # Array keys stay textual: ($1 "") keeps numeric-looking IDs such as 02
-  # and 2 distinct even where an awk would coerce numeric-string subscripts.
-  awk -F '\t' '!seen[($1 "")]++' "$records_file" >"$dedup_tmp" || {
-    printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
-    exit 1
-  }
-  mv "$dedup_tmp" "$records_file"
-  __lmline_mktemp merge_tmp "$(__lmline_tmp_root)/lmline-models-merge.XXXXXX"
-  # Pass endpoint bytes through ENVIRON: awk -v decodes escapes in values.
-  # Keys compare as text: ($1 "") forces string comparison and textual array
-  # keys, so numeric-looking endpoints/IDs (01 vs 1, 02 vs 2) stay distinct.
-  LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v OFS='\t' '
+  # Stage beside models.tsv for atomic rename. Keep the first imported
+  # format per ID and preserve manual overrides. Only a complete traversal
+  # can prune rows missing from the unfiltered catalog. ENVIRON preserves
+  # backslashes; text keys distinguish numeric-looking IDs like 02 and 2.
+  __lmline_mktemp tmp "${awk_models_file}.XXXXXX"
+  LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v OFS='\t' -v complete="$catalog_complete" '
     BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
-    FILENAME == ARGV[1] {
-      if (($1 "") == "") next
-      order[++n] = $1 ""
-      new_format[$1 ""] = $2
-      refresh[$1 ""] = 1
+    FILENAME == ARGV[1] { catalog[$1 ""] = 1; next }
+    FILENAME == ARGV[2] {
+      id = $1 ""
+      if (!(id in new_format)) {
+        order[++n] = id
+        new_format[id] = $2
+      }
       next
     }
-    ($1 "") == (endpoint "") && (($2 "") in refresh) {
-      old_temp[$2 ""] = $3
-      old_tokens[$2 ""] = $4
-      old_tool[$2 ""] = $5
-      old_format[$2 ""] = $6
-      next
+    ($1 "") != (endpoint "") { print; next }
+    {
+      id = $2 ""
+      if (complete && !(id in catalog)) next
+      if (!(id in new_format)) { print; next }
+      overrides[id] = $3 OFS $4 OFS $5
+      old_format[id] = $6
     }
-    { print }
     END {
       for (i = 1; i <= n; i++) {
         id = order[i]
-        format = new_format[id ""]
-        if ((format "") == "") format = ((id "") in old_format) ? old_format[id ""] : "chat"
-        print endpoint, id, old_temp[id ""], old_tokens[id ""], old_tool[id ""], format
+        format = new_format[id]
+        if (format == "") format = (id in old_format) ? old_format[id] : "chat"
+        if (!(id in overrides)) overrides[id] = OFS OFS
+        print endpoint, id, overrides[id], format
       }
     }
-  ' "$records_file" "$awk_models_file" >"$merge_tmp" || {
+  ' "$catalog_file" "$records_file" "$awk_models_file" >"$tmp" || {
     printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
     exit 1
   }
-  # Only a traversal from the catalog start proves that an unseen ID was
-  # removed. Partial cursor/offset starts update discovered rows without
-  # pruning the skipped prefix; other endpoints are always untouched.
-  # Keep the replacement beside models.tsv so mv is a same-filesystem atomic rename.
-  __lmline_mktemp tmp "${awk_models_file}.XXXXXX"
-  LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
+  # Independently validate the staged IDs. Report counts and removals from
+  # those same sets, not a second, locale-dependent comparison of sorted IDs.
+  if ! summary=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
     BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
     FILENAME == ARGV[1] { catalog[$1 ""] = 1; next }
-    ($1 "") == (endpoint "") && complete == 1 && !(($2 "") in catalog) { next }
-    { print }
-  ' "$catalog_file" "$merge_tmp" >"$tmp" || {
-    printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
-    exit 1
-  }
-  # Validate exactly the imported IDs plus existing IDs retained by the
-  # unfiltered catalog, or all existing IDs for a partial traversal.
-  if ! LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' -v complete="$catalog_complete" '
-    BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] }
-    FILENAME == ARGV[1] { catalog[$1 ""] = 1; next }
-    FILENAME == ARGV[2] { expected[$1 ""] = 1; next }
-    FILENAME == ARGV[3] {
-      if ((($1 "") == (endpoint "")) && (complete != 1 || ((($2 "") in catalog)))) expected[$2 ""] = 1
+    FILENAME == ARGV[2] {
+      if (complete && !(($1 "") in catalog)) invalid = 1
+      imported[$1 ""] = expected[$1 ""] = 1
       next
     }
-    ($1 "") == (endpoint "") {
-      if (!(($2 "") in expected) || seen[$2 ""]++) invalid = 1
-      found[$2 ""] = 1
+    ($1 "") != (endpoint "") { next }
+    FILENAME == ARGV[3] {
+      old[$2 ""] = 1
+      if (!complete || (($2 "") in catalog)) expected[$2 ""] = 1
+      next
+    }
+    {
+      if (!(($2 "") in expected) || found[$2 ""]++) invalid = 1
+      total++
     }
     END {
-      for (id in expected) if (!((id "") in found)) invalid = 1
-      exit invalid
+      if (invalid) exit 1
+      for (id in expected) if (!(id in found)) exit 1
+      for (id in imported) {
+        if (id in old) updated++; else added++
+      }
+      print total + 0, added + 0, updated + 0
+      for (id in old) if (!(id in found)) print id
     }
-  ' "$catalog_file" "$records_file" "$awk_models_file" "$tmp"; then
+  ' "$catalog_file" "$records_file" "$awk_models_file" "$tmp"); then
     printf 'lmline: model refresh merge changed expected IDs; keeping existing models\n' >&2
     exit 1
   fi
-  # Counts: added = filtered IDs not previously stored; updated = filtered IDs
-  # already stored (format updated when known); removed = stored IDs absent
-  # from the unfiltered catalog.
-  if ! old_ids=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } (($1 "") == (endpoint "")) { print $2 }' <"$models_file" | sort -u); then
-    printf 'lmline: model refresh merge failed; keeping existing models\n' >&2
-    exit 1
-  fi
-  added_count=$(comm -23 <(cut -f1 "$records_file" | sort -u) <(printf '%s\n' "$old_ids" | sort -u) | grep -c . || true)
-  updated_count=$(comm -12 <(cut -f1 "$records_file" | sort -u) <(printf '%s\n' "$old_ids" | sort -u) | grep -c . || true)
-  removed_names=
-  if (( catalog_complete )); then
-    removed_names=$(comm -23 <(printf '%s\n' "$old_ids" | sort -u) <(sort -u "$catalog_file") | grep . || true)
-  fi
+  IFS=' ' read -r final_count added_count updated_count <<<"$summary"
   removed_count=0
-  if [[ -n $removed_names ]]; then
+  if [[ $summary == *$'\n'* ]]; then
+    removed_names=$(LC_ALL=C sort <<<"${summary#*$'\n'}") || return 1
     # Resolve against the original catalog, before the selected row disappears.
     selected_endpoint=$(profile_selected_endpoint) || return 1
     mapfile -t removed_ids <<<"$removed_names"
@@ -1393,7 +1373,6 @@ profile_model_refresh() {
     mapfile -t removed_labels <<<"$removed_labels_text"
     ((${#removed_labels[@]} == removed_count)) || return 1
   fi
-  final_count=$(LM_PROFILE_ENDPOINT="$endpoint" awk -F '\t' 'BEGIN { endpoint=ENVIRON["LM_PROFILE_ENDPOINT"] } (($1 "") == (endpoint "")) { c++ } END { print c + 0 }' "$tmp")
   mv "$tmp" "$models_file"
   chmod 600 "$models_file" 2>/dev/null || true
   removed_display=
