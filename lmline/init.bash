@@ -392,8 +392,19 @@ __lmline_debug_log() {
   printf 'lmline debug: %s\n' "$*" >&2
 }
 
+__lmline_ignore_space() {
+  [[ $1 != history-search && $2 == ' '* ]] || return 1
+  case :${HISTCONTROL-}: in
+    *:ignorespace:*|*:ignoreboth:*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 __lmline_set_line() {
   local line=$1
+  if [[ $line != ' '* ]] && __lmline_ignore_space "$__LMLINE_LAST_MODE" "$__LMLINE_LAST_ORIGINAL"; then
+    line=" $line"
+  fi
   READLINE_LINE=$line
   READLINE_POINT=${#READLINE_LINE}
 }
@@ -738,6 +749,7 @@ __lmline_record_suggestion() {
   [[ $1 == history-search ]] && return 0
   # Only an exact 1 enables recording; unset, empty and other values skip it.
   [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
+  __lmline_ignore_space "$1" "$2" && return 0
   # BASHPID tracks the actual process; $$ stays the parent shell PID in subshells.
   local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes=0 append_status=0 writer_pid=${BASHPID:-$$}
   # Bash 4.2+ printf %T avoids an external date process. Keep the normal

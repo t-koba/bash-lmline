@@ -1802,6 +1802,10 @@ The trace directory must belong to you and stay private: lmline creates it with
 mode `0700` and writes no traces if it cannot make an existing directory private.
 
 Set `LMLINE_RECORD_SUGGESTIONS=1` to record accepted suggestions; no other value enables it.
+If the input starts with a space and Bash `HISTCONTROL` includes `ignorespace`
+or `ignoreboth`, or zsh has `HIST_IGNORE_SPACE` set, lmline skips recording
+and keeps a leading space on inserted suggestions. Use full acceptance in zsh
+preview for these lines. This does not suppress provider requests or traces.
 Recording happens on insertion, not execution. Cycling can save multiple
 entries for one request, including the original input even if you enable
 recording only after generating the list. History search never adds entries.

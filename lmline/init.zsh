@@ -1203,10 +1203,15 @@ __lmline_zsh_history_log_ready() {
   [[ $permissions =~ ^0?600$ ]]
 }
 
+__lmline_zsh_ignore_space() {
+  [[ -o hist_ignore_space && $1 != history-search && $2 == ' '* ]]
+}
+
 __lmline_zsh_record_suggestion() {
   [[ $1 == history-search ]] && return 0
   # Only an exact 1 enables recording; unset, empty and other values skip it.
   [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
+  __lmline_zsh_ignore_space "$1" "$2" && return 0
   # zsh's $$ stays the main shell PID in a subshell; load sysparams only there.
   local mode=$1 original=$2 candidate=$3 id timestamp record append_status=0 writer_pid=$$
   if (( ${ZSH_SUBSHELL:-0} > 0 )); then
@@ -1283,18 +1288,16 @@ __lmline_zsh_apply_index() {
     # Zsh's V expansion renders nonprinting characters visibly for zle hints.
     display_reason=${(V)reason}
   fi
+  __lmline_zsh_render_candidate "$candidate" "$risk"
+  BUFFER=$REPLY
   case "$risk" in
     high)
-      __lmline_zsh_render_candidate "$candidate" high
-      BUFFER=$REPLY
       __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} high-risk; inserted as comment ($display_reason)"
       ;;
     medium)
-      BUFFER=$candidate
       __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} medium-risk; review before Enter ($display_reason)"
       ;;
     *)
-      BUFFER=$candidate
       if (( truncated == 1 )); then
         __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} candidate-truncated to ${LMLINE_MAX_CANDIDATE_BYTES:-4096} bytes"
       elif (( __LMLINE_ZSH_SHOW_CANDIDATE_COUNT == 1 && n > 1 )); then
@@ -1388,6 +1391,7 @@ __lmline_zsh_preview_word_supported() {
   setopt localoptions nomultibyte extendedglob
   local LC_ALL=C
   local candidate=$1 risk=$2 flags=$3
+  __lmline_zsh_ignore_space "$__LMLINE_ZSH_LAST_MODE" "$__LMLINE_ZSH_LAST_ORIGINAL" && return 1
   [[ $risk == low && ,$flags, != *,(truncated|multiline),* ]] || return 1
   [[ $candidate == [A-Za-z0-9_./:+,=@[:blank:]-]## ]] || return 1
   local first=${candidate%%[[:blank:]]*}
@@ -1448,6 +1452,9 @@ __lmline_zsh_render_candidate() {
     local comment_break=$'\n# '
     candidate=${candidate//$'\r'/^M}
     candidate="# REVIEW REQUIRED: ${candidate//$'\n'/$comment_break}"
+  fi
+  if [[ $candidate != ' '* ]] && __lmline_zsh_ignore_space "$__LMLINE_ZSH_LAST_MODE" "$__LMLINE_ZSH_LAST_ORIGINAL"; then
+    candidate=" $candidate"
   fi
   REPLY=$candidate
 }

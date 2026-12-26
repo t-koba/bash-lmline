@@ -101,7 +101,11 @@ With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result
 Local suggestion history saves both the original input and the inserted
 candidate, plus an ID, mode, working directory and time. A rewrite that removes
 a secret from the command still leaves it in the saved original. Cycling can
-save each insertion even if you never execute a command.
+save each insertion even if you never execute a command. With Bash `ignorespace`
+or `ignoreboth` or zsh `HIST_IGNORE_SPACE`, space-prefixed inputs skip local
+suggestion recording. This is not a general shell history filter: `HISTIGNORE`
+and history hooks do not control lmline, and a leading space does not prevent
+sending the input to a provider.
 
 `lmline history show` displays the seven most recent entries;
 `lmline history show --all` displays every retained entry, including IDs.

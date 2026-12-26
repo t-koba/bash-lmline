@@ -447,6 +447,11 @@ if [[ $2 == bash ]]; then
   __LMLINE_SHOW_CANDIDATE_COUNT=0
   __lmline_apply_candidate 0
   [[ $READLINE_LINE == candidate-original ]] || exit 9
+  __lmline_load_runtime
+  HISTCONTROL=erasedups:ignoreboth
+  __LMLINE_LAST_ORIGINAL=' private'
+  __lmline_apply_candidate 0
+  [[ $READLINE_LINE == ' candidate-original' ]] || exit 10
 else
   __LMLINE_ZSH_CANDIDATES=("candidate-original")
   __LMLINE_ZSH_RISKS=(low)
@@ -457,6 +462,10 @@ else
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
   __lmline_zsh_apply_index 1
   [[ $BUFFER == candidate-original ]] || exit 9
+  setopt hist_ignore_space
+  __LMLINE_ZSH_LAST_ORIGINAL=' private'
+  __lmline_zsh_apply_index 1
+  [[ $BUFFER == ' candidate-original' ]] || exit 10
 fi
 ORIGINAL_WRITER
 
@@ -507,7 +516,7 @@ for shell in bash zsh; do
   ok "$shell tightens a loose suggestion log before recording"
 
   # Keeping the original in rewrite mode still accepts a candidate, so both
-  # frontends must record it. Bash used to return early without recording.
+  # frontends must record it, but not the subsequent space-private rewrite.
   original_dir="$tmp/original-log-$shell"
   mkdir -m 700 "$original_dir"
   original_apply_record "$shell" "$original_dir"
