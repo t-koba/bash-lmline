@@ -1926,7 +1926,7 @@ __lmline_emit_candidates() {
       }
       truncated=1
     fi
-    if [[ "$candidate" == "$line" || "$candidate" == "$original_line" || ( "$mode" != generate && "$candidate" == "$request_text" ) ]]; then
+    if [[ "$candidate" == "$line" || "$candidate" == "$original_line" ]]; then
       printf 'same-as-input\t%s\n' "$candidate" >>"$rejected_file"
       continue
     fi

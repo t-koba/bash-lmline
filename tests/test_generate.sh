@@ -62,7 +62,8 @@ fi
 [[ ! -s actual.out && ! -e calls ]] || fail 'fresh commands produced candidates or contacted curl'
 grep -q 'LMLINE_BASE_URL is unset' err || fail 'missing endpoint diagnostic'
 
-request='List examples $(touch ran-request)'
+request='List examples $(touch ran-request)
+# literal heading'
 candidate='printf "%s\n" "$(touch ran-candidate)"'
 printf 'if then\n%s\n' "$candidate" >reply.1
 printf '%s\n' "$candidate" >expected.out
@@ -78,7 +79,7 @@ cmp expected.out actual.out || fail 'expected only the validated plain candidate
 jq -e --arg request "$request" '
   (has("tools") | not) and
   (.messages[1].content | contains("User line:\n# " + $request + "\n\nInterpreted user request:\n" + $request)
-    and (contains("ran-stdin") | not))
+    and (contains("ran-stdin") | not) and (contains("Parsed inline intent:") | not))
 ' request.1 >/dev/null || fail 'default request unexpectedly included stdin or local tools'
 
 # An invalid first candidate forces a validation retry, which must use the

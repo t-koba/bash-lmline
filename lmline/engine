@@ -425,11 +425,6 @@ if [[ "$mode" == explain ]]; then
   explain_detail_file=$(__lmline_prompt_file "explain_${LMLINE_EXPLAIN_DETAIL}.txt") || exit 1
   explain_detail_instruction=$(cat "$explain_detail_file")
 fi
-# In fix mode the remainder of the input includes untrusted captured output.
-request_text=$original_line
-if [[ "$mode" == generate ]]; then
-  request_text=$(printf '%s' "$request_text" | sed -E 's/^[[:space:]]*# ?//')
-fi
 locale_all=${LC_ALL:-}
 locale_messages=${LC_MESSAGES:-}
 locale_lang=${LANG:-C}
@@ -605,8 +600,7 @@ fi
 # Stable content (task prompt, metadata, context) leads and the per-request
 # line trails, so consecutive requests share the longest possible prefix for
 # provider-side prompt caching.
-user=$(cat <<EOF
-$task_prompt
+user="$task_prompt
 
 $request_metadata
 
@@ -614,38 +608,45 @@ Context:
 $framed_context
 
 User line:
-$line
+$line"
+
+# Only a leading generate marker introduces a new request. Later lines
+# can contain script comments or literal data (for example a here-doc).
+request_text=$original_line
+command_before_comment=$original_line inline_intent=''
+if [[ $mode == generate && $original_line =~ ^[[:blank:]]*# ]]; then
+  request_text=${original_line#*#}
+  request_text=${request_text# }
+  command_before_comment=''
+fi
+if [[ $request_text != "$line" ]]; then
+  user+="
 
 Interpreted user request:
-$request_text
-EOF
-)
+$request_text"
+fi
 
-command_before_comment=$original_line inline_intent=''
 if [[ $mode == generate || $mode == rewrite || $mode == fix ]] &&
-   __lmline_split_inline_comment "$original_line" command_before_comment inline_intent; then
+   __lmline_split_inline_comment "$command_before_comment" command_before_comment inline_intent; then
   if [[ "$mode" == generate ]]; then
     inline_instruction="The final answer must preserve Command before inline intent exactly, byte for byte, and append only the missing suffix needed to satisfy the inline user intent. Do not rewrite, reformat, requote, or otherwise improve that preserved prefix."
   else
     inline_instruction="The final answer must satisfy the inline user intent while preserving useful parts of the command before the comment."
   fi
-  user=$(cat <<EOF
-$user
+  user+="
 
 Parsed inline intent:
 Command before inline intent:
 $command_before_comment
 Inline user intent:
 $inline_intent
-$inline_instruction
-EOF
-)
+$inline_instruction"
 fi
 
 # Protect only what was typed up to the cursor or the inline request,
 # whichever comes first. Never evaluate a supplied cursor as shell arithmetic.
 generate_prefix=''
-if [[ $mode == generate && ! $original_line =~ ^[[:blank:]]*# ]]; then
+if [[ $mode == generate && -n $command_before_comment ]]; then
   prefix_length=$point
   __lmline_clamp_int prefix_length "${#command_before_comment}" "${#command_before_comment}" 1
   generate_prefix=${command_before_comment:0:prefix_length}
@@ -656,12 +657,9 @@ fi
 # which cuts locally-rejected candidates and their retry round-trips.
 case "$mode" in
   generate|rewrite|fix)
-    user=$(cat <<EOF
-$user
+    user+="
 
-Reply with up to $n candidate command lines only, best first. No explanations, labels, or Markdown.
-EOF
-)
+Reply with up to $n candidate command lines only, best first. No explanations, labels, or Markdown."
     ;;
 esac
 
