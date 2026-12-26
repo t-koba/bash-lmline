@@ -166,6 +166,12 @@ __lmline_settings_cksum_body() {
   cksum
 }
 
+# Set the caller's local root only when it adds a second search location.
+__lmline_find_project_root() {
+  root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
+  if [[ -n $root && $root -ef $PWD ]]; then root=; fi
+}
+
 # Hash the project files the last load actually applied. The recorded gate
 # comes first so a shell that did not apply project files never discovers them,
 # even when a project file itself turned consent off after being loaded.
@@ -174,12 +180,10 @@ __lmline_project_cksum_body() {
     printf 'no-project-config\n'
     return 0
   fi
-  local root=''
+  local root=${1-}
   local -a files=()
-  if command -v git >/dev/null 2>&1; then
-    root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
-  fi
-  [[ -n "$root" && ! "$root" -ef "$PWD" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
+  if (( $# == 0 )); then __lmline_find_project_root; fi
+  [[ -n "$root" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
   [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
   if (( ${#files[@]} == 0 )); then
     printf 'no-project-file\n'
@@ -204,7 +208,7 @@ __lmline_project_cksum() (
     return 0
   fi
   __lmline_prepare_hash_environment || exit 1
-  __lmline_project_cksum_body
+  __lmline_project_cksum_body "$@"
 )
 
 # One boundary for both reload checksums, emitted as "settings<TAB>project".
@@ -544,20 +548,18 @@ __lmline_load_all_config() {
   __lmline_load_export_file "$config_dir/settings.bash"
   __lmline_reconcile_config_load
   __LMLINE_PROJECT_FILES_APPLIED=0
-  __LMLINE_PROJECT_CKSUM=
+  __LMLINE_PROJECT_CKSUM=no-project-config
   if [[ "${LMLINE_PROJECT_CONFIG:-0}" == 1 ]]; then
     __LMLINE_PROJECT_FILES_APPLIED=1
     # Hash the bytes about to be applied, not a later read of the files: an
     # atomic save between load and hash must stay detectable on the next call.
-    __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
-    if command -v git >/dev/null 2>&1 && root=$(command git rev-parse --show-toplevel 2>/dev/null) &&
-        [[ -n $root && ! $root -ef $PWD ]]; then
+    __lmline_find_project_root
+    __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum "$root" 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
+    if [[ -n $root ]]; then
       __lmline_load_export_file "$root/.lmline.bash" project
     fi
     __lmline_load_export_file "$PWD/.lmline.bash" project
     __lmline_reconcile_config_load
-  else
-    __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
   fi
   # Record the directory whose project files were just applied. The reload
   # helper compares it so a cd into another project forces re-evaluation
@@ -600,7 +602,6 @@ __lmline_reload_settings_if_changed() {
     return 0
   fi
   __LMLINE_SETTINGS_CKSUM=$sum
-  __LMLINE_PROJECT_CKSUM=$project_sum
   __lmline_load_all_config
   return 0
 }

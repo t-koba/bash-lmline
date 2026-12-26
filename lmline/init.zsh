@@ -93,7 +93,7 @@ __lmline_zsh_load_all_config() {
         -z "${__LMLINE_ZSH_BRIDGE_KEYS-}" ]]; then
     __LMLINE_ZSH_CONFIG_PWD=$PWD
     __LMLINE_PROJECT_FILES_APPLIED=0
-    __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
+    __LMLINE_ZSH_PROJECT_CKSUM=no-project-config
     return 0
   fi
   # Validate the bridge runtime only when config actually needs the Bash bridge.
@@ -315,7 +315,6 @@ if [[ -f "$LMLINE_CONFIG_DIR/settings.bash" ]]; then
 else
   __LMLINE_ZSH_SETTINGS_CKSUM=no-settings-file
 fi
-__LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
 __lmline_zsh_load_all_config || __LMLINE_ZSH_SETTINGS_CKSUM=
 __lmline_zsh_reload_settings_if_changed || :
 
