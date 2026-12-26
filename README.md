@@ -904,7 +904,7 @@ requote, restructure, or replace the whole command. For example, generate can
 complete `find . |`, while rewrite can replace a fragile file-processing loop
 with an equivalent pipeline. By default lmline inserts the first candidate
 immediately; use next/previous to compare alternatives without executing them.
-Rewrite skips unchanged suggestions by default. If nothing differs, the buffer
+Rewrite lists the original command last, after any changed suggestions. If nothing differs, the buffer
 and cursor stay put and no suggestion is recorded.
 
 In interactive Zsh only, `lmline config set LMLINE_ZSH_PREVIEW 1` shows a

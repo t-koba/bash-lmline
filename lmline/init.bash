@@ -298,6 +298,7 @@ __lmline_parse_candidates() {
       risk=high
       reason='unknown risk annotation'
     fi
+    [ "$candidate" != "$__LMLINE_LAST_ORIGINAL" ] || continue
     seen=0
     for existing in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
       # Command identity must not follow the caller's nocasematch setting.
@@ -309,17 +310,13 @@ __lmline_parse_candidates() {
     __LMLINE_CANDIDATE_REASONS+=("$reason")
     __LMLINE_CANDIDATE_FLAGS+=("${flags:--}")
   done
-}
-
-__lmline_append_original_candidate() {
-  local original=$1 candidate
-  for candidate in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
-    [ "$candidate" = "$original" ] && return 0
-  done
-  __LMLINE_CANDIDATES+=("$original")
-  __LMLINE_CANDIDATE_RISKS+=(low)
-  __LMLINE_CANDIDATE_REASONS+=('-')
-  __LMLINE_CANDIDATE_FLAGS+=(original)
+  # Only a changed rewrite gets a cycling target, always in the last slot.
+  if [[ $__LMLINE_LAST_MODE == rewrite ]] && ((${#__LMLINE_CANDIDATES[@]})); then
+    __LMLINE_CANDIDATES+=("$__LMLINE_LAST_ORIGINAL")
+    __LMLINE_CANDIDATE_RISKS+=(low)
+    __LMLINE_CANDIDATE_REASONS+=('-')
+    __LMLINE_CANDIDATE_FLAGS+=(original)
+  fi
 }
 
 __lmline_wait_with_spinner() {
@@ -712,14 +709,6 @@ __lmline_async_prompt_check() {
   return 0
 }
 
-__lmline_load_candidates_from_file() {
-  local file=$1
-  __lmline_parse_candidates <"$file"
-  if [[ "${__LMLINE_ASYNC_MODE:-}" == rewrite && -n "${__LMLINE_LAST_ORIGINAL:-}" ]]; then
-    __lmline_append_original_candidate "$__LMLINE_LAST_ORIGINAL"
-  fi
-}
-
 # The log holds the user's own command lines, so establish the directory's
 # privacy before opening the log. Ownership and mode are re-checked on every
 # record: a loosened directory must not leak the next one.
@@ -919,7 +908,7 @@ __lmline_select_candidate() {
       if [[ "$selected" != *$'\n'* ]]; then
         for ((i = 0; i < ${#selector_records[@]}; i++)); do
           if [ "${selector_records[$i]}" = "$selected" ]; then
-            printf 'selected\t%s\n' "$i"
+            __LMLINE_INDEX=$i
             return 0
           fi
         done
@@ -930,7 +919,7 @@ __lmline_select_candidate() {
     __lmline_hint show "${LMLINE_PS0}selector configuration is invalid; line unchanged"
     return 1
   fi
-  printf 'default\t0\n'
+  __LMLINE_INDEX=0
 }
 
 __lmline_load_candidates() {
@@ -941,63 +930,24 @@ __lmline_load_candidates() {
     return "$engine_status"
   fi
   __lmline_parse_candidates <<<"$__LMLINE_ENGINE_OUTPUT"
-  if [[ "$mode" == rewrite ]]; then
-    __lmline_append_original_candidate "$original"
-  fi
 }
 
 __lmline_complete_generation() {
-  local selection selection_kind selected_index selected i
-  if ((${#__LMLINE_CANDIDATES[@]} == 0)); then
+  local count=${#__LMLINE_CANDIDATES[@]}
+  if (( count == 0 )); then
     __lmline_hint final "${LMLINE_PS0}no candidate"
     return 0
   fi
-  if ! selection=$(__lmline_select_candidate); then
-    # In rewrite mode the unchanged line is still a cycling candidate; keep
-    # next/prev anchored to it without applying anything.
-    for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
-      if [ "${__LMLINE_CANDIDATES[$i]}" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
-        __LMLINE_INDEX=$i
-        break
-      fi
-    done
-    return 0
+  # A cancelled selection leaves cycling anchored on the unchanged line.
+  if [[ $__LMLINE_LAST_MODE == rewrite ]]; then
+    __LMLINE_INDEX=$((count - 1))
   fi
-  IFS=$'\t' read -r selection_kind selected_index <<<"$selection"
-  if [[ "$selection_kind" != default && "$selection_kind" != selected ]] ||
-     [[ ! $selected_index =~ ^(0|[1-9][0-9]*)$ ]] ||
-     (( selected_index >= ${#__LMLINE_CANDIDATES[@]} )); then
-    __lmline_hint final "${LMLINE_PS0}selector returned an unknown candidate; line unchanged"
+  __lmline_select_candidate || return 0
+  if [[ $__LMLINE_LAST_MODE == rewrite ]] && (( __LMLINE_INDEX == count - 1 )); then
+    __lmline_hint final "${LMLINE_PS0}original line retained"
     return 0
-  fi
-  selected=${__LMLINE_CANDIDATES[$selected_index]}
-  if [ "$selected" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
-    if [[ "$selection_kind" == selected ]]; then
-      __LMLINE_INDEX=$selected_index
-      __LMLINE_SHOW_CANDIDATE_COUNT=0
-      __lmline_hint final "${LMLINE_PS0}original line retained"
-      return 0
-    fi
-    # Automatic defaulting prefers a rewrite; the original remains a cycling target.
-    selected=""
-    for ((i = 0; i < ${#__LMLINE_CANDIDATES[@]}; i++)); do
-      if [ "${__LMLINE_CANDIDATES[$i]}" != "${__LMLINE_LAST_ORIGINAL:-}" ]; then
-        selected_index=$i
-        selected=${__LMLINE_CANDIDATES[$i]}
-        break
-      fi
-    done
-    if [[ -z "$selected" ]]; then
-      if [[ "${__LMLINE_LAST_MODE:-}" == rewrite ]]; then
-        __lmline_hint final "${LMLINE_PS0}no rewrite candidate"
-      else
-        __lmline_hint final "${LMLINE_PS0}no valid candidate"
-      fi
-      return 0
-    fi
   fi
   __LMLINE_SHOW_CANDIDATE_COUNT=1
-  __LMLINE_INDEX=$selected_index
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 
@@ -1031,7 +981,7 @@ __lmline_generate_async_widget() {
     if [[ -s "$async_file" ]]; then
       __lmline_hint clear
       __lmline_read_engine_meta "$async_file.status.err"
-      __lmline_load_candidates_from_file "$async_file"
+      __lmline_parse_candidates <"$async_file"
       __lmline_complete_generation
       __lmline_async_cleanup
       return 0

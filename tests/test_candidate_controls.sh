@@ -174,7 +174,7 @@ if [[ "$shell" == bash ]]; then
   generate() { __lmline_generate_widget; }
   count() { printf '%s' "${#__LMLINE_CANDIDATES[@]}"; }
   dump() { printf '%s\n' "${__LMLINE_CANDIDATES[@]}"; }
-  load() { __lmline_load_candidates_from_file "$LMLINE_TEST_PROTOCOL_FILE"; }
+  load() { __lmline_parse_candidates <"$LMLINE_TEST_PROTOCOL_FILE"; }
   buffer() { printf '%s' "$READLINE_LINE"; }
   cursor() { printf '%s' "$READLINE_POINT"; }
   initial() { READLINE_LINE=$original; READLINE_POINT=3; }
