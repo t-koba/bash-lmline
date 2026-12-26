@@ -309,7 +309,9 @@ __lmline_prompt_file() {
 
 prompt_file=$(__lmline_prompt_file "$mode.txt") || exit 1
 
-line=$(cat "$line_file")
+# A final newline belongs to the editor buffer, not the file protocol.
+line=$(cat <"$line_file" && printf .)
+line=${line%.}
 original_line=$line
 if [[ "$mode" == rewrite && -z "${line//[[:space:]]/}" ]]; then
   exit 0

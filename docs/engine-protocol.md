@@ -19,7 +19,7 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--shell` | frontend shell name (`bash` or `zsh`); selects target-shell syntax validation and zsh command checks |
 | `--cwd` | caller working directory; included in the prompt only when `LMLINE_INCLUDE_CWD_CONTEXT` is enabled, and always included in the response-cache identity |
 | `--point` | cursor offset in characters; protects the generate prefix locally, included in the prompt only when `LMLINE_INCLUDE_EDITOR_CONTEXT` is enabled |
-| `--line-file` | file containing the user line (for `fix`: line plus captured execution report; for `clip`: question plus redacted clipboard text) |
+| `--line-file` | verbatim user buffer, including trailing newlines (for `fix`: line plus captured execution report; for `clip`: question plus redacted clipboard text) |
 | `--context-file` | file containing untrusted context, such as the output of `lmline context` or the framed input from `lmline generate --stdin-context` |
 | `--n` | requested candidate count (the engine clamps to 1..10) |
 | `--format` | `annotated` (default) or `plain` (bare single-line candidates; each multi-line candidate as one fenced ```sh block; no risk annotations) |

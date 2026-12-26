@@ -137,13 +137,14 @@ bash "$tmp/unit.bash" "$repo_dir" || fail "multiline unit: fenced/framing/valida
 # --- Engine: fake provider fenced block -> annotated framing (bash+zsh) ---
 cfg_tmp="$tmp/cfg"
 mkdir -p "$cfg_tmp/config" "$cfg_tmp/bin"
-printf '# test\n' >"$cfg_tmp/line"
+printf 'echo one\n' >"$cfg_tmp/line"
 printf '## shell\n' >"$cfg_tmp/context"
 cat >"$cfg_tmp/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 out=
 while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
-content='```sh
+content='echo one two
+```sh
 echo one
 echo two
 ```'
@@ -154,7 +155,7 @@ chmod +x "$cfg_tmp/bin/curl"
 for sh in bash zsh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   if ! engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none \
-    "$repo_dir/lmline/engine" --mode generate --shell "$sh" --cwd "$repo_dir" --point 0 \
+    "$repo_dir/lmline/engine" --mode generate --shell "$sh" --cwd "$repo_dir" --point 9 \
     --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 2>"$tmp/engine-$sh.err"); then
     cat "$tmp/engine-$sh.err" >&2
     fail "multiline engine $sh failed"
@@ -167,6 +168,7 @@ for sh in bash zsh; do
   [[ "$decoded" == $'echo one\necho two' ]] || fail "multiline engine $sh roundtrip ($decoded)"
   [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "multiline engine $sh executed"
 done
+printf '# test\n' >"$cfg_tmp/line"
 ok "engine fenced block framing is lossless and bounded without execution"
 
 # --- Engine: malformed/controls/dedup/truncation ---
