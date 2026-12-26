@@ -745,7 +745,7 @@ __lmline_zsh_bridge() {
       fi
     done < <(/usr/bin/env -0; builtin printf '\0%s\0' "$?")
   fi
-  # Mirror identity_frame's global scalar selection. Export private settings
+  # Mirror identity_frame's scalar and integer selection. Export private settings
   # only in this function, never as arguments visible in a process listing.
   for key in ${(k)parameters}; do
     [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
@@ -754,8 +754,9 @@ __lmline_zsh_bridge() {
       LMLINE_EXPORTED_FUNCTIONS) bridge_env+=(-u "$key"); continue;;
     esac
     case ${parameters[$key]} in
-      scalar) local -x -- "$key=${(P)key}" || return 1 ;;
-      scalar-export) ;;
+      scalar*|integer*)
+        [[ ${(P)key} != *$'\0'* ]] || return 1
+        local -x -- "$key=${(P)key}" || return 1 ;;
       *) bridge_env+=(-u "$key") ;;
     esac
   done
@@ -961,17 +962,16 @@ __lmline_zsh_identity_key() {
 }
 
 # Dynamically scoped snapshot inputs belong to identity_key above. Keeping
-# capture in the caller preserves Zsh global-scalar parameter-type semantics.
+# capture in the caller includes the active values of scoped settings.
 __lmline_zsh_identity_frame() {
   local key
   # Preserve logical PWD even if Bash resets it after a directory rename.
   printf '%s\0' "$line" "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}" "$ZSH_VERSION"
-  # The parameter type includes "local" for dynamically scoped locals, so
-  # these exact types select global scalars without a child per declaration.
   for key in ${(ok)parameters}; do
     [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
     case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
-    [[ "${parameters[$key]}" == scalar || "${parameters[$key]}" == scalar-export ]] || continue
+    case ${parameters[$key]} in scalar*|integer*) ;; *) continue ;; esac
+    [[ ${(P)key} != *$'\0'* ]] || return 1
     printf '%s\0%s\0' "$key" "${(P)key}"
   done
   printf '\0'

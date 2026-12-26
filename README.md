@@ -762,8 +762,10 @@ does not switch a running fix between clipboard and rerun. File settings are pas
 widget requests, not exported to unrelated commands: a standalone `lmline`
 reads its own files even if you just changed directories. While a file setting
 shadows an environment variable, its original value stays private to the shell
-until the integration reloads without that override. If the zsh configuration
-bridge fails, the widget skips the request and retries on the next invocation.
+until the integration reloads without that override. Zsh widgets pass active
+scalar and integer settings to their Bash helper, including function-local
+overrides. If the zsh configuration bridge fails, the widget skips the request
+and retries on the next invocation.
 Config files are parsed as simple `export LMLINE_NAME='value'` assignments;
 they are not sourced as shell code.
 

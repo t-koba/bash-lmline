@@ -2165,6 +2165,7 @@ EOF
   printf 'fake\tfakeclip\n' >"$zsh_tmp/fix-clipboard/providers.tsv"
   cat >"$zsh_tmp/fix-clipboard/engine" <<'EOF'
 #!/usr/bin/env bash
+[[ ${LMLINE_FIX_MAX_OUTPUT-} == 100 ]] || exit 2
 line_file= context_file=
 while (($#)); do
   case "$1" in
@@ -2185,13 +2186,16 @@ EOF
     FAKE_CLIP_CONTENT="clipboard zsh bridge evidence" \
     zsh -efic '
     source "$1/lmline/init.zsh"
-    LMLINE_FIX_CONTEXT_SOURCE=clipboard
     LMLINE_EXEC_BACKEND=off
     LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv"
     LMLINE_CLIPBOARD_PROVIDER=fake
     LMLINE_TEST_LINE_COPY="$2/line-copy"
     bridge_status=0
-    __lmline_zsh_run_bridge "fix" fix fix "touch $2-should-not-exist" 0 || bridge_status=$?
+    () {
+      local LMLINE_FIX_CONTEXT_SOURCE=clipboard
+      local -i LMLINE_FIX_MAX_OUTPUT=100
+      __lmline_zsh_run_bridge "fix" fix fix "touch $2-should-not-exist" 0
+    } "$@" || bridge_status=$?
     [[ "$bridge_status" == 0 ]] || exit 10
     [[ "$__LMLINE_ZSH_BRIDGE_OUTPUT" == *"lmline-candidate: "* ]] || exit 11
     [[ "$__LMLINE_ZSH_BRIDGE_OUTPUT" == *"echo fixed-from-clipboard"* ]] || exit 12
