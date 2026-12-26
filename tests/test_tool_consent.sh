@@ -200,26 +200,29 @@ tool_calls_file=$payload_tmp/nul-tool-calls.jsonl
 tool_round=1
 tool_source=openai
 LMLINE_PROGRESS=0
-jq -cn '{id:"nul-call",type:"function",function:{name:"file_excerpt",arguments:"{\"path\":\"safe\u0000name\"}"}}' >"$tool_calls_file"
+jq -cn '{id:"nul-call",type:"function",function:{name:"file_excerpt",arguments:"{\"path\":\"safe\u0000name\"}"}},
+  {id:"later",function:{name:"file_excerpt",arguments:"{}"}}' >"$tool_calls_file"
 if __lmline_execute_tool_round 2>"$payload_tmp/nul-tool-call.err"; then
   fail "NUL-bearing provider tool call unexpectedly completed"
 fi
-grep -q 'refusing tool call with embedded NUL' "$payload_tmp/nul-tool-call.err" || fail "NUL-bearing provider tool call diagnostic"
+grep -q 'embedded NUL' "$payload_tmp/nul-tool-call.err" || fail "NUL-bearing provider tool call diagnostic"
 [[ ! -e "$command_run_marker" && ! -e "$file_excerpt_marker" ]] || fail "NUL-bearing provider tool call reached a handler"
 # A provider-supplied command execution request is refused even if a stale
 # configuration variable attempts to re-enable the retired tool.
 LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
 LMLINE_USER_RULES_DIR=$payload_tmp
 LMLINE_TRACE_DIR=
-LMLINE_MAX_TOOL_CALLS_PER_ROUND=1
+LMLINE_MAX_TOOL_CALLS_PER_ROUND=2
 LMLINE_MAX_TOOL_ROUNDS=1
 mode=generate
 tools_file=$payload_tmp/tools
 messages_file=$payload_tmp/messages.json
 printf '[]\n' >"$messages_file"
 export LMLINE_TOOL_COMMAND_RUN=1
-jq -cn '{id:"model-command",type:"function",function:{name:"command_run",arguments:"{\"command\":\"printf provider-selected\"}"}}' >"$tool_calls_file"
+jq -cn '{id:"near-match",function:{name:"file_excerpt\n",arguments:"{}"}},
+  {id:"model-command",type:"function",function:{name:"command_run",arguments:"{\"command\":\"printf provider-selected\"}"}}' >"$tool_calls_file"
 __lmline_execute_tool_round 2>"$payload_tmp/provider-command.err" || fail "provider command request did not complete refusal"
+[[ ! -e "$file_excerpt_marker" ]] || fail "provider tool name lost its trailing newline"
 [[ ! -e "$command_run_marker" ]] || fail "provider command request reached execution backend"
 out=$(jq -r '.[] | select(.role == "tool") | .content' "$messages_file")
 grep -qx 'tool disabled by configuration: command_run' <<<"$out" || fail "provider command request was not refused"

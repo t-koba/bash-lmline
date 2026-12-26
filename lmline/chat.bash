@@ -1167,20 +1167,23 @@ __lmline_progress() {
 # already incremented and the assistant turn already appended.
 __lmline_execute_tool_round() {
   local tool_messages_file=$work_dir/tool-messages.round-${tool_round}.jsonl
-  local call call_id name args_json short_name tool_output patterns_file tool_call_index=0
+  local fields=$work_dir/tool-fields call_id name args_json short_name tool_output patterns_file tool_call_index=0
   patterns_file=$(__lmline_condense_patterns_file) || return 1
-  : >"$tool_messages_file"
-  while IFS= read -r call; do
-    # `call` is JSON text, so NUL is escaped until jq decodes it. Reject it
-    # before command substitutions move provider-controlled fields into Bash.
-    if jq -e '[.. | strings | select(explode | index(0) != null)] | length > 0' \
-      <<<"$call" >/dev/null 2>&1; then
-      printf 'lmline-engine: refusing tool call with embedded NUL\n' >&2
-      return 1
-    fi
-    call_id=$(printf '%s' "$call" | jq -r '.id')
-    name=$(printf '%s' "$call" | jq -r '.function.name')
-    args_json=$(printf '%s' "$call" | jq -r '.function.arguments // "{}"')
+  # Decode the entire round before dispatch. NUL framing preserves trailing
+  # newlines: a misspelled name must never become an enabled tool.
+  if ! jq -nje '
+    inputs |
+    if any(.. | strings; explode | index(0) != null) or (.function.name | type != "string")
+    then error("invalid tool call") else
+      (.id | tostring), "\u0000", .function.name, "\u0000",
+      (.function.arguments | if . == null then "{}" else tostring end), "\u0000"
+    end' "$tool_calls_file" >"$fields" 2>/dev/null; then
+    printf 'lmline-engine: refusing invalid tool call or embedded NUL\n' >&2
+    return 1
+  fi
+  : >"$tool_messages_file" || return 1
+  while IFS= read -r -d '' call_id; do
+    IFS= read -r -d '' name && IFS= read -r -d '' args_json || return 1
     short_name=$(__lmline_tool_short_name "$name")
     __lmline_record_tool "$name"
     __lmline_progress "tool ${short_name} (${tool_source}, round ${tool_round}/${LMLINE_MAX_TOOL_ROUNDS})"
@@ -1205,7 +1208,7 @@ __lmline_execute_tool_round() {
       printf 'Tool result for %s (untrusted reference data):\n%s\nEnd of tool result for %s.' "$name" "$tool_output" "$name" |
         jq -Rs '{role: "user", content: .}' >>"$tool_messages_file" || return 1
     fi
-  done <"$tool_calls_file"
+  done <"$fields"
   __lmline_trace_file "tool-messages.round-${tool_round}.jsonl" "$tool_messages_file"
   jq -s '.[0] + .[1:]' "$messages_file" "$tool_messages_file" >"$messages_file.next" || return 1
   mv "$messages_file.next" "$messages_file" || return 1
