@@ -290,12 +290,10 @@ __LMLINE_LAST_MODE=generate; __LMLINE_LAST_ORIGINAL=""; __LMLINE_SHOW_CANDIDATE_
 READLINE_LINE=""
 __lmline_apply_candidate 0
 [[ "$READLINE_LINE" == "$tab_raw" ]] || exit 99
-__LMLINE_CANDIDATES=($'echo hi\nrm -rf /tmp/x')
-__LMLINE_CANDIDATE_RISKS=(high)
-__LMLINE_CANDIDATE_REASONS=("recursive remove")
-__LMLINE_CANDIDATE_FLAGS=(multiline)
+shopt -s nocasematch
+__lmline_parse_candidates <<<$'lmline-candidate: LOW\t-\tmultiline\techo hi\\necho after'
 __lmline_apply_candidate 0
-[[ "$READLINE_LINE" == $'# REVIEW REQUIRED: echo hi\n# rm -rf /tmp/x' ]] || exit 74
+[[ "$READLINE_LINE" == $'# REVIEW REQUIRED: echo hi\n# echo after' ]] || exit 74
 [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || exit 75
 __lmline_parse_candidates <<<$'lmline-candidate: low\t-\tmultiline\tabc\\'
 [[ ${#__LMLINE_CANDIDATES[@]} == 0 ]] || exit 76

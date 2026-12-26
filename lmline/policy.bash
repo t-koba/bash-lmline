@@ -283,13 +283,11 @@ __lmline_decode_candidate_from_protocol() {
     [[ $outvar =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || return 1
   fi
   [[ $enc != *$'\n'* && $enc != *$'\r'* && $enc != *"$marker"* ]] || return 1
-  work=$enc
-  work=${work//\\\\/$marker}
-  work=${work//\\n/}
-  [[ $work != *\\* ]] || return 1
-  out=$enc
-  out=${out//\\\\/$marker}
-  out=${out//\\n/$'\n'}
+  work=${enc//\\\\/$marker}
+  # nocasematch also affects // substitution: never decode an uppercase N.
+  [ "${work#*\\N}" = "$work" ] || return 1
+  out=${work//\\n/$'\n'}
+  [[ $out != *\\* ]] || return 1
   out=${out//$marker/\\}
   if [[ -n $outvar ]]; then
     printf -v "$outvar" '%s' "$out"

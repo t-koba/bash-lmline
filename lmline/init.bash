@@ -270,11 +270,12 @@ __lmline_begin_request() {
 # physical line with backslash-escaped newlines and a `multiline` flag; they
 # are decoded here to their inert multi-line form (inserted, never executed).
 __lmline_parse_candidates() {
-  local payload risk reason flags candidate existing seen decoded
+  local payload risk reason flags candidate existing seen decoded markers
   local LC_ALL=C
   __lmline_clear_candidates
   while IFS= read -r payload; do
-    [[ "$payload" == 'lmline-candidate: '* ]] || continue
+    # Prefix removal and test stay case-sensitive even under nocasematch.
+    [ "${payload#lmline-candidate: }" != "$payload" ] || continue
     payload=${payload#lmline-candidate: }
     # Bash treats tab as IFS whitespace and strips it from the last field;
     # split the protocol separators explicitly to preserve candidate bytes.
@@ -284,7 +285,8 @@ __lmline_parse_candidates() {
     flags=${payload%%$'\t'*}; candidate=${payload#*$'\t'}
     [[ -n "$candidate" ]] || continue
     [[ -n "$flags" ]] || flags='-'
-    if [[ ",$flags," == *,multiline,* ]]; then
+    markers=,$flags,
+    if [ "${markers#*,multiline,}" != "$markers" ]; then
       __lmline_decode_candidate_from_protocol "$candidate" decoded || continue
       [[ -n "$decoded" ]] || continue
       candidate=$decoded
@@ -292,10 +294,10 @@ __lmline_parse_candidates() {
     [[ "$candidate" != *$'\r'* ]] || continue
     __lmline_has_unsafe_unicode_control "$candidate" && continue
     [[ "$candidate" != *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]] || continue
-    case "$risk" in
-      high|medium|low) ;;
-      *) risk=high; reason='unknown risk annotation' ;;
-    esac
+    if [ "$risk" != high ] && [ "$risk" != medium ] && [ "$risk" != low ]; then
+      risk=high
+      reason='unknown risk annotation'
+    fi
     seen=0
     for existing in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
       # Command identity must not follow the caller's nocasematch setting.
