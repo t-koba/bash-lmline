@@ -1898,7 +1898,7 @@ commands        local command-name search by fragment
 files           local file-name search from find . -maxdepth 2
 git_status      git --no-optional-locks status --short --branch,
                 disabled by default
-file_excerpt    bounded excerpt from one text file under the current directory,
+file_excerpt    bounded excerpt from one NUL-free text file under the current directory,
                 optional single-line literal filter; disabled by default
 ```
 

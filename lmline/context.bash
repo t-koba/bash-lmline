@@ -678,7 +678,7 @@ __lmline_tool_git_status() {
 
 __lmline_tool_file_excerpt() {
   local path=${1-} query=${2-} max_lines=${LMLINE_TOOL_FILE_EXCERPT_LINES:-80}
-  local dir base cwd_real dir_real file_real size lines safe_query safe_path
+  local dir base cwd_real dir_real file_real size lines counts separators safe_query safe_path
   [[ "$max_lines" =~ ^[1-9][0-9]*$ ]] || max_lines=80
   path=${path#./}
   if [[ -z "$path" ]]; then
@@ -718,11 +718,19 @@ __lmline_tool_file_excerpt() {
     printf 'error=file_not_readable\n'
     return 0
   fi
-  if [[ -s "$file_real" ]] && ! LC_ALL=C grep -Iq . "$file_real" 2>/dev/null; then
+  # Count line breaks and check the whole file for NUL in the same pass.
+  # Only LF contributes to both counts; NUL increases just the byte count.
+  if ! counts=$(set -o pipefail; LC_ALL=C tr -cd '\000\n' <"$file_real" | wc -lc) ||
+    ! size=$(wc -c <"$file_real"); then
+    printf 'error=file_not_readable\n'
+    return 0
+  fi
+  IFS=$' \t' read -r lines separators <<<"$counts"
+  size=${size//[[:space:]]/}
+  if [[ -z "$lines" || "$lines" != "$separators" ]]; then
     printf 'error=binary_or_non_text\n'
     return 0
   fi
-  IFS=$' \t' read -r lines size <<<"$(wc -lc <"$file_real" 2>/dev/null)"
   # wc counts newlines; read succeeds only if the final byte is a newline.
   if [[ ${size:-0} != 0 ]] && ! tail -c 1 "$file_real" 2>/dev/null | IFS= read -r _; then
     lines=$((lines + 1))
@@ -737,7 +745,7 @@ __lmline_tool_file_excerpt() {
     LC_ALL=C grep -n -iF -- "$query" "$file_real" 2>/dev/null |
       __lmline_tool_data_block "FILE_MATCHES" "$max_lines" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
   else
-    sed -n "1,${max_lines}p" "$file_real" 2>/dev/null |
+    head -n "$max_lines" "$file_real" 2>/dev/null |
       __lmline_tool_data_block "FILE_EXCERPT" "$max_lines" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
   fi
 }
