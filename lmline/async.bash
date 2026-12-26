@@ -37,4 +37,6 @@ __lmline_supervise() {
     printf 'lmline-engine: %s\n' "$failure" >"$result.status.err"
   fi
   rm -f "$stage" "$result"
+  # As with a published candidate, stop tracking the PID after failure.
+  : >"$result.failed"
 }

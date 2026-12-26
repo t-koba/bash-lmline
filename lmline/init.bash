@@ -608,9 +608,16 @@ __lmline_async_frontend_key() (
   printf '%s' "$digest"
 )
 
+# A completed spool can outlive the supervisor and its PID allocation.
+__lmline_async_running() {
+  (( __LMLINE_ASYNC_PID > 0 )) &&
+    [[ ! -f "$__LMLINE_ASYNC_FILE" && ! -f "$__LMLINE_ASYNC_FILE.failed" ]] &&
+    kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null
+}
+
 __lmline_async_cleanup() {
   [[ $__LMLINE_ASYNC_OWNER == "$BASHPID" && -n "$__LMLINE_ASYNC_FILE" ]] || return 0
-  if (( __LMLINE_ASYNC_PID > 0 )) && kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null; then
+  if __lmline_async_running; then
     kill -TERM "$__LMLINE_ASYNC_PID" 2>/dev/null || true
     wait "$__LMLINE_ASYNC_PID" 2>/dev/null || true
   fi
@@ -676,7 +683,7 @@ __lmline_async_prompt_check() {
   [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
   [[ -n "${__LMLINE_ASYNC_FILE:-}" && ${__LMLINE_ASYNC_PID:-0} -gt 0 ]] || return 0
   (( __LMLINE_ASYNC_NOTIFIED == 0 )) || return 0
-  kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null && return 0
+  __lmline_async_running && return 0
   if [[ -s "$__LMLINE_ASYNC_FILE" ]]; then
     __LMLINE_ASYNC_NOTIFIED=1
     local shortcut=$LMLINE_KEY_GENERATE
@@ -947,7 +954,7 @@ __lmline_generate_async_widget() {
 
   if [[ -n "$current_key" && "$__LMLINE_ASYNC_KEY" == "$current_key" && $__LMLINE_ASYNC_PID -gt 0 ]]; then
     async_file=$__LMLINE_ASYNC_FILE
-    if kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null; then
+    if __lmline_async_running; then
       local async_elapsed=$(( $(date +%s) - __LMLINE_ASYNC_STARTED ))
       if __lmline_async_request_timed_out "$__LMLINE_ASYNC_STARTED" "$async_elapsed"; then
         __lmline_hint show "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"

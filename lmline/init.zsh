@@ -362,12 +362,17 @@ typeset -g __LMLINE_ZSH_LAST_MODE=
 typeset -gi __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
 typeset -g __LMLINE_ZSH_STATUS_LINE=
 
+# A completed spool can outlive the supervisor and its PID allocation.
+__lmline_zsh_async_running() {
+  (( __LMLINE_ZSH_ASYNC_PID > 0 )) &&
+    [[ ! -f "$__LMLINE_ZSH_ASYNC_FILE" && ! -f "$__LMLINE_ZSH_ASYNC_FILE.failed" ]] &&
+    kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null
+}
+
 __lmline_zsh_async_cleanup() {
   [[ -n "${__LMLINE_ZSH_ASYNC_FILE:-}" ]] || return 0
-  if (( __LMLINE_ZSH_ASYNC_PID > 0 )); then
-    if kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
-      kill -TERM "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null || true
-    fi
+  if __lmline_zsh_async_running; then
+    kill -TERM "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null || true
     wait "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null || true
   fi
   if [[ -n "${__LMLINE_ZSH_ASYNC_DIR:-}" ]]; then
@@ -1019,7 +1024,7 @@ __lmline_zsh_async_read_key() {
 __lmline_zsh_async_prompt_check() {
   [[ -n "${__LMLINE_ZSH_ASYNC_FILE:-}" && ${__LMLINE_ZSH_ASYNC_PID:-0} -gt 0 ]] || return 0
   (( __LMLINE_ZSH_ASYNC_NOTIFIED == 0 )) || return 0
-  kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null && return 0
+  __lmline_zsh_async_running && return 0
   if [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]]; then
     # Refresh consent before announcing, not on every idle prompt.
     __lmline_zsh_reload_settings_if_changed
@@ -1066,7 +1071,7 @@ __lmline_zsh_generate_async() {
     if __lmline_zsh_async_read_key; then
       current_key=$(__lmline_zsh_request_key "$mode" "$original" "$point") || current_key=
     elif [[ -n "$__LMLINE_ZSH_ASYNC_FILE" && ! -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" ]] &&
-        kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
+        __lmline_zsh_async_running; then
       __lmline_zsh_async_progress "$mode" preparing
       return 0
     fi
@@ -1074,7 +1079,7 @@ __lmline_zsh_generate_async() {
 
   if (( __LMLINE_ZSH_ASYNC_PID > 0 )) && [[ -n "$current_key" && "$__LMLINE_ZSH_ASYNC_KEY" == "$current_key" ]]; then
     async_file=$__LMLINE_ZSH_ASYNC_FILE
-    if kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
+    if __lmline_zsh_async_running; then
       __lmline_zsh_async_progress "$mode" generating
       return 0
     fi

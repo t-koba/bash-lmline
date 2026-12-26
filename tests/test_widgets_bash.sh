@@ -1600,6 +1600,8 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.child.ready"
     printf "release\n" >"$LMLINE_TEST_ASYNC_DIR/second.gate"
     wait "$__LMLINE_ASYNC_PID"
+    # Simulate PID reuse while the published candidate awaits insertion.
+    __LMLINE_ASYNC_PID=$unrelated
     __lmline_generate_widget >/dev/null 2>&1
     [[ "$READLINE_LINE" == "echo second" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.engine.finished" ]]

@@ -758,6 +758,8 @@ EOF
       sleep 0.05
     done
     [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]]
+    # Simulate PID reuse while the published candidate awaits insertion.
+    __LMLINE_ZSH_ASYNC_PID=$unrelated
     lmline-zsh-generate-widget >/dev/null 2>&1
     [[ "$BUFFER" == "echo second" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.engine.finished" ]]
