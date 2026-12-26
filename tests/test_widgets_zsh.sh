@@ -1882,7 +1882,7 @@ EOF
     grep -q "\\[lm\\] model explanation:" "$zsh_tmp/explain.err"
     grep -q "zsh explained" "$zsh_tmp/explain.err"
   ' _ "$repo_dir" || fail "zsh explain widget"
-  printf '#!/usr/bin/env bash\nprintf "lmline-engine: request failed: curl: (28) Operation timed out after 12003 milliseconds with 0 bytes received\\n" >&2\nexit 1\n' >"$zsh_tmp/engine-fail"
+  printf '#!/usr/bin/env bash\nprintf "lmline-engine: request failed: curl: (28) Operation timed out after 12003 milliseconds with 0 bytes received\\n" >&2\nexit 3\n' >"$zsh_tmp/engine-fail"
   chmod +x "$zsh_tmp/engine-fail"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-fail" LMLINE_ENGINE="$zsh_tmp/engine-fail" zsh -efic '
     source "$1/lmline/init.zsh"

@@ -604,6 +604,8 @@ __lmline_fix_generate_candidates() {
   fi
   if (( engine_status != 0 )); then
     cat "$tmp/engine" >&2
+    # Only local fix notices may bypass engine error rendering with status 3.
+    (( engine_status != 3 )) || return 1
     return "$engine_status"
   fi
   # Engine output is already validated, deduplicated, and risk-annotated.

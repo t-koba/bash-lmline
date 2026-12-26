@@ -1605,7 +1605,7 @@ __lmline_zsh_bridge_candidates() {
   __lmline_zsh_run_bridge "$label" "$action" "$mode" "$line" "$point" || bridge_status=$?
   output=$__LMLINE_ZSH_BRIDGE_OUTPUT
   if (( bridge_status != 0 )); then
-    if (( bridge_status == 3 )); then
+    if [[ $action == fix ]] && (( bridge_status == 3 )); then
       __lmline_zsh_hint "${output%%$'\n'*}"
     else
       __lmline_zsh_hint "$(__lmline_zsh_engine_hint <<<"$output")"
@@ -2134,11 +2134,7 @@ lmline-zsh-history-search-widget() {
     [[ -z "$history_file" ]] || command rm -f -- "$history_file"
   }
   if (( bridge_status != 0 )); then
-    if (( bridge_status == 3 )); then
-      __lmline_zsh_hint "${__LMLINE_ZSH_BRIDGE_OUTPUT%%$'\n'*}"
-    else
-      __lmline_zsh_hint "$(__lmline_zsh_engine_hint <<<"$__LMLINE_ZSH_BRIDGE_OUTPUT")"
-    fi
+    __lmline_zsh_hint "$(__lmline_zsh_engine_hint <<<"$__LMLINE_ZSH_BRIDGE_OUTPUT")"
     zle redisplay 2>/dev/null || true
     return 0
   fi
