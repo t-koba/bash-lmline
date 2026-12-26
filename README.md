@@ -792,7 +792,10 @@ and provider, overriding your personal settings.
 `Ctrl-x Ctrl-g` always calls `generate`. Empty input and lines starting with
 `#` generate a new command from the request text. If the line already has a
 command prefix, `generate` preserves that prefix and appends only the missing
-suffix. Inline `#` intent markers also preserve everything before the marker.
+suffix. On a single line, use a space or tab followed by `#` outside quotes
+for an inline request, such as `grep ERROR app.log # count by user`.
+Generate asks the model to preserve everything before that marker. The engine
+does not extract a separate inline request from a multiline script.
 Use `Ctrl-x Ctrl-r` for full-line replacement.
 
 Default key settings:

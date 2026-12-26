@@ -1277,39 +1277,29 @@ __lmline_condense_file() {
   fi
 }
 
+# Recognize a simple single-line intent marker, not comments inside scripts
+# or heredoc bodies. Return the exact prefix and intent in caller variables.
 __lmline_split_inline_comment() {
-  local line=$1 i ch quote="" before="" prev=""
-  for ((i = 0; i < ${#line}; i++)); do
-    ch=${line:i:1}
-    if [[ -n "$quote" ]]; then
-      before+=$ch
-      if [[ "$quote" == '"' && "$ch" == "\\" && "$prev" != "\\" ]]; then
-        prev=$ch
-        continue
-      fi
-      if [[ "$ch" == "$quote" && "$prev" != "\\" ]]; then
-        quote=
-      fi
-      prev=$ch
-      continue
+  local LC_ALL=C text=$1 i ch quote='' boundary=1
+  [[ $text == *'#'* && $text != *$'\n'* ]] || return 1
+  for ((i = 0; i < ${#text}; i++)); do
+    ch=${text:i:1}
+    if [[ $ch == \\ && $quote != "'" ]]; then
+      i=$((i + 1))
+      boundary=0
+    elif [[ -n $quote ]]; then
+      if [[ $ch == "$quote" ]]; then quote=''; fi
+    elif [[ $ch == '#' && $boundary == 1 ]]; then
+      printf -v "$2" '%s' "${text:0:i}"
+      printf -v "$3" '%s' "${text:i+1}"
+      return 0
+    else
+      boundary=0
+      case $ch in
+        "'"|'"'|'`') quote=$ch ;;
+        [[:blank:]]) boundary=1 ;;
+      esac
     fi
-    case "$ch" in
-      "'"|'"'|'`')
-        quote=$ch
-        before+=$ch
-        ;;
-      '#')
-        if (( i == 0 )) || [[ "${line:i-1:1}" == [[:space:]] ]]; then
-          printf '%s\n%s\n' "$before" "${line:i+1}"
-          return 0
-        fi
-        before+=$ch
-        ;;
-      *)
-        before+=$ch
-        ;;
-    esac
-    prev=$ch
   done
   return 1
 }

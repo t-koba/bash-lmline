@@ -617,11 +617,9 @@ $request_text
 EOF
 )
 
-if __lmline_split_inline_comment "$original_line" >/dev/null 2>&1; then
-  {
-    IFS= read -r command_before_comment
-    IFS= read -r inline_intent
-  } < <(__lmline_split_inline_comment "$original_line")
+command_before_comment='' inline_intent=''
+if [[ $mode == generate || $mode == rewrite || $mode == fix ]] &&
+   __lmline_split_inline_comment "$original_line" command_before_comment inline_intent; then
   if [[ "$mode" == generate ]]; then
     inline_instruction="The final answer must preserve Command before inline intent exactly, byte for byte, and append only the missing suffix needed to satisfy the inline user intent. Do not rewrite, reformat, requote, or otherwise improve that preserved prefix."
   else

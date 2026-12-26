@@ -1184,15 +1184,16 @@ bash -c '
   ! __lmline_candidate_truncated "$nine_bytes"
   [[ "$LMLINE_MAX_CANDIDATE_BYTES" == 18446744073709551617 ]] || exit 36
   LMLINE_MAX_CANDIDATE_BYTES=4096
-  ! __lmline_split_inline_comment "curl http://x.com#frag" >/dev/null 2>&1
-  mapfile -t inline_parts < <(__lmline_split_inline_comment "curl http://x.com#frag # fetch")
-  [[ ${inline_parts[0]} == "curl http://x.com#frag " ]]
-  [[ ${inline_parts[1]} == " fetch" ]]
-  ! __lmline_split_inline_comment "echo '\''hello # world'\''" >/dev/null 2>&1
-  ! __lmline_split_inline_comment "echo \"hello # world\"" >/dev/null 2>&1
-  mapfile -t inline_head < <(__lmline_split_inline_comment "# generate something")
-  [[ ${inline_head[0]} == "" ]]
-  [[ ${inline_head[1]} == " generate something" ]]
+  __lmline_split_inline_comment "curl http://x.com#frag # fetch" prefix intent
+  [[ $prefix == "curl http://x.com#frag " && $intent == " fetch" ]]
+  __lmline_split_inline_comment "# generate something" prefix intent
+  [[ -z $prefix && $intent == " generate something" ]]
+  __lmline_split_inline_comment "echo \"x\\\\\" # keep" prefix intent
+  [[ $intent == " keep" ]]
+  for input in "echo '\''hello # world'\''" "echo \"hello # world\"" "echo a\\ #literal" "echo one
+echo two # later"; do
+    if __lmline_split_inline_comment "$input" prefix intent; then exit 1; fi
+  done
   ! __lmline_validate_candidate "tail -n 10 $1"
   __lmline_validate_candidate "find $1 -maxdepth 1 -type f | head"
   ! __lmline_validate_candidate "printf hi | FOO=bar"
