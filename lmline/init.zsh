@@ -759,10 +759,6 @@ __lmline_zsh_bridge() {
       *) bridge_env+=(-u "$key") ;;
     esac
   done
-  # The parent zsh has already loaded the current config hierarchy. Seed the
-  # child's reload identity so it does not re-apply settings files over a
-  # session value that the user changed after that load.
-  bridge_env+=("__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_PROJECT_FILES_APPLIED=${__LMLINE_PROJECT_FILES_APPLIED-0}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
   # Carry keys only. Snapshot and unset the transports before any Bash child
   # of the bridge (including the async identity worker or the Copilot client).
   caller_functions=$(print -l -- ${(ok)functions} 2>/dev/null) || caller_functions=

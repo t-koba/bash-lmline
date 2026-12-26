@@ -107,7 +107,6 @@ bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_SELECTOR_MARKER"; printf local; }
   __lmline_risk_level() { printf low; }
   __lmline_run_command_capture_with_backend() {
@@ -156,7 +155,6 @@ bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_SELECTOR_MARKER"; printf local; }
   __lmline_risk_level() { printf low; }
   __lmline_run_command_capture_with_backend() {
@@ -201,18 +199,22 @@ bash --norc -i -c '
 rm -rf "$cap_tmp"
 ok "fix rejects malformed output caps before backend selection and preserves valid caps"
 
-# Fix must capture execution budgets after a settings reload can change them.
+# Edits before invocation apply; edits after dispatch must not switch the
+# execution source or budgets of a running fix.
 reload_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-fix-reload-budget.XXXXXX")
-bash --norc -i -c '
+LMLINE_CONFIG_DIR="$reload_tmp" LMLINE_ENGINE=/bin/false bash --norc -i -c '
   set -u
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  LMLINE_FIX_TIMEOUT=12
-  LMLINE_FIX_MAX_OUTPUT=12000
-  __lmline_reload_settings_if_changed() {
-    LMLINE_FIX_TIMEOUT=1
-    LMLINE_FIX_MAX_OUTPUT=8
+  printf "%s\n" "export LMLINE_FIX_TIMEOUT=1" "export LMLINE_FIX_MAX_OUTPUT=8" \
+    "export LMLINE_FIX_CONTEXT_SOURCE=rerun" >"$2/settings.bash"
+  __lmline_run_internal_job() {
+    printf "%s\n" "export LMLINE_FIX_CONTEXT_SOURCE=clipboard" >"$LMLINE_CONFIG_DIR/settings.bash"
+    local output=$2
+    shift 2
+    "$@" >"$output" 2>&1
   }
+  __lmline_fix_run_clipboard() { return 3; }
   __lmline_select_exec_backend() { printf local; }
   __lmline_risk_level() { printf low; }
   __lmline_run_command_capture_with_backend() {
@@ -223,11 +225,8 @@ bash --norc -i -c '
   LMLINE_TEST_TIMEOUTS=$2/timeouts
   LMLINE_TEST_CAPS=$2/caps
   export LMLINE_TEST_TIMEOUTS LMLINE_TEST_CAPS
-  if __lmline_fix_run false bash 5 /bin/false 1 >/dev/null 2>"$2/stderr"; then
-    exit 10
-  else
-    [[ $? == 3 ]]
-  fi
+  READLINE_LINE=false READLINE_POINT=5
+  __lmline_fix_widget >/dev/null 2>"$2/stderr"
   printf "1\n" >"$2/expected-timeout"
   printf "8\n8\n" >"$2/expected-caps"
   cmp -s "$2/expected-timeout" "$2/timeouts" || exit 12

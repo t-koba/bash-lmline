@@ -38,7 +38,6 @@ chmod +x "$engine"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   export LMLINE_TEST_MARKER LMLINE_TEST_LINE_COPY
@@ -62,7 +61,6 @@ ok "clipboard mode sends untrusted clipboard with unknown exit status and no exe
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   export LMLINE_TEST_MARKER LMLINE_TEST_LINE_COPY
@@ -84,7 +82,6 @@ ok "clipboard fix widget inserts candidates inertly without executing"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -102,7 +99,6 @@ ok "clipboard fix reuses credential redaction"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -125,7 +121,6 @@ ok "clipboard fix redacts framed URL passwords without corrupting structure"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off LMLINE_FIX_MAX_OUTPUT=200
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -143,7 +138,6 @@ ok "clipboard fix applies bounded condensation"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off LMLINE_FIX_MAX_OUTPUT=200
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -161,7 +155,6 @@ ok "clipboard fix bounds oversized input before redaction"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off LMLINE_ENGINE="$engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_EXEC_BACKEND=off LMLINE_FIX_MAX_OUTPUT=08
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers.tsv" LMLINE_CLIPBOARD_PROVIDER=fake
@@ -183,7 +176,6 @@ printf 'fakemarker\tfakeclip-marker\n' >"$clip_tmp/providers-marker.tsv"
 LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_LINE_COPY LMLINE_TEST_PROVIDER_MARKER="$2/invoked"
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard LMLINE_FIX_MAX_OUTPUT=bad
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers-marker.tsv" LMLINE_CLIPBOARD_PROVIDER=fakemarker
@@ -215,7 +207,6 @@ chmod +x "$clip_tmp/engine-marker"
 LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_ENGINE_MARKER="$2/engine-invoked"
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers-nul.tsv" LMLINE_CLIPBOARD_PROVIDER=fakenul
@@ -237,7 +228,6 @@ printf 'fakeempty\tfakeclip-empty\n' >"$clip_tmp/providers-empty.tsv"
 LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   export LMLINE_TEST_ENGINE_MARKER="$2/engine-invoked"
   export LMLINE_FIX_CONTEXT_SOURCE=clipboard
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers-empty.tsv" LMLINE_CLIPBOARD_PROVIDER=fakeempty
@@ -256,7 +246,6 @@ ok "clipboard fix rejects malformed clipboard without engine contact"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   __lmline_copilot_candidates() {
@@ -281,7 +270,6 @@ ok "clipboard fix keeps the Copilot backend without execution"
 LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$2/marker"; printf local; }
   export LMLINE_FIX_CONTEXT_SOURCE=bogus
   export LMLINE_CLIPBOARD_PROVIDERS_FILE="$2/providers-marker.tsv" LMLINE_CLIPBOARD_PROVIDER=fakemarker
@@ -302,7 +290,6 @@ ok "invalid fix context source fails closed"
 LMLINE_CONFIG_DIR="$clip_tmp/config" bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   unset LMLINE_FIX_CONTEXT_SOURCE
   export LMLINE_EXEC_BACKEND=off
   if __lmline_fix_run "false" bash 5 /bin/false 1 >"$2/out" 2>"$2/err"; then
@@ -329,7 +316,6 @@ chmod +x "$clip_tmp/payload-capture-engine"
 LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
-  __lmline_reload_settings_if_changed() { :; }
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   export LMLINE_TEST_MARKER="$2/marker" LMLINE_TEST_REAL_ENGINE="$1/lmline/engine"

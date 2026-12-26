@@ -415,7 +415,6 @@ __lmline_call_engine_raw() {
   local point=$3
   local tmp line_file context_file status
   status=0
-  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   if { [[ "$mode" == rewrite && "${LMLINE_REWRITE_BACKEND:-engine}" == copilot ]] ||
        [[ "$mode" == generate && "${LMLINE_GENERATE_BACKEND:-engine}" == copilot ]]; }; then
     __lmline_copilot_candidates "$line" "$point" bash "$mode" || status=$?

@@ -664,7 +664,7 @@ __lmline_fix_run_clipboard() (
 
 __lmline_fix_run() {
   local prefix=${6:-}
-  __lmline_reload_settings_if_changed "${__LMLINE_CONFIG_DIR:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}}"
+  # Both widgets resolve the execution source and budgets before starting the job.
   case "${LMLINE_FIX_CONTEXT_SOURCE:-rerun}" in
     rerun) __lmline_fix_rerun "$@" ;;
     clipboard) __lmline_fix_run_clipboard "$@" ;;

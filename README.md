@@ -757,7 +757,8 @@ base URL also resets model discovery to that base unless the file sets a
 catalog URL explicitly.
 
 Shell integrations re-read these files on the next widget invocation when any
-of them changes or the working directory changes. File settings are passed to
+of them changes or the working directory changes. An edit after dispatch
+does not switch a running fix between clipboard and rerun. File settings are passed to
 widget requests, not exported to unrelated commands: a standalone `lmline`
 reads its own files even if you just changed directories. While a file setting
 shadows an environment variable, its original value stays private to the shell
