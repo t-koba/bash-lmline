@@ -294,7 +294,7 @@ __lmline_zsh_reload_settings_if_changed() {
   fi
   project_sum=$(__lmline_zsh_project_cksum 2>/dev/null) || project_sum=
   if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
-        ( -z "$project_sum" || "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" ) &&
+        -n "$project_sum" && "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" &&
         "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then
     __lmline_zsh_sync_async_notify_hook
     return 0

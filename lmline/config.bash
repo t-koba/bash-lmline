@@ -595,7 +595,7 @@ __lmline_reload_settings_if_changed() {
     sum="no-settings-file"
   fi
   if [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" &&
-        ( -z "$project_sum" || "$project_sum" == "${__LMLINE_PROJECT_CKSUM-}" ) &&
+        -n "$project_sum" && "$project_sum" == "${__LMLINE_PROJECT_CKSUM-}" &&
         "$PWD" == "${__LMLINE_CONFIG_PWD-}" ]]; then
     return 0
   fi

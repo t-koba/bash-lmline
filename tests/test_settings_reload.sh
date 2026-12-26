@@ -664,6 +664,9 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
     "export LMLINE_PROGRESS=9" >"$3/settings.bash"
   __lmline_reload_settings_if_changed "$3"
   [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 72
+  printf "%s\n" "export LMLINE_SPINNER=0" >.lmline.bash
+  __lmline_reload_settings_if_changed "$3" || exit 1
+  [[ $LMLINE_SPINNER == 0 ]] || exit 76
   # If the settings checksum itself fails, safely reread the file so edits and
   # consent revocations are still applied instead of preserving stale values.
   cksum() { return 1; }
@@ -686,6 +689,9 @@ if command -v zsh >/dev/null 2>&1; then
       "export LMLINE_PROGRESS=9" >"$3/settings.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
     [[ $LMLINE_PROGRESS == 9 && $LMLINE_TOOL_COMMAND_INFO == 1 ]] || exit 74
+    printf "%s\n" "export LMLINE_SPINNER=0" >.lmline.bash
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_SPINNER == 0 ]] || exit 76
     # Fail the settings hash after the project hash failure case; the bridge
     # must still apply the new value and revoke the old file-owned opt-in.
     cksum() { return 1; }
