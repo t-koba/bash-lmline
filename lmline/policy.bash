@@ -1174,18 +1174,6 @@ __lmline_risk_level() {
   fi
 }
 
-__lmline_risk_reason() {
-  local cmd=$1 match status
-  match=$(__lmline_risk_match "$cmd")
-  status=$?
-  (( status == 0 )) || return "$status"
-  if [[ -n "$match" ]]; then
-    printf '%s\n' "${match#*$'\t'}"
-  else
-    printf 'no matching risk rule\n'
-  fi
-}
-
 # Decode $'...' ANSI-C quoting for risk matching only (not execution) with the
 # shell's own %b expansion, so hex/octal hides like $'\x72\x6d' are judged by
 # the same rules as their bare forms. A trailing unbalanced $'... is left

@@ -18,11 +18,10 @@ delim=EOF
 check_heredoc() {
   local expected=$1 op=$2 head=$3 actual
   local candidate="${head} ${op}${delim}${nl}${payload_line}${nl}${delim}"
-  actual=$(__lmline_risk_level "$candidate")
-  [[ $actual == "$expected" ]] || fail "here-document level: $actual, expected $expected: ${candidate@Q}"
-  actual=$(__lmline_risk_reason "$candidate")
+  __lmline_candidate_risk_fields "$candidate" bash actual
+  [[ ${actual%%$'\t'*} == "$expected" ]] || fail "here-document level: $actual, expected $expected: ${candidate@Q}"
   if [[ $expected == high ]]; then
-    [[ $actual == 'piped shell execution' ]] || fail "here-document reason: $actual: ${candidate@Q}"
+    [[ ${actual#*$'\t'} == 'piped shell execution' ]] || fail "here-document reason: $actual: ${candidate@Q}"
   fi
   # The candidate is still exactly the text the classifier was handed.
   [[ $candidate == "${head} ${op}${delim}${nl}${payload_line}${nl}${delim}" ]] || fail 'candidate mutated'

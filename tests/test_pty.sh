@@ -882,8 +882,8 @@ if command -v expect >/dev/null 2>&1; then
 set -euo pipefail
 source "$LMLINE_PTY_ROOT/lmline/policy.bash"
 candidate='echo "!!"'
-printf 'lmline-candidate: %s\t%s\t-\t%s\n' \
-  "$(__lmline_risk_level "$candidate")" "$(__lmline_risk_reason "$candidate")" "$candidate"
+__lmline_candidate_risk_fields "$candidate" bash fields
+printf 'lmline-candidate: %s\t-\t%s\n' "$fields" "$candidate"
 ENGINE
   chmod +x "$history_pty_tmp/engine"
   history_protocol=$(LMLINE_CONFIG_DIR="$history_pty_tmp/protocol-config" LMLINE_PTY_ROOT="$repo_dir" "$history_pty_tmp/engine")

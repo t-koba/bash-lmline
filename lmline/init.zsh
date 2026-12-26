@@ -782,24 +782,6 @@ __lmline_zsh_bridge() {
           fi
           exit "$status"
           ;;
-        risk)
-          local risk_match risk reason risk_status=0 risk_tab
-          risk_match=$(__lmline_risk_match "$3") || risk_status=$?
-          if (( risk_status == 0 )); then
-            if [[ -n $risk_match ]]; then
-              risk_tab=$(printf "\t")
-              risk=${risk_match%%"$risk_tab"*}
-              reason=${risk_match#*"$risk_tab"}
-            else
-              risk=low
-              reason="no matching risk rule"
-            fi
-          else
-            risk=""
-            reason=""
-          fi
-          printf "%s\t%s\n" "$risk" "$reason"
-          ;;
         explain)
           line=$3
           point=$4
