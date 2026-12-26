@@ -1163,24 +1163,14 @@ __lmline_condense_text() {
   local line_max=${LMLINE_CONDENSE_LINE_BYTES:-2000} rescue_max=${LMLINE_CONDENSE_RESCUE_LINES:-20}
   [[ -n "$patterns_file" && -r "$patterns_file" ]] || return 1
   LC_ALL=C awk -v max="$max_bytes" -v line_max="$line_max" -v rescue_max="$rescue_max" '
-    function utf8_safe_cut(s, m,    t, c) {
-      t = substr(s, 1, m)
-      while (length(t) > 0) {
-        c = substr(t, length(t), 1)
-        if (index(cont_bytes, c)) { t = substr(t, 1, length(t) - 1); continue }
-        if (index(lead_bytes, c)) t = substr(t, 1, length(t) - 1)
-        break
-      }
-      return t
+    function utf8_safe_cut(s, m) {
+      # A cut splits a character only if the next byte is a continuation.
+      while (m > 0 && substr(s, m + 1, 1) ~ /[\200-\277]/) m--
+      return substr(s, 1, m)
     }
     function marker(lines, bytes, notable) {
       return sprintf("...[omitted %d lines, ~%d bytes%s]...\n", lines, bytes,
                      notable ? "; notable lines kept below" : "")
-    }
-    BEGIN {
-      cont_bytes = ""; lead_bytes = ""
-      for (b = 128; b <= 191; b++) cont_bytes = cont_bytes sprintf("%c", b)
-      for (b = 194; b <= 247; b++) lead_bytes = lead_bytes sprintf("%c", b)
     }
     in_patterns == 1 {
       if ($0 != "" && $0 !~ /^#/) pats[++np] = tolower($0)

@@ -106,9 +106,10 @@ grep -q '^end$' <<<"$dup_out" || fail "fold keeps tail"
 
 # Long lines are cut at UTF-8 boundaries, never mid-character.
 utf8_line=$(printf 'あ%.0s' $(seq 1 1000))
-utf8_out=$(printf '%s\n' "$utf8_line" | LMLINE_CONDENSE_LINE_BYTES=100 __lmline_condense_text 5000 "$patterns")
-printf '%s' "$utf8_out" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || fail "utf-8 boundary cut"
-grep -q '<line truncated>' <<<"$utf8_out" || fail "line truncation marker"
+for width in 3 4 5; do
+  utf8_out=$(printf 'あいう\n' | LMLINE_CONDENSE_LINE_BYTES=$width __lmline_condense_text 100 "$patterns")
+  [[ $utf8_out == 'あ ...<line truncated>' ]] || fail "utf-8 line boundary at $width bytes"
+done
 
 # Every emitted byte counts, including separators, repeated-line annotations,
 # line-truncation annotations and the longer priority-rescue marker.
