@@ -239,7 +239,7 @@ printf 'synthetic-test-value\n' | LMLINE_CONFIG_DIR="$unsafe_config_dir" "$lmlin
 unsafe_secret_error=$(cat "$work/unsafe-secret.err")
 assert_safe_text "$unsafe_secret_error" 'unsafe secrets-directory diagnostic'
 [[ "$unsafe_secret_error" == *'secrets directory is unsafe; refusing to store the credential:'* ]] || fail 'unsafe secrets directory remains diagnosable'
-[[ ! -e "$work/unsafe-secrets-target/endpoint-credential-path-api-key.secret" ]] || fail 'unsafe secrets path stores no synthetic credential'
+[[ -z $(find "$work/unsafe-secrets-target" -type f -print) ]] || fail 'unsafe secrets path stores no synthetic credential'
 
 cli endpoint add stored-path https://stored.example/v1 >/dev/null
 stored_secret_path=$work/outside/$'credential\033[31m'

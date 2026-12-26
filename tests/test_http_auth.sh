@@ -113,7 +113,7 @@ for route in generate discover refresh doctor; do
         "$cli" endpoint add "$endpoint" "$LMLINE_BASE_URL" --models-url "$LMLINE_MODELS_URL" --auth-header X-Test-Key --auth-scheme ''
         if [[ "$key" != absent ]]; then
           printf '%s\n' "$canary" | "$cli" endpoint set-secret "$endpoint" >/dev/null 2>&1
-          cp "$LMLINE_API_KEY_FILE" "$LMLINE_CONFIG_DIR/secrets/endpoint-$endpoint-api-key.secret"
+          cp "$LMLINE_API_KEY_FILE" "$(awk -F '\t' -v ep="$endpoint" '$1 == ep {print $5}' "$LMLINE_CONFIG_DIR/endpoints.tsv")"
         fi
       fi
       case "$scenario" in

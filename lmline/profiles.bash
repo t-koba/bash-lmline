@@ -297,11 +297,11 @@ __lmline_secrets_dir_ready() {
 }
 
 profile_endpoint_set_secret() {
-  local name=${1-} value=${2-} line base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination secret_file safe_name quoted_name tmp
+  local name=${1-} value=${2-} line base auth_header auth_scheme secret_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination quoted_name tmp
   [[ -n "$name" ]] || { usage; exit 2; }
   profile_require_name endpoint "$name"
   line=$(profile_find_line "$endpoints_file" "$name") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$name" )" >&2; exit 2; }
-  profile_split_tsv "$line" _ base auth_header auth_scheme _ old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
+  profile_split_tsv "$line" _ base auth_header auth_scheme secret_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
   old_models_exclude=$(profile_first_column "$old_models_exclude")
   old_auth_mode=$(profile_stored_auth_mode "$old_auth_mode")
   if [[ -n "$value" ]]; then
@@ -321,27 +321,33 @@ profile_endpoint_set_secret() {
     printf 'lmline: secrets directory is unsafe; refusing to store the credential: %s\n' "$(profile_display_path "$config_dir/secrets")" >&2
     exit 2
   }
-  # Injective encoding of the full endpoint name: escape % first, then /,
-  # so distinct names (e.g. a/b and a_b) never share a credential file.
-  safe_name=${name//%/%%}
-  safe_name=${safe_name//\//%2F}
-  secret_file=$config_dir/secrets/endpoint-${safe_name}-api-key.secret
-  if [[ -d "$secret_file" || ( -e "$secret_file" && ! -f "$secret_file" ) ]]; then
-    printf 'lmline: credential path is occupied by a non-file: %s\n' "$(profile_display_path "$secret_file")" >&2
-    exit 2
-  fi
   umask 077
-  __lmline_mktemp tmp "${secret_file}.XXXXXX"
+  __lmline_mktemp tmp "$config_dir/secrets/endpoint-XXXXXXXXXX"
   printf '%s' "$value" >"$tmp" || return 1
-  chmod 600 "$tmp" || return 1
+  # Rotate a managed credential in place so active profiles keep their path.
+  # Never write through a catalog reference outside the private directory.
+  if [[ ${secret_file%/*} == "$config_dir/secrets" && ${secret_file##*/} == *.secret ]]; then
+    if [[ -L "$secret_file" || ( -e "$secret_file" && ! -f "$secret_file" ) ]]; then
+      printf 'lmline: credential path is occupied by a non-file: %s\n' "$(profile_display_path "$secret_file")" >&2
+      exit 2
+    fi
+    mv "$tmp" "$secret_file" || return 1
+    __lmline_forget_tmp "$tmp"
+    if [[ ! -f "$secret_file" || -L "$secret_file" ]]; then
+      rm -f "$secret_file/${tmp##*/}" 2>/dev/null || true
+      return 1
+    fi
+    return 0
+  fi
+  # A fresh filename is independent of endpoint spelling and filesystem
+  # case folding. Keep it in EXIT cleanup until the catalog rename succeeds.
+  secret_file=$tmp.secret
+  [[ ! -e "$secret_file" && ! -L "$secret_file" ]] || return 1
   mv "$tmp" "$secret_file" || return 1
   __lmline_forget_tmp "$tmp"
-  if [[ ! -f "$secret_file" || -L "$secret_file" ]]; then
-    rm -f "$secret_file/${tmp##*/}" 2>/dev/null || true
-    printf 'lmline: credential path is occupied by a non-file: %s\n' "$(profile_display_path "$secret_file")" >&2
-    exit 2
-  fi
-  profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination"
+  __lmline_tmp_paths+=("$secret_file")
+  profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination" || return 1
+  __lmline_forget_tmp "$secret_file"
 }
 
 profile_endpoint_remove() {

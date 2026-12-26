@@ -30,7 +30,7 @@ dash_cfg_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-dash-config.XXXXXX")
   LMLINE_CONFIG_DIR=-config "$repo_dir/lmline/lmline" endpoint add dash https://example.invalid/v1 >/dev/null || exit 1
   LMLINE_CONFIG_DIR=-config "$repo_dir/lmline/lmline" endpoint set-secret dash dash-secret >/dev/null 2>&1 || exit 1
 ) || fail "dash-leading relative config directory failed"
-[[ -f "$dash_cfg_tmp/-config/secrets/endpoint-dash-api-key.secret" ]] ||
+[[ -f $(find "$dash_cfg_tmp/-config/secrets" -name '*.secret' -print) ]] ||
   fail "dash-leading relative config directory did not store the secret"
 rm -rf "$dash_cfg_tmp"
 ok "dash-leading relative config directory stores secrets"
@@ -1671,13 +1671,25 @@ fi
 eof_secret_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-eof-secret.XXXXXX")
 eof_secret='eof-secret-sentinel'
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add eof https://example.invalid/v1 >/dev/null
+# A failed catalog commit must not leave an unreferenced credential behind.
+mkdir "$eof_secret_tmp/bin"
+cat >"$eof_secret_tmp/bin/mv" <<'SH'
+#!/bin/sh
+case "$2" in */endpoints.tsv) exit 1 ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$eof_secret_tmp/bin/mv"
+if PATH="$eof_secret_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret eof <<<example; then
+  fail 'failed credential publication reported success'
+fi
+[[ -z $(find "$eof_secret_tmp/config/secrets" -type f -print) ]] || fail 'failed publication left a credential'
 printf '%s' "$eof_secret" | LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret eof >"$eof_secret_tmp/stdout" 2>"$eof_secret_tmp/stderr" || fail "EOF-delimited secret exits successfully"
 eof_secret_path=$(awk -F'\t' '$1=="eof" {print $5}' "$eof_secret_tmp/config/endpoints.tsv")
 [[ -n "$eof_secret_path" && -f "$eof_secret_path" ]] || fail "EOF-delimited secret path recorded"
 cmp -s <(printf '%s' "$eof_secret") "$eof_secret_path" || fail "EOF-delimited secret stored exactly"
 eof_secret_mode=$(stat -c %a "$eof_secret_path" 2>/dev/null || stat -f %Lp "$eof_secret_path")
 [[ "$eof_secret_mode" == 600 ]] || fail "EOF-delimited secret mode is 600"
-[[ -z $(find "$eof_secret_tmp/config/secrets" -name '*.secret.*' -print) ]] || fail "set-secret left temporary secret files"
+[[ -z $(find "$eof_secret_tmp/config/secrets" -type f ! -path "$eof_secret_path" -print) ]] || fail "set-secret left temporary secret files"
 ! grep -Fq "$eof_secret" "$eof_secret_tmp/stdout" "$eof_secret_tmp/stderr" || fail "EOF-delimited secret leaked to output"
 rm -rf "$eof_secret_tmp"
 # A symlinked secrets directory must never receive a credential.
@@ -1695,7 +1707,9 @@ rm -rf "$symlink_secret_tmp"
 # profile and the directory stay untouched.
 dir_secret_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-dir-secret.XXXXXX")
 LMLINE_CONFIG_DIR="$dir_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add collide-dir https://example.invalid/v1 >/dev/null
-dir_secret_path="$dir_secret_tmp/config/secrets/endpoint-collide-dir-api-key.secret"
+LMLINE_CONFIG_DIR="$dir_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret collide-dir <<<example
+dir_secret_path=$(cut -f5 "$dir_secret_tmp/config/endpoints.tsv")
+rm "$dir_secret_path"
 mkdir -p "$dir_secret_path"
 before_dir_secret=$(cat "$dir_secret_tmp/config/endpoints.tsv")
 if printf '%s' 'dir-secret-sentinel' | LMLINE_CONFIG_DIR="$dir_secret_tmp/config" "$repo_dir/lmline/lmline" \
