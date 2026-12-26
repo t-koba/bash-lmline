@@ -889,19 +889,33 @@ __lmline_select_candidate() {
         candidate_display=${candidate_display//\\/\\\\}
         candidate_display=${candidate_display//$'\t'/\\t}
         candidate_display=${candidate_display//$'\n'/\\n}
+        if [[ ${__LMLINE_CANDIDATE_FLAGS[$i]:-} == original ]]; then
+          candidate_display=$(__lmline_display_field "$candidate_display") || return 1
+        fi
         selector_records+=("lmline-candidate:$((i + 1))"$'\t'"$candidate_display")
       done
-      if ! selected=$(printf '%s\n' "${selector_records[@]}" | "${selector_words[@]}"); then
+      # Reject NUL before command substitution can drop it. Preserve every
+      # trailing newline until we remove the one optional record terminator.
+      if ! selected=$(
+        printf '%s\n' "${selector_records[@]}" | "${selector_words[@]}" | {
+          local row read_status=0
+          IFS= LC_ALL=C TMOUT=0 read -r -d '' row || read_status=$?
+          (( read_status == 1 )) && printf '%s.' "$row"
+        }
+        (( PIPESTATUS[1] == 0 && PIPESTATUS[2] == 0 ))
+      ); then
         __lmline_hint show "${LMLINE_PS0}selector cancelled or failed; line unchanged"
         return 1
       fi
+      selected=${selected%.}
+      selected=${selected%$'\n'}
       if [[ -z "$selected" ]]; then
         __lmline_hint show "${LMLINE_PS0}selector returned no candidate; line unchanged"
         return 1
       fi
       if [[ "$selected" != *$'\n'* ]]; then
         for ((i = 0; i < ${#selector_records[@]}; i++)); do
-          if [[ "${selector_records[$i]}" == "$selected" ]]; then
+          if [ "${selector_records[$i]}" = "$selected" ]; then
             printf 'selected\t%s\n' "$i"
             return 0
           fi

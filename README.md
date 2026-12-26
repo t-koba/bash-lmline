@@ -1845,7 +1845,9 @@ notice at the next prompt (via `PROMPT_COMMAND` / `precmd`).
 command argv array when more than one candidate is available. The selector
 receives one physical row per candidate: `lmline-candidate:N<TAB>DISPLAY`;
 backslashes, tabs, and line breaks in the display are escaped so multiline
-commands remain one row. Return one unchanged row to choose that candidate.
+commands remain one row. Terminal controls in the original line are sanitized
+for display. Return exactly one unchanged row, optionally followed by a newline,
+to choose that candidate.
 Without a configured selector, lmline chooses the first suggestion; a
 configured selector that is unavailable, cancels, returns no row, or returns
 an unknown row leaves the current line and cursor unchanged. When the selector

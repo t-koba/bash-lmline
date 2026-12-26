@@ -1284,7 +1284,8 @@ EOF
 chmod +x "$widget_tmp/selector-second"
 cat >"$widget_tmp/selector-invalid" <<'EOF'
 #!/usr/bin/env bash
-printf 'not-a-candidate\twrong row\n'
+IFS= read -r row
+printf '%s\n\n' "$row"
 EOF
 chmod +x "$widget_tmp/selector-invalid"
 cat >"$widget_tmp/selector-nochoice" <<'EOF'
