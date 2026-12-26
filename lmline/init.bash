@@ -299,7 +299,7 @@ __lmline_parse_candidates() {
       risk=high
       reason='unknown risk annotation'
     fi
-    [ "$candidate" != "$__LMLINE_LAST_ORIGINAL" ] || continue
+    [ "$__LMLINE_LAST_MODE" = rewrite ] && [ "$candidate" = "$__LMLINE_LAST_ORIGINAL" ] && continue
     seen=0
     for existing in ${__LMLINE_CANDIDATES[@]+"${__LMLINE_CANDIDATES[@]}"}; do
       # Command identity must not follow the caller's nocasematch setting.
@@ -398,10 +398,6 @@ __lmline_set_line() {
   local line=$1
   READLINE_LINE=$line
   READLINE_POINT=${#READLINE_LINE}
-}
-
-__lmline_infer_mode() {
-  printf 'generate'
 }
 
 __lmline_call_engine_raw() {
@@ -1019,7 +1015,7 @@ __lmline_generate_or_rewrite() {
 }
 
 __lmline_generate_widget() {
-  __lmline_generate_or_rewrite "$(__lmline_infer_mode "$READLINE_LINE")"
+  __lmline_generate_or_rewrite generate
 }
 
 __lmline_rewrite_widget() {

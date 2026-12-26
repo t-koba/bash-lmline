@@ -1043,15 +1043,7 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-umask" LMLINE_ASYNC=0 LMLINE_ENGINE="$widg
 # Child interactive Bash shells enable errexit explicitly; parent shell options do not propagate.
 LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=0 LMLINE_ENGINE="$widget_tmp/engine" LMLINE_HISTORY_DIR="$widget_tmp/history" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
-  [[ $(__lmline_infer_mode "# request") == generate ]]
-  [[ $(__lmline_infer_mode "#another request") == generate ]]
-  [[ $(__lmline_infer_mode "") == generate ]]
-  [[ $(__lmline_infer_mode "ls | ") == generate ]]
-  [[ $(__lmline_infer_mode "ls |") == generate ]]
-  [[ $(__lmline_infer_mode $'"'"'ls |\t'"'"') == generate ]]
-  [[ $(__lmline_infer_mode "request") == generate ]]
-  [[ $(__lmline_infer_mode "printf foo") == generate ]]
-  READLINE_LINE="# say one"
+  READLINE_LINE="echo two"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >"$widget_tmp/sync.out" 2>"$widget_tmp/sync.err"
   [[ "$READLINE_LINE" == "echo one" ]]
