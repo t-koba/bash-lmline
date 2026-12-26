@@ -383,6 +383,10 @@ LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add local h
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add cloud https://llm.example/api --auth-header X-Api-Key --auth-scheme '' --tool-mode openai
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint set-secret cloud cloud-secret
 LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add cloud https://llm.example/v2
+if LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add cloud https://llm.example.other/v2 2>/dev/null ||
+   LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint add cloud https://llm.example/v2 --models-url https://other.invalid/models 2>/dev/null; then
+  fail "endpoint update redirected a saved key"
+fi
 endpoint_list=$(LMLINE_CONFIG_DIR="$profiles_dir" "$repo_dir/lmline/lmline" endpoint list)
 grep -q $'^local\thttp://127.0.0.1:1234/v1' <<<"$endpoint_list" || fail "endpoint list local"
 grep -q $'^cloud\thttps://llm.example/v2\tX-Api-Key\t\tconfigured' <<<"$endpoint_list" || fail "endpoint upsert preserves auth and secret"

@@ -902,7 +902,9 @@ EOF
     endpoint:add) cat <<'EOF'
 usage: lmline endpoint add NAME BASE_URL [--auth-header HEADER] [--auth-scheme SCHEME] [--auth-mode api-key|chatgpt] [--temperature N] [--max-tokens N] [--tool-mode auto|openai|text|none] [--models-url URL] [--models-pagination cursor|offset] [--models-jq JQ] [--models-prefix PREFIX] [--models-include REGEX] [--models-exclude REGEX]
 
-Register or update a provider endpoint. Model catalog options are used by
+Register or update a provider endpoint. With a saved key, changing the scheme
+or authority of either URL requires a new endpoint name.
+Model catalog options are used by
 `model refresh` and engine auto-discovery. Use `--models-pagination offset`
 for a catalog URL with a positive decimal `limit` and optional nonnegative
 `offset`; pages must contain a top-level `data` array. `cursor` is the default.

@@ -216,10 +216,19 @@ profile_endpoint_store() {
   profile_replace_rows "$endpoints_file" "$1" '' "$*"
 }
 
+# Compare the literal scheme and authority, not a URL prefix. A path or
+# query update can keep the key; an ambiguous authority cannot.
+profile_same_destination() {
+  local origin='^[^:]+://[^/?#]+' previous
+  [[ $1 =~ $origin ]] || return 1
+  previous=${BASH_REMATCH[0]}
+  [[ $2 =~ $origin && ${BASH_REMATCH[0]} == "$previous" ]]
+}
+
 profile_endpoint_add() {
   local name=${1-} base_url=${2-} auth_header='' auth_scheme='' api_key_file='' temperature='' max_tokens='' tool_mode='' auth_mode=''
   local models_url='' models_jq='' models_prefix='' models_include='' models_exclude='' models_pagination=''
-  local line old_header old_scheme old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
+  local line old_base old_header old_scheme old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
   local header_set=0 scheme_set=0 models_url_set=0 models_jq_set=0 models_prefix_set=0 models_include_set=0 models_exclude_set=0 auth_mode_set=0 models_pagination_set=0
   [[ -n "$name" && -n "$base_url" ]] || { usage; exit 2; }
   profile_require_name endpoint "$name"
@@ -248,7 +257,7 @@ profile_endpoint_add() {
     esac
   done
   if line=$(profile_find_line "$endpoints_file" "$name"); then
-    profile_split_tsv "$line" _ _ old_header old_scheme api_key_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
+    profile_split_tsv "$line" _ old_base old_header old_scheme api_key_file old_temp old_tokens old_tool old_models_url old_models_jq old_models_prefix old_models_include old_models_exclude old_auth_mode old_models_pagination
     old_models_exclude=$(profile_first_column "$old_models_exclude")
     old_auth_mode=$(profile_stored_auth_mode "$old_auth_mode")
     (( header_set == 0 )) && auth_header=$old_header
@@ -274,6 +283,13 @@ profile_endpoint_add() {
   profile_require_tool_mode "$tool_mode"
   profile_require_auth_mode "$auth_mode"
   [[ -z "$models_url" ]] || profile_require_url "$models_url"
+  if [[ -n $api_key_file ]] && {
+    ! profile_same_destination "$old_base" "$base_url" ||
+    ! profile_same_destination "${old_models_url:-$old_base}" "${models_url:-$base_url}"
+  }; then
+    printf 'lmline: refusing to redirect a saved key; use a new endpoint name for a different provider or catalog server\n' >&2
+    exit 2
+  fi
   profile_require_jq_expr models_jq "$models_jq"
   profile_require_field models_prefix "$models_prefix"
   profile_require_regex models_include "$models_include"

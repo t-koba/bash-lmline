@@ -109,7 +109,7 @@ for route in generate discover refresh doctor; do
         https) export LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODELS_URL=https://catalog.test.invalid/models ;;
       esac
       if [[ "$route" == refresh ]]; then
-        endpoint=catalog-$key
+        endpoint=catalog-$key-$scenario
         "$cli" endpoint add "$endpoint" "$LMLINE_BASE_URL" --models-url "$LMLINE_MODELS_URL" --auth-header X-Test-Key --auth-scheme ''
         if [[ "$key" != absent ]]; then
           printf '%s\n' "$canary" | "$cli" endpoint set-secret "$endpoint" >/dev/null 2>&1

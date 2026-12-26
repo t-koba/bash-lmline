@@ -648,6 +648,9 @@ lmline endpoint add myapi https://api.example/v1 --auth-header X-Api-Key --auth-
 ```
 
 `endpoint add` stores endpoint metadata in `~/.config/lmline/endpoints.tsv`.
+Once a key is saved, `endpoint add` can update paths and queries, but the
+scheme and authority (including port) of the base and catalog URLs must each
+stay unchanged. Use a new endpoint name to change servers.
 `model add` and `model refresh` store models in `~/.config/lmline/models.tsv`.
 `endpoint set-secret` stores the API key under `~/.config/lmline/secrets/` with
 mode `0600`; TSV files store only the secret file path. Each new credential gets
