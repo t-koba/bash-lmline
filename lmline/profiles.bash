@@ -1535,29 +1535,34 @@ profile_use() {
 profile_current() {
   local raw=0
   [[ ${1-} == --raw ]] && raw=1
-  local line endpoint model status=unmatched base model_line e display_model=${LMLINE_MODEL:-}
+  local endpoint= catalog=$models_file display_model=${LMLINE_MODEL:-}
   if [[ -n "$display_model" ]] && (( ! raw )); then
     __lmline_load_display_support || return 1
     display_model=$(__lmline_display_catalog_model "$display_model")
   fi
   printf 'base_url=%s\nmodel=%s\nauth_mode=%s\n' \
     "${LMLINE_BASE_URL:-}" "$display_model" "${LMLINE_AUTH_MODE:-api-key}"
-  if [[ -n "${LMLINE_ACTIVE_ENDPOINT:-}" && -n "${LMLINE_MODEL:-}" ]] &&
-    profile_find_line "$models_file" "$LMLINE_ACTIVE_ENDPOINT" "$LMLINE_MODEL" >/dev/null 2>&1; then
-    printf 'endpoint=%s\nprofile_status=matched\n' "$( __lmline_display_endpoint "$LMLINE_ACTIVE_ENDPOINT" )"
-    return 0
+  # Join on exact keys before rendering. Without a selected name the URL
+  # and model must identify a single endpoint, not just the first in the file.
+  if [[ -n ${LMLINE_BASE_URL:-} && -n ${LMLINE_MODEL:-} && -f $endpoints_file && -f $catalog ]]; then
+    [[ $catalog == /* ]] || catalog=./$catalog
+    endpoint=$(LM_ACTIVE="${LMLINE_ACTIVE_ENDPOINT:-}" LM_BASE="$LMLINE_BASE_URL" LM_MODEL="$LMLINE_MODEL" \
+      awk -F '\t' '
+        !NF || $1 ~ /^#/ { next }
+        !models {
+          if ($2 == ENVIRON["LM_BASE"] && (ENVIRON["LM_ACTIVE"] == "" || ($1 "") == (ENVIRON["LM_ACTIVE"] "")))
+            eligible[$1] = 1
+          next
+        }
+        ($1 in eligible) && ($2 "") == (ENVIRON["LM_MODEL"] "") {
+          delete eligible[$1]; name = $1; count++
+        }
+        END { if (count == 1) print name }
+      ' - models=1 "$catalog" <"$endpoints_file") || return 1
   fi
-  [[ -f "$endpoints_file" && -f "$models_file" ]] || { printf 'profile_status=unmatched\n'; return 0; }
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    profile_split_tsv "$line" endpoint base _
-    [[ "$base" == "${LMLINE_BASE_URL:-}" ]] || continue
-    while IFS= read -r model_line || [[ -n "$model_line" ]]; do
-      profile_split_tsv "$model_line" e model _
-      if [[ "$e" == "$endpoint" && "$model" == "${LMLINE_MODEL:-}" ]]; then
-        printf 'endpoint=%s\nprofile_status=matched\n' "$( __lmline_display_endpoint "$endpoint" )"
-        return 0
-      fi
-    done <"$models_file"
-  done <"$endpoints_file"
-  printf 'profile_status=%s\n' "$status"
+  if [[ -n $endpoint ]]; then
+    printf 'endpoint=%s\nprofile_status=matched\n' "$( __lmline_display_endpoint "$endpoint" )"
+  else
+    printf 'profile_status=unmatched\n'
+  fi
 }

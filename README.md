@@ -869,7 +869,9 @@ cannot search history.
 
 If you use project settings, run `lmline config effective` in the target
 directory to check `LMLINE_HISTORY_SEARCH`, its limits and `LMLINE_ENGINE`.
-`lmline current` shows the configured endpoint. If the settings are unexpected,
+`lmline current` reports a match only when the selected endpoint still has
+the configured base URL and model. Without a selected name, exactly one
+registered endpoint must match both. If the settings are unexpected,
 cancel the search and review the project files.
 
 Before reading history, the widget shows the effective limits on recent entries

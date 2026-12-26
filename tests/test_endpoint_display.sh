@@ -129,6 +129,8 @@ mkdir -p "$work/project"
 )
 sed '/LMLINE_ACTIVE_ENDPOINT=/d' "$config_dir/settings.bash" >"$work/fallback-settings"
 cp "$work/fallback-settings" "$config_dir/settings.bash"
+[[ $(cli current) == *profile_status=unmatched ]] || fail 'shared URL and model do not identify a unique endpoint'
+cli config set LMLINE_MODEL second
 fallback=$(cli current)
 assert_safe_text "$fallback" 'fallback current'
 [[ "$fallback" == *$'endpoint=endpoint_suffix\nprofile_status=matched'* ]] || fail 'base URL fallback renders a safe endpoint'
