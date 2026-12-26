@@ -140,7 +140,6 @@ __lmline_zsh_load_all_config() {
     export_script='
       source "$1/config.bash" || exit 1
       unset __LMLINE_PROJECT_FILES_APPLIED
-      __lmline_forget_bridge_keys
       if [[ "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET:-0}" == 1 ]]; then
         printf -v LMLINE_PROJECT_CONFIG "%s" "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE-}"
         export LMLINE_PROJECT_CONFIG
@@ -155,7 +154,6 @@ __lmline_zsh_load_all_config() {
     '
     if (( anonymous_export )); then
       LMLINE_CONFIG_DIR="$LMLINE_CONFIG_DIR" \
-        __LMLINE_ZSH_PREV_KEYS="$__LMLINE_ZSH_BRIDGE_KEYS" \
         __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET="$project_config_baseline_set" \
         __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE="$project_config_baseline_value" \
         bash -c "$export_script" _ "$LMLINE_DIR" >&$export_fd || return 1
@@ -168,7 +166,6 @@ __lmline_zsh_load_all_config() {
       exec {export_fd}< <(
         local child_status=0
         LMLINE_CONFIG_DIR="$LMLINE_CONFIG_DIR" \
-          __LMLINE_ZSH_PREV_KEYS="$__LMLINE_ZSH_BRIDGE_KEYS" \
           __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET="$project_config_baseline_set" \
           __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE="$project_config_baseline_value" \
           bash -c "$export_script" _ "$LMLINE_DIR" || child_status=$?
@@ -194,7 +191,7 @@ __lmline_zsh_load_all_config() {
        ${export_pairs[3]-} == __LMLINE_ZSH_PROJECT_CKSUM ]] || return 1
     new_keys=
     for key value in "${export_pairs[@]}"; do
-      typeset -gx "$key=$value"
+      typeset -g +x "$key=$value"
       new_keys+="$key"$'\n'
       typeset -g "__LMLINE_ZSHSTAMP_$key=${(P)key}"
     done
@@ -277,7 +274,7 @@ __lmline_zsh_sync_async_notify_hook() {
   return 0
 }
 
-# Mirrors __lmline_reload_settings_if_changed for the zsh environment: re-exports
+# Mirrors __lmline_reload_settings_if_changed for the zsh environment: refreshes
 # settings.bash and applicable project file values when their content changed,
 # so edits apply to the next widget invocation without restarting the shell.
 # Content identity (not second-precision mtimes) catches same-second replacements.

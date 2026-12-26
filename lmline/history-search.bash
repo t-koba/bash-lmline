@@ -522,7 +522,10 @@ __lmline_history_search_widget() {
     }
     set +ax
   fi
-  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+  __lmline_widget_request __lmline_history_search_interactive
+}
+
+__lmline_history_search_interactive() {
   __lmline_history_search_enabled || {
     __lmline_hint final "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"
     return 0

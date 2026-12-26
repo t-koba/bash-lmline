@@ -323,23 +323,6 @@ __lmline_key_in_list() {
   [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]
 }
 
-# Forget values a previous bridge load provided (used by the zsh bridge,
-# which runs this loader in a fresh shell per load inheriting the merged
-# zsh environment). Keys listed in __LMLINE_ZSH_PREV_KEYS are dropped before
-# the environment baseline is captured so inherited stale values are not
-# mistaken for intentional user environment; files defining them re-set them.
-# Must run before __lmline_capture_env_baseline.
-__lmline_forget_bridge_keys() {
-  local k
-  for k in ${__LMLINE_ZSH_PREV_KEYS-}; do
-    [[ "$k" =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
-    # The bridge locates its files through LMLINE_CONFIG_DIR, so that
-    # locator survives forgetting.
-    [[ "$k" == LMLINE_CONFIG_DIR ]] && continue
-    unset "$k"
-  done
-}
-
 # Snapshot user-owned LMLINE_* values once per process, before file values
 # are applied, so reloads can restore them when files stop defining a key.
 __lmline_capture_env_baseline() {
@@ -396,7 +379,9 @@ __lmline_reconcile_config_load() {
       if __lmline_key_in_list "$__LMLINE_ENV_BASELINE_KEYS" "$k"; then
         base=__LMLINE_ENV_BASELINE_$k
         printf -v "$k" '%s' "${!base}"
-        if ! __lmline_key_in_list "$__LMLINE_ENV_EXPORTS" "$k"; then
+        if __lmline_key_in_list "$__LMLINE_ENV_EXPORTS" "$k"; then
+          builtin export "$k"
+        else
           builtin export -n "$k"
         fi
       else
@@ -562,6 +547,14 @@ __lmline_load_all_config() {
     fi
     __lmline_load_export_file "$PWD/.lmline.bash" project
     __lmline_reconcile_config_load
+  fi
+  # Widget settings are not the environment of the next standalone CLI.
+  # In particular, after cd that CLI must not inherit a previous project's URL.
+  if [[ ${__LMLINE_WIDGET_SHELL-} == 1 && -n $__LMLINE_FILE_KEYS ]]; then
+    local IFS=$'\n'
+    # Only validated names, delimited by newlines.
+    # shellcheck disable=SC2086
+    builtin export -n $__LMLINE_FILE_KEYS
   fi
   # Record the directory whose project files were just applied. The reload
   # helper compares it so a cd into another project forces re-evaluation

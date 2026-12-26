@@ -755,7 +755,11 @@ base URL also resets model discovery to that base unless the file sets a
 catalog URL explicitly.
 
 Shell integrations re-read these files on the next widget invocation when any
-of them changes or the working directory changes. If the zsh configuration
+of them changes or the working directory changes. File settings are passed to
+widget requests, not exported to unrelated commands: a standalone `lmline`
+reads its own files even if you just changed directories. While a file setting
+shadows an environment variable, its original value stays private to the shell
+until the integration reloads without that override. If the zsh configuration
 bridge fails, the widget skips the request and retries on the next invocation.
 Config files are parsed as simple `export LMLINE_NAME='value'` assignments;
 they are not sourced as shell code.

@@ -76,6 +76,7 @@ if [[ -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
 else
   __LMLINE_SETTINGS_CKSUM=no-settings-file
 fi
+declare -g +x __LMLINE_WIDGET_SHELL=1
 __lmline_load_all_config
 __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
 
@@ -997,8 +998,18 @@ __lmline_generate_async_widget() {
   __lmline_hint show "${LMLINE_PS0}[$mode] generating in background; press the same key to insert when ready"
 }
 
-__lmline_generate_or_rewrite() {
+# Scope file exports to the request, including its helpers and custom engine.
+__lmline_widget_request() {
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+  local __lmline_setting
+  while IFS= read -r __lmline_setting; do
+    [[ $__lmline_setting =~ ^LMLINE_[A-Z0-9_]+$ && ${!__lmline_setting+x} ]] || continue
+    local -x "$__lmline_setting=${!__lmline_setting}" || return 1
+  done <<<"$__LMLINE_FILE_KEYS"
+  "$@"
+}
+
+__lmline_generate_or_rewrite() {
   local mode=$1 original
   original=$READLINE_LINE
   if [[ "$mode" == rewrite && -z "${original//[[:space:]]/}" ]]; then
@@ -1019,15 +1030,16 @@ __lmline_generate_or_rewrite() {
 }
 
 __lmline_generate_widget() {
-  __lmline_generate_or_rewrite generate
+  __lmline_widget_request __lmline_generate_or_rewrite generate
 }
 
 __lmline_rewrite_widget() {
-  __lmline_generate_or_rewrite rewrite
+  __lmline_widget_request __lmline_generate_or_rewrite rewrite
 }
 
-__lmline_fix_widget() {
-  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+__lmline_fix_widget() { __lmline_widget_request __lmline_fix_request; }
+
+__lmline_fix_request() {
   local original=$READLINE_LINE tmp engine_output engine_status
   [[ -n "$original" ]] || {
     __lmline_hint final "${LMLINE_PS0}no command to fix"
@@ -1074,14 +1086,16 @@ __lmline_prev_widget() {
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 
-__lmline_explain_widget() {
-  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+__lmline_explain_widget() { __lmline_widget_request __lmline_explain_request; }
+
+__lmline_explain_request() {
   __lmline_load_runtime || return 0
   __lmline_print_explanation "$LMLINE_ENGINE" bash "$READLINE_LINE" "${READLINE_POINT:-${#READLINE_LINE}}" "$LMLINE_PS0" >&2 || return 0
 }
 
-__lmline_clip_widget() {
-  __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
+__lmline_clip_widget() { __lmline_widget_request __lmline_clip_request; }
+
+__lmline_clip_request() {
   __lmline_load_runtime || return 0
   __lmline_print_clip "$LMLINE_ENGINE" bash "" "$LMLINE_PS0" >&2 || return 0
 }
