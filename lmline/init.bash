@@ -625,6 +625,7 @@ __lmline_async_cleanup() {
   __LMLINE_ASYNC_MODE=""
   __LMLINE_ASYNC_PID=0
   __LMLINE_ASYNC_KEY=""
+  __lmline_sync_prompt_hook
 }
 
 __lmline_async_exit_cleanup() {
@@ -693,11 +694,25 @@ __lmline_async_start() {
   __LMLINE_ASYNC_MODE=$mode
   __LMLINE_ASYNC_STARTED=$(date +%s)
   __LMLINE_ASYNC_NOTIFIED=0
+  __lmline_sync_prompt_hook
+}
+
+# Run after the user's prompt code so it still sees $? and PIPESTATUS.
+# A newline also works after a trailing comment or semicolon. Scalar assignment
+# leaves any further PROMPT_COMMAND array elements alone.
+__lmline_sync_prompt_hook() {
+  local hook=$'\n__lmline_async_prompt_check' current=${PROMPT_COMMAND-}
+  local updated=${current%"$hook"}
+  if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && -n $__LMLINE_ASYNC_FILE ]]; then
+    updated+=$hook
+  fi
+  [ "$current" = "$updated" ] || PROMPT_COMMAND=$updated
 }
 
 # Opt-in prompt hook (LMLINE_ASYNC_NOTIFY=1): announces once, at the next
 # prompt, that a background generation finished and which key inserts it.
 __lmline_async_prompt_check() {
+  [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
   [[ -n "${__LMLINE_ASYNC_FILE:-}" && ${__LMLINE_ASYNC_PID:-0} -gt 0 ]] || return 0
   (( __LMLINE_ASYNC_NOTIFIED == 0 )) || return 0
   kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null && return 0
@@ -1146,12 +1161,7 @@ if [[ "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:-0}" == 1 ]]; then
   complete -D -F __lmline_default_completion -o bashdefault -o default 2>/dev/null || true
 fi
 
-if [[ "${LMLINE_ASYNC_NOTIFY:-0}" == 1 ]]; then
-  case ";${PROMPT_COMMAND-};" in
-    *";__lmline_async_prompt_check;"*) ;;
-    *) PROMPT_COMMAND="__lmline_async_prompt_check${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
-  esac
-fi
+__lmline_sync_prompt_hook
 
 # Alias expansion is off here, so type alone would miss aliases.
 if ! builtin alias lmline-bindings &>/dev/null && ! builtin type -t lmline-bindings &>/dev/null; then

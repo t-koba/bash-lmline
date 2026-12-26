@@ -1373,6 +1373,8 @@ printf 'lmline-candidate: low\tno matching risk rule\t-\techo one\nlmline-candid
 EOF
 chmod +x "$widget_tmp/engine-async"
 LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-async" LMLINE_HISTORY_DIR="$widget_tmp/history" bash --norc -e -i -c '
+  PROMPT_COMMAND="seen=\$?; # prompt"
+  LMLINE_ASYNC_NOTIFY=1
   source "$1/lmline/init.bash"
   READLINE_LINE="# say one"
   READLINE_POINT=${#READLINE_LINE}
@@ -1380,8 +1382,11 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp
   async_pid=$__LMLINE_ASYNC_PID
   [[ $async_pid -gt 0 && "$READLINE_LINE" == "# say one" ]]
   wait "$async_pid" || exit 1
+  { false; eval "$PROMPT_COMMAND"; } 2>"$widget_tmp/notice" || exit 1
+  [[ $seen == 1 ]]
+  grep -Fq "suggestion ready; press $LMLINE_KEY_GENERATE" "$widget_tmp/notice"
   __lmline_generate_widget >"$widget_tmp/async2.out" 2>"$widget_tmp/async2.err"
-  [[ "$READLINE_LINE" == "echo one" ]]
+  [[ "$READLINE_LINE" == "echo one" && $PROMPT_COMMAND == "seen=\$?; # prompt" ]]
 ' _ "$repo_dir" || fail "async widget"
 # Async completion must be insert-only as well: a canary candidate that would
 # create a file must stay unrun after the worker finishes and is consumed.
