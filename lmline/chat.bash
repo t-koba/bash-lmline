@@ -1388,7 +1388,7 @@ __lmline_contains_tool_request() {
 
 __lmline_text_tool_requests_from_text() {
   local text=$1 out=$2 line request name name_raw rest field value query
-  local -a calls=()
+  local -a text_call_fields=()
   text=$(__lmline_normalize_tool_requests "$text")
   : >"$out"
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -1424,7 +1424,7 @@ __lmline_text_tool_requests_from_text() {
       command_exists|command_info) field=commands ;;
       commands|files) field=query ;;
       file_excerpt) field=path ;;
-      git_status) calls+=("$name" "" "" ""); continue ;;
+      git_status) text_call_fields+=("$name" "" "" ""); continue ;;
       *) return 1 ;;
     esac
     value=${rest#"$field="}
@@ -1436,12 +1436,12 @@ __lmline_text_tool_requests_from_text() {
     fi
     case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
     [[ "$field" != path || -n "$value" ]] || return 1
-    calls+=("$name" "$field" "$value" "$query")
+    text_call_fields+=("$name" "$field" "$value" "$query")
   done <<<"$text"
-  (( ${#calls[@]} )) || return 1
+  (( ${#text_call_fields[@]} )) || return 1
   # Each field comes from a single line. Read four lines per call, including
   # empty fields, so arguments never travel in the encoder command line.
-  printf '%s\n' "${calls[@]}" | jq -Rnc '
+  printf '%s\n' "${text_call_fields[@]}" | jq -Rnc '
     foreach inputs as $name (0; . + 1;
       input as $field | input as $value | input as $query |
       (if $field == "" then {} else {($field): $value} end +
