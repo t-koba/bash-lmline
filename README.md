@@ -1899,7 +1899,7 @@ files           local file-name search from find . -maxdepth 2
 git_status      git --no-optional-locks status --short --branch,
                 disabled by default
 file_excerpt    bounded excerpt from one text file under the current directory,
-                disabled by default
+                optional single-line literal filter; disabled by default
 ```
 
 Suggestion tools provide reference data only; a provider response cannot execute

@@ -183,6 +183,8 @@ out=$(__lmline_tool_output file_excerpt '{"path":"README.md\u0000"}' 2>/dev/null
 grep -qx 'error=invalid_tool_arguments' <<<"$out" || fail "NUL-bearing file_excerpt path was not refused"
 grep -qx 'reason=embedded_nul' <<<"$out" || fail "NUL-bearing file_excerpt rejection reason"
 [[ ! -e "$file_excerpt_marker" ]] || fail "NUL-bearing file_excerpt path reached handler"
+out=$(__lmline_tool_output file_excerpt '{"path":"report","query":"\n"}')
+[[ $out == error=invalid_tool_arguments* && ! -e $file_excerpt_marker ]] || fail 'newline query became an unfiltered excerpt'
 LMLINE_TOOL_COMMAND_RUN=1
 check_dispatch_refused command_run '{"command":"echo hi"}' 'legacy opt-in'
 unset LMLINE_TOOL_COMMAND_RUN

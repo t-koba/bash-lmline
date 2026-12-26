@@ -694,10 +694,14 @@ __lmline_tool_file_excerpt() {
   dir=${path%/*}
   base=${path##*/}
   [[ "$dir" == "$path" ]] && dir=.
-  if ! cwd_real=$(pwd -P 2>/dev/null) || ! dir_real=$(cd -P -- "$dir" 2>/dev/null && pwd -P); then
+  # Preserve directory names ending in newlines and avoid CDPATH lookup.
+  if ! cwd_real=$(pwd -P 2>/dev/null && printf .) ||
+    ! dir_real=$(cd -P -- "./$dir" 2>/dev/null && pwd -P && printf .); then
     printf 'error=path_not_found\n'
     return 0
   fi
+  cwd_real=${cwd_real%$'\n.'}
+  dir_real=${dir_real%$'\n.'}
   file_real=$dir_real/$base
   case "$file_real" in
     "$cwd_real"/*) ;;
