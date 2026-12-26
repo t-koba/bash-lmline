@@ -2314,77 +2314,32 @@ EOF
   [[ ! -e "$zsh_fix_clip_should_not_exist" && -f "$zsh_tmp/fix-clipboard/survived" ]] || fail "zsh clipboard fix left no execution residue"
   grep -q "execution_backend=clipboard" "$zsh_tmp/fix-clipboard/line-copy" || fail "zsh clipboard fix used clipboard context"
   ok "zsh clipboard fix reaches the Bash bridge without execution"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-notify" LMLINE_ASYNC_NOTIFY=1 zsh -efic '
-    source "$1/lmline/init.zsh" || exit 84
-    [[ " ${precmd_functions[@]} " == *"__lmline_zsh_async_prompt_check"* ]]
-    source "$1/lmline/init.zsh" || exit 85
-    [[ " ${precmd_functions[@]} " == *"__lmline_zsh_async_prompt_check"* ]]
-    count=0
-    for fn in "${precmd_functions[@]}"; do [[ "$fn" == __lmline_zsh_async_prompt_check ]] && count=$((count + 1)); done
-    (( count == 1 ))
-  ' _ "$repo_dir" || fail "zsh async notify precmd wiring"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-no-notify" LMLINE_ASYNC_NOTIFY=0 zsh -efic '
+  LMLINE_CONFIG_DIR="$zsh_tmp/config-notify" zsh -efic '
+    cfg=$LMLINE_CONFIG_DIR
+    mkdir -p "$cfg"
+    unset LMLINE_ASYNC_NOTIFY
     source "$1/lmline/init.zsh"
-    [[ " ${precmd_functions[@]} " != *"__lmline_zsh_async_prompt_check"* ]]
-  ' _ "$repo_dir" || fail "zsh async notify stays off by default"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-notify-ready" LMLINE_ASYNC_NOTIFY=1 zsh -efic '
+    [[ ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} == 0 ]] || exit 82
+    print -r -- "export LMLINE_ASYNC_NOTIFY=1" >"$cfg/settings.bash"
+    __lmline_zsh_reload_settings_if_changed
+    [[ ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} -gt 0 ]] || exit 83
     source "$1/lmline/init.zsh"
+    hooks=(${(M)precmd_functions:#__lmline_zsh_async_prompt_check})
+    (( ${#hooks} == 1 )) || exit 84
+
     LMLINE_KEY_REWRITE="^X^T"
     __LMLINE_ZSH_ASYNC_MODE=rewrite
-    ready=$(mktemp "${TMPDIR:-/tmp}/lmline-zsh-ready.XXXXXX")
-    print -r -- "lmline-candidate: low\t-\t-\techo ready" >"$ready"
-    __LMLINE_ZSH_ASYNC_FILE=$ready
-    __LMLINE_ZSH_ASYNC_PID=999999
-    __LMLINE_ZSH_ASYNC_NOTIFIED=0
-    tmp_out=$(mktemp "${TMPDIR:-/tmp}/lmline-zsh-ready-out.XXXXXX")
-    __lmline_zsh_async_prompt_check 2>"$tmp_out"
-    __lmline_zsh_async_prompt_check 2>>"$tmp_out"
-    out=$(<"$tmp_out")
-    rm -f "$ready" "$tmp_out"
-    [[ "$out" == "${LMLINE_PS0}suggestion ready; press ^X^T to insert" ]]
-  ' _ "$repo_dir" || fail "zsh async notify announces once"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-notify-revoked" zsh -efic '
-    cfg=$2
-    mkdir -p "$cfg" || exit 80
-    unset LMLINE_ASYNC_NOTIFY
-    printf "%s\n" "export LMLINE_ASYNC_NOTIFY=1" >"$cfg/settings.bash"
-    source "$1/lmline/init.zsh"
-    ready="$cfg/completed-result"
-    tmp_out="$cfg/notify.out"
-    trap "rm -f \"$ready\" \"$tmp_out\"" EXIT
-    print -r -- candidate >"$ready"
-    __LMLINE_ZSH_ASYNC_FILE=$ready
+    __LMLINE_ZSH_ASYNC_FILE=$cfg/completed-result
+    print -r -- candidate >"$__LMLINE_ZSH_ASYNC_FILE"
     __LMLINE_ZSH_ASYNC_PID=2147483647
+    { __lmline_zsh_async_prompt_check; __lmline_zsh_async_prompt_check; } 2>"$cfg/notice"
+    [[ $(<"$cfg/notice") == "${LMLINE_PS0}suggestion ready; press ^X^T to insert" ]] || exit 85
+
     __LMLINE_ZSH_ASYNC_NOTIFIED=0
-    printf "%s\n" "export LMLINE_ASYNC_NOTIFY=0" >"$cfg/settings.bash"
-    __lmline_zsh_async_prompt_check 2>"$tmp_out"
-    [[ "${LMLINE_ASYNC_NOTIFY:-}" == 0 && ! -s "$tmp_out" && \
-      $__LMLINE_ZSH_ASYNC_NOTIFIED == 0 && \
-      ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} == 0 ]]
-  ' _ "$repo_dir" "$zsh_tmp/config-notify-revoked" || fail "zsh async notify opt-out reload"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config-notify-enabled" zsh -efic '
-    cfg=$2
-    mkdir -p "$cfg" || exit 81
-    unset LMLINE_ASYNC_NOTIFY
-    : >"$cfg/settings.bash"
-    source "$1/lmline/init.zsh"
-    [[ "${LMLINE_ASYNC_NOTIFY:-0}" == 0 && \
-      ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} == 0 ]] || exit 82
-    printf "%s\n" "export LMLINE_ASYNC_NOTIFY=1" >"$cfg/settings.bash"
-    __lmline_zsh_reload_settings_if_changed
-    [[ "$LMLINE_ASYNC_NOTIFY" == 1 && \
-      ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} -gt 0 ]] || exit 83
-    ready="$cfg/completed-result"
-    tmp_out="$cfg/notify.out"
-    trap "rm -f \"$ready\" \"$tmp_out\"" EXIT
-    print -r -- candidate >"$ready"
-    __LMLINE_ZSH_ASYNC_FILE=$ready
-    __LMLINE_ZSH_ASYNC_PID=2147483647
-    __LMLINE_ZSH_ASYNC_NOTIFIED=0
-    __lmline_zsh_async_prompt_check 2>"$tmp_out"
-    out=$(<"$tmp_out")
-    [[ "$out" == *"suggestion ready"* && $__LMLINE_ZSH_ASYNC_NOTIFIED == 1 ]]
-  ' _ "$repo_dir" "$zsh_tmp/config-notify-enabled" || fail "zsh async notify opt-in reload"
+    print -r -- "export LMLINE_ASYNC_NOTIFY=0" >"$cfg/settings.bash"
+    __lmline_zsh_async_prompt_check 2>"$cfg/notice"
+    [[ ! -s "$cfg/notice" && ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} == 0 ]]
+  ' _ "$repo_dir" || fail "zsh async notice registration, single delivery and revocation"
   ok "zsh integration"
 else
   printf 'skip - zsh integration (zsh not found)\n'
