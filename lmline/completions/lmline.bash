@@ -68,12 +68,9 @@ __lmline_complete_names_bash() {
   (( quoted_context )) || compopt -o noquote 2>/dev/null || true
 }
 
-# compgen emits an IFS-delimited candidate list; splitting it into COMPREPLY is
-# the Readline contract. Keep one owner of that idiom for every word-list case.
 __lmline_compgen_bash() {
-  # SC2207: compgen output is word-split into COMPREPLY by design.
-  # shellcheck disable=SC2207
-  COMPREPLY=( $(compgen -W "$1" -- "$2") )
+  local IFS=$' \t\n'
+  builtin mapfile -t COMPREPLY < <(builtin compgen -W "$1" -- "$2")
 }
 
 __lmline_cli_complete() {

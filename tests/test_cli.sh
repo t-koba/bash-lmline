@@ -467,7 +467,7 @@ PATH="$repo_dir/lmline:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" \
   COMP_CWORD=1
   COMP_LINE="lmline conXsuffix"
   COMP_POINT=$((${#COMP_LINE}-7))
-  __lmline_cli_complete
+  IFS=: __lmline_cli_complete
   printf "%s\n" "${COMPREPLY[@]}" | grep -qx "config" || exit 1
   COMP_WORDS=(lmline clip --provider customXsuffix)
   COMP_CWORD=3

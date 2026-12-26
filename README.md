@@ -2197,7 +2197,6 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_NO_LOCK` | `0` | disable config-dir locking |
 | `LMLINE_LOCK_TIMEOUT` | `5` | seconds to wait for the config lock |
 | `LMLINE_FIX_ALLOW_MEDIUM` | `0` | allow medium-risk fix execution |
-| `LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION` | `0` | Bash default completion hook |
 | `LMLINE_DEBUG` | `0` | verbose debug logging for Bash integration |
 
 </details>

@@ -83,7 +83,6 @@ __lmline_widget_defaults() {
   : "${LMLINE_HISTORY_DIR:=$__LMLINE_CONFIG_DIR/history}"
   : "${LMLINE_BIND_KEYS:=1}"
   : "${LMLINE_ASYNC:=0}"
-  : "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:=0}"
   : "${LMLINE_STATUS_MODE:=inline}"
   : "${LMLINE_SPINNER:=1}"
   : "${LMLINE_SPINNER_INTERVAL:=0.2}"
@@ -1108,15 +1107,6 @@ __lmline_clip_request() {
 # shellcheck source=lmline/completions/lmline.bash
 source "$__LMLINE_DIR/completions/lmline.bash"
 
-__lmline_default_completion() {
-  local cur=${COMP_WORDS[COMP_CWORD]}
-  COMPREPLY=()
-  [[ -n "$cur" ]] || return 0
-  # SC2207: compgen emits an IFS-delimited command-name list.
-  # shellcheck disable=SC2207
-  COMPREPLY=( $(compgen -A command -- "$cur") )
-}
-
 declare -gA __LMLINE_HISTORY_BOUND_KEYS
 __LMLINE_HISTORY_MAP=
 if [[ $LMLINE_BIND_KEYS == 1 ]] && __lmline_history_search_enabled; then
@@ -1139,10 +1129,6 @@ if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
   fi
 fi
 unset __LMLINE_HISTORY_MAP
-
-if [[ "${LMLINE_EXPERIMENTAL_DEFAULT_COMPLETION:-0}" == 1 ]]; then
-  complete -D -F __lmline_default_completion -o bashdefault -o default 2>/dev/null || true
-fi
 
 __lmline_sync_prompt_hook
 
