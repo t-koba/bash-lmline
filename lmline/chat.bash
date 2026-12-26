@@ -1835,7 +1835,7 @@ __lmline_print_candidate() {
 }
 
 __lmline_emit_candidates() {
-  local source_text=$1 escaped decoded candidate raw_candidate reason truncated dedup_key
+  local source_text=$1 escaped decoded candidate raw_candidate original_bytes reason truncated dedup_key
   while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
     [[ -n $escaped ]] || continue
     # The decoder reserves this control byte as a private marker; reject it
@@ -1902,10 +1902,11 @@ __lmline_emit_candidates() {
       continue
     fi
     if (( truncated == 1 )); then
+      original_bytes=$(LC_ALL=C; printf '%s' "${#raw_candidate}")
       printf 'candidate-truncated\toriginal_bytes=%s max_bytes=%s\n' \
-        "$(LC_ALL=C printf '%s' "$raw_candidate" | wc -c | tr -d ' ')" "$LMLINE_MAX_CANDIDATE_BYTES" >>"$rejected_file"
+        "$original_bytes" "$LMLINE_MAX_CANDIDATE_BYTES" >>"$rejected_file"
       printf 'lmline-engine: candidate-truncated original_bytes=%s max_bytes=%s\n' \
-        "$(LC_ALL=C printf '%s' "$raw_candidate" | wc -c | tr -d ' ')" "$LMLINE_MAX_CANDIDATE_BYTES" >&2
+        "$original_bytes" "$LMLINE_MAX_CANDIDATE_BYTES" >&2
     fi
     printf '%s\n' "$dedup_key" >>"$seen_file"
     printf '%s\n' "$candidate" >>"$accepted_file"

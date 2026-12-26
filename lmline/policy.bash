@@ -195,10 +195,9 @@ __lmline_normalize_single_candidate_line() {
 }
 
 __lmline_candidate_truncated() {
-  local cmd=$1 max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096} byte_len
+  local LC_ALL=C max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096}
   __lmline_clamp_int max_len 4096 0 1
-  byte_len=$(LC_ALL=C printf '%s' "$cmd" | wc -c)
-  (( byte_len > max_len ))
+  (( ${#1} > max_len ))
 }
 
 __lmline_truncate_bytes() {
@@ -234,10 +233,9 @@ __lmline_truncate_candidate() {
 }
 
 __lmline_truncated_comment_candidate() {
-  local cmd=$1 max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096} prefix="# TRUNCATED: " prefix_len body_len
+  local cmd=$1 max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096} prefix="# TRUNCATED: " body_len
   __lmline_clamp_int max_len 4096 0 1
-  prefix_len=$(LC_ALL=C printf '%s' "$prefix" | wc -c | tr -d ' ')
-  body_len=$((max_len - prefix_len))
+  body_len=$((max_len - ${#prefix}))
   (( body_len > 0 )) || { __lmline_truncate_candidate "$cmd"; return 0; }
   printf '%s' "$prefix"
   __lmline_truncate_bytes "$cmd" "$body_len"
