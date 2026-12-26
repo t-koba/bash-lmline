@@ -46,6 +46,9 @@ function handle(message) {
     let items;
     if (emptyMode) {
       items = [];
+    } else if (text.startsWith('pwd\necho 😀 old')) {
+      const start = message.params.position;
+      items = [{ insertText: 'new', range: { start, end: { line: 1, character: 11 } } }];
     } else if (text.startsWith('echo 😀 old')) {
       items = [
         { insertText: 'echo 😀 new', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 11 } }, command: { title: 'Accept', command: 'github.copilot.didAcceptCompletionItem', arguments: ['fake-id'] } },

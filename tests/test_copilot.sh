@@ -334,6 +334,10 @@ env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" accept "$token
 grep -q 'github.copilot.didAcceptCompletionItem' "$copilot_tmp/lsp.log" || fail "acceptance command forwarded"
 grep -q '^workspace/configuration-response$' "$copilot_tmp/lsp.log" || fail "server configuration request handled"
 
+env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" edit-json --jsonl \
+  <<<'{"line":"pwd\necho 😀 old","point":11,"mode":"generate"}' |
+  jq -es 'map(.text) == ["pwd\necho 😀 new"]' >/dev/null || fail "Copilot multiline cursor and replacement"
+
 status_out=$(env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" status) || fail "Copilot status"
 grep -q '^status=NotSignedIn$' <<<"$status_out" || fail "Copilot status output"
 login_out=$(env "${copilot_env[@]}" node "$repo_dir/lmline/copilot-client.js" login) || fail "Copilot login"

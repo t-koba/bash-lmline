@@ -141,32 +141,35 @@ async function call(payload, timeout = timeoutMs) {
   }
 }
 
-function utf16Offset(text, character) {
-  if (!Number.isInteger(character) || character < 0) return -1;
-  let units = 0;
-  let index = 0;
-  for (const char of text) {
-    if (units === character) return index;
-    const width = char.length;
-    if (units + width > character) return -1;
-    units += width;
-    index += width;
+// JS indices and LSP columns both count UTF-16 units. Index only the
+// editable buffer, never the context comments appended to the document.
+function bufferRows(text) {
+  const rows = [];
+  let start = 0;
+  for (const br of text.matchAll(/\r\n|[\r\n]/g)) {
+    rows.push({ start, end: br.index });
+    start = br.index + br[0].length;
   }
-  return units === character ? text.length : -1;
+  rows.push({ start, end: text.length });
+  return rows;
 }
 
-function applyInlineItem(line, item, position) {
+function utf16Offset(text, rows, position) {
+  const { line, character } = position || {};
+  if (!Number.isInteger(line) || !rows[line] || !Number.isInteger(character) || character < 0) return -1;
+  const offset = rows[line].start + character;
+  if (offset > rows[line].end || text.codePointAt(offset - 1) > 0xffff) return -1;
+  return offset;
+}
+
+function applyInlineItem(line, rows, item, cursor) {
   const text = item?.insertText;
   if (typeof text !== 'string') return null;
-  if (item.range) {
-    const range = item.range.replacing || item.range;
-    if (range.start?.line !== 0 || range.end?.line !== 0) return null;
-    const start = utf16Offset(line, range.start.character);
-    const end = utf16Offset(line, range.end.character);
-    if (start < 0 || end < start) return null;
-    return line.slice(0, start) + text + line.slice(end);
-  }
-  return line.slice(0, position.character) + text + line.slice(position.character);
+  const range = item.range?.replacing || item.range;
+  const start = range ? utf16Offset(line, rows, range.start) : cursor;
+  const end = range ? utf16Offset(line, rows, range.end) : cursor;
+  if (start < 0 || end < start) return null;
+  return line.slice(0, start) + text + line.slice(end);
 }
 
 function openDocument(uri) {
@@ -440,14 +443,17 @@ async function runDaemon() {
       if (context) bufferText += '\n\n';
     }
     bufferText += context;
-    lsp.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'shellscript', version, text: bufferText } });
-    lsp.notify('textDocument/didFocus', { uri });
     // generate completes at the cursor and must preserve the typed prefix;
     // rewrite and fix complete the whole line, so the position is its end and
     // the model's full replacement becomes the candidate.
-    const pointUtf16 = Number(request.pointUtf16) || 0;
-    const position = { line: 0, character: mode === 'generate' ? pointUtf16 : line.length };
-    const prefix = mode === 'generate' ? line.slice(0, position.character) : '';
+    const cursor = mode === 'generate' ? request.pointUtf16 : line.length;
+    const rows = bufferRows(line);
+    const row = rows.findIndex(({ end }) => cursor <= end);
+    if (row < 0 || cursor < rows[row].start) throw new Error('invalid editor cursor');
+    const position = { line: row, character: cursor - rows[row].start };
+    const prefix = mode === 'generate' ? line.slice(0, cursor) : '';
+    lsp.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'shellscript', version, text: bufferText } });
+    lsp.notify('textDocument/didFocus', { uri });
     const candidates = [];
     try {
       const result = await lsp.request('textDocument/inlineCompletion', {
@@ -457,7 +463,7 @@ async function runDaemon() {
         formattingOptions: { tabSize: 4, insertSpaces: true }
       });
       for (const item of result?.items || []) {
-        const text = applyInlineItem(line, item, position);
+        const text = applyInlineItem(line, rows, item, cursor);
         if (text === null || (mode === 'generate' && !text.startsWith(prefix)) || candidates.some(candidate => candidate.text === text)) continue;
         const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
         if (item.command) accepted.set(token, { command: item.command.command, arguments: item.command.arguments || [] });
