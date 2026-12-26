@@ -82,7 +82,9 @@ grep -Fq 'clipboard-providers [--raw]' <<<"$completion_help" || fail 'provider c
 source "$repo_dir/lmline/completions/lmline.bash"
 COMP_LINE='lmline clip --provider clip'
 COMP_POINT=${#COMP_LINE}
-__lmline_complete_names_bash clipboard-providers '' clip
+COMP_WORDS=(lmline clip --provider clip)
+COMP_CWORD=3
+__lmline_cli_complete
 [[ ${#COMPREPLY[@]} == 1 ]] || fail 'Bash provider completion candidate count'
 bash_candidate=${COMPREPLY[0]}
 assert_safe_text "$bash_candidate" 'Bash provider completion candidate'

@@ -449,7 +449,7 @@ PATH="$repo_dir/lmline:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" \
     [[ $LC_ALL == C ]] || exit 1
     ! __lmline_bash_prefix_is_shell_safe 'custom$' || exit 1
   )
-  COMP_WORDS=(lmline use "")
+  COMP_WORDS=(lmline use local)
   COMP_CWORD=2
   __lmline_cli_complete
   printf "%s\n" "${COMPREPLY[@]}" | grep -q "^local$" || exit 1

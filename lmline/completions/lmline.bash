@@ -3,21 +3,12 @@
 # usable on its own from ~/.bashrc without loading the shell widgets.
 # Dynamic values come from "lmline complete ..." at completion time.
 
-# Bash 4.2 exposes COMP_POINT as a byte offset; Bash 4.3+ reports
-# characters. Convert the older offset to the character index used by Bash's
-# multibyte substring expansion without changing the caller's locale.
-__lmline_comp_point_char_offset() {
-  local target=$1 line=${COMP_LINE-} point prefix saved_lc_all
-  point=${COMP_POINT:-${#line}}
-  if (( BASH_VERSINFO[0] < 4 ||
-        (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
-    saved_lc_all=${LC_ALL-}
+# Slice the caller's line in bytes for Bash 4.2, characters for 4.3+.
+__lmline_completion_prefix() {
+  if (( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3 )); then
     local LC_ALL=C
-    prefix=${line:0:point}
-    LC_ALL=$saved_lc_all
-    point=${#prefix}
   fi
-  printf -v "$target" '%s' "$point"
+  line=${line:0:${COMP_POINT:-${#line}}}
 }
 
 # Validate ASCII shell syntax without making valid UTF-8 bytes locale-dependent.
@@ -33,49 +24,36 @@ __lmline_bash_prefix_is_shell_safe() {
 # quoted or escaped words, omit candidates that need encoding rather than
 # corrupting existing quoting.
 __lmline_complete_names_bash() {
-  local kind=$1 endpoint=$2 cur=$3 id suffix encoded_suffix line point point_out raw_word
-  local quoted_context=0 fixed=
-  local -a candidates=() completion_args=()
+  local kind=$1 endpoint=$2 cur=$3 id suffix encoded_suffix fixed=
+  local -a completion_args=()
+  COMPREPLY=()
   case "$kind" in
     endpoints) completion_args=(complete endpoints --raw) ;;
     models) completion_args=(complete models --raw "$endpoint") ;;
     clipboard-providers) completion_args=(complete clipboard-providers --raw) ;;
-    *) COMPREPLY=(); return 0 ;;
+    *) return 0 ;;
   esac
-  __lmline_comp_point_char_offset point_out
-  point=$point_out
-  line=${COMP_LINE:0:point}
-  raw_word=${line##*[[:space:]]}
   # Bash splits tagged models at colons. Match the whole name, but
   # Readline only replaces the part following the last word break.
   if [[ $kind == models && $COMP_CWORD -gt $4 ]]; then
     local IFS=
     fixed="${COMP_WORDS[*]:$4:COMP_CWORD-$4}"
     [[ $cur != : ]] || fixed+=:
-    COMPREPLY=()
     [[ $fixed == *: && $raw_word == "$fixed"* ]] || return 0
     cur=${raw_word#"$fixed"}
   fi
-  if [[ $raw_word == *\"* || $raw_word == *\'* || $raw_word == *\\* ]]; then
-    quoted_context=1
-  fi
   if [[ -n "$fixed$cur" ]] && ! __lmline_bash_prefix_is_shell_safe "$fixed$cur"; then
-    COMPREPLY=()
     return 0
   fi
   while IFS= read -r id; do
     [[ "$id" == "$fixed$cur"* ]] || continue
     id=${id#"$fixed"}
     suffix=${id#"$cur"}
-    printf -v encoded_suffix '%q' "$suffix"
-    if (( quoted_context )); then
-      [[ "$encoded_suffix" == "$suffix" ]] || continue
-      candidates+=("$id")
-    else
-      candidates+=("$cur$encoded_suffix")
-    fi
+    encoded_suffix=
+    [[ -z $suffix ]] || printf -v encoded_suffix '%q' "$suffix"
+    (( ! quoted_context )) || [[ $encoded_suffix == "$suffix" ]] || continue
+    COMPREPLY+=("$cur$encoded_suffix")
   done < <(lmline "${completion_args[@]}" 2>/dev/null)
-  COMPREPLY=("${candidates[@]}")
   (( quoted_context )) || compopt -o noquote 2>/dev/null || true
 }
 
@@ -87,20 +65,14 @@ __lmline_compgen_bash() {
 __lmline_cli_complete() {
   local cur=${COMP_WORDS[COMP_CWORD]}
   local prev=${COMP_WORDS[COMP_CWORD-1]}
-  local line point point_out raw_word
-  __lmline_comp_point_char_offset point_out
-  point=$point_out
-  if (( point < ${#COMP_LINE} )); then
-    line=${COMP_LINE:0:point}
-    raw_word=${line##*[[:space:]]}
-    if [[ $raw_word != *\"* &&
-          $raw_word != *\'* &&
-          $raw_word != *\\* &&
-          $cur == "$raw_word"* ]]; then
-      # COMP_WORDS retains the whole token when the cursor is before its suffix.
-      # Use only a plain, unquoted prefix so every catalog follows Readline's cursor.
-      cur=$raw_word
-    fi
+  local line=${COMP_LINE-} raw_word quoted_context=0
+  __lmline_completion_prefix
+  raw_word=${line##*[[:space:]]}
+  if [[ $raw_word == *\"* || $raw_word == *\'* || $raw_word == *\\* ]]; then
+    quoted_context=1
+  elif [ "$line" != "${COMP_LINE-}" ] && [[ $cur == "$raw_word"* ]]; then
+    # COMP_WORDS retains the suffix after the cursor.
+    cur=$raw_word
   fi
   local subcommands="doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history cache risk help debug keys explain enable disable"
   local command=${COMP_WORDS[1]-}

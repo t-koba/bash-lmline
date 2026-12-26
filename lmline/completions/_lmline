@@ -27,13 +27,10 @@ _lmline_complete_profile_names_zsh() {
   while IFS= read -r id; do
     [[ "$id" == "$PREFIX"* ]] || continue
     suffix=${id#$PREFIX}
-    printf -v encoded_suffix '%q' "$suffix"
-    if [[ -n "$quoted_context" ]]; then
-      [[ "$encoded_suffix" == "$suffix" ]] || continue
-      candidates+=("$id")
-    else
-      candidates+=("$PREFIX$encoded_suffix")
-    fi
+    encoded_suffix=
+    [[ -z $suffix ]] || printf -v encoded_suffix '%q' "$suffix"
+    [[ -z $quoted_context || $encoded_suffix == "$suffix" ]] || continue
+    candidates+=("$PREFIX$encoded_suffix")
   done < <("$cmd" "${completion_args[@]}" 2>/dev/null)
   (( ${#candidates} )) || return 0
   if [[ -n "$quoted_context" ]]; then
