@@ -473,6 +473,8 @@ __lmline_action_workspace() {
   local cleanup
   tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-$1.XXXXXX") || return 1
   printf -v cleanup 'rm -rf -- %q' "$tmp"
+  # Capture the quoted command now: cleanup is local to this helper.
+  # shellcheck disable=SC2064
   trap "$cleanup" EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
