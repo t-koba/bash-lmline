@@ -1083,7 +1083,11 @@ __lmline_cycle() {
   fi
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"
   __LMLINE_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_INDEX=$(( (__LMLINE_INDEX + n + $1) % n ))
+  # A dismissed selector can leave the index one past the last candidate.
+  __LMLINE_INDEX=$(( __LMLINE_INDEX + $1 ))
+  if (( __LMLINE_INDEX >= n )); then __LMLINE_INDEX=0
+  elif (( __LMLINE_INDEX < 0 )); then __LMLINE_INDEX=$((n - 1))
+  fi
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 
