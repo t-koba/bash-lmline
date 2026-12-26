@@ -73,10 +73,10 @@ source "$__LMLINE_DIR/config.bash"
 # startup changes. A shell without applied project files gets a constant
 # project sum without a boundary of its own.
 __lmline_prime_cksums() {
-  local pair
-  pair=$(__lmline_reload_cksums "$__LMLINE_CONFIG_DIR/settings.bash" 2>/dev/null) || pair=
-  __LMLINE_SETTINGS_CKSUM=${pair%%$'\t'*}
-  __LMLINE_PROJECT_CKSUM=${pair#*$'\t'}
+  local __lmline_sums
+  __lmline_sums=$(__lmline_reload_cksums "$__LMLINE_CONFIG_DIR/settings.bash" 2>/dev/null) || __lmline_sums=
+  __LMLINE_SETTINGS_CKSUM=${__lmline_sums%%$'\t'*}
+  __LMLINE_PROJECT_CKSUM=${__lmline_sums#*$'\t'}
   if [[ ! -f "$__LMLINE_CONFIG_DIR/settings.bash" ]]; then
     __LMLINE_SETTINGS_CKSUM=no-settings-file
   fi
@@ -1158,13 +1158,13 @@ if [[ $LMLINE_BIND_KEYS == 1 ]] && __lmline_history_search_enabled; then
 fi
 __lmline_history_search_cleanup "$__LMLINE_HISTORY_MAP"
 if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
-  for pair in \
-    "${LMLINE_KEY_GENERATE}:__lmline_generate_widget" "${LMLINE_KEY_REWRITE}:__lmline_rewrite_widget" \
-    "${LMLINE_KEY_NEXT}:__lmline_next_widget" "${LMLINE_KEY_PREV}:__lmline_prev_widget" \
-    "${LMLINE_KEY_EXPLAIN}:__lmline_explain_widget" "${LMLINE_KEY_FIX}:__lmline_fix_widget" \
-    "${LMLINE_KEY_CLIP}:__lmline_clip_widget"; do
-    bind -x "\"${pair%:*}\": ${pair##*:}"
-  done
+  builtin bind -x "\"$LMLINE_KEY_GENERATE\": __lmline_generate_widget"
+  builtin bind -x "\"$LMLINE_KEY_REWRITE\": __lmline_rewrite_widget"
+  builtin bind -x "\"$LMLINE_KEY_NEXT\": __lmline_next_widget"
+  builtin bind -x "\"$LMLINE_KEY_PREV\": __lmline_prev_widget"
+  builtin bind -x "\"$LMLINE_KEY_EXPLAIN\": __lmline_explain_widget"
+  builtin bind -x "\"$LMLINE_KEY_FIX\": __lmline_fix_widget"
+  builtin bind -x "\"$LMLINE_KEY_CLIP\": __lmline_clip_widget"
   # History search stays unbound unless explicitly enabled, and never
   # steals another lmline key: a collision keeps the existing binding.
   if [[ -n $__LMLINE_HISTORY_MAP ]] && __lmline_history_search_key_ok; then

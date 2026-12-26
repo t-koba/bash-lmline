@@ -2251,14 +2251,17 @@ if [[ -n ${__LMLINE_ZSH_HISTORY_BOUND_KEY-} ]]; then
   unset __LMLINE_ZSH_HISTORY_BOUND_KEY
 fi
 if [[ "${LMLINE_BIND_KEYS:-1}" == 1 ]]; then
-  for pair in \
-    "${LMLINE_KEY_GENERATE}:lmline-zsh-generate-widget" "${LMLINE_KEY_REWRITE}:lmline-zsh-rewrite-widget" \
-    "${LMLINE_KEY_NEXT}:lmline-zsh-next-widget" "${LMLINE_KEY_PREV}:lmline-zsh-prev-widget" \
-    "${LMLINE_KEY_EXPLAIN}:lmline-zsh-explain-widget" "${LMLINE_KEY_FIX}:lmline-zsh-fix-widget" \
-    "${LMLINE_KEY_CLIP}:lmline-zsh-clip-widget"; do
-    bindkey -M emacs -- "${pair%:*}" "${pair##*:}"
-    bindkey -M viins -- "${pair%:*}" "${pair##*:}"
-  done
+  () {
+    builtin bindkey -M emacs -- "$@"
+    builtin bindkey -M viins -- "$@"
+  } \
+    "$LMLINE_KEY_GENERATE" lmline-zsh-generate-widget \
+    "$LMLINE_KEY_REWRITE" lmline-zsh-rewrite-widget \
+    "$LMLINE_KEY_NEXT" lmline-zsh-next-widget \
+    "$LMLINE_KEY_PREV" lmline-zsh-prev-widget \
+    "$LMLINE_KEY_EXPLAIN" lmline-zsh-explain-widget \
+    "$LMLINE_KEY_FIX" lmline-zsh-fix-widget \
+    "$LMLINE_KEY_CLIP" lmline-zsh-clip-widget
   # History search stays unbound unless explicitly enabled, and never steals
   # another lmline key: a collision keeps the existing binding.
   if __lmline_zsh_history_search_enabled && __lmline_zsh_history_search_key_ok; then

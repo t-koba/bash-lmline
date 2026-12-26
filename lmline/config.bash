@@ -556,11 +556,11 @@ __lmline_load_all_config() {
 # must come from the caller because LMLINE_CONFIG_DIR is not exported by the
 # shell integrations.
 __lmline_reload_settings_if_changed() {
-  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file pair sum project_sum
+  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file __lmline_sums sum project_sum
   file=$config_dir/settings.bash
-  pair=$(__lmline_reload_cksums "$file" 2>/dev/null) || pair=
-  sum=${pair%%$'\t'*}
-  project_sum=${pair#*$'\t'}
+  __lmline_sums=$(__lmline_reload_cksums "$file" 2>/dev/null) || __lmline_sums=
+  sum=${__lmline_sums%%$'\t'*}
+  project_sum=${__lmline_sums#*$'\t'}
   if [[ -f "$file" ]]; then
     if [[ -z "$sum" ]]; then
       # Without a content identity, do not assume the file is unchanged:

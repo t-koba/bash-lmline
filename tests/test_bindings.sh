@@ -85,6 +85,7 @@ bind -m vi-insert -x '"zz": __lmline_history_search_widget' || failed 'bind vi h
 bind -m emacs '"\C-xz": "private"' || failed 'bind macro remap'
 bind -m emacs '"\C-xy": beginning-of-line' || failed 'bind function remap'
 [[ $(lmline-bindings) == 'vi-insert "zz" __lmline_history_search_widget' ]] || failed 'vi history and remap filtering'
+readonly pair=caller
 LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='\C-x:'
 source lmline/init.bash
 [[ $(lmline-bindings) == *'"\C-x:" __lmline_generate_widget'* ]] || failed 'configured colon key'
@@ -118,6 +119,7 @@ lmline-bindings >/dev/null 2>"$HOME/trace" || exit 1
 set +x
 [[ $(<"$HOME/trace") != *private* ]] || exit 1
 [[ $(lmline-bindings) == 'custom "^Xz" lmline-zsh-clip-widget' ]] || exit 1
+readonly pair=caller
 LMLINE_BIND_KEYS=1 LMLINE_KEY_GENERATE='-:'
 source lmline/init.zsh
 for map in emacs viins; do
