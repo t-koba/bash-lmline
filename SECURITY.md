@@ -98,8 +98,12 @@ after the clear can repopulate the cache. Clearing is not physical erasure;
 
 With `LMLINE_ASYNC=1`, each in-flight generation gets a fresh mode `0700` result spool under `TMPDIR` (or `/tmp`): `lmline-async.XXXXXX` in Bash and `lmline-zsh-async.XXXXXX` in Zsh. It holds the result, status and error files, plus Zsh's captured identity frame and published key. The engine path also creates a separate private generation workspace there: Bash's `lmline-gen.XXXXXX` holds the input line and context, while Zsh's `lmline-zsh.XXXXXX` holds the engine output and, on the engine path, the line and context; Zsh's bridge uses the same prefix for its output and status files. These files are user-only. lmline removes these workspaces when the result is read, when the request is replaced or cancelled, and on normal shell exit; forced termination can leave them behind.
 
-Local suggestion history records accepted command text, working directory, and
-time. `lmline history show` displays the seven most recent entries;
+Local suggestion history saves both the original input and the inserted
+candidate, plus an ID, mode, working directory and time. A rewrite that removes
+a secret from the command still leaves it in the saved original. Cycling can
+save each insertion even if you never execute a command.
+
+`lmline history show` displays the seven most recent entries;
 `lmline history show --all` displays every retained entry, including IDs.
 `lmline history tendencies` summarizes modes. Use `lmline history forget ID`
 with a displayed ID to remove one uniquely matching active record. Missing or

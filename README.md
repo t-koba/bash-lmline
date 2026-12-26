@@ -1797,7 +1797,12 @@ and captured output from `Ctrl-x Ctrl-f`.
 The trace directory must belong to you and stay private: lmline creates it with
 mode `0700` and writes no traces if it cannot make an existing directory private.
 
-Accepted suggestions are stored locally in `$LMLINE_HISTORY_DIR` (by default
+Set `LMLINE_RECORD_SUGGESTIONS=1` to record accepted suggestions; no other value enables it.
+Recording happens on insertion, not execution. Cycling can save multiple
+entries for one request, including the original input even if you enable
+recording only after generating the list. History search never adds entries.
+
+Records are stored locally in `$LMLINE_HISTORY_DIR` (by default
 `~/.config/lmline/history/`) with an ID, UTC timestamp, working directory,
 mode, original text, and candidate text. `lmline history show` prints the
 seven most recent complete entries; `lmline history show --all` prints every
@@ -1857,7 +1862,6 @@ complete, or replaced legacy log never uses a stale backup. After root
 publication, lmline empties the legacy log and removes its backup. Do not mix
 old and updated history writers in the same directory.
 
-Set `LMLINE_RECORD_SUGGESTIONS=1` to record accepted suggestions; no other value enables it.
 An empty `LMLINE_HISTORY_DIR` uses the default path. See [Security](SECURITY.md)
 for permissions and how to remove a damaged store that cannot be cleared.
 
