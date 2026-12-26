@@ -62,7 +62,7 @@ exec "$ASYNC_KEY_REAL_GIT" "$@"
 GIT
 cat >"$work/bin/env" <<'ENV'
 #!/bin/sh
-case "$*" in *private:scalar*) exit 95;; esac
+case "$*" in *private:scalar*|*key:parity*) exit 95;; esac
 exec /usr/bin/env "$@"
 ENV
 cat >"$work/engine" <<'ENGINE'

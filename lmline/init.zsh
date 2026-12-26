@@ -687,6 +687,7 @@ __lmline_zsh_alias_names() {
 __lmline_zsh_bridge() {
   setopt localoptions noxtrace noallexport
   local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key caller_functions caller_aliases
+  [[ $line != *$'\0'* ]] || return 1
   local identity_frame=${6-}
   local -a bridge_command identity_command
   identity_command=("${@:7}")
@@ -750,6 +751,11 @@ __lmline_zsh_bridge() {
   caller_aliases=$(__lmline_zsh_alias_names) || return 1
   bridge_env+=("LMLINE_SHELL_FUNCTIONS=${caller_functions}" "LMLINE_SHELL_ALIASES=${caller_aliases}" "__LMLINE_ZSH_VERSION=${ZSH_VERSION}")
   "${bridge_command[@]}" env "${__lmline_bridge_scrub[@]}" "${bridge_env[@]}" bash -p -c '
+    # Keep stdin available for interactive actions. The NUL terminator
+    # preserves trailing newlines and excludes the here-string newline.
+    unset line
+    IFS= read -r -u 9 -d "" line || exit 1
+    exec 9<&-
     source "$LMLINE_DIR/validation-boundary.bash" || exit 1
     LMLINE_EXPORTED_FUNCTIONS=
     __lmline_snapshot_entry_namespace || exit 1
@@ -762,8 +768,7 @@ __lmline_zsh_bridge() {
       case "$1" in
         generate)
           mode=$2
-          line=$3
-          point=$4
+          point=$3
           tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-zsh.XXXXXX") || exit 1
           command chmod 0700 "$tmp" || { command rmdir -- "$tmp"; exit 1; }
           printf -v cleanup "rm -rf -- %q" "$tmp"
@@ -785,16 +790,14 @@ __lmline_zsh_bridge() {
           exit "$status"
           ;;
         explain)
-          line=$3
-          point=$4
+          point=$3
           __lmline_print_explanation "$LMLINE_ENGINE" zsh "$line" "$point" "$LMLINE_PS0"
           ;;
         clip)
           __lmline_print_clip "$LMLINE_ENGINE" zsh "" "$LMLINE_PS0"
           ;;
         fix)
-          line=$3
-          point=$4
+          point=$3
           __lmline_fix_run "$line" zsh "$point" "$LMLINE_ENGINE" "$LMLINE_CANDIDATE_COUNT" "$LMLINE_PS0"
           ;;
         history-search)
@@ -802,17 +805,17 @@ __lmline_zsh_bridge() {
           local history_text
           history_text=$(<"$2") || exit 1
           [[ -n "$history_text" ]] || exit 1
-          __lmline_history_search_call_engine "$3" "$4" "$history_text" zsh | grep "^lmline-candidate: "
+          __lmline_history_search_call_engine "$line" "$3" "$history_text" zsh | grep "^lmline-candidate: "
           exit "${PIPESTATUS[0]}"
           ;;
       esac
     }
     # Zsh cannot enable job control without a terminal. This Bash supervisor
     # owns a worker group even there; exec preserves the tracked request PID.
-    if [[ -n "$5" ]]; then
-      async_file=$5
+    if [[ -n "$4" ]]; then
+      async_file=$4
       tmp_out=$async_file.tmp.$$
-      frame=$6
+      frame=$5
       __lmline_async_key_cleanup() { rm -f "$frame" "$async_file.key.tmp."*; }
       trap __lmline_async_key_cleanup EXIT
       umask 077
@@ -834,7 +837,7 @@ __lmline_zsh_bridge() {
         # shared identity implementation and request arguments. No eval.
         # A failed key never publishes: mark unavailable explicitly, then
         # still run the provider so engine behavior is preserved.
-        if key=$("${@:7}" <"$6") && [[ -n "$key" ]]; then
+        if key=$("${@:6}" <"$5") && [[ -n "$key" ]]; then
           printf "%s\0" "$key" >"$tmp_key" && mv "$tmp_key" "$async_file.key" || exit 1
         else
           rm -f "$tmp_key"
@@ -859,7 +862,7 @@ __lmline_zsh_bridge() {
       exit
     fi
     __lmline_bridge_main "$@"
-  ' _ "$action" "$mode" "$line" "$point" "$async_file" "$identity_frame" "${identity_command[@]}"
+  ' _ "$action" "$mode" "$point" "$async_file" "$identity_frame" "${identity_command[@]}" 9<<<"$line"$'\0'
 }
 
 # One hardened Bash pass for the request identity. Private values and caller
@@ -868,6 +871,7 @@ __lmline_zsh_bridge() {
 __lmline_zsh_identity_key() {
   setopt localoptions pipefail noxtrace noallexport
   local action=$1 mode=${2-} line=${3-} point=${4-} async_file=${5-} frame= caller_functions caller_aliases
+  [[ $line != *$'\0'* ]] || return 1
   local -a key_command
   local +x __lmline_env_record __lmline_env_name __lmline_env_status
   local -a __lmline_env_unset=()
@@ -909,7 +913,8 @@ __lmline_zsh_identity_key() {
   fi
   key_command=("${__lmline_env_unset[@]}" bash -p -c '
     set -o pipefail
-    IFS= read -r -d "" logical_pwd &&
+    unset request_line
+    IFS= read -r -d "" request_line && IFS= read -r -d "" logical_pwd &&
       IFS= read -r -d "" path_set && IFS= read -r -d "" caller_path &&
       IFS= read -r -d "" caller_functions &&
       IFS= read -r -d "" __LMLINE_CALLER_ALIASES && IFS= read -r -d "" prompt_version &&
@@ -957,10 +962,10 @@ __lmline_zsh_identity_key() {
     suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] || exit 1
     project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] || exit 1
     git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] || exit 1
-    request_key=$(__lmline_request_key "$3" "$4") && [[ -n "$request_key" ]] || exit 1
-    printf "%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$frontend_key" "$5" "$6" "$7" \
+    request_key=$(__lmline_request_key "$3" "$request_line") && [[ -n "$request_key" ]] || exit 1
+    printf "%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$frontend_key" "$4" "$5" "$6" \
       "$suggested_key" "$project_key" "$git_key"
-  ' _ "$LMLINE_DIR" "$action" "$mode" "$line" "$point" "$__LMLINE_ZSH_SETTINGS_CKSUM" "${LMLINE_CANDIDATE_COUNT-}")
+  ' _ "$LMLINE_DIR" "$action" "$mode" "$point" "$__LMLINE_ZSH_SETTINGS_CKSUM" "${LMLINE_CANDIDATE_COUNT-}")
   if [[ -n "$async_file" ]]; then
     # Prepared in the caller, consumed by the existing isolated bridge worker.
     __lmline_zsh_identity_command=("${key_command[@]}")
@@ -975,7 +980,7 @@ __lmline_zsh_identity_key() {
 __lmline_zsh_identity_frame() {
   local key
   # Preserve logical PWD even if Bash resets it after a directory rename.
-  printf '%s\0' "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}" "$ZSH_VERSION"
+  printf '%s\0' "$line" "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}" "$ZSH_VERSION"
   # The parameter type includes "local" for dynamically scoped locals, so
   # these exact types select global scalars without a child per declaration.
   for key in ${(ok)parameters}; do
