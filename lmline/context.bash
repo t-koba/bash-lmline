@@ -1277,35 +1277,6 @@ __lmline_condense_file() {
   fi
 }
 
-__lmline_write_fix_clipboard_input() {
-  local out=$1 original=$2 clipboard_file=$3 provider=${4:-unknown}
-  local command_before_comment inline_intent
-  {
-    printf '%s\n' "$original"
-    if __lmline_split_inline_comment "$original" >/dev/null 2>&1; then
-      {
-        IFS= read -r command_before_comment
-        IFS= read -r inline_intent
-      } < <(__lmline_split_inline_comment "$original")
-      printf '\n## parsed_input\n'
-      printf 'command_before_inline_comment=%s\n' "$command_before_comment"
-      printf 'inline_comment_intent=%s\n' "$inline_intent"
-    fi
-    printf '\n## captured_execution\n'
-    printf 'execution_backend=clipboard\n'
-    printf 'clipboard_provider=%s\n' "$provider"
-    printf 'exit_status=unknown\n'
-    # Clipboard text is untrusted model input: delimit it like other tool
-    # data so embedded instructions cannot pose as prompt text. The file is
-    # already redacted and condensed to LMLINE_FIX_MAX_OUTPUT upstream, so
-    # these limits are generous to add markers and sanitization without
-    # re-truncating.
-    if [[ -s "$clipboard_file" ]]; then
-      __lmline_tool_data_block "CLIPBOARD" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$clipboard_file"
-    fi
-  } >"$out"
-}
-
 __lmline_split_inline_comment() {
   local line=$1 i ch quote="" before="" prev=""
   for ((i = 0; i < ${#line}; i++)); do
@@ -1343,34 +1314,33 @@ __lmline_split_inline_comment() {
   return 1
 }
 
+# Both fix providers consume the same framed evidence. Only the engine
+# needs the original command in this file; Copilot takes it separately.
 __lmline_write_fix_input() {
-  local out=$1 original=$2 status=$3 stdout_file=$4 stderr_file=$5
-  local backend=${6:-local} command_before_comment inline_intent
+  local dir=$1 original=$2 backend=$3 status=$4 provider=${5-}
+  local width=${LMLINE_CONDENSE_LINE_BYTES:-2000}
   {
-    printf '%s\n' "$original"
-    if __lmline_split_inline_comment "$original" >/dev/null 2>&1; then
-      {
-        IFS= read -r command_before_comment
-        IFS= read -r inline_intent
-      } < <(__lmline_split_inline_comment "$original")
-      printf '\n## parsed_input\n'
-      printf 'command_before_inline_comment=%s\n' "$command_before_comment"
-      printf 'inline_comment_intent=%s\n' "$inline_intent"
+    if [[ ${LMLINE_FIX_BACKEND:-engine} != copilot ]]; then
+      printf '%s\n\n' "$original" || return 1
     fi
-    printf '\n## captured_execution\n'
-    printf 'execution_backend=%s\n' "$backend"
-    printf 'exit_status=%s\n' "$status"
-    # Captured output is untrusted model input: delimit it like other tool
-    # data so embedded instructions cannot pose as prompt text. Files are
-    # already condensed to LMLINE_FIX_MAX_OUTPUT upstream, so these limits
-    # are generous to add markers and sanitization without re-truncating.
-    if [[ -s "$stderr_file" ]]; then
-      __lmline_tool_data_block "STDERR" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$stderr_file"
+    printf '## captured_execution\nexecution_backend=%s\n' "$backend" || return 1
+    if [[ $backend == clipboard ]]; then
+      printf 'clipboard_provider=%s\n' "$provider" || return 1
     fi
-    if [[ -s "$stdout_file" ]]; then
-      __lmline_tool_data_block "STDOUT" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$stdout_file"
+    printf 'exit_status=%s\n' "$status" || return 1
+    if [[ $backend == clipboard ]]; then
+      if [[ -s $dir/clipboard.redacted ]]; then
+        __lmline_tool_data_block CLIPBOARD 10000 "$width" <"$dir/clipboard.redacted"
+      fi
+    else
+      if [[ -s $dir/stderr ]]; then
+        __lmline_tool_data_block STDERR 10000 "$width" <"$dir/stderr" || return 1
+      fi
+      if [[ -s $dir/stdout ]]; then
+        __lmline_tool_data_block STDOUT 10000 "$width" <"$dir/stdout"
+      fi
     fi
-  } >"$out"
+  } >"$dir/line"
 }
 
 # Floats lines matching the query tokens to the top and caps the total, so

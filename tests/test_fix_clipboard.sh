@@ -249,7 +249,7 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   __lmline_select_exec_backend() { printf selected >>"$LMLINE_TEST_MARKER"; printf local; }
   __lmline_run_command_capture_with_backend() { printf executed >>"$LMLINE_TEST_MARKER"; __LMLINE_EXEC_STATUS=0; }
   __lmline_copilot_candidates() {
-    printf "%s" "$5" >"$LMLINE_TEST_CONTEXT_COPY"
+    cat "$5" >"$LMLINE_TEST_CONTEXT_COPY"
     printf "lmline-candidate: low\tno matching risk rule\tcopilot:tok123\techo copilot-clipboard-fix\n"
   }
   export LMLINE_TEST_MARKER="$2/marker" LMLINE_TEST_CONTEXT_COPY="$2/copilot-context"
@@ -331,13 +331,15 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   __lmline_fix_run_clipboard "false" bash 5 "$2/payload-capture-engine" 1 >"$2/clip-out" 2>"$2/clip-err" || exit 10
   [[ ! -e "$2/marker" ]] || exit 11
   normal_tmp=$(mktemp -d "$2/normal.XXXXXX") || exit 20
-  printf "%s\n" "false" >"$normal_tmp/line"
   export LMLINE_TEST_ENGINE_ARGS="$2/normal-args" LMLINE_TEST_PAYLOAD_LAST="$2/normal-payload.json"
   : >"$2/normal-args"
-  __lmline_fix_generate_candidates "false" bash 5 "$2/payload-capture-engine" 1 "$normal_tmp" "synthetic normal context" >"$2/normal-out" 2>"$2/normal-err" || exit 21
+  __lmline_fix_generate_candidates "false" bash 5 "$2/payload-capture-engine" 1 "$normal_tmp" local 1 >"$2/normal-out" 2>"$2/normal-err" || exit 21
   rm -rf "$normal_tmp"
   [[ ! -e "$2/marker" ]] || exit 22
 ' _ "$repo_dir" "$clip_tmp" || fail "clipboard and rerun engine payloads diverge on local tools"
+jq -e '.messages[-1].content | (contains("Parsed inline intent:") | not) and
+  (split("synthetic clipboard failure evidence") | length == 2)' "$clip_tmp/clip-payload.json" >/dev/null \
+  || fail "clipboard evidence should appear once and never as inline intent"
 grep -q -- --no-local-tools "$clip_tmp/clip-args" || fail "clipboard fix omits --no-local-tools"
 ! grep -q -- --no-local-tools "$clip_tmp/normal-args" || fail "rerun fix must retain configured local tools"
 ! jq -e 'has("tools")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises local tools"

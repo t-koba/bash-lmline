@@ -1589,7 +1589,7 @@ print_generation() {
   fi
   if [[ $backend == copilot ]]; then
     source_support_files
-    __lmline_copilot_candidates "$line" "${#line}" bash generate '' plain "$context_file" </dev/null
+    __lmline_copilot_candidates "$line" "${#line}" bash generate "$context_file" plain </dev/null
     return
   fi
   # In engine generate mode a comment is a request, not a shell prefix.

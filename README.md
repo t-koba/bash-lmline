@@ -321,9 +321,9 @@ lmline config set LMLINE_GENERATE_BACKEND copilot   # optional
 lmline config set LMLINE_FIX_BACKEND copilot        # optional
 ```
 
-Fix mode still runs the failed command locally and passes the captured
-stderr/stdout to Copilot as buffer context, so the suggestion has the same
-execution evidence the engine gets. Generate is best at completing a command
+Copilot fix receives the same evidence as the engine: captured output and
+exit status in rerun mode, or redacted clipboard text without execution in
+clipboard mode. Generate is best at completing a command
 you are typing; Copilot has no rich shell context, so empty-line or
 `# comment`-intent generation is weaker than the engine's.
 

@@ -421,7 +421,8 @@ if [[ "$mode" == explain ]]; then
   explain_detail_file=$(__lmline_prompt_file "explain_${LMLINE_EXPLAIN_DETAIL}.txt") || exit 1
   explain_detail_instruction=$(cat "$explain_detail_file")
 fi
-request_text=$line
+# In fix mode the remainder of the input includes untrusted captured output.
+request_text=$original_line
 if [[ "$mode" == generate ]]; then
   request_text=$(printf '%s' "$request_text" | sed -E 's/^[[:space:]]*# ?//')
 fi
@@ -616,11 +617,11 @@ $request_text
 EOF
 )
 
-if __lmline_split_inline_comment "$line" >/dev/null 2>&1; then
+if __lmline_split_inline_comment "$original_line" >/dev/null 2>&1; then
   {
     IFS= read -r command_before_comment
     IFS= read -r inline_intent
-  } < <(__lmline_split_inline_comment "$line")
+  } < <(__lmline_split_inline_comment "$original_line")
   if [[ "$mode" == generate ]]; then
     inline_instruction="The final answer must preserve Command before inline intent exactly, byte for byte, and append only the missing suffix needed to satisfy the inline user intent. Do not rewrite, reformat, requote, or otherwise improve that preserved prefix."
   else

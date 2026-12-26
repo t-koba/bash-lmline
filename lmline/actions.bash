@@ -30,12 +30,8 @@ __lmline_copilot_candidates() {
     __lmline_validation_run copilot-request "$@"
     return
   fi
-  local line=$1 point=$2 shell_name=${3:-bash} mode=${4:-rewrite} context_text=${5:-} format=${6:-annotated}
-  local client output display_client context_file=${7:-}
-  local -a context_args=(--arg contextText "$context_text")
-  if [[ -n "$context_file" ]]; then
-    context_args=(--rawfile contextText "$context_file")
-  fi
+  local line=$1 point=$2 shell_name=${3:-bash} mode=${4:-rewrite} context_file=${5:-/dev/null} format=${6:-annotated}
+  local client output display_client
   client=$(__lmline_copilot_client)
   command -v node >/dev/null 2>&1 || { printf 'lmline-copilot: Node.js 20.8+ is required; run: lmline copilot setup\n' >&2; return 1; }
   [[ -r "$client" ]] || {
@@ -44,7 +40,7 @@ __lmline_copilot_candidates() {
     return 1
   }
   output=$(set -o pipefail
-    jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" "${context_args[@]}" \
+    jq -cn --arg line "$line" --arg cwd "$PWD" --argjson point "$point" --arg mode "$mode" --rawfile contextText "$context_file" \
       '{line:$line,cwd:$cwd,point:$point,mode:$mode,contextText:$contextText}' |
       node "$client" edit-json --jsonl | __lmline_copilot_filter_candidates "$shell_name" "$mode" jsonl "$format"
   ) || return 1
@@ -564,26 +560,20 @@ __lmline_print_explanation() (
     "${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES-}" explanation-truncated
 )
 
-# Shared validated candidate-generation path for fix (rerun and clipboard).
-# Expects "$tmp/line" to already hold the fix input; builds "$tmp/context"
-# for the engine path or uses "$context_text" for the Copilot path, then
-# emits validated candidates. The optional eighth argument disables local
-# tools for that engine request (only the clipboard caller passes 1);
-# rerun omits it and keeps the configured opt-ins, and Copilot ignores it.
-# The caller owns "$tmp" cleanup so rerun and clipboard failures leave no
-# residue. Returns the engine status.
+# Frame the condensed evidence once in the caller's private workspace.
 __lmline_fix_generate_candidates() {
-  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 tmp=$6 context_text=$7 no_local_tools=${8:-0}
+  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 tmp=$6 backend=$7
+  __lmline_write_fix_input "$tmp" "$line" "$backend" "$8" "${9-}" || return 1
   local engine_status=0 exported_functions caller_functions caller_aliases
   local -a engine_args=(
     --mode fix --shell "$shell_name" --cwd "$PWD" --point "$point"
     --line-file "$tmp/line" --context-file "$tmp/context" --n "$n"
   )
-  if [[ "$no_local_tools" == 1 ]]; then
+  if [[ $backend == clipboard ]]; then
     engine_args+=(--no-local-tools)
   fi
   if [[ "${LMLINE_FIX_BACKEND:-engine}" == copilot ]]; then
-    __lmline_copilot_candidates "$line" "$point" "$shell_name" fix "$context_text" >"$tmp/engine" 2>&1 || engine_status=$?
+    __lmline_copilot_candidates "$line" "$point" "$shell_name" fix "$tmp/line" >"$tmp/engine" 2>&1 || engine_status=$?
   else
     # Forward editing-shell names only to the engine; the clipboard caller
     # disables local tools while ordinary rerun keeps its configured opt-ins.
@@ -621,7 +611,7 @@ __lmline_fix_generate_candidates() {
 __lmline_fix_run_clipboard() (
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
   local max_output tmp intake_status
-  local provider display_provider context_text
+  local provider display_provider
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
@@ -649,17 +639,7 @@ __lmline_fix_run_clipboard() (
   rm -f -- "$tmp/clipboard" || return 1
   __lmline_condense_file "$tmp/clipboard.redacted" "$max_output" || return 1
   printf 'lmline-progress: using clipboard via %s (no command execution)\n' "$display_provider"
-  __lmline_write_fix_clipboard_input "$tmp/line" "$line" "$tmp/clipboard.redacted" "$provider" || return 1
-  context_text=$( {
-    printf '## captured_execution\n'
-    printf 'execution_backend=clipboard\n'
-    printf 'clipboard_provider=%s\n' "$provider"
-    printf 'exit_status=unknown\n'
-    if [[ -s "$tmp/clipboard.redacted" ]]; then
-      __lmline_tool_data_block "CLIPBOARD" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/clipboard.redacted"
-    fi
-  } )
-  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" 1
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" clipboard unknown "$provider"
 )
 
 __lmline_fix_run() {
@@ -677,7 +657,7 @@ __lmline_fix_run() {
 
 __lmline_fix_rerun() (
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
-  local risk timeout max_output tmp status backend context_text
+  local risk timeout max_output tmp status backend
   timeout=${LMLINE_FIX_TIMEOUT:-12}
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! __lmline_timeout_seconds_valid "$timeout"; then
@@ -736,17 +716,5 @@ __lmline_fix_rerun() (
   fi
 
   printf 'lmline-progress: asking model for a fix (exit status %s)\n' "$status"
-  __lmline_write_fix_input "$tmp/line" "$line" "$status" "$tmp/stdout" "$tmp/stderr" "$backend"
-  context_text=$( {
-    printf '## captured_execution\n'
-    printf 'execution_backend=%s\n' "$backend"
-    printf 'exit_status=%s\n' "$status"
-    if [[ -s "$tmp/stderr" ]]; then
-      __lmline_tool_data_block "STDERR" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stderr"
-    fi
-    if [[ -s "$tmp/stdout" ]]; then
-      __lmline_tool_data_block "STDOUT" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stdout"
-    fi
-  } )
-  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text"
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$backend" "$status"
 )
