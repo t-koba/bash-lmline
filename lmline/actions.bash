@@ -467,18 +467,26 @@ __lmline_action_buffered_answer() {
   printf '%s\n' "$output" | __lmline_display_answer
 }
 
-__lmline_print_clip() {
+# Called only in an action subshell. Pin the path before nested functions
+# can shadow tmp, and leave the editing shell's signal handlers untouched.
+__lmline_action_workspace() {
+  local cleanup
+  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-$1.XXXXXX") || return 1
+  printf -v cleanup 'rm -rf -- %q' "$tmp"
+  trap "$cleanup" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+}
+
+__lmline_print_clip() (
   local engine=$1 shell_name=$2 question=$3 prefix=$4
-  local tmp clip_input engine_output engine_status had_errexit=0 provider display_provider prepare_status
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-clip.XXXXXX") || return 1
-  __lmline_clipboard_read "$tmp/clipboard" || {
-    rm -rf "$tmp"
-    return 1
-  }
+  local tmp clip_input engine_output engine_status provider display_provider prepare_status
+  __lmline_action_workspace clip || return 1
+  __lmline_clipboard_read "$tmp/clipboard" || return 1
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
   display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
   [[ -s "$tmp/clipboard" ]] || {
-    rm -rf "$tmp"
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider"
     return 1
   }
@@ -486,56 +494,45 @@ __lmline_print_clip() {
     :
   else
     prepare_status=$?
-    rm -rf "$tmp"
     if (( prepare_status == 2 )); then
       printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
     fi
     return 1
   fi
-  printf '%s' "$clip_input" >"$tmp/line"
+  rm -f -- "$tmp/clipboard" || return 1
+  printf '%s' "$clip_input" >"$tmp/line" || return 1
   __lmline_context_file "$tmp/context" "$question" clip || {
-    rm -rf "$tmp"
     printf '%scontext error\n' "$prefix"
     return 1
   }
   printf '%sclipboard provider=%s\n' "$prefix" "$display_provider"
   printf '%smodel response:\n' "$prefix"
   if __lmline_stream_display_enabled; then
-    [[ $- == *e* ]] && had_errexit=1
-    set +e
     __lmline_action_stream_engine "$prefix" "$tmp/stderr" \
       "$engine" --mode clip --shell "$shell_name" --cwd "$PWD" --point "${#clip_input}" --line-file "$tmp/line" --context-file "$tmp/context" --n 1
-    engine_status=$?
-    (( had_errexit == 1 )) && set -e
-    rm -rf "$tmp"
-    return "$engine_status"
+    return
   fi
-  [[ $- == *e* ]] && had_errexit=1
   set +e
   engine_output=$("$engine" --mode clip --shell "$shell_name" --cwd "$PWD" --point "${#clip_input}" --line-file "$tmp/line" --context-file "$tmp/context" --n 1 2>&1)
   engine_status=$?
-  (( had_errexit == 1 )) && set -e
-  rm -rf "$tmp"
   __lmline_action_buffered_answer "$prefix" "$engine_status" "$engine_output" \
     "${LMLINE_CLIP_MAX_OUTPUT_BYTES-}" clip-output-truncated
-}
+)
 
-__lmline_print_explanation() {
+__lmline_print_explanation() (
   local engine=$1 shell_name=$2 line=$3 point=$4 prefix=$5
-  local tmp risk reason risk_match engine_output engine_status had_errexit=0 display_line display_reason
+  local tmp risk reason risk_match engine_output engine_status display_line display_reason
   [[ -n "${line//[[:space:]]/}" ]] || {
     printf '%sno command to explain\n' "$prefix"
     return 0
   }
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-expl.XXXXXX") || return 1
+  __lmline_action_workspace expl || return 1
   printf '%s' "$line" >"$tmp/line"
   __lmline_context_file "$tmp/context" "$line" explain || {
-    rm -rf "$tmp"
     printf '%scontext error\n' "$prefix"
     return 1
   }
   risk_match=$(__lmline_risk_match "$line" "$shell_name") || {
-    rm -rf "$tmp"
     printf '%spolicy error\n' "$prefix"
     return 1
   }
@@ -550,16 +547,10 @@ __lmline_print_explanation() {
   __lmline_collect_command_summaries "$line" || true
   printf '%smodel explanation:\n' "$prefix"
   if __lmline_stream_display_enabled; then
-    [[ $- == *e* ]] && had_errexit=1
-    set +e
     __lmline_action_stream_engine "$prefix" "$tmp/stderr" \
       "$engine" --mode explain --shell "$shell_name" --cwd "$PWD" --point "$point" --line-file "$tmp/line" --context-file "$tmp/context" --n 1
-    engine_status=$?
-    (( had_errexit == 1 )) && set -e
-    rm -rf "$tmp"
-    return "$engine_status"
+    return
   fi
-  [[ $- == *e* ]] && had_errexit=1
   set +e
   if declare -F __lmline_run_explain_engine >/dev/null 2>&1; then
     engine_output=$(__lmline_run_explain_engine "$engine" "$shell_name" "$point" "$tmp/line" "$tmp/context")
@@ -567,11 +558,9 @@ __lmline_print_explanation() {
     engine_output=$("$engine" --mode explain --shell "$shell_name" --cwd "$PWD" --point "$point" --line-file "$tmp/line" --context-file "$tmp/context" --n 1 2>&1)
   fi
   engine_status=$?
-  (( had_errexit == 1 )) && set -e
-  rm -rf "$tmp"
   __lmline_action_buffered_answer "$prefix" "$engine_status" "$engine_output" \
     "${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES-}" explanation-truncated
-}
+)
 
 # Shared validated candidate-generation path for fix (rerun and clipboard).
 # Expects "$tmp/line" to already hold the fix input; builds "$tmp/context"
@@ -625,24 +614,20 @@ __lmline_fix_generate_candidates() {
 # no command execution, so no execution backend is selected and the exit
 # status is unknown. Candidates flow through the existing validated inert
 # pipeline (engine or Copilot), like the rerun path.
-__lmline_fix_run_clipboard() {
+__lmline_fix_run_clipboard() (
   local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
   local max_output tmp intake_status
-  local provider display_provider engine_status context_text
+  local provider display_provider context_text
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! max_output=$(__lmline_normalize_nonnegative_decimal "$max_output"); then
     printf '%sinvalid LMLINE_FIX_MAX_OUTPUT; expected a nonnegative integer\n' "$prefix" >&2
     return 3
   fi
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix-clip.XXXXXX") || return 1
-  if ! __lmline_clipboard_read "$tmp/clipboard"; then
-    rm -rf "$tmp"
-    return 3
-  fi
+  __lmline_action_workspace fix-clip || return 1
+  __lmline_clipboard_read "$tmp/clipboard" || return 3
   provider=${__LMLINE_CLIPBOARD_PROVIDER_USED:-unknown}
   display_provider=$(__lmline_display_field "$provider") || display_provider='[unavailable]'
   [[ -s "$tmp/clipboard" ]] || {
-    rm -rf "$tmp"
     printf '%sclipboard is empty (provider=%s)\n' "$prefix" "$display_provider" >&2
     return 3
   }
@@ -650,26 +635,17 @@ __lmline_fix_run_clipboard() {
     :
   else
     intake_status=$?
-    rm -rf "$tmp"
     if (( intake_status == 2 )); then
       printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
       return 3
     fi
     return 1
   fi
-  if ! __lmline_redact_clip_text <"$tmp/clipboard" >"$tmp/clipboard.redacted"; then
-    rm -rf "$tmp"
-    return 1
-  fi
-  if ! __lmline_condense_file "$tmp/clipboard.redacted" "$max_output"; then
-    rm -rf "$tmp"
-    return 1
-  fi
+  __lmline_redact_clip_text <"$tmp/clipboard" >"$tmp/clipboard.redacted" || return 1
+  rm -f -- "$tmp/clipboard" || return 1
+  __lmline_condense_file "$tmp/clipboard.redacted" "$max_output" || return 1
   printf 'lmline-progress: using clipboard via %s (no command execution)\n' "$display_provider"
-  if ! __lmline_write_fix_clipboard_input "$tmp/line" "$line" "$tmp/clipboard.redacted" "$provider"; then
-    rm -rf "$tmp"
-    return 1
-  fi
+  __lmline_write_fix_clipboard_input "$tmp/line" "$line" "$tmp/clipboard.redacted" "$provider" || return 1
   context_text=$( {
     printf '## captured_execution\n'
     printf 'execution_backend=clipboard\n'
@@ -679,29 +655,25 @@ __lmline_fix_run_clipboard() {
       __lmline_tool_data_block "CLIPBOARD" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/clipboard.redacted"
     fi
   } )
-  engine_status=0
-  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" 1 || engine_status=$?
-  rm -rf "$tmp"
-  return "$engine_status"
-}
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" 1
+)
 
 __lmline_fix_run() {
-  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
-  local risk timeout max_output context_source
-  local tmp status engine_status backend context_text
+  local prefix=${6:-}
   __lmline_reload_settings_if_changed "${__LMLINE_CONFIG_DIR:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}}"
-  context_source=${LMLINE_FIX_CONTEXT_SOURCE:-rerun}
-  case "$context_source" in
-    rerun) ;;
-    clipboard)
-      __lmline_fix_run_clipboard "$line" "$shell_name" "$point" "$engine" "$n" "$prefix"
-      return
-      ;;
+  case "${LMLINE_FIX_CONTEXT_SOURCE:-rerun}" in
+    rerun) __lmline_fix_rerun "$@" ;;
+    clipboard) __lmline_fix_run_clipboard "$@" ;;
     *)
       printf '%sinvalid LMLINE_FIX_CONTEXT_SOURCE; expected rerun or clipboard\n' "$prefix" >&2
       return 3
       ;;
   esac
+}
+
+__lmline_fix_rerun() (
+  local line=$1 shell_name=$2 point=$3 engine=$4 n=$5 prefix=${6:-}
+  local risk timeout max_output tmp status backend context_text
   timeout=${LMLINE_FIX_TIMEOUT:-12}
   max_output=${LMLINE_FIX_MAX_OUTPUT:-12000}
   if ! __lmline_timeout_seconds_valid "$timeout"; then
@@ -713,9 +685,8 @@ __lmline_fix_run() {
     return 3
   fi
 
-  tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-fix.XXXXXX") || return 1
+  __lmline_action_workspace fix || return 1
   if ! backend=$(__lmline_select_exec_backend); then
-    rm -rf "$tmp"
     case "$backend" in
       off) printf '%sfix execution disabled by LMLINE_EXEC_BACKEND=off\n' "$prefix" >&2 ;;
       microsandbox) printf '%smicrosandbox backend is unavailable; install msb, set LMLINE_MICROSANDBOX_COMMAND, or use LMLINE_EXEC_BACKEND=local\n' "$prefix" >&2 ;;
@@ -726,19 +697,16 @@ __lmline_fix_run() {
   fi
   if [[ "$backend" == local ]]; then
     risk=$(__lmline_risk_level "$line") || {
-      rm -rf "$tmp"
       printf '%spolicy error\n' "$prefix" >&2
       return 3
     }
     case "$risk" in
       high)
-        rm -rf "$tmp"
         printf '%sfix refused for high-risk command\n' "$prefix" >&2
         return 3
         ;;
       medium)
         if [[ "${LMLINE_FIX_ALLOW_MEDIUM:-0}" != 1 ]]; then
-          rm -rf "$tmp"
           printf '%sfix refused for medium-risk command; set LMLINE_FIX_ALLOW_MEDIUM=1\n' "$prefix" >&2
           return 3
         fi
@@ -751,17 +719,14 @@ __lmline_fix_run() {
     if [[ -s "$tmp/stderr" ]]; then
       sed -n '1,5p' "$tmp/stderr" >&2
     fi
-    rm -rf "$tmp"
     return 3
   fi
   status=$__LMLINE_EXEC_STATUS
   if ! __lmline_condense_file "$tmp/stdout" "$max_output" ||
     ! __lmline_condense_file "$tmp/stderr" "$max_output"; then
-    rm -rf "$tmp"
     return 1
   fi
   if (( status == 0 )); then
-    rm -rf "$tmp"
     printf '%scommand succeeded; no fix needed\n' "$prefix" >&2
     return 3
   fi
@@ -779,8 +744,5 @@ __lmline_fix_run() {
       __lmline_tool_data_block "STDOUT" 10000 "${LMLINE_CONDENSE_LINE_BYTES:-2000}" <"$tmp/stdout"
     fi
   } )
-  engine_status=0
-  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text" || engine_status=$?
-  rm -rf "$tmp"
-  return "$engine_status"
-}
+  __lmline_fix_generate_candidates "$line" "$shell_name" "$point" "$engine" "$n" "$tmp" "$context_text"
+)

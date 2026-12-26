@@ -41,6 +41,7 @@ clip_fail() {
   printf 'clip fixture assertion failed: %s\n' "$1" >&2
   exit 1
 }
+[[ ! -e ${line_file%/*}/clipboard ]] || clip_fail 'raw clipboard retained during generation'
 grep -Fq 'API_KEY=***REDACTED***' "$line_file" || clip_fail 'clip redacted API key'
 grep -Fq 'echo KEEP' "$line_file" || clip_fail 'clip keeps shell tail'
 if grep -Fq 'secret-value' "$line_file"; then clip_fail 'clip leaked clipboard secret'; fi
@@ -63,6 +64,23 @@ clip_out=$(LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_ENGINE="$clip_test_d
 grep -q 'clipboard provider=fake' <<<"$clip_out" || fail "clip provider output"
 grep -q 'm=clip-model; tok=7/3/10' <<<"$clip_out" || fail "clip metadata"
 grep -q 'clip answer' <<<"$clip_out" || fail "clip answer"
+
+# Simulate Ctrl-C during buffered generation in a dedicated process group.
+if command -v python3 >/dev/null; then
+  mkdir "$clip_test_dir/tmp"
+  cat >"$clip_test_dir/interrupt" <<'EOF'
+#!/usr/bin/env bash
+kill -INT 0
+EOF
+  chmod +x "$clip_test_dir/interrupt"
+  TMPDIR="$clip_test_dir/tmp" LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_STREAM=0 \
+    LMLINE_ENGINE="$clip_test_dir/interrupt" python3 - "$repo_dir/lmline/lmline" <<'PY_INT'
+import os, pathlib, signal, subprocess, sys
+result = subprocess.run([sys.argv[1], "clip", "summarize"], start_new_session=True, capture_output=True, timeout=30)
+if result.returncode not in (-signal.SIGINT, 130) or list(pathlib.Path(os.environ['TMPDIR']).glob('lmline-clip.*')):
+    sys.exit('interrupted clip did not exit cleanly: %s' % result.returncode)
+PY_INT
+fi
 
 # A public CLI paste larger than the send budget must not be loaded into a
 # Bash variable. Keep a Linux-only address-space probe for the original

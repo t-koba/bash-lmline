@@ -30,6 +30,7 @@ while (($#)); do
     *) shift;;
   esac
 done
+[[ ! -e ${line_file%/*}/clipboard ]] || exit 11
 cp "$line_file" "$LMLINE_TEST_LINE_COPY"
 printf 'lmline-candidate: low\tno matching risk rule\t-\techo fixed-from-clipboard\n'
 EOF
