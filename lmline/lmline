@@ -404,6 +404,7 @@ LMLINE_KEY_HISTORY_SEARCH	\C-x\C-h	history-search key binding
 LMLINE_HISTORY_SEARCH_ENTRIES	50	recent history entries per history search (positive integer, capped at 200; invalid values fail the request)
 LMLINE_HISTORY_SEARCH_BYTES	12000	redacted history byte limit per history search (positive integer, capped at 65536 bytes; invalid values fail the request)
 LMLINE_CLIPBOARD_PROVIDER	auto	clipboard provider name
+LMLINE_CLIPBOARD_TIMEOUT	10	seconds per clipboard provider attempt (positive integer, maximum 2147483647)
 LMLINE_CLIPBOARD_PROVIDERS_FILE	installed defaults	provider TSV path
 LMLINE_CREDENTIAL_ARGUMENTS_FILE	installed defaults	command credential-argument TSV path
 LMLINE_CLIP_MAX_INPUT_BYTES	65536	redacted clipboard input byte limit (positive decimal integer)

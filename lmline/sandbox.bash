@@ -69,7 +69,9 @@ __lmline_select_exec_backend() {
 # Portable deadline for model-requested execution. Uses GNU timeout when
 # available (124 on timeout, or 137 after forced termination). The fallback
 # polls in Bash and always returns 124 on timeout, including after KILL
-# following a 1s TERM grace period.
+# following a 1s TERM grace period. GNU timeout signals only its direct
+# command, so callers that must also stop same-group helpers (clipboard
+# providers) call __lmline_timeout_run_supervised directly.
 # Keep timeout values within the range the portable Bash arithmetic loop
 # can represent on 32-bit hosts. The largest supported value is still 68 years.
 __lmline_timeout_seconds_valid() {
@@ -83,15 +85,10 @@ __lmline_timeout_seconds_valid() {
 }
 
 # Cancellation covers the isolated job's process group, not detached processes.
-__lmline_timeout_run() {
+__lmline_timeout_run_supervised() {
   local timeout_s=$1
   shift
   __lmline_timeout_seconds_valid "$timeout_s" || timeout_s=3
-  if command -v timeout >/dev/null 2>&1; then
-    local status=0
-    timeout -k 1s "$timeout_s" "$@" || status=$?
-    return "$status"
-  fi
   (
     local child i status=0 pending=
     # Record cancellation before launch, including while the PGID is unvalidated.
@@ -140,6 +137,18 @@ __lmline_timeout_run() {
     wait "$child" || status=$?
     return $status
   )
+}
+
+__lmline_timeout_run() {
+  local timeout_s=$1
+  shift
+  __lmline_timeout_seconds_valid "$timeout_s" || timeout_s=3
+  if command -v timeout >/dev/null 2>&1; then
+    local status=0
+    timeout -k 1s "$timeout_s" "$@" || status=$?
+    return "$status"
+  fi
+  __lmline_timeout_run_supervised "$timeout_s" "$@"
 }
 
 __lmline_microsandbox_with_host_timeout() {

@@ -20,6 +20,10 @@ if ! declare -F __lmline_engine_error_message >/dev/null 2>&1; then
   # shellcheck source=lmline/http.bash
   source "$__LMLINE_ACTIONS_DIR/http.bash"
 fi
+if ! typeset -f __lmline_timeout_run_supervised >/dev/null 2>&1; then
+  # shellcheck source=lmline/sandbox.bash
+  source "$__LMLINE_ACTIONS_DIR/sandbox.bash"
+fi
 
 : "${LMLINE_CLIP_USERINFO_MIN:=8}"
 
@@ -256,7 +260,16 @@ __lmline_clipboard_status() {
 
 __lmline_clipboard_read() {
   local destination=$1 wanted=${LMLINE_CLIPBOARD_PROVIDER:-auto} file line failure display_provider display_failure
+  local timeout_s=${LMLINE_CLIPBOARD_TIMEOUT-10} display_timeout status=0
   local -a fields failures=()
+  if ! __lmline_timeout_seconds_valid "$timeout_s"; then
+    display_timeout=$(__lmline_display_field "${LMLINE_CLIPBOARD_TIMEOUT-}") || display_timeout='[unavailable]'
+    printf 'lmline: invalid LMLINE_CLIPBOARD_TIMEOUT: %s (expected a positive integer no greater than 2147483647)\n' "$display_timeout" >&2
+    return 1
+  fi
+  # A selection owner can stall forever (dead XWayland/Wayland peer, wedged
+  # PowerShell); the supervised deadline stops the provider's whole process
+  # group, including any copy helper it spawned, then auto falls through.
   if [[ "$wanted" == auto ]]; then
     file=$(__lmline_clipboard_provider_file) || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -264,7 +277,9 @@ __lmline_clipboard_read() {
       IFS=$'\t' read -r -a fields <<<"$line"
       ((${#fields[@]} >= 2)) || continue
       command -v "${fields[1]}" >/dev/null 2>&1 || continue
-      if ("${fields[1]}" "${fields[@]:2}") >|"$destination" 2>/dev/null; then
+      status=0
+      __lmline_timeout_run_supervised "$timeout_s" "${fields[1]}" "${fields[@]:2}" </dev/null >|"$destination" 2>/dev/null || status=$?
+      if ((status == 0)); then
         __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}
         __LMLINE_CLIPBOARD_COMMAND_USED=${fields[1]}
         if [[ "${LMLINE_DEBUG:-0}" == 1 ]]; then
@@ -273,7 +288,11 @@ __lmline_clipboard_read() {
         fi
         return 0
       fi
-      failures+=("${fields[0]}")
+      if ((status == 124 || status == 137)); then
+        failures+=("${fields[0]} (timed out)")
+      else
+        failures+=("${fields[0]}")
+      fi
     done <"$file"
     for failure in "${failures[@]}"; do
       display_failure=$(__lmline_display_field "$failure") || display_failure='[unavailable]'
@@ -284,9 +303,15 @@ __lmline_clipboard_read() {
   fi
   line=$(__lmline_clipboard_provider_line) || return 1
   IFS=$'\t' read -r -a fields <<<"$line"
-  if ! ("${fields[1]}" "${fields[@]:2}") >|"$destination" 2>/dev/null; then
+  status=0
+  __lmline_timeout_run_supervised "$timeout_s" "${fields[1]}" "${fields[@]:2}" </dev/null >|"$destination" 2>/dev/null || status=$?
+  if ((status != 0)); then
     display_provider=$(__lmline_display_field "${fields[0]}") || display_provider='[unavailable]'
-    printf 'lmline: clipboard provider failed: %s\n' "$display_provider" >&2
+    if ((status == 124 || status == 137)); then
+      printf 'lmline: clipboard provider timed out: %s\n' "$display_provider" >&2
+    else
+      printf 'lmline: clipboard provider failed: %s\n' "$display_provider" >&2
+    fi
     return 1
   fi
   __LMLINE_CLIPBOARD_PROVIDER_USED=${fields[0]}

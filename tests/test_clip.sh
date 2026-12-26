@@ -82,6 +82,69 @@ if result.returncode not in (-signal.SIGINT, 130) or list(pathlib.Path(os.enviro
 PY_INT
 fi
 
+# A provider whose selection owner stalls must not freeze the caller: the
+# attempt is bounded, its TERM-ignoring descendant dies with the process
+# group, auto falls through to the next provider, and an explicit hang is
+# reported as a timeout. The descendant records its pid so the test can
+# observe cleanup instead of sleeping out the hang.
+cat >"$clip_test_dir/bin/hangclip" <<'EOF'
+#!/usr/bin/env bash
+(
+  trap '' TERM
+  printf '%s\n' "$BASHPID" >"$LMLINE_TEST_CLIP_CHILD_PID"
+  while :; do sleep 1; done
+) &
+wait $!
+EOF
+chmod +x "$clip_test_dir/bin/hangclip"
+timeout_config="$clip_test_dir/timeout-config"
+mkdir -p "$timeout_config"
+printf 'hang\t%s\nfake\t%s\n' "$clip_test_dir/bin/hangclip" "$clip_test_dir/bin/fakeclip" \
+  >"$clip_test_dir/timeout-providers.tsv"
+timeout_child_pid="$clip_test_dir/timeout-child-pid"
+assert_timeout_child_dead() {
+  local attempts=0 timeout_child=
+  [[ -s $timeout_child_pid ]] || fail 'hanging provider descendant never started'
+  IFS= read -r timeout_child <"$timeout_child_pid" || fail 'hanging provider descendant pid unreadable'
+  [[ $timeout_child =~ ^[1-9][0-9]*$ ]] || fail 'hanging provider descendant pid invalid'
+  while kill -0 "$timeout_child" 2>/dev/null; do
+    attempts=$((attempts + 1))
+    ((attempts < 20)) || { kill -9 "$timeout_child" 2>/dev/null; fail 'hanging provider descendant survived the deadline'; }
+    sleep 0.1
+  done
+}
+timeout_fallback_out=$(LMLINE_CONFIG_DIR="$timeout_config" \
+  LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/timeout-providers.tsv" \
+  LMLINE_CLIPBOARD_PROVIDER=auto LMLINE_CLIPBOARD_TIMEOUT=1 \
+  LMLINE_TEST_CLIP_CHILD_PID="$timeout_child_pid" \
+  LMLINE_ENGINE="$clip_test_dir/engine" \
+  "$repo_dir/lmline/lmline" clip probe) || fail 'auto clip did not fall back past a hanging provider'
+grep -q 'clipboard provider=fake' <<<"$timeout_fallback_out" || fail 'auto clip did not fall back past a hanging provider'
+grep -q 'clip answer' <<<"$timeout_fallback_out" || fail 'auto clip answer missing after provider timeout'
+assert_timeout_child_dead
+rm -f "$timeout_child_pid"
+if LMLINE_CONFIG_DIR="$timeout_config" \
+     LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/timeout-providers.tsv" \
+     LMLINE_CLIPBOARD_PROVIDER=hang LMLINE_CLIPBOARD_TIMEOUT=1 \
+     LMLINE_TEST_CLIP_CHILD_PID="$timeout_child_pid" \
+     LMLINE_ENGINE="$clip_test_dir/engine" \
+     "$repo_dir/lmline/lmline" clip probe >"$clip_test_dir/timeout-out" 2>"$clip_test_dir/timeout-err"; then
+  fail 'explicit hanging clipboard provider unexpectedly succeeded'
+fi
+grep -Fq 'lmline: clipboard provider timed out: hang' "$clip_test_dir/timeout-err" \
+  || fail 'explicit hanging clipboard provider was not reported as timed out'
+assert_timeout_child_dead
+if LMLINE_CONFIG_DIR="$timeout_config" \
+     LMLINE_CLIPBOARD_PROVIDERS_FILE="$clip_test_dir/timeout-providers.tsv" \
+     LMLINE_CLIPBOARD_PROVIDER=fake LMLINE_CLIPBOARD_TIMEOUT=1x \
+     LMLINE_ENGINE="$clip_test_dir/engine" \
+     "$repo_dir/lmline/lmline" clip probe >"$clip_test_dir/timeout-out" 2>"$clip_test_dir/timeout-err"; then
+  fail 'invalid LMLINE_CLIPBOARD_TIMEOUT unexpectedly succeeded'
+fi
+grep -Fq 'invalid LMLINE_CLIPBOARD_TIMEOUT: 1x (expected a positive integer no greater than 2147483647)' \
+  "$clip_test_dir/timeout-err" || fail 'invalid LMLINE_CLIPBOARD_TIMEOUT diagnostic missing'
+ok 'clipboard provider attempts are deadline-bounded with process-group cleanup'
+
 # A public CLI paste larger than the send budget must not be loaded into a
 # Bash variable. Keep a Linux-only address-space probe for the original
 # xrealloc failure while asserting truthful file-based byte metadata.

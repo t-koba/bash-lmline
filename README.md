@@ -1442,9 +1442,13 @@ transports. Shell integrations use raw provider names:
 `lmline complete clipboard-providers --raw`.
 
 `lmline clip` and `Ctrl-x Ctrl-v` read the selected provider as an argv array,
-not through shell evaluation. The default `auto` provider uses the first
-available configured provider; when every provider fails, each failure is
-reported on its own line with a pointer to `lmline clip --providers`.
+not through shell evaluation. Each provider attempt is bounded by
+`LMLINE_CLIPBOARD_TIMEOUT` (default 10 seconds): a stalled selection owner
+cannot freeze the prompt, the provider's process group is stopped on expiry,
+the provider is reported as timed out, and `auto` moves on to the next
+provider. The default `auto` provider uses the first available configured
+provider that answers; when every provider fails, each failure is reported
+on its own line with a pointer to `lmline clip --providers`.
 
 Clipboard text beyond `LMLINE_CLIP_MAX_INPUT_BYTES` plus a 64 KiB margin is
 dropped at a whole-line boundary before redaction, so paste size does not
@@ -2213,6 +2217,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_HISTORY_SEARCH_ENTRIES` | `50` | recent history entries per history search (positive integer, capped at `200`; invalid values fail the request) |
 | `LMLINE_HISTORY_SEARCH_BYTES` | `12000` | redacted history byte limit per history search (positive integer, capped at `65536` bytes; invalid values fail the request) |
 | `LMLINE_CLIPBOARD_PROVIDER` | `auto` | clipboard provider name |
+| `LMLINE_CLIPBOARD_TIMEOUT` | `10` | seconds per clipboard provider attempt (positive integer, maximum `2147483647`) |
 | `LMLINE_CLIPBOARD_PROVIDERS_FILE` | installed defaults | provider TSV path |
 | `LMLINE_CREDENTIAL_ARGUMENTS_FILE` | installed defaults | command credential-argument TSV path |
 | `LMLINE_CLIP_MAX_INPUT_BYTES` | `65536` | redacted clipboard input byte limit (positive decimal integer) |
