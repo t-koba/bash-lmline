@@ -617,7 +617,7 @@ $request_text
 EOF
 )
 
-command_before_comment='' inline_intent=''
+command_before_comment=$original_line inline_intent=''
 if [[ $mode == generate || $mode == rewrite || $mode == fix ]] &&
    __lmline_split_inline_comment "$original_line" command_before_comment inline_intent; then
   if [[ "$mode" == generate ]]; then
@@ -636,6 +636,15 @@ $inline_intent
 $inline_instruction
 EOF
 )
+fi
+
+# Protect only what was typed up to the cursor or the inline request,
+# whichever comes first. Never evaluate a supplied cursor as shell arithmetic.
+generate_prefix=''
+if [[ $mode == generate && ! $original_line =~ ^[[:blank:]]*# ]]; then
+  prefix_length=$point
+  __lmline_clamp_int prefix_length "${#command_before_comment}" "${#command_before_comment}" 1
+  generate_prefix=${command_before_comment:0:prefix_length}
 fi
 
 # Restate the output contract after the long context block: models follow

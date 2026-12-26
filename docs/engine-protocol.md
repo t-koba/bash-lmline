@@ -18,7 +18,7 @@ engine --mode MODE --shell SHELL --cwd DIR --point N \
 | `--mode` | `generate`, `rewrite`, `fix`, `explain`, or `clip` |
 | `--shell` | frontend shell name (`bash` or `zsh`); selects target-shell syntax validation and zsh command checks |
 | `--cwd` | caller working directory; included in the prompt only when `LMLINE_INCLUDE_CWD_CONTEXT` is enabled, and always included in the response-cache identity |
-| `--point` | cursor position in the line; informational, included only when `LMLINE_INCLUDE_EDITOR_CONTEXT` is enabled |
+| `--point` | cursor offset in characters; protects the generate prefix locally, included in the prompt only when `LMLINE_INCLUDE_EDITOR_CONTEXT` is enabled |
 | `--line-file` | file containing the user line (for `fix`: line plus captured execution report; for `clip`: question plus redacted clipboard text) |
 | `--context-file` | file containing untrusted context, such as the output of `lmline context` or the framed input from `lmline generate --stdin-context` |
 | `--n` | requested candidate count (the engine clamps to 1..10) |
@@ -83,11 +83,17 @@ lmline-candidate: <risk>\t<reason>\t<flags>\t<candidate>
   script is cut to `LMLINE_MAX_CANDIDATE_BYTES` before framing.
 
 Candidates are validated and deduplicated by the engine before emission.
+For `generate`, the bundled engine rejects fresh or cached candidates that
+change the command before `--point` (zero means no protected prefix). The
+prefix stops at a single-line inline intent marker if earlier. Leading `#`
+requests do not require a prefix. Replacement engines should enforce the same
+constraint; widgets do not splice model output onto the original command.
+
 Risk aggregates at least the highest level across every command line (joined
 cross-line pipes included; here-document bodies stay data). Truncation and
-`LMLINE_MAX_CANDIDATE_BYTES` apply to the decoded script; a truncated
-multi-line script that no longer validates is dropped rather than emitted as a
-partially live comment. Inserted candidates stay inert until the user presses
+`LMLINE_MAX_CANDIDATE_BYTES` apply to the decoded script; truncated suggestions
+are marked `# TRUNCATED: ` and commented on every line within the budget, or
+dropped if the marker cannot fit with content or would change a protected prefix. Inserted candidates stay inert until the user presses
 Enter; nothing is evaluated or executed during framing, validation, or insertion.
 The Bash and Zsh widgets also reject candidates containing C1 or Unicode
 Bidi_Control characters before selection or insertion. This does not rewrite

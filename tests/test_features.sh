@@ -29,10 +29,12 @@ EOF
 chmod +x "$fake_bin/curl"
 annotated_out=$(run_engine LMLINE_TOOL_MODE=none 2>/dev/null) || fail "annotated engine run"
 grep -q $'^lmline-candidate: high\trecursive remove\t-\trm -rf /tmp/x$' <<<"$annotated_out" || fail "annotated high risk line"
+printf 'echo # finish' >"$cfg_tmp/line"
 plain_out=$(env PATH="$fake_bin:$PATH" "${engine_env[@]}" LMLINE_TOOL_MODE=none \
-  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
+  "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 13 \
   --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 --format plain 2>/dev/null) || fail "plain engine run"
-[[ "$plain_out" == "rm -rf /tmp/x" ]] || fail "plain format output"
+[[ "$plain_out" == "echo safe" ]] || fail "generate replaced the prefix before inline intent"
+printf '# say hi\n' >"$cfg_tmp/line"
 
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash

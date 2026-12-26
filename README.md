@@ -794,8 +794,9 @@ and provider, overriding your personal settings.
 command prefix, `generate` preserves that prefix and appends only the missing
 suffix. On a single line, use a space or tab followed by `#` outside quotes
 for an inline request, such as `grep ERROR app.log # count by user`.
-Generate asks the model to preserve everything before that marker. The engine
-does not extract a separate inline request from a multiline script.
+The bundled engine rejects completions that change the text before the cursor
+or the inline marker, whichever comes first. It does not extract a separate
+inline request from a multiline script.
 Use `Ctrl-x Ctrl-r` for full-line replacement.
 
 Default key settings:
@@ -942,8 +943,10 @@ candidates are intended to offer a real tradeoff—such as a different tool,
 greater portability, stronger handling of unusual file names, or a more
 readable pipeline—not cosmetic variations of the same command.
 
-Use generate (`Ctrl-x Ctrl-g`) when an existing prefix must remain byte-for-byte
-unchanged and only needs a suffix. Use rewrite (`Ctrl-x Ctrl-r`) when lmline may
+Use generate (`Ctrl-x Ctrl-g`) with the cursor at the end of the prefix you
+want to keep byte-for-byte. Text after the cursor may be replaced. Review
+comments can still be added to the resulting suggestion.
+Use rewrite (`Ctrl-x Ctrl-r`) when lmline may
 requote, restructure, or replace the whole command. For example, generate can
 complete `find . |`, while rewrite can replace a fragile file-processing loop
 with an equivalent pipeline. By default lmline inserts the first candidate

@@ -8,7 +8,7 @@
 # Chat-completion core for the lmline engine. This file is meant to be sourced
 # by the engine entry script after config.bash, http.bash, policy.bash, and
 # context.bash. The engine sets these globals before calling __lmline_chat_run:
-#   mode line original_line request_text framed_context system user
+#   mode line original_line generate_prefix request_text framed_context system user
 #   n max_tokens output_format dry_run_payload
 #   base curl_headers work_dir shell_name cwd point response_language
 # plus the LMLINE_* settings.
@@ -1509,6 +1509,27 @@ __lmline_cache_emit_status() {
   printf 'lmline-status: m=%s; cached\n' "$display_model" >&2
 }
 
+# Single-line response normalization strips indentation. Restore the user's
+# leading blanks before checking size, syntax and risk, including plain hits.
+__lmline_decode_response_candidate() {
+  local text indent
+  __lmline_decode_candidate_from_protocol "$1" text || return 1
+  [[ -n $text ]] || return 1
+  if [[ ${generate_prefix-} == [[:blank:]]* && $text != [[:blank:]]* ]]; then
+    indent=${generate_prefix%%[![:blank:]]*}
+    text=$indent$text
+  fi
+  printf -v "$2" '%s' "$text"
+}
+
+__lmline_response_rejection_reason() {
+  if [[ -n ${generate_prefix-} && $1 != "$generate_prefix"* ]]; then
+    printf 'changed-prefix'
+    return 0
+  fi
+  __lmline_candidate_rejection_reason "$1" "$mode" "${shell_name:-bash}"
+}
+
 # Cache hits re-apply current validation and risk policy so a permissive
 # entry does not serve obsolete risk metadata after a strict policy change.
 # Annotated candidates are revalidated and reclassified; explain text has no
@@ -1525,9 +1546,8 @@ __lmline_cache_emit() {
   if [[ "$output_format" != annotated ]]; then
     while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
       [[ -n $escaped ]] || continue
-      __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
-      [[ -n $decoded ]] || continue
-      rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
+      __lmline_decode_response_candidate "$escaped" decoded || continue
+      rejection=$(__lmline_response_rejection_reason "$decoded")
       [[ "$rejection" == ok ]] || continue
       __lmline_format_plain_candidate "$decoded" rendered
       plain_output+=$rendered
@@ -1550,7 +1570,7 @@ __lmline_cache_emit() {
       decoded=$candidate
     fi
     [[ -n "$decoded" ]] || continue
-    rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
+    rejection=$(__lmline_response_rejection_reason "$decoded")
     [[ "$rejection" == ok ]] || continue
     __lmline_candidate_risk_fields "$decoded" "${shell_name:-bash}" risk_fields
     printf -v line 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$candidate"
@@ -1884,11 +1904,10 @@ __lmline_emit_candidates() {
       printf 'invalid:control-character\t%s\n' "$escaped" >>"$rejected_file"
       continue
     fi
-    __lmline_decode_candidate_from_protocol "$escaped" decoded || {
+    __lmline_decode_response_candidate "$escaped" decoded || {
       printf 'invalid:framing\t%s\n' "$escaped" >>"$rejected_file"
       continue
     }
-    [[ -n $decoded ]] || continue
     candidate=$decoded
     raw_candidate=$candidate
     if [[ "$candidate" == *$'\r'* ]]; then
@@ -1915,7 +1934,7 @@ __lmline_emit_candidates() {
       printf 'invalid:tool-request-unsupported\t%s\n' "$candidate" >>"$rejected_file"
       continue
     fi
-    reason=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
+    reason=$(__lmline_response_rejection_reason "$candidate")
     if [[ "$reason" != ok ]]; then
       printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
       continue
