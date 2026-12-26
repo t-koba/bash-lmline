@@ -1521,27 +1521,28 @@ __lmline_cache_emit_status() {
 # Cache hits re-apply current validation and risk policy so a permissive
 # entry does not serve obsolete risk metadata after a strict policy change.
 # Annotated candidates are revalidated and reclassified; explain text has no
-# risk metadata and is served verbatim. Returns non-zero when no cached
-# candidate remains valid under the current policy, so the caller refetches.
+# risk metadata and uses the current display budget. Refetch when no
+# cached candidate remains valid under the current policy.
 __lmline_cache_emit() {
   local response=$1 cached_line body flags candidate rejection risk_fields
   local valid_count=0 valid_output='' line plain_output='' escaped decoded rendered
+  if [[ "$mode" == explain || "$mode" == clip ]]; then
+    __lmline_cache_emit_status
+    __lmline_replay_answer <"$response"
+    return
+  fi
   if [[ "$output_format" != annotated ]]; then
-    if [[ "$mode" != explain && "$mode" != clip ]]; then
-      while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
-        [[ -n $escaped ]] || continue
-        __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
-        [[ -n $decoded ]] || continue
-        rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
-        [[ "$rejection" == ok ]] || continue
-        __lmline_format_plain_candidate "$decoded" rendered
-        plain_output+=$rendered
-        valid_count=$((valid_count + 1))
-      done < <(__lmline_extract_response_candidates <"$response")
-      (( valid_count > 0 )) || return 1
-    else
-      plain_output=$(cat "$response")
-    fi
+    while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
+      [[ -n $escaped ]] || continue
+      __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
+      [[ -n $decoded ]] || continue
+      rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
+      [[ "$rejection" == ok ]] || continue
+      __lmline_format_plain_candidate "$decoded" rendered
+      plain_output+=$rendered
+      valid_count=$((valid_count + 1))
+    done < <(__lmline_extract_response_candidates <"$response")
+    (( valid_count > 0 )) || return 1
     __lmline_cache_emit_status
     printf '%s' "$plain_output"
     return 0
@@ -1583,6 +1584,38 @@ __lmline_cache_store() {
 # next round streams again. The final answer is printed line by line. Any
 # failure falls back to the buffered path with the conversation state intact.
 
+# Live streams and already-filtered prose share the same whole-line budget.
+__lmline_stream_emit_line() {
+  local LC_ALL=C
+  content_bytes=$((content_bytes + ${#1} + 1))
+  # Count every eligible line, but never resume after dropping one.
+  (( content_bytes <= stream_budget )) || return 1
+  emitted_bytes=$content_bytes
+  printf '%s\n' "$1"
+}
+
+__lmline_stream_notice() {
+  if (( content_bytes > emitted_bytes )); then
+    if [[ "$mode" == clip ]]; then
+      printf 'clip-output-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
+    else
+      printf 'explanation-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
+    fi
+  fi
+}
+
+__lmline_replay_answer() {
+  local answer_line content_bytes=0 emitted_bytes=0
+  if [[ ${stream_budget:-0} == 0 ]]; then
+    cat
+    return
+  fi
+  while IFS= read -r answer_line || [[ -n $answer_line ]]; do
+    __lmline_stream_emit_line "$answer_line" || :
+  done
+  __lmline_stream_notice
+}
+
 # Emits one streamed line unless it is inside a <think> block, blank, a text
 # tool request, or beyond the display byte budget. Returns 0 when emitted.
 # Uses the dynamic-scope locals of __lmline_stream_chat.
@@ -1609,12 +1642,7 @@ __lmline_stream_handle_line() {
       ;;
   esac
   [[ -n "$trimmed" ]] || return 1
-  local LC_ALL=C
-  content_bytes=$((content_bytes + ${#l} + 1))
-  # Count every eligible line, but never resume after dropping one.
-  (( content_bytes <= stream_budget )) || return 1
-  emitted_bytes=$content_bytes
-  printf '%s\n' "$l"
+  __lmline_stream_emit_line "$l" || return 1
   printf '%s\n' "$l" >>"$emitted_file"
   return 0
 }
@@ -1650,15 +1678,9 @@ __lmline_stream_chat() {
   local tc_raw_file=$work_dir/stream-tool-chunks.round-${tool_round}.jsonl
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
   local data chunk buf sse_line out_line attempt saw_data=0 stream_skip=0
-  local stream_budget=0 content_bytes=0 emitted_bytes=0 stripped_text
+  local content_bytes=0 emitted_bytes=0 stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 curl_status
   local curl_status_file=$work_dir/stream-curl.status.round-${tool_round}
-  if [[ "$mode" == clip ]]; then
-    stream_budget=${LMLINE_CLIP_MAX_OUTPUT_BYTES:-65536}
-  else
-    stream_budget=${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES:-65536}
-  fi
-  __lmline_clamp_int stream_budget 65536
   # stream_options.include_usage enables token counts in the status line, but
   # some providers reject it; retry once without it when no SSE data arrived.
   for attempt in with-usage plain; do
@@ -1757,13 +1779,7 @@ __lmline_stream_chat() {
   if [[ -s "$usage_chunk_file" ]]; then
     __lmline_record_usage "$usage_chunk_file"
   fi
-  if (( content_bytes > emitted_bytes )); then
-    if [[ "$mode" == clip ]]; then
-      printf 'clip-output-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
-    else
-      printf 'explanation-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
-    fi
-  fi
+  __lmline_stream_notice
   if (( stream_complete == 0 )); then
     printf 'stream-interrupted emitted_bytes=%s\n' "$emitted_bytes"
   fi
@@ -1973,6 +1989,17 @@ __lmline_chat_run() {
     exit 0
   fi
 
+  # The frontend selects its streaming renderer before the engine knows
+  # whether the answer will come from SSE, cache, or a buffered request.
+  local stream_budget=0
+  if [[ "$mode" == explain || "$mode" == clip ]] && __lmline_flag_enabled "$LMLINE_STREAM"; then
+    if [[ "$mode" == clip ]]; then
+      stream_budget=${LMLINE_CLIP_MAX_OUTPUT_BYTES-}
+    else
+      stream_budget=${LMLINE_EXPLAIN_MAX_OUTPUT_BYTES-}
+    fi
+    __lmline_clamp_int stream_budget 65536
+  fi
   local cache_key='' cache_dir=$config_dir/cache cached_response=$work_dir/cache-hit.txt
   emitted_file=$work_dir/emitted.txt
   : >"$emitted_file"
@@ -1984,14 +2011,9 @@ __lmline_chat_run() {
   fi
 
   tool_round=0
-  if [[ "$mode" == explain || "$mode" == clip ]] &&
-    [[ "${LMLINE_API_FORMAT:-chat}" != chat ]] &&
-    __lmline_flag_enabled "$LMLINE_STREAM"; then
+  if (( stream_budget > 0 )) && [[ "${LMLINE_API_FORMAT:-chat}" != chat ]]; then
     __lmline_progress "warning: streaming disabled for api_format=${LMLINE_API_FORMAT:-chat}; using a buffered request"
-  fi
-  if [[ "$mode" == explain || "$mode" == clip ]] &&
-    [[ "${LMLINE_API_FORMAT:-chat}" == chat ]] &&
-    __lmline_flag_enabled "$LMLINE_STREAM"; then
+  elif (( stream_budget > 0 )); then
     if __lmline_stream_loop; then
       __lmline_cache_store "$emitted_file"
       exit 0
@@ -2104,7 +2126,8 @@ __lmline_chat_run() {
   if [[ "$mode" == explain || "$mode" == clip ]]; then
     __lmline_emit_meta
     __lmline_emit_status
-    printf '%s\n' "$text" | sed -e '/^[[:space:]]*$/d' | tee -a "$emitted_file"
+    sed '/^[[:space:]]*$/d' "$text_file" >"$emitted_file" || exit 1
+    __lmline_replay_answer <"$emitted_file" || exit 1
     __lmline_cache_store "$emitted_file"
     exit 0
   fi

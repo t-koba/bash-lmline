@@ -75,14 +75,16 @@ SSE
   exit 56
 fi
 cat >"$out" <<'JSON'
-{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2},"choices":[{"message":{"role":"assistant","content":"buffered explanation"},"finish_reason":"stop"}]}
+{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2},"choices":[{"message":{"role":"assistant","content":"buffered explanation\nmore"},"finish_reason":"stop"}]}
 JSON
 printf '200'
 EOF
 chmod +x "$fake_bin/curl"
-fallback_out=$(run_stream_engine)
-grep -q 'buffered explanation' <<<"$fallback_out" || fail "empty interrupted stream falls back to buffered"
-! grep -q '^stream-interrupted' <<<"$fallback_out" || fail "fallback output has no interrupted marker"
+fallback_out=$(LMLINE_CACHE_TTL=60 LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=21 run_stream_engine)
+[[ $fallback_out == $'buffered explanation\nexplanation-truncated original_bytes=26 max_bytes=21' ]] || fail "buffered fallback respects stream budget"
+replay_out=$(LMLINE_CACHE_TTL=60 LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=10 run_stream_engine 2>"$cfg_tmp/replay.err")
+grep -q 'tokens=cached' "$cfg_tmp/replay.err" || fail "default explanation format reuses cached prose"
+[[ $replay_out == 'explanation-truncated original_bytes=26 max_bytes=10' ]] || fail "cache replay uses current stream budget"
 
 # A transport failure before any SSE data may have reached the provider;
 # fall back once without retrying the same streaming request.
