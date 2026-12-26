@@ -353,6 +353,7 @@ typeset -gi __LMLINE_ZSH_INDEX=1
 typeset -g __LMLINE_ZSH_LAST_ORIGINAL=
 typeset -g __LMLINE_ZSH_LAST_MODE=
 typeset -g __LMLINE_ZSH_LAST_SUGGESTION_ID=
+(( ${+__LMLINE_ZSH_ASYNC_MODE} )) || typeset -g __LMLINE_ZSH_ASYNC_MODE=
 (( ${+__LMLINE_ZSH_ASYNC_KEY} )) || typeset -g __LMLINE_ZSH_ASYNC_KEY=
 (( ${+__LMLINE_ZSH_ASYNC_FILE} )) || typeset -g __LMLINE_ZSH_ASYNC_FILE=
 (( ${+__LMLINE_ZSH_ASYNC_DIR} )) || typeset -g __LMLINE_ZSH_ASYNC_DIR=
@@ -375,6 +376,7 @@ __lmline_zsh_async_cleanup() {
     __LMLINE_ZSH_ASYNC_DIR=
   fi
   __LMLINE_ZSH_ASYNC_FILE=
+  __LMLINE_ZSH_ASYNC_MODE=
   __LMLINE_ZSH_ASYNC_PID=0
   __LMLINE_ZSH_ASYNC_KEY=
 }
@@ -1015,6 +1017,7 @@ __lmline_zsh_async_start() {
   local mode=$1 line=$2 point=$3 async_file=$4 __lmline_zsh_identity_frame_file
   local -a __lmline_zsh_identity_command
   __LMLINE_ZSH_ASYNC_FILE=$async_file
+  __LMLINE_ZSH_ASYNC_MODE=$mode
   __lmline_zsh_identity_key request "$mode" "$line" "$point" "$async_file" || {
     __lmline_zsh_async_cleanup
     return 1
@@ -1057,7 +1060,9 @@ __lmline_zsh_async_prompt_check() {
   kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null && return 0
   if [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]]; then
     __LMLINE_ZSH_ASYNC_NOTIFIED=1
-    print -u2 -r -- "${LMLINE_PS0}suggestion ready; press ${LMLINE_KEY_GENERATE:-^X^G} to insert"
+    local shortcut=$LMLINE_KEY_GENERATE
+    [[ $__LMLINE_ZSH_ASYNC_MODE == rewrite ]] && shortcut=$LMLINE_KEY_REWRITE
+    print -u2 -r -- "${LMLINE_PS0}suggestion ready; press $shortcut to insert"
   fi
   return 0
 }

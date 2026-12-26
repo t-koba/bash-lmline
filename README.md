@@ -1832,14 +1832,14 @@ lmline config set LMLINE_TOOL_MODE openai
 lmline config set LMLINE_TOOL_MODE none
 ```
 
-`LMLINE_ASYNC=1` makes the first generate key start a background request; press
+`LMLINE_ASYNC=1` starts generation or rewrite in the background. Press
 the same key again to insert the result when ready. While the request runs the
 hint shows elapsed seconds, and a generation that outlives
 `LMLINE_ENGINE_TIMEOUT` (+5s) is killed with a timeout message. The timeout is
 a positive decimal capped at 2,147,483,642 seconds so the grace period fits
 portable async arithmetic; invalid values use the default of 60 seconds.
 `LMLINE_ASYNC_NOTIFY=1` additionally prints a one-line "suggestion ready"
-notice at the next prompt (via `PROMPT_COMMAND` / `precmd`).
+notice with the corresponding shortcut at the next prompt (via `PROMPT_COMMAND` / `precmd`).
 
 `LMLINE_SELECTOR` is Bash-only. It is split on whitespace and executed as a
 command argv array when more than one candidate is available. The selector

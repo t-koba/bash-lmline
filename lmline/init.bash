@@ -167,7 +167,6 @@ if [[ ! -v __LMLINE_ASYNC_OWNER ]]; then
   declare -g __LMLINE_ASYNC_FILE=""
   declare -g __LMLINE_ASYNC_DIR=""
   declare -g __LMLINE_ASYNC_MODE=""
-  declare -gi __LMLINE_ASYNC_POINT=0
   declare -gi __LMLINE_ASYNC_PID=0
   declare -gi __LMLINE_ASYNC_STARTED=0
   declare -gi __LMLINE_ASYNC_NOTIFIED=0
@@ -623,6 +622,7 @@ __lmline_async_cleanup() {
     __LMLINE_ASYNC_DIR=""
   fi
   __LMLINE_ASYNC_FILE=""
+  __LMLINE_ASYNC_MODE=""
   __LMLINE_ASYNC_PID=0
   __LMLINE_ASYNC_KEY=""
 }
@@ -691,7 +691,6 @@ __lmline_async_start() {
   __LMLINE_ASYNC_KEY=$request_key
   __LMLINE_ASYNC_FILE=$async_file
   __LMLINE_ASYNC_MODE=$mode
-  __LMLINE_ASYNC_POINT=$point
   __LMLINE_ASYNC_STARTED=$(date +%s)
   __LMLINE_ASYNC_NOTIFIED=0
 }
@@ -704,7 +703,9 @@ __lmline_async_prompt_check() {
   kill -0 "$__LMLINE_ASYNC_PID" 2>/dev/null && return 0
   if [[ -s "$__LMLINE_ASYNC_FILE" ]]; then
     __LMLINE_ASYNC_NOTIFIED=1
-    printf '%ssuggestion ready; press %s to insert\n' "$LMLINE_PS0" "${LMLINE_KEY_GENERATE:-\C-x\C-g}" >&2
+    local shortcut=$LMLINE_KEY_GENERATE
+    [[ $__LMLINE_ASYNC_MODE == rewrite ]] && shortcut=$LMLINE_KEY_REWRITE
+    printf '%ssuggestion ready; press %s to insert\n' "$LMLINE_PS0" "$shortcut" >&2
   fi
   return 0
 }

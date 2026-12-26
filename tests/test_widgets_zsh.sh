@@ -2329,6 +2329,8 @@ EOF
   ' _ "$repo_dir" || fail "zsh async notify stays off by default"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-notify-ready" LMLINE_ASYNC_NOTIFY=1 zsh -efic '
     source "$1/lmline/init.zsh"
+    LMLINE_KEY_REWRITE="^X^T"
+    __LMLINE_ZSH_ASYNC_MODE=rewrite
     ready=$(mktemp "${TMPDIR:-/tmp}/lmline-zsh-ready.XXXXXX")
     print -r -- "lmline-candidate: low\t-\t-\techo ready" >"$ready"
     __LMLINE_ZSH_ASYNC_FILE=$ready
@@ -2336,9 +2338,10 @@ EOF
     __LMLINE_ZSH_ASYNC_NOTIFIED=0
     tmp_out=$(mktemp "${TMPDIR:-/tmp}/lmline-zsh-ready-out.XXXXXX")
     __lmline_zsh_async_prompt_check 2>"$tmp_out"
+    __lmline_zsh_async_prompt_check 2>>"$tmp_out"
     out=$(<"$tmp_out")
     rm -f "$ready" "$tmp_out"
-    [[ "$out" == *"suggestion ready"* ]] && (( __LMLINE_ZSH_ASYNC_NOTIFIED == 1 ))
+    [[ "$out" == "${LMLINE_PS0}suggestion ready; press ^X^T to insert" ]]
   ' _ "$repo_dir" || fail "zsh async notify announces once"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-notify-revoked" zsh -efic '
     cfg=$2
