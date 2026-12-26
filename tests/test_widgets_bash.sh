@@ -1502,52 +1502,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-publish-fail" LMLINE_ASYNC=1 LMLINE_ENGINE
 ' _ "$repo_dir" "$widget_tmp" || fail "async publication failure"
 # Both generations block on explicit gates; cancellation must stop the first
 # engine AND its child without releasing that gate or touching another job.
-cat >"$widget_tmp/engine-cancel" <<'EOF'
-#!/usr/bin/env bash
-set -eu
-if [[ "$1" == child ]]; then
-  name=$2
-  exec 3<>"$LMLINE_TEST_ASYNC_DIR/$name.gate"
-  trap 'printf stopped >"$LMLINE_TEST_ASYNC_DIR/$name.child.stopped"; exit 143' TERM
-  printf "%s\n" "$$" >"$LMLINE_TEST_ASYNC_DIR/$name.child.ready"
-  if [[ "$name" == unrelated ]]; then
-    # This fixture must outlive the whole cancellation check; re-arm the same
-    # bounded read after its timeout until explicit cleanup.
-    while :; do
-      if IFS= read -r -t 20 -u 3 release; then
-        break
-      else
-        read_status=$?
-        (( read_status > 128 )) || exit "$read_status"
-      fi
-    done
-  else
-    IFS= read -r -t 20 -u 3 release
-  fi
-  printf finished >"$LMLINE_TEST_ASYNC_DIR/$name.child.finished"
-  exit
-fi
-while (($#)); do
-  case "$1" in
-    --line-file) line_file=$2; shift 2 ;;
-    *) shift ;;
-  esac
-done
-name=$(cat "$line_file")
-name=${name#\# }
-printf "%s\n" "${line_file%/*}" >"$LMLINE_TEST_ASYNC_DIR/$name.context-dir"
-trap 'wait "$child" 2>/dev/null || true; printf stopped >"$LMLINE_TEST_ASYNC_DIR/$name.engine.stopped"; exit 143' TERM
-bash "$0" child "$name" &
-child=$!
-printf "%s\n" "$$" >"$LMLINE_TEST_ASYNC_DIR/$name.engine.ready"
-wait "$child"
-printf finished >"$LMLINE_TEST_ASYNC_DIR/$name.engine.finished"
-printf "lmline-candidate: low\t-\t-\techo %s\n" "$name"
-EOF
-chmod +x "$widget_tmp/engine-cancel"
 mkdir "$widget_tmp/cancel"
 mkfifo "$widget_tmp/cancel/first.gate" "$widget_tmp/cancel/second.gate" "$widget_tmp/cancel/unrelated.gate" "$widget_tmp/cancel/timeout.gate"
-LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config-clean" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-cancel" bash --norc -e -i -c '
+LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config-clean" LMLINE_ASYNC=1 LMLINE_ENGINE="$repo_dir/tests/fake_cancel_engine.sh" bash --norc -e -i -c '
     source "$1/lmline/init.bash"
     set -m
     wait_for_file() {
@@ -1598,7 +1555,7 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/unrelated.child.stopped" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.engine.ready"
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.child.ready"
-    printf "release\n" >"$LMLINE_TEST_ASYNC_DIR/second.gate"
+    ( exec 3<>"$LMLINE_TEST_ASYNC_DIR/second.gate"; printf "release\n" >&3 )
     wait "$__LMLINE_ASYNC_PID"
     # Simulate PID reuse while the published candidate awaits insertion.
     __LMLINE_ASYNC_PID=$unrelated

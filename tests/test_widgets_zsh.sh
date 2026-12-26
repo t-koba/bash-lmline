@@ -650,44 +650,9 @@ EOF
   ' _ "$repo_dir" "$zsh_tmp" || fail "zsh async publication failure"
   # Both generations block on explicit gates; cancellation must stop the first
   # engine AND its child without releasing that gate or touching another job.
-  cat >"$zsh_tmp/engine-cancel" <<'EOF'
-#!/usr/bin/env bash
-set -eu
-if [[ "$1" == child ]]; then
-  name=$2
-  exec 3<>"$LMLINE_TEST_ASYNC_DIR/$name.gate"
-  trap 'printf stopped >"$LMLINE_TEST_ASYNC_DIR/$name.child.stopped"; exit 143' TERM
-  printf "%s\n" "$$" >"$LMLINE_TEST_ASYNC_DIR/$name.child.ready"
-  if [[ "$name" == unrelated ]]; then
-    # This process must remain live until the test explicitly releases it.
-    IFS= read -r -u 3 release
-  else
-    IFS= read -r -t 20 -u 3 release
-  fi
-  printf finished >"$LMLINE_TEST_ASYNC_DIR/$name.child.finished"
-  exit
-fi
-while (($#)); do
-  case "$1" in
-    --line-file) line_file=$2; shift 2 ;;
-    *) shift ;;
-  esac
-done
-name=$(cat "$line_file")
-name=${name#\# }
-printf "%s\n" "${line_file%/*}" >"$LMLINE_TEST_ASYNC_DIR/$name.context-dir"
-trap 'wait "$child" 2>/dev/null || true; printf stopped >"$LMLINE_TEST_ASYNC_DIR/$name.engine.stopped"; exit 143' TERM
-bash "$0" child "$name" &
-child=$!
-printf "%s\n" "$$" >"$LMLINE_TEST_ASYNC_DIR/$name.engine.ready"
-wait "$child"
-printf finished >"$LMLINE_TEST_ASYNC_DIR/$name.engine.finished"
-printf "lmline-candidate: low\t-\t-\techo %s\n" "$name"
-EOF
-  chmod +x "$zsh_tmp/engine-cancel"
   mkdir "$zsh_tmp/cancel"
   mkfifo "$zsh_tmp/cancel/first.gate" "$zsh_tmp/cancel/second.gate" "$zsh_tmp/cancel/unrelated.gate" "$zsh_tmp/cancel/timeout.gate"
-  LMLINE_TEST_ASYNC_DIR="$zsh_tmp/cancel" LMLINE_CONFIG_DIR="$zsh_tmp/config-clean" LMLINE_ASYNC=1 LMLINE_ENGINE="$zsh_tmp/engine-cancel" zsh -efic '
+  LMLINE_TEST_ASYNC_DIR="$zsh_tmp/cancel" LMLINE_CONFIG_DIR="$zsh_tmp/config-clean" LMLINE_ASYNC=1 LMLINE_ENGINE="$repo_dir/tests/fake_cancel_engine.sh" zsh -efic '
     source "$1/lmline/init.zsh"
     wait_for_file() {
       local i
@@ -752,7 +717,7 @@ EOF
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/unrelated.child.stopped" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.engine.ready"
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.child.ready"
-    printf "release\n" >"$LMLINE_TEST_ASYNC_DIR/second.gate"
+    ( exec 3<>"$LMLINE_TEST_ASYNC_DIR/second.gate"; printf "release\n" >&3 )
     for i in {1..200}; do
       if [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]] && ! kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then break; fi
       sleep 0.05
