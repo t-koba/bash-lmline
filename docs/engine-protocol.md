@@ -284,7 +284,7 @@ clip-output-truncated original_bytes=<N> max_bytes=<M>   # clip
 
 The engine reads one JSON object per `data:` line. It recognizes `[DONE]`
 or, on a successful transport, a string `finish_reason` on the first choice.
-A top-level or choice error, or a finish reason of `error`, `failed`,
+A malformed data record, a top-level or choice error, or a finish reason of `error`, `failed`,
 `content_filter`, `length`, `max_tokens`, `incomplete` or
 `model_context_window_exceeded`, ends the request with an error even if
 `[DONE]` follows. Already displayed lines remain visible; the engine does

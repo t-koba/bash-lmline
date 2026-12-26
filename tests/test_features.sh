@@ -451,9 +451,10 @@ count=0; [[ -f "$state" ]] && read -r count <"$state"
 count=$((count + 1)); printf '%s\n' "$count" >"$state"
 if (( is_stream )); then
   printf '%s\n\n' 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"command_exists","arguments":"{\"commands\":\"ls\"}"}}]}}]}'
-  if [[ ${LMLINE_TEST_STREAM_FAILURE:-0} == 1 ]]; then
-    printf '%s\n\n' 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}'
-  fi
+  case $LMLINE_TEST_STREAM_FAILURE in
+    limit) printf '%s\n\n' 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}' ;;
+    malformed) printf 'data: {broken\n\n' ;;
+  esac
   printf 'data: [DONE]\n\n'
   exit 0
 fi
@@ -462,7 +463,7 @@ printf '200\tapplication/json'
 EOF
 failed_tool_state="$cfg_tmp/failed-stream-tool-state"
 missing_patterns="$cfg_tmp/missing-condense-patterns.txt"
-for provider_failure in 0 1; do
+for provider_failure in none limit malformed; do
   printf '0\n' >"$failed_tool_state"
   if env PATH="$fake_bin:$PATH" "${engine_env[@]}" LMLINE_TOOL_MODE=openai LMLINE_STREAM=1 \
     LMLINE_TEST_STREAM_FAILURE="$provider_failure" LMLINE_FAKE_CURL_STATE="$failed_tool_state" \
@@ -473,11 +474,11 @@ for provider_failure in 0 1; do
     fail "failed streamed tool round must exit nonzero"
   fi
   [[ $(cat "$failed_tool_state") == 1 && ! -s "$cfg_tmp/failed-stream-tool.out" ]] || fail "failed streamed tool round must not retry"
-  if (( provider_failure )); then
-    expected='provider stream incomplete (length)'
-  else
-    expected="lmline: condense_priority_patterns file is not readable: $missing_patterns"
-  fi
+  case $provider_failure in
+    limit) expected='provider stream incomplete (length)' ;;
+    malformed) expected='provider stream failed (malformed data)' ;;
+    none) expected="lmline: condense_priority_patterns file is not readable: $missing_patterns" ;;
+  esac
   grep -Fq "$expected" "$cfg_tmp/failed-stream-tool.err" || fail "stream failure stops at its source"
 done
 

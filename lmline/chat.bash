@@ -1655,20 +1655,22 @@ __lmline_stream_events() (
   curl -q -sS -N --max-time "$LMLINE_ENGINE_TIMEOUT" "${curl_headers[@]}" \
     -X POST --data-binary @"$1" "$base/chat/completions" 2>"$err_file" |
     jq --unbuffered -Rj '
-      select(startswith("data:")) | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r")
-      | if . == "[DONE]" then "done"
-        else (try fromjson catch {})
-        | (try .choices[0] catch {}) as $choice
-        | (if .error? or $choice.error? then "failed:error"
-           else $choice.finish_reason? | strings | ascii_downcase as $reason
+      def events:
+        if type != "object" then error("expected object") else . end
+        | .choices[0] as $choice
+        | (if .error or $choice.error then "failed:error"
+           else $choice.finish_reason | strings | ascii_downcase as $reason
            | if ["length", "max_tokens", "incomplete", "model_context_window_exceeded"] | index($reason)
              then "incomplete:" + $reason
              elif ["error", "failed", "content_filter"] | index($reason) then "failed:" + $reason
              else "finish" end
            end),
-          (if $choice.delta.tool_calls? then "tools:" + tojson else empty end),
-          (if .usage.prompt_tokens? != null then "usage:" + tojson else empty end),
-          ("text:" + (($choice.delta.content? // "") | strings | gsub("\u0000"; "")))
+          (if $choice.delta.tool_calls then "tools:" + tojson else empty end),
+          (if .usage.prompt_tokens != null then "usage:" + tojson else empty end),
+          ("text:" + (($choice.delta.content // "") | gsub("\u0000"; "")));
+      select(startswith("data:")) | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r")
+      | if . == "[DONE]" then "done"
+        else try (fromjson | events) catch "failed:malformed data"
         end | ., "\u0000"
     ' 2>/dev/null && printf 'ok\0'
 )
