@@ -916,11 +916,14 @@ __lmline_complete_generation() {
     __lmline_hint final "${LMLINE_PS0}no candidate"
     return 0
   fi
-  # A cancelled selection leaves cycling anchored on the unchanged line.
-  if [[ $__LMLINE_LAST_MODE == rewrite ]]; then
-    __LMLINE_INDEX=$((count - 1))
+  if ! __lmline_select_candidate; then
+    # Anchor rewrites on the original, other modes just outside the list.
+    __LMLINE_INDEX=$count
+    if [[ $__LMLINE_LAST_MODE == rewrite ]]; then
+      __LMLINE_INDEX=$((count - 1))
+    fi
+    return 0
   fi
-  __lmline_select_candidate || return 0
   if [[ $__LMLINE_LAST_MODE == rewrite ]] && (( __LMLINE_INDEX == count - 1 )); then
     __lmline_hint final "${LMLINE_PS0}original line retained"
     return 0
@@ -1058,7 +1061,7 @@ __lmline_next_widget() {
   local n=${#__LMLINE_CANDIDATES[@]}
   (( n > 0 )) || return 0
   __LMLINE_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_INDEX=$(( (__LMLINE_INDEX + 1) % n ))
+  __LMLINE_INDEX=$(( __LMLINE_INDEX + 1 >= n ? 0 : __LMLINE_INDEX + 1 ))
   __lmline_apply_candidate "$__LMLINE_INDEX"
 }
 

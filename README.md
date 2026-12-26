@@ -1850,8 +1850,9 @@ for display. Return exactly one unchanged row, optionally followed by a newline,
 to choose that candidate.
 Without a configured selector, lmline chooses the first suggestion; a
 configured selector that is unavailable, cancels, returns no row, or returns
-an unknown row leaves the current line and cursor unchanged. When the selector
-runs in rewrite mode, the original line appears alongside suggestions; choosing
+an unknown row leaves the current line and cursor unchanged. You can still
+cycle through the suggestions: next starts at the first, previous at the last.
+When the selector runs in rewrite mode, the original line appears alongside suggestions; choosing
 it retains the original buffer and cursor. Cycling back to the original in Bash
 or zsh also restores the cursor, including in multiline commands. For fzf, use
 `fzf --with-nth=2..` to hide the ID field.

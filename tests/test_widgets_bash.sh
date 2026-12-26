@@ -1332,6 +1332,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-selector-multiline" LMLINE_ASYNC=0 \
     __lmline_generate_widget >"$widget_tmp/selector-invalid.out" 2>"$widget_tmp/selector-invalid.err"
     [[ "$READLINE_LINE" == "# reject unmatched selector" && "$READLINE_POINT" == "$invalid_point" ]]
     grep -q "selector returned an unknown candidate; line unchanged" "$widget_tmp/selector-invalid.err"
+    __lmline_next_widget
+    [[ "$READLINE_LINE" == "$WIDGET_SELECTOR_EXPECTED_FIRST" ]]
     LMLINE_SELECTOR="$WIDGET_SELECTOR_NOCHOICE"
     export WIDGET_SELECTOR_ACTION=cancel
     READLINE_LINE="echo original"
