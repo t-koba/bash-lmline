@@ -338,17 +338,25 @@ profile_endpoint_set_secret() {
       rm -f "$secret_file/${tmp##*/}" 2>/dev/null || true
       return 1
     fi
-    return 0
+  else
+    # A fresh filename is independent of endpoint spelling and filesystem
+    # case folding. Keep it in EXIT cleanup until the catalog rename succeeds.
+    secret_file=$tmp.secret
+    [[ ! -e "$secret_file" && ! -L "$secret_file" ]] || return 1
+    mv "$tmp" "$secret_file" || return 1
+    __lmline_forget_tmp "$tmp"
+    __lmline_tmp_paths+=("$secret_file")
+    profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination" || return 1
+    __lmline_forget_tmp "$secret_file"
   fi
-  # A fresh filename is independent of endpoint spelling and filesystem
-  # case folding. Keep it in EXIT cleanup until the catalog rename succeeds.
-  secret_file=$tmp.secret
-  [[ ! -e "$secret_file" && ! -L "$secret_file" ]] || return 1
-  mv "$tmp" "$secret_file" || return 1
-  __lmline_forget_tmp "$tmp"
-  __lmline_tmp_paths+=("$secret_file")
-  profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination" || return 1
-  __lmline_forget_tmp "$secret_file"
+  # The catalog now names this credential. If the selected profile coherently
+  # points at this endpoint, point its settings at the credential too, so a
+  # key saved after selection works without selecting the model again. A
+  # mismatched base URL or model is not treated as this endpoint's selection.
+  if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" && ${LMLINE_BASE_URL:-} == "$base" && -n ${LMLINE_MODEL:-} ]] &&
+    profile_find_line "$models_file" "$name" "${LMLINE_MODEL:-}" >/dev/null; then
+    write_config_value LMLINE_API_KEY_FILE "$secret_file"
+  fi
 }
 
 profile_endpoint_remove() {

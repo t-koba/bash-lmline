@@ -652,8 +652,10 @@ lmline endpoint add myapi https://api.example/v1 --auth-header X-Api-Key --auth-
 `endpoint set-secret` stores the API key under `~/.config/lmline/secrets/` with
 mode `0600`; TSV files store only the secret file path. Each new credential gets
 a unique path. Rotating the key replaces the file at that path without changing
-the catalog. When `VALUE` is omitted,
-the key is read from stdin, with or without a trailing newline.
+the catalog. Saving a credential for the selected endpoint also updates
+`LMLINE_API_KEY_FILE`; saving one for another endpoint leaves the selection
+unchanged. When `VALUE` is omitted, the key is read from stdin, with or
+without a trailing newline.
 
 Profile listings and configuration views render endpoint and model names as
 terminal-safe labels; controls may be removed, so labels are not lookup keys. Stored names and

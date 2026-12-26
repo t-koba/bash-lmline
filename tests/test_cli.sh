@@ -1671,6 +1671,9 @@ fi
 eof_secret_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-eof-secret.XXXXXX")
 eof_secret='eof-secret-sentinel'
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add eof https://example.invalid/v1 >/dev/null
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" model add eof eof-model >/dev/null
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" use eof eof-model >/dev/null
+! grep -q '^export LMLINE_API_KEY_FILE=' "$eof_secret_tmp/config/settings.bash" || fail "selected profile gained a credential before set-secret"
 # A failed catalog commit must not leave an unreferenced credential behind.
 mkdir "$eof_secret_tmp/bin"
 cat >"$eof_secret_tmp/bin/mv" <<'SH'
@@ -1686,6 +1689,14 @@ fi
 printf '%s' "$eof_secret" | LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret eof >"$eof_secret_tmp/stdout" 2>"$eof_secret_tmp/stderr" || fail "EOF-delimited secret exits successfully"
 eof_secret_path=$(awk -F'\t' '$1=="eof" {print $5}' "$eof_secret_tmp/config/endpoints.tsv")
 [[ -n "$eof_secret_path" && -f "$eof_secret_path" ]] || fail "EOF-delimited secret path recorded"
+grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "selected profile did not point at its first credential"
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" config unset LMLINE_API_KEY_FILE
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret eof <<<rotated-secret >/dev/null
+grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "rotation did not restore the selected credential"
+[[ $(cat "$eof_secret_path") == rotated-secret ]] || fail "rotated credential was not stored"
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add other https://other.invalid/v1 >/dev/null
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret other other-secret >/dev/null 2>&1
+grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "another endpoint credential changed the selection"
 cmp -s <(printf '%s' "$eof_secret") "$eof_secret_path" || fail "EOF-delimited secret stored exactly"
 eof_secret_mode=$(stat -c %a "$eof_secret_path" 2>/dev/null || stat -f %Lp "$eof_secret_path")
 [[ "$eof_secret_mode" == 600 ]] || fail "EOF-delimited secret mode is 600"
