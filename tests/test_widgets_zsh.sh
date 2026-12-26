@@ -394,8 +394,8 @@ case ${LMLINE_TEST_IDENTITY_FAILURE-} in
   frontend-empty) __lmline_hash_stdin() { return 0; } ;;
 esac
 EOF
-  for file in policy.bash actions.bash validation-boundary.bash; do
-    ln -s "$repo_dir/lmline/$file" "$zsh_tmp/fail-components/$file"
+  for file in "$repo_dir"/lmline/*.bash; do
+    [[ ${file##*/} == context.bash ]] || ln -s "$file" "$zsh_tmp/fail-components/"
   done
   # The request bridge loads context without the Bash widget or policy first.
   LMLINE_CONFIG_DIR="$zsh_tmp/config-context" bash --norc -ec '
