@@ -1237,13 +1237,6 @@ __lmline_condense_text() {
   ' in_patterns=1 "$patterns_file" in_patterns=0 -
 }
 
-__lmline_normalize_nonnegative_decimal() {
-  local value=${1-}
-  [[ $value =~ ^[0-9]+$ ]] || return 1
-  value=${value#"${value%%[!0]*}"}
-  printf '%s\n' "${value:-0}"
-}
-
 # Condenses $file in place when it exceeds max bytes. Replaces the old
 # tail-only trim so the head of the output (usage lines, the command echo)
 # survives alongside the tail.

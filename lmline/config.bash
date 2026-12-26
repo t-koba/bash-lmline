@@ -602,8 +602,15 @@ __lmline_reload_settings_if_changed() {
   return 0
 }
 
+__lmline_normalize_nonnegative_decimal() {
+  local LC_ALL=C value=${1-}
+  [[ $value =~ ^[0-9]+$ ]] || return 1
+  value=${value#"${value%%[!0]*}"}
+  printf '%s\n' "${value:-0}"
+}
+
 __lmline_decimal_gt() {
-  local left=$1 right=$2
+  local LC_ALL=C left=$1 right=$2
   (( ${#left} > ${#right} )) && return 0
   (( ${#left} < ${#right} )) && return 1
   # Inputs are canonical ASCII decimals; compare equal-length strings in C

@@ -3,12 +3,16 @@
 # User-facing lmline actions that call the engine. This file is meant to be sourced
 # after config.bash, policy.bash, and context.bash.
 
-__LMLINE_ACTIONS_DIR=${BASH_SOURCE[0]%/*}
-[[ $__LMLINE_ACTIONS_DIR == "${BASH_SOURCE[0]}" ]] && __LMLINE_ACTIONS_DIR=.
-if [[ ${__LMLINE_DIR-} != "$__LMLINE_ACTIONS_DIR" ]]; then
-  __LMLINE_ACTIONS_DIR=$(cd -- "$__LMLINE_ACTIONS_DIR" && pwd -P)
+if [[ -z ${BASH_VERSION-} && -n ${ZSH_VERSION-} ]]; then
+  eval '__LMLINE_ACTIONS_DIR=${${(%):-%x}:A:h}'
+else
+  __LMLINE_ACTIONS_DIR=${BASH_SOURCE[0]%/*}
+  [[ $__LMLINE_ACTIONS_DIR == "${BASH_SOURCE[0]}" ]] && __LMLINE_ACTIONS_DIR=.
+  if [[ ${__LMLINE_DIR-} != "$__LMLINE_ACTIONS_DIR" ]]; then
+    __LMLINE_ACTIONS_DIR=$(cd -- "$__LMLINE_ACTIONS_DIR" && pwd -P)
+  fi
 fi
-if ! declare -F __lmline_tmp_root >/dev/null 2>&1; then
+if ! typeset -f __lmline_normalize_nonnegative_decimal >/dev/null 2>&1; then
   # shellcheck source=lmline/config.bash
   source "$__LMLINE_ACTIONS_DIR/config.bash"
 fi
@@ -296,9 +300,6 @@ __lmline_redact_clip_text() {
     credential_arguments_file=$LMLINE_CREDENTIAL_ARGUMENTS_FILE
   else
     credential_arguments_file=${LMLINE_DEFAULTS_DIR:-$__LMLINE_ACTIONS_DIR/defaults}/credential_arguments.tsv
-    if [[ -n ${ZSH_VERSION-} && ! -r $credential_arguments_file ]]; then
-      credential_arguments_file=$(eval 'printf "%s\n" "${${(%):-%x}:A:h}"' 2>/dev/null)/defaults/credential_arguments.tsv
-    fi
   fi
   [[ -r $credential_arguments_file ]] || {
     display_path=$(
@@ -349,9 +350,6 @@ __lmline_redact_clip_text() {
     userinfo_min=8
   fi
   classifier_file=$__LMLINE_ACTIONS_DIR/clip-classifier.awk
-  if [[ -n ${ZSH_VERSION-} && ! -r $classifier_file ]]; then
-    classifier_file=$(eval 'printf "%s\n" "${${(%):-%x}:A:h}"' 2>/dev/null)/clip-classifier.awk
-  fi
   if [[ ! -r $classifier_file ]]; then
     display_path=$(
       __lmline_display_field "$classifier_file" 2>/dev/null
@@ -381,9 +379,6 @@ __lmline_prepare_clip_capture() {
     printf '%sclipboard rejected: expected NUL-free input\n' "$prefix" >&2
     return 2
   fi
-  [[ $max_bytes =~ ^[0-9]+$ ]] || return 1
-  max_bytes=${max_bytes#"${max_bytes%%[!0]*}"}
-  max_bytes=${max_bytes:-0}
   # Compare before adding the classifier margin so large limits cannot wrap.
   if (( raw_bytes > margin )) && __lmline_decimal_gt "$((raw_bytes - margin))" "$max_bytes"; then
     bound=$((max_bytes + margin))
@@ -403,14 +398,17 @@ __lmline_prepare_clip_capture() {
 # The public clip path validates and bounds the capture before redaction.
 # Only that bounded input is materialized for condensation and prompt output.
 __lmline_prepare_clip_input() {
-  local question=$1 capture_file=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES:-65536}
+  local question=$1 capture_file=$2 provider=$3 max_input=${LMLINE_CLIP_MAX_INPUT_BYTES-65536}
   local raw_bytes truncated metadata input_bytes redacted patterns_file
-  [[ "$max_input" =~ ^[1-9][0-9]*$ ]] || max_input=65536
+  if ! max_input=$(__lmline_normalize_nonnegative_decimal "$max_input") || [[ $max_input == 0 ]]; then
+    printf '%sinvalid LMLINE_CLIP_MAX_INPUT_BYTES; expected a positive decimal integer\n' "${4-}" >&2
+    return 1
+  fi
   metadata=$(__lmline_prepare_clip_capture "$capture_file" "$max_input" "${4-}") || return 1
   IFS=$'\t' read -r raw_bytes truncated <<<"$metadata"
   redacted=$(__lmline_redact_clip_text <"$capture_file") || return 1
   input_bytes=$(LC_ALL=C printf '%s' "$redacted" | wc -c | tr -d ' ')
-  if (( input_bytes > max_input )); then
+  if __lmline_decimal_gt "$input_bytes" "$max_input"; then
     patterns_file=$(__lmline_condense_patterns_file) || return 1
     redacted=$(printf '%s' "$redacted" | __lmline_condense_text "$max_input" "$patterns_file") || return 1
     truncated=1

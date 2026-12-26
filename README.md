@@ -2213,7 +2213,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_CLIPBOARD_PROVIDER` | `auto` | clipboard provider name |
 | `LMLINE_CLIPBOARD_PROVIDERS_FILE` | installed defaults | provider TSV path |
 | `LMLINE_CREDENTIAL_ARGUMENTS_FILE` | installed defaults | command credential-argument TSV path |
-| `LMLINE_CLIP_MAX_INPUT_BYTES` | `65536` | redacted clipboard input byte limit |
+| `LMLINE_CLIP_MAX_INPUT_BYTES` | `65536` | redacted clipboard input byte limit (positive decimal integer) |
 | `LMLINE_CLIP_USERINFO_MIN` | `8` | minimum bare URL username length to mask (`1`–`255`; otherwise defaults to `8`) |
 | `LMLINE_SELECTOR` | empty | Bash-only external candidate selector |
 | `LMLINE_STATUS_MODE` | `inline` | `inline`, `transient`, `log`/`debug`, or `silent`/`none` |

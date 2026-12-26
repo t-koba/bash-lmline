@@ -406,7 +406,7 @@ LMLINE_HISTORY_SEARCH_BYTES	12000	redacted history byte limit per history search
 LMLINE_CLIPBOARD_PROVIDER	auto	clipboard provider name
 LMLINE_CLIPBOARD_PROVIDERS_FILE	installed defaults	provider TSV path
 LMLINE_CREDENTIAL_ARGUMENTS_FILE	installed defaults	command credential-argument TSV path
-LMLINE_CLIP_MAX_INPUT_BYTES	65536	redacted clipboard input byte limit
+LMLINE_CLIP_MAX_INPUT_BYTES	65536	redacted clipboard input byte limit (positive decimal integer)
 LMLINE_CLIP_USERINFO_MIN	8	minimum bare colonless URL username length to mask (1..255; invalid values use 8)
 LMLINE_SELECTOR	empty	Bash-only external candidate selector
 LMLINE_STATUS_MODE	inline	inline, transient, log/debug, or silent/none
@@ -1449,12 +1449,8 @@ engine_path() {
 read_generate_context() {
   local input=$1 context_file=$2 limit=${LMLINE_STDIN_CONTEXT_MAX_BYTES-65536} bytes LC_ALL=C
   [[ ! -t 0 ]] || { printf 'lmline: --stdin-context requires non-terminal stdin\n' >&2; return 2; }
-  if [[ $limit =~ ^[0-9]+$ ]]; then
-    limit=${limit#"${limit%%[!0]*}"}
-    limit=${limit:-0}
-  fi
   # Reserve one byte for the overflow check without signed arithmetic wrap.
-  if [[ ! $limit =~ ^[0-9]+$ ]] || __lmline_decimal_gt "$limit" 9223372036854775806; then
+  if ! limit=$(__lmline_normalize_nonnegative_decimal "$limit") || __lmline_decimal_gt "$limit" 9223372036854775806; then
     printf 'lmline: invalid LMLINE_STDIN_CONTEXT_MAX_BYTES (expected a nonnegative decimal integer up to 9223372036854775806)\n' >&2
     return 2
   fi

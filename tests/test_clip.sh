@@ -2477,6 +2477,8 @@ cp "$clip_test_dir/config/clipboard_providers.tsv" "$clip_test_dir/long-provider
 printf '%65538s' x >"$clip_test_dir/long-line"
 LMLINE_TEST_CLIP_FILE="$clip_test_dir/long-line" LMLINE_CLIP_MAX_INPUT_BYTES=1 \
   expect_clip_ingest_failure long fake <<<'[lm] clipboard rejected: first line exceeds the intake limit (65537 bytes)'
+LMLINE_CLIP_MAX_INPUT_BYTES=0 expect_clip_ingest_failure long fake \
+  <<<'[lm] invalid LMLINE_CLIP_MAX_INPUT_BYTES; expected a positive decimal integer'
 expect_clip_ingest_failure nul auto <<<'[lm] clipboard rejected: expected NUL-free input'
 ok 'auto-selected NUL clipboard is rejected before engine invocation'
 expect_clip_ingest_failure failing auto <<'EOF'
@@ -2505,7 +2507,7 @@ header_line=$(LC_ALL=C awk '
 tail -n +"$((header_line + 1))" "$line_file" | wc -c | tr -d '[:space:]' >"${LMLINE_TEST_INPUT_BYTES:?}"
 EOF
 chmod +x "$clip_test_dir/engine-input-limit"
-LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_CLIP_MAX_INPUT_BYTES=8 \
+LMLINE_CONFIG_DIR="$clip_test_dir/config" LMLINE_CLIP_MAX_INPUT_BYTES=08 \
   LMLINE_ENGINE="$clip_test_dir/engine-input-limit" \
   LMLINE_TEST_INPUT_BYTES="$clip_test_dir/input-bytes" \
   "$repo_dir/lmline/lmline" clip 'analyze' >"$clip_test_dir/input-limit-output" \
