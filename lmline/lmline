@@ -2396,9 +2396,10 @@ case "$cmd" in
       models)
         [[ "${3-}" == -h || "${3-}" == --help ]] && { print_cli_help complete models; exit 0; }
         if [[ "${3-}" == --raw ]]; then
-          profile_model_list "${4-}" | awk -F '\t' '{ print $2 }'
+          profile_model_list "${4-}" ids
         else
-          profile_model_list_display "${3-}" | awk -F '\t' '{ print $2 }'
+          mapfile -t model_ids < <(profile_model_list "${3-}" ids)
+          if (( ${#model_ids[@]} )); then __lmline_display_catalog_model_ids "${model_ids[@]}"; fi
         fi
         ;;
       clipboard-providers)

@@ -474,45 +474,39 @@ profile_model_add() {
 }
 
 profile_model_list() {
-  local endpoint=${1-}
   [[ -f "$models_file" ]] || return 0
-  if [[ -z "$endpoint" ]]; then
-    awk -F '\t' 'NF && $1 !~ /^#/ { printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6 }' <"$models_file"
-    return 0
-  fi
   # Pass endpoint bytes through ENVIRON: awk -v decodes escapes in values.
-  LM_PROFILE_KEY_1="$endpoint" \
-    awk -F '\t' '
-      BEGIN { k1=ENVIRON["LM_PROFILE_KEY_1"] }
-      NF && $1 !~ /^#/ && ($1 "") == (k1 "") { printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6 }
-    ' <"$models_file"
+  LM_PROFILE_KEY_1="${1-}" awk -F '\t' -v fields="${2-}" '
+    BEGIN { endpoint=ENVIRON["LM_PROFILE_KEY_1"] }
+    NF && $1 !~ /^#/ && (endpoint == "" || ($1 "") == (endpoint "")) {
+      if (fields == "ids") print $2
+      else printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6
+    }
+  ' <"$models_file"
 }
 
-# Human-readable model rows are separate from the raw list used by matching,
-# refresh and shell-completion transports.
+# Only the first two fields need display labels. Keep the remaining four
+# together so empty settings survive without a second split per row.
 profile_model_list_display() {
-  local endpoint=${1-} row row_endpoint model temperature max_tokens tool_mode api_format display_model labels i
-  local -a rows=() model_ids=() display_ids=() endpoints=() display_endpoints=()
+  local row endpoint rest labels i
+  local -a settings=() model_ids=() display_ids=() endpoints=() display_endpoints=()
   while IFS= read -r row; do
-    [[ -n "$row" ]] || continue
-    profile_split_tsv "$row" row_endpoint model temperature max_tokens tool_mode api_format
-    [[ -n "$row_endpoint" ]] || continue
-    rows+=("$row")
-    model_ids+=("$model")
-    endpoints+=("$row_endpoint")
-  done < <(profile_model_list "$endpoint")
-  ((${#rows[@]} > 0)) || return 0
+    endpoint=${row%%$'\t'*}
+    [[ -n $endpoint ]] || continue
+    rest=${row#*$'\t'}
+    endpoints+=("$endpoint")
+    model_ids+=("${rest%%$'\t'*}")
+    settings+=("${rest#*$'\t'}")
+  done < <(profile_model_list "${1-}")
+  ((${#settings[@]} > 0)) || return 0
   labels=$(__lmline_display_catalog_model_ids "${model_ids[@]}") || return 1
   mapfile -t display_ids <<<"$labels"
-  ((${#display_ids[@]} == ${#rows[@]})) || return 1
+  ((${#display_ids[@]} == ${#settings[@]})) || return 1
   labels=$(__lmline_display_names unknown-endpoint "${endpoints[@]}") || return 1
   mapfile -t display_endpoints <<<"$labels"
-  ((${#display_endpoints[@]} == ${#rows[@]})) || return 1
-  for ((i = 0; i < ${#rows[@]}; i++)); do
-    profile_split_tsv "${rows[i]}" row_endpoint model temperature max_tokens tool_mode api_format
-    display_model=${display_ids[i]}
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-      "${display_endpoints[i]}" "$display_model" "$temperature" "$max_tokens" "$tool_mode" "$api_format"
+  ((${#display_endpoints[@]} == ${#settings[@]})) || return 1
+  for ((i = 0; i < ${#settings[@]}; i++)); do
+    printf '%s\t%s\t%s\n' "${display_endpoints[i]}" "${display_ids[i]}" "${settings[i]}"
   done
 }
 
@@ -1479,7 +1473,7 @@ profile_use() {
     available=()
     while IFS= read -r model_line; do
       [[ -n "$model_line" ]] && available+=("$model_line")
-    done < <(profile_model_list "$endpoint" | awk -F '\t' '{ print $2 }')
+    done < <(profile_model_list "$endpoint" ids)
     if ((${#available[@]} == 0)); then
       printf 'lmline: no models registered for %s; run: lmline model refresh %s (or lmline model add %s MODEL)\n' "$( __lmline_display_endpoint "$endpoint" )" "$quoted_endpoint" "$quoted_endpoint" >&2
       exit 2
