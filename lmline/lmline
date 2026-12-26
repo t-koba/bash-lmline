@@ -924,7 +924,7 @@ EOF
     endpoint:list) cat <<'EOF'
 usage: lmline endpoint list [--raw]
 
-List registered provider endpoints with terminal-safe name labels. The --raw
+List registered provider endpoints with terminal-safe fields. The --raw
 form is a lossless machine transport and is not terminal-safe.
 EOF
       ;;
@@ -2302,7 +2302,7 @@ case "$cmd" in
       add) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help endpoint add; exit 0; }; with_config_lock profile_endpoint_add "$@" ;;
       list)
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help endpoint list; exit 0; }
-        if [[ "${1-}" == --raw ]]; then profile_endpoint_list; else profile_endpoint_list_display; fi
+        if [[ "${1-}" == --raw ]]; then profile_endpoint_list; else profile_endpoint_list | profile_display_rows 15; fi
         ;;
       set-secret) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help endpoint set-secret; exit 0; }; with_config_lock profile_endpoint_set_secret "${1-}" "${2-}" ;;
       remove) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help endpoint remove; exit 0; }; with_config_lock profile_endpoint_remove "$@" ;;
@@ -2314,7 +2314,7 @@ case "$cmd" in
     case "$sub" in -h|--help|'') print_cli_help model; [[ -n "$sub" ]] && exit 0 || exit 2 ;; esac
     case "$sub" in
       add) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help model add; exit 0; }; with_config_lock profile_model_add "$@" ;;
-      list) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help model list; exit 0; }; profile_model_list_display "${1-}" ;;
+      list) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help model list; exit 0; }; profile_model_list "${1-}" | profile_display_rows 6 ;;
       refresh) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help model refresh; exit 0; }; with_config_lock profile_model_refresh "${1-}" ;;
       remove) [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help model remove; exit 0; }; with_config_lock profile_model_remove "${1-}" "${2-}" ;;
       *) usage; exit 2 ;;
@@ -2359,7 +2359,7 @@ case "$cmd" in
     ;;
   current)
     [[ "${2-}" == -h || "${2-}" == --help ]] && { print_cli_help current; exit 0; }
-    profile_current
+    __lmline_config_output_display profile_current
     ;;
   complete)
     [[ "${2-}" == -h || "${2-}" == --help ]] && { print_cli_help complete; exit 0; }
@@ -2390,7 +2390,7 @@ case "$cmd" in
         if [[ "${3-}" == --raw ]]; then
           profile_endpoint_list | awk -F '\t' '{ print $1 }'
         else
-          profile_endpoint_list_display | awk -F '\t' '{ print $1 }'
+          profile_endpoint_list | awk -F '\t' '{ print $1 }' | profile_display_rows 1
         fi
         ;;
       models)

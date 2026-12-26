@@ -18,7 +18,7 @@ rejected() {
   assert_safe_text "$rejected_error" 'rejection diagnostic'
 }
 for endpoint in "$raw_endpoint" "$safe_endpoint_label" ordinary "$unicode_endpoint"; do
-  cli endpoint add "$endpoint" https://endpoint.example/v1 >/dev/null
+  cli endpoint add "$endpoint" https://endpoint.example/v1 --models-exclude "$raw_endpoint" >/dev/null
   cli model add "$endpoint" first >/dev/null
 done
 cp "$config_dir/endpoints.tsv" "$work/endpoints.before"

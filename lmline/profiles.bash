@@ -293,21 +293,19 @@ profile_endpoint_list() {
   awk -F '\t' 'NF && $1 !~ /^#/ { printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,($5 ? "configured" : ""),$6,$7,$8,$9,$10,$11,$12,$13,($14 ? $14 : "api-key"),($15 ? $15 : "cursor") }' <"$endpoints_file"
 }
 
-# Keep the raw profile adapter available to machine callers.
-profile_endpoint_list_display() {
-  local row labels i
-  local -a rows=() names=() display_names=()
-  while IFS= read -r row; do
-    rows+=("$row")
-    names+=("${row%%$'\t'*}")
-  done < <(profile_endpoint_list)
-  ((${#rows[@]} > 0)) || return 0
-  labels=$(__lmline_display_names unknown-endpoint "${names[@]}") || return 1
-  mapfile -t display_names <<<"$labels"
-  ((${#display_names[@]} == ${#rows[@]})) || return 1
-  for ((i = 0; i < ${#rows[@]}; i++)); do
-    printf '%s\t%s\n' "${display_names[i]}" "${rows[i]#*$'\t'}"
-  done
+# The list adapters emit fixed-width TSV. Frame each field separately so
+# even an unterminated terminal control string cannot swallow later columns.
+profile_display_rows() {
+  __lmline_load_display_support || return 1
+  LC_ALL=C tr '\t' '\n' | __lmline_display_answer | LC_ALL=C awk -v width="$1" '
+    {
+      column = (NR - 1) % width + 1
+      if (column == 1 && !length($0)) $0 = "unknown-endpoint"
+      if (width == 6 && column == 2 && !length($0)) $0 = "unknown-model"
+      printf "%s%s", $0, (column == width ? "\n" : "\t")
+    }
+    END { if (NR % width) exit 1 }
+  '
 }
 
 # Credentials are long-lived, so never write them through a symlinked or
@@ -483,31 +481,6 @@ profile_model_list() {
       else printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,$6
     }
   ' <"$models_file"
-}
-
-# Only the first two fields need display labels. Keep the remaining four
-# together so empty settings survive without a second split per row.
-profile_model_list_display() {
-  local row endpoint rest labels i
-  local -a settings=() model_ids=() display_ids=() endpoints=() display_endpoints=()
-  while IFS= read -r row; do
-    endpoint=${row%%$'\t'*}
-    [[ -n $endpoint ]] || continue
-    rest=${row#*$'\t'}
-    endpoints+=("$endpoint")
-    model_ids+=("${rest%%$'\t'*}")
-    settings+=("${rest#*$'\t'}")
-  done < <(profile_model_list "${1-}")
-  ((${#settings[@]} > 0)) || return 0
-  labels=$(__lmline_display_catalog_model_ids "${model_ids[@]}") || return 1
-  mapfile -t display_ids <<<"$labels"
-  ((${#display_ids[@]} == ${#settings[@]})) || return 1
-  labels=$(__lmline_display_names unknown-endpoint "${endpoints[@]}") || return 1
-  mapfile -t display_endpoints <<<"$labels"
-  ((${#display_endpoints[@]} == ${#settings[@]})) || return 1
-  for ((i = 0; i < ${#settings[@]}; i++)); do
-    printf '%s\t%s\t%s\n' "${display_endpoints[i]}" "${display_ids[i]}" "${settings[i]}"
-  done
 }
 
 # Prefer nested result collections over sibling metadata; plain result objects remain model maps.

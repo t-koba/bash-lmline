@@ -664,8 +664,9 @@ without a trailing newline.
 URL together. An endpoint without a key or custom catalog uses no API key
 and discovers models at its own base, even if the shell exports old values.
 
-Profile listings and configuration views render endpoint and model names as
-terminal-safe labels; controls may be removed, so labels are not lookup keys. Stored names and
+Profile listings strip terminal controls from every field. URLs, including
+query strings, remain visible: use `endpoint set-secret` for API keys, not URLs.
+Endpoint and model labels in listings and configuration views are not lookup keys. Stored names and
 exact selection remain unchanged, and command hints use reversible shell quoting.
 The `--raw` forms of `endpoint list`, `complete endpoints`, and `complete models`
 are lossless machine transports, not terminal-safe lists.
