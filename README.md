@@ -719,6 +719,12 @@ restrictions.
 `~/.config/lmline/settings.bash`. `lmline config set` accepts an explicitly
 empty value, for example `LMLINE_AUTH_SCHEME=''`.
 
+When a settings file names an API key, the CLI refuses to remove its base
+or catalog URL or change either server. Switch profiles with `lmline use`,
+or set `LMLINE_API_KEY_FILE` to `''` in that file before editing the URLs
+and then configure the new key. When editing files or environment variables
+by hand, check both URLs before reusing a key.
+
 Set `LMLINE_CLIP_USERINFO_MIN` to an integer from `1` to `255` to choose how long a
 bare URL username must be before clipboard redaction masks it. The default `8` keeps
 short usernames; `1` masks short or ambiguous tokens too. Values outside this range

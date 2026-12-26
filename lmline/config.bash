@@ -263,6 +263,15 @@ __lmline_parse_export_value() {
   fi
 }
 
+# Compare the literal scheme and authority, not a URL prefix. A path or
+# query update can keep the key; an ambiguous authority cannot.
+__lmline_same_destination() {
+  local origin='^[^:]+://[^/?#]+' previous
+  [[ $1 =~ $origin ]] || return 1
+  previous=${BASH_REMATCH[0]}
+  [[ $2 =~ $origin && ${BASH_REMATCH[0]} == "$previous" ]]
+}
+
 __lmline_load_export_file() {
   local file=$1 line key raw value file_keys=
   [[ -f "$file" ]] || return 0

@@ -1260,8 +1260,29 @@ __lmline_config_file_apply() {
   chmod 600 "$file" 2>/dev/null || true
 }
 
+# Check the file being edited under lock, not the merged startup values.
+# Unsetting a URL would expose an unknown inherited destination.
+__lmline_check_route_edit() (
+  local op=$1 file=$2 key=$3 value=$4
+  unset LMLINE_API_KEY_FILE LMLINE_BASE_URL LMLINE_MODELS_URL
+  __lmline_load_export_file "$file" || return 1
+  [[ -n ${LMLINE_API_KEY_FILE-} ]] || return 0
+  if [[ $op == unset ]]; then
+    [[ -n ${!key+x} ]] || return 0
+  elif [[ $key == LMLINE_MODELS_URL ]]; then
+    __lmline_same_destination "${LMLINE_MODELS_URL:-${LMLINE_BASE_URL-}}" "${value:-${LMLINE_BASE_URL-}}" && return 0
+  else
+    __lmline_same_destination "${LMLINE_BASE_URL-}" "$value" && return 0
+  fi
+  printf 'lmline: refusing to redirect a saved key; set LMLINE_API_KEY_FILE to an empty value in this file before changing servers\n' >&2
+  return 2
+)
+
 __lmline_config_file_op() {
   local op=$1 file=$2 key=$3 value=${4-}
+  if [[ $key == LMLINE_BASE_URL || $key == LMLINE_MODELS_URL ]]; then
+    __lmline_check_route_edit "$op" "$file" "$key" "$value" || return $?
+  fi
   case "$op" in
     set) __lmline_config_file_apply "$file" "$key=$value" ;;
     unset) __lmline_config_file_apply "$file" "!$key" ;;

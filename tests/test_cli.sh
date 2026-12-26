@@ -1699,6 +1699,10 @@ printf '%s' "$eof_secret" | LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_di
 eof_secret_path=$(awk -F'\t' '$1=="eof" {print $5}' "$eof_secret_tmp/config/endpoints.tsv")
 [[ -n "$eof_secret_path" && -f "$eof_secret_path" ]] || fail "EOF-delimited secret path recorded"
 grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "selected profile did not point at its first credential"
+if LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" config set LMLINE_BASE_URL https://other.invalid 2>/dev/null ||
+   LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" config unset LMLINE_MODELS_URL 2>/dev/null; then
+  fail "config edit redirected the selected credential"
+fi
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" config unset LMLINE_API_KEY_FILE
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret eof <<<rotated-secret >/dev/null
 grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "rotation did not restore the selected credential"

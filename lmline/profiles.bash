@@ -216,15 +216,6 @@ profile_endpoint_store() {
   profile_replace_rows "$endpoints_file" "$1" '' "$*"
 }
 
-# Compare the literal scheme and authority, not a URL prefix. A path or
-# query update can keep the key; an ambiguous authority cannot.
-profile_same_destination() {
-  local origin='^[^:]+://[^/?#]+' previous
-  [[ $1 =~ $origin ]] || return 1
-  previous=${BASH_REMATCH[0]}
-  [[ $2 =~ $origin && ${BASH_REMATCH[0]} == "$previous" ]]
-}
-
 profile_endpoint_add() {
   local name=${1-} base_url=${2-} auth_header='' auth_scheme='' api_key_file='' temperature='' max_tokens='' tool_mode='' auth_mode=''
   local models_url='' models_jq='' models_prefix='' models_include='' models_exclude='' models_pagination=''
@@ -284,8 +275,8 @@ profile_endpoint_add() {
   profile_require_auth_mode "$auth_mode"
   [[ -z "$models_url" ]] || profile_require_url "$models_url"
   if [[ -n $api_key_file ]] && {
-    ! profile_same_destination "$old_base" "$base_url" ||
-    ! profile_same_destination "${old_models_url:-$old_base}" "${models_url:-$base_url}"
+    ! __lmline_same_destination "$old_base" "$base_url" ||
+    ! __lmline_same_destination "${old_models_url:-$old_base}" "${models_url:-$base_url}"
   }; then
     printf 'lmline: refusing to redirect a saved key; use a new endpoint name for a different provider or catalog server\n' >&2
     exit 2
