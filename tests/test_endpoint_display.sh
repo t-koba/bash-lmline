@@ -36,6 +36,7 @@ rejected_option() {
   assert_safe_text "$output" 'unknown-option diagnostic'
   [[ "$output" == *"$expected"* ]] || fail 'unknown-option diagnostic lost its readable label'
 }
+rejected endpoint add '#hidden' https://example.invalid/v1
 rejected_option 'unknown endpoint option: --bad' endpoint add uncommitted https://example.invalid/v1 $'--bad\033[31m'
 rejected_option 'unknown model option: --bad' model add ordinary first $'--bad\302\23331m\342\200\256'
 rejected_option 'unknown endpoint option: --bad' endpoint remove ordinary $'--bad\033[31m'

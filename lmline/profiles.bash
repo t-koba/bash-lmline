@@ -14,10 +14,6 @@
 #   __lmline_mktemp                           - tracked temp file helper
 # It also requires http.bash for __lmline_http_build_headers/__lmline_http_get.
 
-profile_name_ok() {
-  [[ -n "$1" && "$1" != *[[:space:]]* && "$1" != *[$'\001'-$'\037'$'\177']* ]]
-}
-
 profile_unknown_option() {
   local kind=$1 option=$2
   printf 'lmline: unknown %s option: %s\n' "$kind" "$( __lmline_display_name unknown-option "$option" )" >&2
@@ -29,13 +25,16 @@ profile_display_path() {
 }
 
 profile_require_name() {
-  local display_name
-  profile_name_ok "$2" || {
-    display_name=$(__lmline_display_catalog_model "$2")
-    printf 'lmline: invalid %s name: %s\n' "$1" "$display_name" >&2
-    printf 'lmline: names must not contain whitespace, tabs, or control characters\n' >&2
-    exit 2
-  }
+  local reason
+  if [[ $1 == endpoint && $2 == \#* ]]; then
+    reason='a leading # marks a catalog comment'
+  elif [[ -z $2 || $2 == *[[:space:]]* || $2 == *[$'\001'-$'\037'$'\177']* ]]; then
+    reason='expected a nonempty name without whitespace or control characters'
+  else
+    return 0
+  fi
+  printf 'lmline: invalid %s name: %s (%s)\n' "$1" "$( __lmline_display_catalog_model "$2" )" "$reason" >&2
+  exit 2
 }
 
 profile_require_field() {
