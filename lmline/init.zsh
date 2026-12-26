@@ -1383,7 +1383,7 @@ __lmline_zsh_preview_accept_word() {
   setopt extendedglob
   local index=$__LMLINE_ZSH_INDEX
   if ! __lmline_zsh_preview_matches; then
-    __lmline_zsh_preview_clear
+    __lmline_zsh_preview_cancel
     return 0
   fi
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]:-}
@@ -1417,7 +1417,7 @@ __lmline_zsh_preview_accept_word() {
 __lmline_zsh_preview_accept() {
   local index=$__LMLINE_ZSH_INDEX
   if ! __lmline_zsh_preview_matches; then
-    __lmline_zsh_preview_clear
+    __lmline_zsh_preview_cancel
     return 0
   fi
   __lmline_zsh_preview_clear
@@ -1636,19 +1636,20 @@ __lmline_zsh_generate_or_rewrite() {
   __lmline_zsh_bridge_candidates "[$mode]" generate "$mode" "$line" "$point"
 }
 
-lmline-zsh-next-widget() {
-  (( ${#__LMLINE_ZSH_CANDIDATES[@]} )) || return 0
+__lmline_zsh_cycle() {
+  local count=${#__LMLINE_ZSH_CANDIDATES[@]}
+  (( count )) || return 0
+  # Queued keys can arrive before pre-redraw checks the previous prefix.
+  if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] && ! __lmline_zsh_preview_matches redraw; then
+    __lmline_zsh_preview_cancel
+    return 0
+  fi
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_ZSH_INDEX=$(( (__LMLINE_ZSH_INDEX % ${#__LMLINE_ZSH_CANDIDATES[@]}) + 1 ))
-  __lmline_zsh_offer_index "$__LMLINE_ZSH_INDEX"
+  __lmline_zsh_offer_index "$(( (__LMLINE_ZSH_INDEX - 1 + count + $1) % count + 1 ))"
 }
 
-lmline-zsh-prev-widget() {
-  (( ${#__LMLINE_ZSH_CANDIDATES[@]} )) || return 0
-  __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
-  __LMLINE_ZSH_INDEX=$(( (__LMLINE_ZSH_INDEX + ${#__LMLINE_ZSH_CANDIDATES[@]} - 2) % ${#__LMLINE_ZSH_CANDIDATES[@]} + 1 ))
-  __lmline_zsh_offer_index "$__LMLINE_ZSH_INDEX"
-}
+lmline-zsh-next-widget() { __lmline_zsh_cycle 1; }
+lmline-zsh-prev-widget() { __lmline_zsh_cycle -1; }
 
 # Streaming display: run the bridge in the foreground so SSE chunks appear as
 # they arrive instead of being buffered behind the spinner.

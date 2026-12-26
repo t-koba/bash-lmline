@@ -2012,7 +2012,7 @@ done
   __lmline_zsh_preview_message() { return 0; }
   __lmline_zsh_record_suggestion() { exit 102; }
   __lmline_zsh_run_bridge() { exit 103; }
-  for edit in initial mismatch complete move map index candidate boundary matching; do
+  for edit in queued-tab queued-next initial mismatch complete move map index candidate boundary matching; do
     KEYMAP=emacs BUFFER='' CURSOR=0
     __LMLINE_ZSH_CANDIDATES=("echo foo bar" "echo foo bar")
     __LMLINE_ZSH_RISKS=(low low)
@@ -2024,7 +2024,7 @@ done
     fi
     BUFFER='echo f'
     case $edit in
-      mismatch) BUFFER='echo *' ;;
+      mismatch|queued-tab|queued-next) BUFFER='echo *' ;;
       complete) BUFFER='echo foo bar' ;;
       boundary) BUFFER="echo foo" ;;
       map) KEYMAP=viins ;;
@@ -2033,7 +2033,11 @@ done
     esac
     CURSOR=${#BUFFER}
     [[ $edit != move ]] || CURSOR=4
-    __lmline_zsh_preview_redraw || exit 106
+    case $edit in
+      queued-tab) __lmline_zsh_preview_accept ;;
+      queued-next) lmline-zsh-next-widget ;;
+      *) __lmline_zsh_preview_redraw ;;
+    esac || exit 106
     if [[ $edit == matching || $edit == boundary ]]; then
       [[ $__LMLINE_ZSH_PREVIEW_OFFSET == ${#BUFFER} ]] || exit 107
       __lmline_zsh_preview_accept_word || exit 108
