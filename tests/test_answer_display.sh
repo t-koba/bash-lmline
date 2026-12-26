@@ -142,12 +142,12 @@ out=$(printf '\e[31m%s\e[0m' "$large" | __lmline_display_answer)
 # The stream engine still counts/stores raw answer bytes. The display does not
 # backfill stripped bytes, and trusted truncation notices remain untouched.
 stream_fixture() {
-  local mode=$1 stream_skip=0 stream_budget=8 content_bytes=0 emitted_bytes=0 stream_truncated=0
+  local mode=$1 stream_skip=0 stream_budget=8 content_bytes=0 emitted_bytes=0
   local emitted_file=$tmp/raw-stream
   : >"$emitted_file"
   __lmline_stream_handle_line $'A\e[31mB' || fail "first raw stream line accepted"
   if __lmline_stream_handle_line C; then fail "raw stream budget enforced"; fi
-  [[ "$emitted_bytes" == 8 && "$content_bytes" == 10 && "$stream_truncated" == 1 ]] || fail "raw stream accounting"
+  [[ "$emitted_bytes" == 8 && "$content_bytes" == 10 ]] || fail "raw stream accounting"
   [[ $(cat "$emitted_file") == $'A\e[31mB' ]] || fail "raw stream cache data preserved"
   printf '%s original_bytes=10 max_bytes=8\n' "$mode"
 }

@@ -100,7 +100,7 @@ LMLINE_FAKE_CURL_CONTENT="echo cached" LMLINE_RESPONSE_LOCALE=en LMLINE_CACHE_TT
 # and must apply to every cache-eligible mode, so old command and prose
 # entries miss instead of being served without a request.
 cache_key_body=$(sed -n '/__lmline_cache_key()/,/^}/p' "$repo_dir/lmline/chat.bash")
-grep -Fq 'terminal_status_policy=terminal-status-v2' <<<"$cache_key_body" \
+grep -Fq 'terminal_status_policy=terminal-status-v3' <<<"$cache_key_body" \
   || fail "the cache terminal-status policy revision is not current"
 ! grep -Fq 'command_cache_policy' <<<"$cache_key_body" \
   || fail "a command-only cache policy field is still present"

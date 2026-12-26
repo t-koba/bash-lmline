@@ -270,8 +270,11 @@ and the next round streams again. Token usage is taken from the provider's
 curl with no SSE data, the engine retries once without `stream_options` for
 providers that reject it; a curl transport failure skips that retry).
 The display byte limits (`LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` /
-`LMLINE_CLIP_MAX_OUTPUT_BYTES`) apply to streamed output; when exceeded, emission stops and the last stdout
-line is a marker:
+`LMLINE_CLIP_MAX_OUTPUT_BYTES`) apply to streamed output. The engine counts whole
+answer lines including newlines, stops displaying at the first line that
+would exceed the limit, and reports the total even if no line fits. A
+completed answer that exceeds the limit does not trigger a buffered retry.
+Interrupted or truncated streams are not cached. The truncation marker is:
 
 ```text
 explanation-truncated original_bytes=<N> max_bytes=<M>   # explain

@@ -1486,7 +1486,7 @@ __lmline_cache_key() {
     # version all cached identities so an entry written under a permissive
     # policy misses instead of being served without a request. Bump this
     # revision whenever the accepted or rejected terminal-status set changes.
-    printf 'terminal_status_policy=terminal-status-v2\n'
+    printf 'terminal_status_policy=terminal-status-v3\n'
 
     printf 'base=%s\nmodel=%s\napi_format=%s\nauth_mode=%s\nweb_search=%s\nn=%s\nmax_bytes=%s\nformat=%s\n' \
       "$base" "$LMLINE_MODEL" "${LMLINE_API_FORMAT:-chat}" "${LMLINE_AUTH_MODE:-api-key}" \
@@ -1611,11 +1611,9 @@ __lmline_stream_handle_line() {
   [[ -n "$trimmed" ]] || return 1
   local LC_ALL=C
   content_bytes=$((content_bytes + ${#l} + 1))
-  if (( stream_budget > 0 && emitted_bytes + ${#l} + 1 > stream_budget )); then
-    stream_truncated=1
-    return 1
-  fi
-  emitted_bytes=$((emitted_bytes + ${#l} + 1))
+  # Count every eligible line, but never resume after dropping one.
+  (( content_bytes <= stream_budget )) || return 1
+  emitted_bytes=$content_bytes
   printf '%s\n' "$l"
   printf '%s\n' "$l" >>"$emitted_file"
   return 0
@@ -1651,8 +1649,8 @@ __lmline_stream_chat() {
   local content_file=$work_dir/stream-content.round-${tool_round}.txt
   local tc_raw_file=$work_dir/stream-tool-chunks.round-${tool_round}.jsonl
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
-  local data chunk buf sse_line out_line attempt saw_data=0 got_content=0 stream_skip=0
-  local stream_budget=0 content_bytes=0 emitted_bytes=0 stream_truncated=0 stripped_text
+  local data chunk buf sse_line out_line attempt saw_data=0 stream_skip=0
+  local stream_budget=0 content_bytes=0 emitted_bytes=0 stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 curl_status
   local curl_status_file=$work_dir/stream-curl.status.round-${tool_round}
   if [[ "$mode" == clip ]]; then
@@ -1670,8 +1668,8 @@ __lmline_stream_chat() {
       jq '.stream = true' "$payload_file" >"$stream_payload" || return 1
     fi
     __lmline_trace_file "request.stream.round-${tool_round}.json" "$stream_payload"
-    saw_data=0 got_content=0 stream_skip=0 buf=""
-    content_bytes=0 emitted_bytes=0 stream_truncated=0
+    saw_data=0 stream_skip=0 buf=""
+    content_bytes=0 emitted_bytes=0
     saw_done=0 saw_finish=0
     : >"$content_file"
     : >"$tc_raw_file"
@@ -1701,11 +1699,11 @@ __lmline_stream_chat() {
       while [[ "$buf" == *$'\n'* ]]; do
         out_line=${buf%%$'\n'*}
         buf=${buf#*$'\n'}
-        __lmline_stream_handle_line "$out_line" && got_content=1
+        __lmline_stream_handle_line "$out_line" || :
       done
     done < <(__lmline_stream_curl "$stream_payload"; printf '%s' "$?" >"$curl_status_file")
     if [[ -n "$buf" ]]; then
-      __lmline_stream_handle_line "$buf" && got_content=1
+      __lmline_stream_handle_line "$buf" || :
     fi
     curl_status=$(cat "$curl_status_file" 2>/dev/null) || curl_status=1
     if (( saw_data == 1 )); then
@@ -1724,6 +1722,10 @@ __lmline_stream_chat() {
     # Interrupted before anything reached the user; the buffered fallback
     # can retry the whole request cleanly.
     return 1
+  fi
+  # A cache hit cannot reproduce the interruption or truncation warning.
+  if (( stream_complete == 0 || content_bytes > emitted_bytes )); then
+    cache_key=''
   fi
   if [[ -s "$tc_raw_file" && ( "$LMLINE_TOOL_MODE" == openai || "$LMLINE_TOOL_MODE" == auto ) ]]; then
     if jq -cs '
@@ -1751,11 +1753,11 @@ __lmline_stream_chat() {
     __lmline_stream_append_assistant || return 1
     return 2
   fi
-  (( got_content == 1 )) || return 1
+  (( content_bytes > 0 )) || return 1
   if [[ -s "$usage_chunk_file" ]]; then
     __lmline_record_usage "$usage_chunk_file"
   fi
-  if (( stream_truncated == 1 )); then
+  if (( content_bytes > emitted_bytes )); then
     if [[ "$mode" == clip ]]; then
       printf 'clip-output-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
     else

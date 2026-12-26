@@ -384,19 +384,24 @@ cat >"$fake_bin/curl" <<'EOF'
 is_stream=0
 for a in "$@"; do [[ "$a" == "-N" ]] && is_stream=1; done
 if (( is_stream )); then
-  printf '%s\n\n' 'data: {"choices":[{"delta":{"content":"first line ok\nsecond line is far beyond the byte budget\nthird line too\n"}}]}'
+  printf '%s\n\n' 'data: {"choices":[{"delta":{"content":"first line ok\nsecond line is far beyond the byte budget\nend\n"}}]}'
   printf 'data: [DONE]\n\n'
   exit 0
 fi
 echo "unexpected non-stream request" >&2
 exit 9
 EOF
-limit_out=$(env PATH="$fake_bin:$PATH" "${engine_env[@]}" LMLINE_TOOL_MODE=none LMLINE_STREAM=1 LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=20 \
-  "$repo_dir/lmline/engine" --mode explain --shell bash --cwd "$repo_dir" --point 7 \
-  --line-file "$cfg_tmp/explain-line" --context-file "$cfg_tmp/context" --n 1 2>/dev/null) || fail "stream limit run"
-grep -q '^first line ok$' <<<"$limit_out" || fail "stream limit kept first line"
-! grep -q 'second line' <<<"$limit_out" || fail "stream limit dropped over-budget line"
-grep -q 'explanation-truncated original_bytes=.* max_bytes=20' <<<"$limit_out" || fail "stream limit marker"
+# The short final line must not fill the gap; the second run must not
+# receive the first run's cached prefix or retry the long first line.
+for limit in 20 5; do
+  limit_out=$(env PATH="$fake_bin:$PATH" "${engine_env[@]}" LMLINE_TOOL_MODE=none LMLINE_STREAM=1 \
+    LMLINE_CACHE_TTL=60 LMLINE_EXPLAIN_MAX_OUTPUT_BYTES="$limit" \
+    "$repo_dir/lmline/engine" --mode explain --shell bash --cwd "$repo_dir" --point 7 \
+    --line-file "$cfg_tmp/explain-line" --context-file "$cfg_tmp/context" --n 1 2>/dev/null) || fail "stream limit run"
+  expected="explanation-truncated original_bytes=60 max_bytes=$limit"
+  if (( limit == 20 )); then expected=$'first line ok\n'"$expected"; fi
+  [[ "$limit_out" == "$expected" ]] || fail "stream limit preserves only the contiguous prefix and marker"
+done
 
 # Streaming drives the tool loop: a native tool-call round runs locally and
 # the final answer still streams.
