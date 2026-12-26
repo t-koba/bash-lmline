@@ -412,28 +412,36 @@ __lmline_set_line() {
 # Active scalar/integer settings may be shell locals as well as exported
 # values. Keep one filtered name list for engine forwarding and async identity.
 __lmline_widget_setting_names() {
-  local names declaration flags entry name
-  local -a variables=()
-  names=$(command builtin compgen -v LMLINE_) || return 1
-  while IFS= read -r name; do
-    [[ $name =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
-    case $name in LMLINE_SHELL_FUNCTIONS|LMLINE_SHELL_ALIASES|LMLINE_EXPORTED_FUNCTIONS) continue;; esac
-    variables+=("$name")
-  done <<< "$names"
-  ((${#variables[@]})) || return 0
-  declarations=$(command builtin declare -p -- "${variables[@]}") || return 1
-  names=$(
-    set -o pipefail
+  local names indexed assoc namerefs declaration flags name excluded=" "
+  names=$(set -o pipefail; command builtin compgen -v LMLINE_ | LC_ALL=C sort) || return 1
+  indexed=$(command builtin compgen -A arrayvar LMLINE_) || indexed=
+  # Scalar declare -p output can contain literal newlines on Bash 4.2; inspect
+  # only array and nameref declarations, whose values are not needed here.
+  assoc=$(command builtin declare -p -A) || return 1
+  while IFS= read -r declaration; do
+    declaration=${declaration#declare }
+    flags=${declaration%% *}
+    name=${declaration#* }
+    name=${name%%=*}
+    [[ $flags == *A* && $name =~ ^LMLINE_[A-Z0-9_]+$ ]] && excluded+="$name "
+  done <<< "$assoc"
+  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) )); then
+    namerefs=$(command builtin declare -p -n) || return 1
     while IFS= read -r declaration; do
       declaration=${declaration#declare }
       flags=${declaration%% *}
-      entry=${declaration#* }
-      name=${entry%%=*}
-      [[ $flags != *a* && $flags != *A* && $flags != *n* ]] || continue
-      printf '%s\n' "$name" || return 1
-    done <<< "$declarations" | LC_ALL=C sort
-  ) || return 1
-  printf '%s\n' "$names"
+      name=${declaration#* }
+      name=${name%%=*}
+      [[ $flags == *n* && $name =~ ^LMLINE_[A-Z0-9_]+$ ]] && excluded+="$name "
+    done <<< "$namerefs"
+  fi
+  while IFS= read -r name; do
+    [[ $name =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
+    case $name in LMLINE_SHELL_FUNCTIONS|LMLINE_SHELL_ALIASES|LMLINE_EXPORTED_FUNCTIONS) continue;; esac
+    case $'\n'$indexed$'\n' in *$'\n'"$name"$'\n'*) continue;; esac
+    case $excluded in *" $name "*) continue;; esac
+    printf '%s\n' "$name" || return 1
+  done <<< "$names"
 }
 
 __lmline_export_widget_settings() {

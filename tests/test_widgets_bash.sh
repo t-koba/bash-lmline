@@ -2166,9 +2166,17 @@ bash --norc -e -i -c '
   source "$1/lmline/init.bash"
   __lmline_load_runtime || exit 1
   check_scoped_settings() {
-    local key_a key_b
+    local key_a key_b setting_names newline
     local LMLINE_TOOL_MODE=none LMLINE_WEB_SEARCH=0 LMLINE_INCLUDE_SHELL_CONTEXT=0
+    local LMLINE_TEST_MULTILINE_SETTING
+    local -a LMLINE_TEST_ARRAY_SETTING=(first second)
+    local -A LMLINE_TEST_ASSOC_SETTING=([first]=one)
+    printf -v LMLINE_TEST_MULTILINE_SETTING "first\nVALUE"
     local -i LMLINE_MAX_TOOL_ROUNDS=7
+    setting_names=$(__lmline_widget_setting_names) || return 1
+    printf -v newline "\n"
+    case "$newline$setting_names" in *"${newline}LMLINE_TEST_MULTILINE_SETTING${newline}"*) ;; *) return 1;; esac
+    case "$newline$setting_names" in *"${newline}VALUE\"${newline}"*|*"${newline}LMLINE_TEST_ARRAY_SETTING${newline}"*|*"${newline}LMLINE_TEST_ASSOC_SETTING${newline}"*) return 1;; esac
     export -n LMLINE_TOOL_MODE LMLINE_WEB_SEARCH LMLINE_INCLUDE_SHELL_CONTEXT LMLINE_MAX_TOOL_ROUNDS
     key_a=$(__lmline_async_settings_key)
     LMLINE_TOOL_MODE=text
