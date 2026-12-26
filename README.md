@@ -636,7 +636,7 @@ import candidate, a complete refresh still reconciles existing rows against
 the raw catalog; an empty or invalid raw catalog instead fails without
 changing the stored models. The summary line reports the final stored model
 count, added/updated/removed counts, and removed names; when the active
-selection points at a removed model it warns with the next `lmline use`
+selection matches a removed model by the same rules as `lmline current`, it warns with the next `lmline use`
 command but leaves configuration unchanged. A failed fetch, parse, or merge
 keeps the existing `models.tsv`.
 

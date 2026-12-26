@@ -1170,6 +1170,7 @@ profile_model_refresh() {
   local models_pagination page_url continuation page max_pages catalog_complete cursor_limit_url cursor_metadata cursor_continued envelope page_metadata default_envelope_check
   local offset_limit offset_value offset_url_head offset_url_tail
   local -A seen_cursors
+  local selected_endpoint='' selected_label='' endpoint_label quoted_endpoint
   local -a removed_ids=() removed_labels=()
   [[ -n "$endpoint" ]] || { usage; exit 2; }
   # awk reads an operand shaped NAME=VALUE as a variable assignment, so a
@@ -1382,14 +1383,12 @@ profile_model_refresh() {
   if (( catalog_complete )); then
     removed_names=$(comm -23 <(printf '%s\n' "$old_ids" | sort -u) <(sort -u "$catalog_file") | grep . || true)
   fi
-  if [[ -n "$removed_names" ]]; then
-    removed_count=$(printf '%s\n' "$removed_names" | grep -c . || true)
-  else
-    removed_count=0
-  fi
-  if (( removed_count > 0 )); then
-    __lmline_load_display_support || return 1
+  removed_count=0
+  if [[ -n $removed_names ]]; then
+    # Resolve against the original catalog, before the selected row disappears.
+    selected_endpoint=$(profile_selected_endpoint) || return 1
     mapfile -t removed_ids <<<"$removed_names"
+    removed_count=${#removed_ids[@]}
     removed_labels_text=$(__lmline_display_catalog_model_ids "${removed_ids[@]}") || return 1
     mapfile -t removed_labels <<<"$removed_labels_text"
     ((${#removed_labels[@]} == removed_count)) || return 1
@@ -1401,37 +1400,43 @@ profile_model_refresh() {
   for ((removed_index = 0; removed_index < ${#removed_labels[@]}; removed_index++)); do
     [[ -z "$removed_display" ]] || removed_display+=", "
     removed_display+=${removed_labels[removed_index]}
+    if [[ $endpoint == "$selected_endpoint" && ${removed_ids[removed_index]} == "${LMLINE_MODEL:-}" ]]; then
+      selected_label=${removed_labels[removed_index]}
+    fi
   done
-  printf 'lmline: refreshed %s models for %s (%s added, %s updated, %s removed)' "$final_count" "$( __lmline_display_endpoint "$endpoint" )" "$added_count" "$updated_count" "$removed_count" >&2
+  endpoint_label=$(__lmline_display_endpoint "$endpoint")
+  printf 'lmline: refreshed %s models for %s (%s added, %s updated, %s removed)' "$final_count" "$endpoint_label" "$added_count" "$updated_count" "$removed_count" >&2
   if (( removed_count > 0 )); then
     printf '; removed models: %s' "$removed_display" >&2
   fi
   printf '\n' >&2
-  if (( removed_count > 0 )); then
-    profile_model_refresh_warn_removed "$endpoint" "$base" "$removed_names"
+  if [[ -n $selected_label ]]; then
+    LC_ALL=C printf -v quoted_endpoint '%q' "$endpoint"
+    printf 'lmline: warning: selected model %s is no longer served by %s; run lmline use %s MODEL to select another\n' \
+      "$selected_label" "$endpoint_label" "$quoted_endpoint" >&2
   fi
 }
 
-# Warns when the effective selection points at a model just removed by refresh.
-# Reads LMLINE_ACTIVE_ENDPOINT/LMLINE_MODEL with a base-URL fallback only when
-# the active endpoint is unset. Never changes configuration. Membership uses
-# newline-separated IDs, not the display list: commas are valid in model IDs.
-profile_model_refresh_warn_removed() {
-  local endpoint=$1 base=$2 removed_ids_text=$3 id quoted_endpoint selected_model=${LMLINE_MODEL:-}
-  [[ -n "$selected_model" ]] || return 0
-  if [[ -n "${LMLINE_ACTIVE_ENDPOINT:-}" ]]; then
-    [[ "$LMLINE_ACTIVE_ENDPOINT" == "$endpoint" ]] || return 0
-  else
-    [[ -n "${LMLINE_BASE_URL:-}" && "${LMLINE_BASE_URL}" == "$base" ]] || return 0
+profile_selected_endpoint() {
+  local catalog=$models_file
+  # Join on exact keys before rendering. Without a selected name the URL
+  # and model must identify a single endpoint, not just the first in the file.
+  if [[ -n ${LMLINE_BASE_URL:-} && -n ${LMLINE_MODEL:-} && -f $endpoints_file && -f $catalog ]]; then
+    [[ $catalog == /* ]] || catalog=./$catalog
+    LM_ACTIVE="${LMLINE_ACTIVE_ENDPOINT:-}" LM_BASE="$LMLINE_BASE_URL" LM_MODEL="$LMLINE_MODEL" \
+      awk -F '\t' '
+        !NF || $1 ~ /^#/ { next }
+        !models {
+          if ($2 == ENVIRON["LM_BASE"] && (ENVIRON["LM_ACTIVE"] == "" || ($1 "") == (ENVIRON["LM_ACTIVE"] "")))
+            eligible[$1] = 1
+          next
+        }
+        ($1 in eligible) && ($2 "") == (ENVIRON["LM_MODEL"] "") {
+          delete eligible[$1]; name = $1; count++
+        }
+        END { if (count == 1) print name }
+      ' - models=1 "$catalog" <"$endpoints_file"
   fi
-  while IFS= read -r id; do
-    if [[ "$id" == "$selected_model" ]]; then
-      LC_ALL=C printf -v quoted_endpoint '%q' "$endpoint"
-      printf 'lmline: warning: selected model %s is no longer served by %s; run lmline use %s MODEL to select another\n' \
-        "$( __lmline_display_catalog_model "$selected_model" )" "$( __lmline_display_endpoint "$endpoint" )" "$quoted_endpoint" >&2
-      break
-    fi
-  done <<<"$removed_ids_text"
 }
 
 profile_use() {
@@ -1533,31 +1538,14 @@ profile_use() {
 profile_current() {
   local raw=0
   [[ ${1-} == --raw ]] && raw=1
-  local endpoint= catalog=$models_file display_model=${LMLINE_MODEL:-}
+  local endpoint display_model=${LMLINE_MODEL:-}
   if [[ -n "$display_model" ]] && (( ! raw )); then
     __lmline_load_display_support || return 1
     display_model=$(__lmline_display_catalog_model "$display_model")
   fi
   printf 'base_url=%s\nmodel=%s\nauth_mode=%s\n' \
     "${LMLINE_BASE_URL:-}" "$display_model" "${LMLINE_AUTH_MODE:-api-key}"
-  # Join on exact keys before rendering. Without a selected name the URL
-  # and model must identify a single endpoint, not just the first in the file.
-  if [[ -n ${LMLINE_BASE_URL:-} && -n ${LMLINE_MODEL:-} && -f $endpoints_file && -f $catalog ]]; then
-    [[ $catalog == /* ]] || catalog=./$catalog
-    endpoint=$(LM_ACTIVE="${LMLINE_ACTIVE_ENDPOINT:-}" LM_BASE="$LMLINE_BASE_URL" LM_MODEL="$LMLINE_MODEL" \
-      awk -F '\t' '
-        !NF || $1 ~ /^#/ { next }
-        !models {
-          if ($2 == ENVIRON["LM_BASE"] && (ENVIRON["LM_ACTIVE"] == "" || ($1 "") == (ENVIRON["LM_ACTIVE"] "")))
-            eligible[$1] = 1
-          next
-        }
-        ($1 in eligible) && ($2 "") == (ENVIRON["LM_MODEL"] "") {
-          delete eligible[$1]; name = $1; count++
-        }
-        END { if (count == 1) print name }
-      ' - models=1 "$catalog" <"$endpoints_file") || return 1
-  fi
+  endpoint=$(profile_selected_endpoint) || return 1
   if [[ -n $endpoint ]]; then
     printf 'endpoint=%s\nprofile_status=matched\n' "$( __lmline_display_endpoint "$endpoint" )"
   else
