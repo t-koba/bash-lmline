@@ -1900,7 +1900,7 @@ for installed_entry in "$install_like_bin/lmline" "$install_like_bin/lmline-rela
 done
 LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config set LMLINE_BASE_URL http://127.0.0.1:1234/v1
 grep -q "LMLINE_BASE_URL" "$install_like_dir/settings.bash" || fail "installed config writes settings file"
-! grep -q "LMLINE_BASE_URL" "$install_like_dir/config.bash" || fail "installed config must not modify support helper"
+cmp -s "$repo_dir/lmline/config.bash" "$install_like_dir/config.bash" || fail "installed config must not modify support helper"
 LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config get | grep -q "LMLINE_BASE_URL" || fail "installed config get reads settings"
 ! LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config get | grep -q "__lmline_quote_single" || fail "installed config get must not print support helper"
 (
