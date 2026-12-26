@@ -333,13 +333,17 @@ LMLINE_CONFIG_DIR="$clip_tmp/config" LMLINE_EXEC_BACKEND=off bash --norc -i -c '
   normal_tmp=$(mktemp -d "$2/normal.XXXXXX") || exit 20
   export LMLINE_TEST_ENGINE_ARGS="$2/normal-args" LMLINE_TEST_PAYLOAD_LAST="$2/normal-payload.json"
   : >"$2/normal-args"
-  __lmline_fix_generate_candidates "false" bash 5 "$2/payload-capture-engine" 1 "$normal_tmp" local 1 >"$2/normal-out" 2>"$2/normal-err" || exit 21
+  __lmline_fix_generate_candidates "echo first # note
+false" bash 5 "$2/payload-capture-engine" 1 "$normal_tmp" local 1 >"$2/normal-out" 2>"$2/normal-err" || exit 21
   rm -rf "$normal_tmp"
   [[ ! -e "$2/marker" ]] || exit 22
 ' _ "$repo_dir" "$clip_tmp" || fail "clipboard and rerun engine payloads diverge on local tools"
 jq -e '.messages[-1].content | (contains("Parsed inline intent:") | not) and
   (split("synthetic clipboard failure evidence") | length == 2)' "$clip_tmp/clip-payload.json" >/dev/null \
   || fail "clipboard evidence should appear once and never as inline intent"
+jq -e '.messages[-1].content | (contains("Parsed inline intent:") | not) and
+  contains("Interpreted user request:\necho first # note\nfalse")' "$clip_tmp/normal-payload.json" >/dev/null \
+  || fail "rerun fix should interpret the whole script, not its first comment"
 grep -q -- --no-local-tools "$clip_tmp/clip-args" || fail "clipboard fix omits --no-local-tools"
 ! grep -q -- --no-local-tools "$clip_tmp/normal-args" || fail "rerun fix must retain configured local tools"
 ! jq -e 'has("tools")' "$clip_tmp/clip-payload.json" >/dev/null || fail "clipboard payload advertises local tools"

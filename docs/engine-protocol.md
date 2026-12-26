@@ -32,6 +32,10 @@ settings, Git-root project config, and `$PWD` project config in that order.
 Later files override earlier values. Built-in defaults are applied after config
 loading for unset values.
 
+For `fix`, two newlines separate the complete editor buffer from the report
+starting with `## captured_execution` and `execution_backend=...` on successive
+lines. Use the last such boundary: captured output lines are quoted with `| `.
+
 The user line is always part of the request. Environment context is controlled
 by `LMLINE_INCLUDE_*` settings. Tool availability is controlled by
 `LMLINE_TOOL_MODE` and per-tool `LMLINE_TOOL_*` settings. Replacement engines

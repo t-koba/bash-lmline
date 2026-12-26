@@ -317,7 +317,9 @@ if [[ "$mode" == rewrite && -z "${line//[[:space:]]/}" ]]; then
   exit 0
 fi
 if [[ "$mode" == fix ]]; then
-  IFS= read -r original_line <"$line_file" || original_line=$line
+  # The last unquoted report header belongs to __lmline_write_fix_input:
+  # earlier ones may be script text, later output lines are prefixed with |.
+  original_line=${line%$'\n\n## captured_execution\nexecution_backend='*}
 fi
 
 if [[ -z "$LMLINE_BASE_URL" && ( "$dry_run_payload" != 1 || "$LMLINE_AUTH_MODE" != api-key ) ]]; then
