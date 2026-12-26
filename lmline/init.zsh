@@ -634,10 +634,6 @@ __lmline_zsh_engine_hint() {
     ' _ "$LMLINE_DIR"
 }
 
-__lmline_zsh_mode() {
-  print -r -- generate
-}
-
 __lmline_zsh_run_bridge() {
   local label=$1 action=$2 mode=$3 line=$4 point=$5 tmp output_file pid had_monitor=0
   tmp=$(mktemp -d "$(__lmline_zsh_tmp_root)/lmline-zsh.XXXXXX") || return 1
@@ -982,12 +978,6 @@ __lmline_zsh_project_markers_key() { __lmline_zsh_identity_key project; }
 __lmline_zsh_git_context_key() { __lmline_zsh_identity_key git; }
 __lmline_zsh_request_key() { __lmline_zsh_identity_key request "$@"; }
 
-__lmline_zsh_load_candidates_from_file() {
-  local file=$1 output
-  output=$(cat "$file" 2>/dev/null)
-  __lmline_zsh_set_candidates "$output"
-}
-
 __lmline_zsh_async_start() {
   local mode=$1 line=$2 point=$3 async_file=$4 __lmline_zsh_identity_frame_file
   local -a __lmline_zsh_identity_command
@@ -1092,9 +1082,7 @@ __lmline_zsh_generate_async() {
     if [[ -s "$async_file" ]]; then
       __lmline_zsh_clear_hint
       __lmline_zsh_read_meta "$async_file.status.err"
-      __lmline_zsh_load_candidates_from_file "$async_file"
-      __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=1
-      __lmline_zsh_offer_index 1
+      __lmline_zsh_offer_candidates "$mode" "$(<"$async_file")" || :
       __lmline_zsh_async_cleanup
       return 0
     fi
@@ -1613,7 +1601,12 @@ __lmline_zsh_bridge_candidates() {
     zle redisplay 2>/dev/null || true
     return 1
   fi
-  __lmline_zsh_set_candidates "$output"
+  __lmline_zsh_offer_candidates "$mode" "$output"
+}
+
+__lmline_zsh_offer_candidates() {
+  local mode=$1
+  __lmline_zsh_set_candidates "$2"
   if (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )); then
     __lmline_zsh_hint "${LMLINE_PS0}no ${mode} candidate"
     zle redisplay 2>/dev/null || true
@@ -1623,32 +1616,24 @@ __lmline_zsh_bridge_candidates() {
   __lmline_zsh_offer_index 1
 }
 
-lmline-zsh-generate-widget() {
+lmline-zsh-generate-widget() { __lmline_zsh_generate_or_rewrite generate; }
+lmline-zsh-rewrite-widget() { __lmline_zsh_generate_or_rewrite rewrite; }
+
+__lmline_zsh_generate_or_rewrite() {
   __lmline_zsh_preview_clear
   __lmline_zsh_reload_settings_if_changed
-  local mode line point
-  line=$BUFFER
-  point=$CURSOR
-  mode=$(__lmline_zsh_mode "$line")
+  local mode=$1 line=$BUFFER point=$CURSOR
+  if [[ $mode == rewrite && -z "${line//[[:space:]]/}" ]]; then
+    __lmline_zsh_hint "${LMLINE_PS0}no command to rewrite"
+    zle redisplay 2>/dev/null || true
+    return 0
+  fi
   __lmline_zsh_begin_request "$mode" "$line"
   if [[ "$LMLINE_ASYNC" == 1 ]]; then
     __lmline_zsh_generate_async "$line" "$mode" "$point"
     return 0
   fi
   __lmline_zsh_bridge_candidates "[$mode]" generate "$mode" "$line" "$point"
-}
-
-lmline-zsh-rewrite-widget() {
-  __lmline_zsh_preview_clear
-  local line=$BUFFER point=$CURSOR
-  if [[ -z "${line//[[:space:]]/}" ]]; then
-    __lmline_zsh_hint "${LMLINE_PS0}no command to rewrite"
-    zle redisplay 2>/dev/null || true
-    return 0
-  fi
-  __lmline_zsh_reload_settings_if_changed
-  __lmline_zsh_begin_request "rewrite" "$line"
-  __lmline_zsh_bridge_candidates "[rewrite]" generate rewrite "$line" "$point"
 }
 
 lmline-zsh-next-widget() {

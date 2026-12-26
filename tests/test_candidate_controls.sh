@@ -183,7 +183,7 @@ else
   generate() { lmline-zsh-generate-widget || (( ${#__LMLINE_ZSH_CANDIDATES[@]} == 0 )); }
   count() { printf '%s' "${#__LMLINE_ZSH_CANDIDATES[@]}"; }
   dump() { printf '%s\n' "${__LMLINE_ZSH_CANDIDATES[@]}"; }
-  load() { __lmline_zsh_load_candidates_from_file "$LMLINE_TEST_PROTOCOL_FILE"; }
+  load() { __lmline_zsh_set_candidates "$(<"$LMLINE_TEST_PROTOCOL_FILE")"; }
   buffer() { printf '%s' "$BUFFER"; }
   cursor() { printf '%s' "$CURSOR"; }
   initial() { BUFFER=$original; CURSOR=3; }

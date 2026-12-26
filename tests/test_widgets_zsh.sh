@@ -528,11 +528,12 @@ EOF
   # Async completion follows the same insert-only contract.
   LMLINE_CONFIG_DIR="$zsh_tmp/config-async-noexec" LMLINE_ASYNC=1 LMLINE_PROJECT_CONFIG=0 LMLINE_ENGINE="$zsh_tmp/engine-noexec" LMLINE_WIDGET_NOEXEC_MARKER="$zsh_tmp/async-command-called" zsh -efic '
     source "$1/lmline/init.zsh"
-    BUFFER="# make a marker"
+    BUFFER="echo marker"
     CURSOR=${#BUFFER}
-    lmline-zsh-generate-widget >/dev/null 2>/dev/null
+    lmline-zsh-rewrite-widget >/dev/null 2>/dev/null
+    [[ $BUFFER == "echo marker" && $__LMLINE_ZSH_ASYNC_PID -gt 0 ]] || exit 1
     wait "$__LMLINE_ZSH_ASYNC_PID" || exit 1
-    lmline-zsh-generate-widget >/dev/null 2>/dev/null
+    lmline-zsh-rewrite-widget >/dev/null 2>/dev/null
     [[ "$BUFFER" == "touch $LMLINE_WIDGET_NOEXEC_MARKER" ]]
     [[ ! -e "$LMLINE_WIDGET_NOEXEC_MARKER" ]]
   ' _ "$repo_dir" || fail "zsh async widget inserts commands without executing them"
@@ -544,8 +545,6 @@ EOF
       umask 0222
       source "$1/lmline/init.zsh"
       [[ "$options[interactivecomments]" == on ]]
-      [[ $(__lmline_zsh_mode "ls | ") == generate ]]
-      [[ $(__lmline_zsh_mode "ls |") == generate ]]
       BUFFER="# say one"
       CURSOR=${#BUFFER}
       lmline-zsh-generate-widget
