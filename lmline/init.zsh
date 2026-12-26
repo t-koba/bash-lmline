@@ -927,19 +927,6 @@ __lmline_zsh_identity_key() {
       LMLINE_SUGGESTED_COMMANDS_FILE LMLINE_INCLUDE_SUGGESTED_COMMANDS \
       LMLINE_PROJECT_MARKERS_FILE LMLINE_INCLUDE_PROJECT_CONTEXT \
       LMLINE_INCLUDE_GIT_CONTEXT LMLINE_INCLUDE_CWD_CONTEXT LMLINE_INCLUDE_SHELL_CONTEXT
-    # Retain the settings digest format, including both cksum fields on
-    # systems without SHA tools. Hash before context supplies any defaults.
-    if [[ "$2" == settings || "$2" == request ]]; then
-      settings_key=$(
-        { if (( ${#settings[@]} )); then printf "%s\0" "${settings[@]}"; fi; } |
-          { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d " " -f 1
-            elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d " " -f 1
-            elif command -v cksum >/dev/null 2>&1; then cksum
-            else exit 1; fi; }
-      ) || exit 1
-      [[ -n "$settings_key" ]] || exit 1
-      [[ "$2" != settings ]] || { printf "%s" "$settings_key"; exit; }
-    fi
     # Only these inputs were passed to the component helpers. Leave other
     # inherited settings alone; never export the streamed private snapshot.
     for ((i=0; i<${#settings[@]}; i+=2)); do
@@ -961,20 +948,17 @@ __lmline_zsh_identity_key() {
       project) __lmline_project_markers_key; exit $? ;;
       git) __lmline_git_context_key; exit $? ;;
     esac
-    path_key=$(
-      { if [[ "$path_set" == 1 ]]; then printf "set\0%s\0" "$caller_path"; else printf "unset\0"; fi; } |
-        __lmline_hash_stdin
-    ) || exit 1
-    [[ -n "$path_key" ]] || exit 1
-    [[ "$2" != path ]] || { printf "%s" "$path_key"; exit; }
+    # Use the original framed settings, not defaults supplied by context.
+    frontend_key=$(printf "%s\0" "$path_set" "$caller_path" "$caller_functions" \
+      "$__LMLINE_CALLER_ALIASES" "${settings[@]}" | __lmline_hash_stdin) || exit 1
+    [[ -n "$frontend_key" ]] || exit 1
+    [[ "$2" != frontend ]] || { printf "%s" "$frontend_key"; exit; }
     suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] || exit 1
     project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] || exit 1
     git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] || exit 1
-    names_key=$(printf "%s\0%s\0" "$caller_functions" "$__LMLINE_CALLER_ALIASES" | __lmline_hash_stdin) || exit 1
-    request_key=$(__lmline_request_key "$3" "$4") || exit 1
-    [[ -n "$request_key" && -n "$names_key" ]] || exit 1
-    printf "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$names_key" "$5" "$6" "$7" \
-      "$settings_key" "$suggested_key" "$project_key" "$git_key" "$path_key"
+    request_key=$(__lmline_request_key "$3" "$4") && [[ -n "$request_key" ]] || exit 1
+    printf "%s:%s:%s:%s:%s:%s:%s:%s\n" "$request_key" "$frontend_key" "$5" "$6" "$7" \
+      "$suggested_key" "$project_key" "$git_key"
   ' _ "$LMLINE_DIR" "$action" "$mode" "$line" "$point" "$__LMLINE_ZSH_SETTINGS_CKSUM" "${LMLINE_CANDIDATE_COUNT-}")
   if [[ -n "$async_file" ]]; then
     # Prepared in the caller, consumed by the existing isolated bridge worker.
@@ -1002,11 +986,10 @@ __lmline_zsh_identity_frame() {
   printf '\0'
 }
 
-__lmline_zsh_settings_key() { __lmline_zsh_identity_key settings; }
+__lmline_zsh_frontend_key() { __lmline_zsh_identity_key frontend; }
 __lmline_zsh_suggested_commands_key() { __lmline_zsh_identity_key suggested; }
 __lmline_zsh_project_markers_key() { __lmline_zsh_identity_key project; }
 __lmline_zsh_git_context_key() { __lmline_zsh_identity_key git; }
-__lmline_zsh_path_key() { __lmline_zsh_identity_key path; }
 __lmline_zsh_request_key() { __lmline_zsh_identity_key request "$@"; }
 
 __lmline_zsh_load_candidates_from_file() {

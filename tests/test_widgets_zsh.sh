@@ -375,9 +375,9 @@ EOF
   chmod +x "$zsh_tmp/engine-function"
   # Exercise the portable digest and ensure failed identities never match a job.
   mkdir "$zsh_tmp/hash-bin"
-  for cmd in bash cksum cut; do ln -s "$(command -v "$cmd")" "$zsh_tmp/hash-bin/$cmd"; done
+  for cmd in bash cksum awk; do ln -s "$(command -v "$cmd")" "$zsh_tmp/hash-bin/$cmd"; done
   mkdir "$zsh_tmp/fail-hash-bin"
-  ln -s "$(command -v bash)" "$zsh_tmp/fail-hash-bin/bash"
+  for cmd in bash awk; do ln -s "$(command -v "$cmd")" "$zsh_tmp/fail-hash-bin/$cmd"; done
   printf '#!/bin/sh\nprintf "bad digest\\n"\nexit 1\n' >"$zsh_tmp/fail-hash-bin/cksum"
   chmod +x "$zsh_tmp/fail-hash-bin/cksum"
   mkdir "$zsh_tmp/fail-request"
@@ -390,8 +390,8 @@ EOF
 case ${LMLINE_TEST_IDENTITY_FAILURE-} in
   project) __lmline_project_markers_key() { return 1; } ;;
   git) __lmline_git_context_key() { return 1; } ;;
-  path-fail) __lmline_hash_stdin() { return 1; } ;;
-  path-empty) __lmline_hash_stdin() { return 0; } ;;
+  frontend-fail) __lmline_hash_stdin() { return 1; } ;;
+  frontend-empty) __lmline_hash_stdin() { return 0; } ;;
 esac
 EOF
   for file in policy.bash actions.bash validation-boundary.bash; do
@@ -429,11 +429,11 @@ EOF
     [[ -n "$request_key" && "$request_key" == "$(__lmline_zsh_request_key generate input 0)" ]]
     (
       export PATH="$2/hash-bin" LMLINE_MODEL=first
-      a=$(__lmline_zsh_settings_key)
-      [[ "$a" =~ "^[0-9]+[[:space:]][0-9]+$" ]]
-      [[ "$a" == "$(__lmline_zsh_settings_key)" ]]
+      a=$(__lmline_zsh_frontend_key)
+      [[ "$a" =~ "^[0-9]+$" ]]
+      [[ "$a" == "$(__lmline_zsh_frontend_key)" ]]
       export LMLINE_MODEL=second
-      [[ "$a" != "$(__lmline_zsh_settings_key)" ]]
+      [[ "$a" != "$(__lmline_zsh_frontend_key)" ]]
     )
     # A request launches one privileged Bash, ignoring caller startup code;
     # neither a private scalar nor a function body belongs in its arguments.
@@ -452,28 +452,28 @@ EOF
       local LMLINE_MODEL=hidden
       local -x LMLINE_LOCAL_EXPORTED=hidden
       local -a LMLINE_LOCAL_ARRAY=(hidden)
-      [[ "$a" == "$(__lmline_zsh_settings_key)" ]]
+      [[ "$a" == "$(__lmline_zsh_frontend_key)" ]]
     }
-    a=$(__lmline_zsh_settings_key); identity_scope_probe
+    a=$(__lmline_zsh_frontend_key); identity_scope_probe
     typeset -g LMLINE_MODEL=
-    empty=$(__lmline_zsh_settings_key)
+    empty=$(__lmline_zsh_frontend_key)
     [[ "$a" != "$empty" ]]
-    LMLINE_MODEL=value; value=$(__lmline_zsh_settings_key)
+    LMLINE_MODEL=value; value=$(__lmline_zsh_frontend_key)
     LMLINE_MODEL=$'"'"'value\n'"'"'
-    [[ "$value" != "$(__lmline_zsh_settings_key)" ]]
+    [[ "$value" != "$(__lmline_zsh_frontend_key)" ]]
     unset LMLINE_MODEL
     # Preserve unset, empty, and trailing newline distinctions in the stream.
     (
       saved_path=$PATH
       bash_bin=$(command -v bash)
       bash() { PATH=$saved_path command "$bash_bin" "$@"; }
-      unset PATH; unset_key=$(__lmline_zsh_path_key)
-      PATH=; empty_key=$(__lmline_zsh_path_key)
-      PATH="value"; value_key=$(__lmline_zsh_path_key)
-      PATH=$'"'"'value\n'"'"'; newline_key=$(__lmline_zsh_path_key)
+      unset PATH; unset_key=$(__lmline_zsh_frontend_key)
+      PATH=; empty_key=$(__lmline_zsh_frontend_key)
+      PATH="value"; value_key=$(__lmline_zsh_frontend_key)
+      PATH=$'"'"'value\n'"'"'; newline_key=$(__lmline_zsh_frontend_key)
       [[ "$unset_key" != "$empty_key" && "$value_key" != "$newline_key" ]]
     )
-    ( export PATH="$2/fail-hash-bin"; ! __lmline_zsh_settings_key >/dev/null )
+    ( export PATH="$2/fail-hash-bin"; ! __lmline_zsh_frontend_key >/dev/null )
     (
       LMLINE_DIR=$2/fail-request
       failed=$(__lmline_zsh_request_key generate input 0) && exit 1
@@ -485,7 +485,7 @@ EOF
     __lmline_zsh_generate_async input generate 0
     __lmline_zsh_generate_async input generate 0
     [[ $starts == 2 && -z "$__LMLINE_ZSH_ASYNC_KEY" && -z "$__LMLINE_ZSH_ASYNC_FILE" && $__LMLINE_ZSH_ASYNC_PID == 0 ]]
-  ' _ "$repo_dir" "$zsh_tmp" || fail "zsh portable settings hash and failed identity"
+  ' _ "$repo_dir" "$zsh_tmp" || fail "zsh portable frontend hash and failed identity"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-function" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine-function" LMLINE_WIDGET_FUNCTION_MARKER="$zsh_tmp/function-called" zsh -efic '
     lmline/widget-function-probe() { : >"$LMLINE_WIDGET_FUNCTION_MARKER"; }
     source "$1/lmline/init.zsh"
@@ -1139,7 +1139,7 @@ key=$(__lmline_zsh_suggested_commands_key)
 [[ $(parent_records) == $3 ]]
 print -r -- "$key"
 # A legacy LMLINE_* function must not enter the framed settings snapshot.
-__lmline_zsh_settings_key
+__lmline_zsh_frontend_key
 print
 # Reserved transport in explicitly framed settings must not become stdin or
 # argv data either. Treat it exactly like absent settings, without mutation.
@@ -1255,13 +1255,13 @@ EOF
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
     # An unchanged PATH reuses pending work; a byte change cancels it.
-    path_key=$(__lmline_zsh_path_key)
-    [[ "$path_key" != *"$PATH"* ]]
+    frontend_key=$(__lmline_zsh_frontend_key)
+    [[ "$frontend_key" != *"$PATH"* ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
     [[ "$__LMLINE_ZSH_ASYNC_PID" == "$first_pid" ]]
     rm -f "$LMLINE_TEST_SUGGESTED_DIR/printf.ready"
     export PATH="$LMLINE_TEST_SUGGESTED_DIR:$PATH"
-    [[ "$path_key" != "$(__lmline_zsh_path_key)" ]]
+    [[ "$frontend_key" != "$(__lmline_zsh_frontend_key)" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
     path_pid=$__LMLINE_ZSH_ASYNC_PID
     [[ "$first_pid" != "$path_pid" && "$BUFFER" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
@@ -1300,17 +1300,17 @@ EOF
     [[ -z "$__LMLINE_ZSH_ASYNC_KEY" ]]
     unset LMLINE_SUGGESTED_COMMANDS_FILE
     ( PATH="$LMLINE_TEST_SUGGESTED_DIR/fail-bin:$PATH"; ! __lmline_zsh_suggested_commands_key >/dev/null )
-    ( PATH="$LMLINE_TEST_SUGGESTED_DIR/fail-bin:$PATH"; ! __lmline_zsh_path_key >/dev/null )
+    ( PATH="$LMLINE_TEST_SUGGESTED_DIR/fail-bin:$PATH"; ! __lmline_zsh_frontend_key >/dev/null )
     typeset -g LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/missing
     typeset -g LMLINE_INCLUDE_SUGGESTED_COMMANDS=0
     [[ "$(__lmline_zsh_suggested_commands_key)" == disabled ]]
-    # Failure or empty output from the PATH digest must never reuse pending work.
+    # Failure or empty output from the frontend digest must never reuse pending work.
     lmline-zsh-generate-widget >/dev/null 2>&1
     for i in {1..200}; do [[ -s "$__LMLINE_ZSH_ASYNC_FILE.key" ]] && break; sleep 0.05; done
     __lmline_zsh_async_read_key
     [[ -n "$__LMLINE_ZSH_ASYNC_KEY" ]]
     LMLINE_DIR=$LMLINE_TEST_SUGGESTED_DIR/../fail-components
-    export LMLINE_TEST_IDENTITY_FAILURE=path-fail
+    export LMLINE_TEST_IDENTITY_FAILURE=frontend-fail
     failed_pid=$__LMLINE_ZSH_ASYNC_PID
     lmline-zsh-generate-widget >/dev/null 2>&1
     failed_file=$__LMLINE_ZSH_ASYNC_FILE
@@ -1319,7 +1319,7 @@ EOF
     [[ -e "$failed_file.key.failed" && ! -e "$failed_file.key" ]]
     ! __lmline_zsh_async_read_key
     [[ -z "$__LMLINE_ZSH_ASYNC_KEY" ]]
-    export LMLINE_TEST_IDENTITY_FAILURE=path-empty
+    export LMLINE_TEST_IDENTITY_FAILURE=frontend-empty
     failed_pid=$__LMLINE_ZSH_ASYNC_PID
     lmline-zsh-generate-widget >/dev/null 2>&1
     failed_file=$__LMLINE_ZSH_ASYNC_FILE
@@ -1474,23 +1474,23 @@ EOF
   # Framing distinguishes embedded newlines, empty/unset values, and settings
   # that the engine actually inherits; overwritten name transports are ignored.
   export LMLINE_TEST_A="$(printf "one\nLMLINE_TEST_B=two")"
-  key_a=$(__lmline_zsh_settings_key)
+  key_a=$(__lmline_zsh_frontend_key)
   export LMLINE_TEST_A=one LMLINE_TEST_B=two
-  key_b=$(__lmline_zsh_settings_key)
+  key_b=$(__lmline_zsh_frontend_key)
   [[ "$key_a" != "$key_b" && "$key_a" != *one* ]]
   LMLINE_TEST_B=
-  key_empty=$(__lmline_zsh_settings_key)
+  key_empty=$(__lmline_zsh_frontend_key)
   unset LMLINE_TEST_B
-  [[ "$key_empty" != "$(__lmline_zsh_settings_key)" ]]
+  [[ "$key_empty" != "$(__lmline_zsh_frontend_key)" ]]
   export LMLINE_SHELL_FUNCTIONS=ignored LMLINE_EXPORTED_FUNCTIONS=ignored
-  key_a=$(__lmline_zsh_settings_key)
+  key_a=$(__lmline_zsh_frontend_key)
   LMLINE_SHELL_FUNCTIONS=changed LMLINE_EXPORTED_FUNCTIONS=changed
-  [[ "$key_a" == "$(__lmline_zsh_settings_key)" ]]
+  [[ "$key_a" == "$(__lmline_zsh_frontend_key)" ]]
   unset LMLINE_TEST_A LMLINE_SHELL_FUNCTIONS LMLINE_EXPORTED_FUNCTIONS
   typeset -g LMLINE_TEST_GLOBAL=one
-  key_a=$(__lmline_zsh_settings_key)
+  key_a=$(__lmline_zsh_frontend_key)
   LMLINE_TEST_GLOBAL=two
-  [[ "$key_a" != "$(__lmline_zsh_settings_key)" ]]
+  [[ "$key_a" != "$(__lmline_zsh_frontend_key)" ]]
   unset LMLINE_TEST_GLOBAL
 
     cleanup_model_probe() {
