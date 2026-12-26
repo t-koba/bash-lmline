@@ -754,7 +754,8 @@ __lmline_require_policy_support() {
 
 __lmline_run_local_capture() {
   local command_line=$1 timeout_s=$2 stdout_file=$3 stderr_file=$4 status=0
-  __lmline_timeout_run "$timeout_s" bash -lc "$command_line" >"$stdout_file" 2>"$stderr_file" || status=$?
+  # Run only the requested line, not login files, BASH_ENV or imported functions.
+  __lmline_timeout_run "$timeout_s" "$BASH" --noprofile --norc -p -c -- "$command_line" >"$stdout_file" 2>"$stderr_file" || status=$?
   __LMLINE_EXEC_STATUS=$status
   __LMLINE_EXEC_BACKEND_USED=local
   return 0

@@ -29,8 +29,10 @@ itself an alias, is high risk by default because its expansion is unknown.
 replacement risk rule takes precedence. This is not an assessment of the alias
 body. Alias names in arguments or quoted command words do not trigger the rule,
 and clean nested `bash -c` and `zsh -f -c` scripts do not inherit the caller's
-aliases. Fix reruns use a clean shell and do not import aliases into their clean
-execution shells.
+aliases. Local fix reruns start Bash with `--noprofile --norc -p`, so
+startup files, aliases and exported functions are not loaded. This does not
+isolate the command from your environment or prevent it from launching other
+shells with their own startup behavior.
 
 Remote-provider requests use the host's installed `curl` and its linked TLS and protocol libraries. Keep
 this transport stack security-patched through your operating system or package manager; distributions may

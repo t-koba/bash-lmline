@@ -9,6 +9,9 @@ printf '#!/usr/bin/env bash\nmode=\nline_file=\nwhile (($#)); do case "$1" in --
 chmod +x "$fix_tmp/engine"
 LMLINE_CONFIG_DIR="$fix_tmp/config" LMLINE_EXEC_BACKEND=local LMLINE_ASYNC=0 LMLINE_ENGINE="$fix_tmp/engine" LMLINE_HISTORY_DIR="$fix_tmp/history" bash --norc -i -c '
   source "$1/lmline/init.bash"
+  # The rerun must use the Bash builtin, not an exported override.
+  false() { return 0; }
+  export -f false
   READLINE_LINE="false"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_fix_widget >"$fix_tmp/widget-fix.out" 2>"$fix_tmp/widget-fix.err"

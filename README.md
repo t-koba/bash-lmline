@@ -1196,8 +1196,11 @@ without changing the line.
 
 `Ctrl-x Ctrl-f` is the only key binding that can execute the current line; the other execution paths are the explicit `lmline sandbox run` command and the opt-in bounded `command_info` version probe (see intro and SECURITY.md).
 In its default `LMLINE_FIX_CONTEXT_SOURCE=rerun` mode it re-runs the line once
-through the selected execution backend.
-With the local backend, it refuses high-risk commands and medium-risk commands
+through the selected execution backend. Local reruns use non-interactive
+Bash even from Zsh, without login files, `BASH_ENV`, aliases or imported
+functions. A name can resolve to a different executable than in your shell;
+use clipboard mode for commands that depend on interactive definitions.
+With the local backend, lmline refuses high-risk commands and medium-risk commands
 require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, the command runs
 through the configured `msb` CLI backend.
 With `LMLINE_FIX_CONTEXT_SOURCE=clipboard`, `Ctrl-x Ctrl-f` reads the
