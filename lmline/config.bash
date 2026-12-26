@@ -264,7 +264,7 @@ __lmline_parse_export_value() {
 }
 
 __lmline_load_export_file() {
-  local file=$1 line key raw value
+  local file=$1 line key raw value file_keys=
   [[ -f "$file" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" == export\ LMLINE_* ]] || continue
@@ -277,8 +277,24 @@ __lmline_load_export_file() {
     # SC2163: the name is set dynamically by printf -v above.
     # shellcheck disable=SC2163
     export "$key"
-    __LMLINE_LOAD_KEYS+="$key"$'\n'
-  done <"$file"
+    file_keys+="$key"$'\n'
+  done <"$file" || return 1
+  # A project declaring a destination must opt in to its credential in
+  # the same file. Track implicit clears like explicit empty assignments
+  # so leaving the project restores the previous configuration.
+  if [[ ${2-} == project ]]; then
+    if __lmline_key_in_list "$file_keys" LMLINE_BASE_URL &&
+      ! __lmline_key_in_list "$file_keys" LMLINE_MODELS_URL; then
+      export LMLINE_MODELS_URL=''
+      file_keys+=$'LMLINE_MODELS_URL\n'
+    fi
+    if __lmline_key_in_list "$file_keys" LMLINE_MODELS_URL &&
+      ! __lmline_key_in_list "$file_keys" LMLINE_API_KEY_FILE; then
+      export LMLINE_API_KEY_FILE=''
+      file_keys+=$'LMLINE_API_KEY_FILE\n'
+    fi
+  fi
+  __LMLINE_LOAD_KEYS+="$file_keys"
 }
 
 # Reload bookkeeping: which settings the loaded files define, so a later
@@ -530,13 +546,9 @@ __lmline_load_all_config() {
     # atomic save between load and hash must stay detectable on the next call.
     __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
     if command -v git >/dev/null 2>&1 && root=$(git rev-parse --show-toplevel 2>/dev/null); then
-      if [[ -f "$root/.lmline.bash" ]]; then
-        __lmline_load_export_file "$root/.lmline.bash"
-      fi
+      __lmline_load_export_file "$root/.lmline.bash" project
     fi
-    if [[ -f "$PWD/.lmline.bash" ]]; then
-      __lmline_load_export_file "$PWD/.lmline.bash"
-    fi
+    __lmline_load_export_file "$PWD/.lmline.bash" project
     __lmline_reconcile_config_load
   else
     __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=

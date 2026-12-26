@@ -733,6 +733,12 @@ Config files are loaded in this order:
 4. `.lmline.bash` in `$PWD`, if present.
 
 Later files override earlier values. Unset settings use built-in defaults.
+To avoid sending an inherited API key to another provider, a project file
+that sets `LMLINE_BASE_URL` or `LMLINE_MODELS_URL` must specify
+`LMLINE_API_KEY_FILE` in that same file to use a key. Setting a project
+base URL also resets model discovery to that base unless the file sets a
+catalog URL explicitly.
+
 Shell integrations re-read these files on the next widget invocation when any
 of them changes or the working directory changes.
 Config files are parsed as simple `export LMLINE_NAME='value'` assignments;

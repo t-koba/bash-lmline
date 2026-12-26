@@ -413,23 +413,24 @@ ok "settings reload drops obsolete values"
 reload_context=$reload_tmp/context
 mkdir -p "$reload_context/config" "$reload_context/A" "$reload_context/none" "$reload_context/B"
 printf '%s\n' \
+  'export LMLINE_API_KEY_FILE=global-path' 'export LMLINE_MODELS_URL=https://a.invalid/models' \
   'export LMLINE_PROJECT_CONFIG=1' 'export LMLINE_SPINNER=2' \
   >"$reload_context/config/settings.bash"
-printf '%s\n' 'export LMLINE_SPINNER=1' >"$reload_context/A/.lmline.bash"
-printf '%s\n' 'export LMLINE_SPINNER=0' >"$reload_context/B/.lmline.bash"
+printf '%s\n' 'export LMLINE_SPINNER=1' 'export LMLINE_BASE_URL=https://b.invalid' >"$reload_context/A/.lmline.bash"
+printf '%s\n' 'export LMLINE_SPINNER=0' 'export LMLINE_API_KEY_FILE=project-path' 'export LMLINE_BASE_URL=https://c.invalid' >"$reload_context/B/.lmline.bash"
 LMLINE_CONFIG_DIR="$reload_context/config" bash --norc -c '
   set -euo pipefail
   source "$1/lmline/config.bash"
   cd "$2/A"
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
-  [[ $LMLINE_SPINNER == 1 ]] || exit 41
+  [[ $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 41
   cd "$2/none"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_SPINNER == 2 ]] || exit 42
+  [[ $LMLINE_SPINNER == 2 && $LMLINE_API_KEY_FILE == global-path && $LMLINE_MODELS_URL == https://a.invalid/models ]] || exit 42
   cd "$2/B"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_SPINNER == 0 ]] || exit 43
+  [[ $LMLINE_SPINNER == 0 && $LMLINE_API_KEY_FILE == project-path ]] || exit 43
 ' _ "$repo_dir" "$reload_context" "$reload_context/config" \
   || fail "bash reload keeps stale project settings after cd"
 
@@ -438,13 +439,13 @@ if command -v zsh >/dev/null 2>&1; then
     source "$1/lmline/init.zsh"
     cd "$2/A"
     __lmline_zsh_load_all_config
-    [[ $LMLINE_SPINNER == 1 ]] || exit 51
+    [[ $LMLINE_SPINNER == 1 && -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL ]] || exit 51
     cd "$2/none"
     __lmline_zsh_reload_settings_if_changed
-    [[ $LMLINE_SPINNER == 2 ]] || exit 52
+    [[ $LMLINE_SPINNER == 2 && $LMLINE_API_KEY_FILE == global-path && $LMLINE_MODELS_URL == https://a.invalid/models ]] || exit 52
     cd "$2/B"
     __lmline_zsh_reload_settings_if_changed
-    [[ $LMLINE_SPINNER == 0 ]] || exit 53
+    [[ $LMLINE_SPINNER == 0 && $LMLINE_API_KEY_FILE == project-path ]] || exit 53
   ' _ "$repo_dir" "$reload_context" >/dev/null 2>&1 \
     || fail "zsh reload keeps stale project settings after cd"
   ok "shell reloads re-evaluate project settings after cd"
