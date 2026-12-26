@@ -36,6 +36,7 @@ __lmline_zsh_key_in_list() {
 __lmline_zsh_capture_env_baseline() {
   [[ "$__LMLINE_ZSH_BASELINE_SET" == 1 ]] && return 0
   __LMLINE_ZSH_BASELINE_SET=1
+  typeset -g __LMLINE_ZSH_EXPORTS=
   local k
   local -a baseline_names
   # KSH_ARRAYS changes this special-parameter expansion; preserve its old path.
@@ -47,6 +48,7 @@ __lmline_zsh_capture_env_baseline() {
   for k in "${baseline_names[@]}"; do
     [[ "$k" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
     __LMLINE_ZSH_BASELINE_KEYS+="$k"$'\n'
+    [[ ${parameters[$k]} == *export* ]] && __LMLINE_ZSH_EXPORTS+="$k"$'\n'
     typeset -g "__LMLINE_ZSHBASE_$k=${(P)k}"
   done
 }
@@ -219,7 +221,11 @@ __lmline_zsh_load_all_config() {
     if [[ "$cur" == "$stamp" ]]; then
       if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BASELINE_KEYS" "$uk"; then
         base=__LMLINE_ZSHBASE_$uk
-        typeset -gx "$uk=${(P)base}"
+        if __lmline_zsh_key_in_list "$__LMLINE_ZSH_EXPORTS" "$uk"; then
+          typeset -gx "$uk=${(P)base}"
+        else
+          typeset -g +x "$uk=${(P)base}"
+        fi
       else
         unset "$uk"
       fi

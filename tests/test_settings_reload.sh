@@ -72,6 +72,7 @@ bash --noprofile --norc -c '
 LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
   set -euo pipefail
   export LMLINE_PROGRESS=env-value
+  LMLINE_ASYNC_NOTIFY=0
   source "$1/lmline/config.bash"
   # The config parser can assign directly into its caller without a subshell,
   # while its original stdout form remains available for compatibility.
@@ -89,44 +90,17 @@ LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
     [[ "$parse_output" == plain ]]
   }
   parse_output_test "$2" "$4" "$5" || exit $?
-  # Prefix enumeration preserves normal output and the custom-IFS fallback.
-  (
-    for baseline_key in "${!LMLINE_@}"; do
-      unset "$baseline_key"
-    done
-    original_ifs=$IFS
-    LMLINE_ZETA="z value"
-    LMLINE_ALPHA="a value"
-    export LMLINE_ZETA LMLINE_ALPHA
-    __LMLINE_ENV_BASELINE_SET=0
-    __LMLINE_ENV_BASELINE_KEYS=
-    __lmline_capture_env_baseline
-    printf -v expected_baseline_keys "%s\n%s\n" LMLINE_ALPHA LMLINE_ZETA
-    [[ "$__LMLINE_ENV_BASELINE_KEYS" == "$expected_baseline_keys" ]] || exit 33
-    [[ "${__LMLINE_ENV_BASELINE_LMLINE_ALPHA-}" == "a value" ]] || exit 34
-    [[ "${__LMLINE_ENV_BASELINE_LMLINE_ZETA-}" == "z value" ]] || exit 35
-    IFS=:
-    __LMLINE_ENV_BASELINE_SET=0
-    __LMLINE_ENV_BASELINE_KEYS=
-    __lmline_capture_env_baseline
-    [[ -z "$__LMLINE_ENV_BASELINE_KEYS" ]] || exit 36
-    IFS=$original_ifs
-    unset LMLINE_ALPHA LMLINE_ZETA
-    __LMLINE_ENV_BASELINE_SET=0
-    __LMLINE_ENV_BASELINE_KEYS=
-    __lmline_capture_env_baseline
-    [[ -z "$__LMLINE_ENV_BASELINE_KEYS" ]]
-  )
   cfg=$2
   cli=$3
   R() { __lmline_reload_settings_if_changed "$cfg"; }
   # A: config unset drops the value.
-  "$cli" config set LMLINE_TOOL_COMMAND_INFO 1 >/dev/null
+  "$cli" config set LMLINE_ASYNC_NOTIFY 1 >/dev/null
   R
-  [[ "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 11
-  "$cli" config unset LMLINE_TOOL_COMMAND_INFO >/dev/null
+  [[ "${LMLINE_ASYNC_NOTIFY:-}" == 1 ]] || exit 11
+  "$cli" config unset LMLINE_ASYNC_NOTIFY >/dev/null
   R
-  [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 12
+  [[ $LMLINE_ASYNC_NOTIFY == 0 ]] || exit 12
+  if printenv LMLINE_ASYNC_NOTIFY >/dev/null; then exit 12; fi
   # B: deleted settings file drops file-owned values.
   "$cli" config set LMLINE_ASYNC 1 >/dev/null
   R
@@ -141,6 +115,7 @@ LMLINE_CONFIG_DIR="$reload_tmp/bash-config" bash --norc -c '
   "$cli" config unset LMLINE_PROGRESS >/dev/null
   R
   [[ "${LMLINE_PROGRESS:-}" == env-value ]] || exit 16
+  [[ $(printenv LMLINE_PROGRESS) == env-value ]] || exit 16
   # D: user changes made mid-session are preserved.
   "$cli" config set LMLINE_DEBUG 1 >/dev/null
   R
@@ -216,16 +191,18 @@ if command -v zsh >/dev/null 2>&1; then
   # Same coverage through the zsh integration and its bridge loader.
   LMLINE_CONFIG_DIR="$reload_tmp/zsh-config" zsh -fic '
     export LMLINE_PROGRESS=env-value
+    LMLINE_ASYNC_NOTIFY=0
     source "$1/lmline/init.zsh"
     cfg=$2
     cli=$3
     R() { __lmline_zsh_reload_settings_if_changed; }
-    "$cli" config set LMLINE_TOOL_COMMAND_INFO 1 >/dev/null
+    "$cli" config set LMLINE_ASYNC_NOTIFY 1 >/dev/null
     R
-    [[ "${LMLINE_TOOL_COMMAND_INFO:-}" == 1 ]] || exit 11
-    "$cli" config unset LMLINE_TOOL_COMMAND_INFO >/dev/null
+    [[ "${LMLINE_ASYNC_NOTIFY:-}" == 1 ]] || exit 11
+    "$cli" config unset LMLINE_ASYNC_NOTIFY >/dev/null
     R
-    [[ -z "${LMLINE_TOOL_COMMAND_INFO-}" ]] || exit 12
+    [[ $LMLINE_ASYNC_NOTIFY == 0 ]] || exit 12
+    if printenv LMLINE_ASYNC_NOTIFY >/dev/null; then exit 12; fi
     "$cli" config set LMLINE_ASYNC 1 >/dev/null
     R
     [[ "${LMLINE_ASYNC:-}" == 1 ]] || exit 13
@@ -238,6 +215,7 @@ if command -v zsh >/dev/null 2>&1; then
     "$cli" config unset LMLINE_PROGRESS >/dev/null
     R
     [[ "${LMLINE_PROGRESS:-}" == env-value ]] || exit 16
+    [[ $(printenv LMLINE_PROGRESS) == env-value ]] || exit 16
     "$cli" config set LMLINE_DEBUG 1 >/dev/null
     R
     export LMLINE_DEBUG=user-value

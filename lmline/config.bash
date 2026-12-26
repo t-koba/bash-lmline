@@ -341,17 +341,17 @@ __lmline_capture_env_baseline() {
     return 0
   fi
   __LMLINE_ENV_BASELINE_SET=1
-  local k
-  local -a baseline_keys=()
-  if [[ ${IFS-} == $' \t\n' ]]; then
-    baseline_keys=( "${!LMLINE_@}" )
-  else
-    # SC2207: compgen -v yields an IFS-delimited variable-name list.
-    # shellcheck disable=SC2207
-    baseline_keys=( $(compgen -v LMLINE_ 2>/dev/null) )
+  local k IFS=$' \t\n'
+  __LMLINE_ENV_EXPORTS=
+  # Bash before 4.4 lacks the attribute expansion. Query names only once.
+  if (( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4 )); then
+    __LMLINE_ENV_EXPORTS=$(compgen -e LMLINE_) || __LMLINE_ENV_EXPORTS=
   fi
-  for k in "${baseline_keys[@]}"; do
-    [[ "$k" =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
+  for k in "${!LMLINE_@}"; do
+    [[ "$k" =~ ^LMLINE_[A-Z0-9_]+$ && ${!k+x} ]] || continue
+    if (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[1] >= 4 )) && [[ ${!k@a} == *x* ]]; then
+      __LMLINE_ENV_EXPORTS+="$k"$'\n'
+    fi
     __LMLINE_ENV_BASELINE_KEYS+="$k"$'\n'
     printf -v "__LMLINE_ENV_BASELINE_$k" '%s' "${!k}"
   done
@@ -386,13 +386,13 @@ __lmline_reconcile_config_load() {
     ref=__LMLINE_FILESTAMP_$k
     cur=${!k-}
     stamp=${!ref-}
-    if [[ "$cur" == "$stamp" ]]; then
+    if [[ ${!k+x} && "$cur" == "$stamp" ]]; then
       if __lmline_key_in_list "$__LMLINE_ENV_BASELINE_KEYS" "$k"; then
         base=__LMLINE_ENV_BASELINE_$k
         printf -v "$k" '%s' "${!base}"
-        # SC2163: the name comes from the reload loop.
-        # shellcheck disable=SC2163
-        export "$k"
+        if ! __lmline_key_in_list "$__LMLINE_ENV_EXPORTS" "$k"; then
+          builtin export -n "$k"
+        fi
       else
         unset "$k"
       fi
