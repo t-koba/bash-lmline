@@ -550,15 +550,16 @@ __lmline_zsh_set_candidates() {
       high|medium|low) ;;
       *) risk=high; reason='unknown risk annotation' ;;
     esac
+    [[ $__LMLINE_ZSH_LAST_MODE == rewrite && $candidate == "$__LMLINE_ZSH_LAST_ORIGINAL" ]] && continue
     (( ${__LMLINE_ZSH_CANDIDATES[(Ie)$candidate]} )) && continue
     __LMLINE_ZSH_CANDIDATES+=("$candidate")
     __LMLINE_ZSH_RISKS+=("$risk")
     __LMLINE_ZSH_REASONS+=("$reason")
     __LMLINE_ZSH_FLAGS+=("${flags:--}")
   done
-  # The original is editor state, not a line-oriented engine record.
+  # Offer the original only for cycling, never as the default rewrite.
   if [[ $__LMLINE_ZSH_LAST_MODE == rewrite && -n $__LMLINE_ZSH_LAST_ORIGINAL ]] &&
-     (( ! ${__LMLINE_ZSH_CANDIDATES[(Ie)$__LMLINE_ZSH_LAST_ORIGINAL]} )); then
+     (( ${#__LMLINE_ZSH_CANDIDATES[@]} )); then
     __LMLINE_ZSH_CANDIDATES+=("$__LMLINE_ZSH_LAST_ORIGINAL")
     __LMLINE_ZSH_RISKS+=(low)
     __LMLINE_ZSH_REASONS+=('-')
