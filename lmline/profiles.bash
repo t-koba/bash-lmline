@@ -375,9 +375,9 @@ profile_endpoint_set_secret() {
   # Re-read only the global selection under the config lock. The startup
   # view can be stale and includes environment and project overrides.
   if (
-    LMLINE_ACTIVE_ENDPOINT='' LMLINE_BASE_URL='' LMLINE_MODEL=''
+    unset LMLINE_ACTIVE_ENDPOINT LMLINE_BASE_URL LMLINE_MODEL &&
     __lmline_load_export_file "$config_file" &&
-      [[ $LMLINE_ACTIVE_ENDPOINT == "$name" && $LMLINE_BASE_URL == "$base" && -n $LMLINE_MODEL ]] &&
+      [[ ${LMLINE_ACTIVE_ENDPOINT-} == "$name" && ${LMLINE_BASE_URL-} == "$base" && -n ${LMLINE_MODEL-} ]] &&
       profile_find_line "$models_file" "$name" "$LMLINE_MODEL" >/dev/null
   ); then
     write_config_value LMLINE_API_KEY_FILE "$secret_file"
