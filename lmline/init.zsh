@@ -1355,14 +1355,10 @@ __lmline_zsh_preview_restore_key() {
   emulate -L zsh
   local key=$1 widget=$2 saved=$3 map=__lmline_zsh_preview_map
   local -a words
-  # bindkey canonicalizes the key spelling. Check only the resolved widget.
-  local current
-  current=$(builtin bindkey -M "$map" "$key" 2>/dev/null) || return 0
-  words=(${(z)current})
-  [[ -n "$saved" && ${#words} == 2 && $words[2] == "$widget" ]] || return 0
-  # Replay bindkey's shell-quoted words without eval, including string macros.
+  [[ -n $saved ]] && __lmline_zsh_binding_is "$map" "$key" "$widget" || return 0
+  # Replay bindkey's quoted operands without eval or option parsing.
   words=(${(z)saved})
-  builtin bindkey "${(@Q)words[2,-1]}" 2>/dev/null || true
+  builtin bindkey "${(@Q)words[2,-3]}" -- "${(@Q)words[-2,-1]}" 2>/dev/null || true
 }
 
 # Restore the UI only. Tab acceptance leaves the candidates preview-owned
@@ -1598,8 +1594,8 @@ __lmline_zsh_preview_hooks() {
 }
 
 __lmline_zsh_preview_start() {
-  local map=__lmline_zsh_preview_map tab ctrl_g tab_binding ctrl_g_binding \
-    word_key word_saved word_binding reserved_key reserved_binding
+  local map=__lmline_zsh_preview_map tab ctrl_g \
+    word_key word_saved reserved_key reserved_binding
   local -a reserved_keys
   __lmline_zsh_preview_hooks || return 1
   ! builtin bindkey -l "$map" 2>/dev/null && builtin bindkey -A "$KEYMAP" "$map" || return 1
@@ -1608,34 +1604,22 @@ __lmline_zsh_preview_start() {
     return 1
   fi
   word_key=${LMLINE_KEY_PREVIEW_WORD:-'^X^W'}
-  # Compare resolved bindings, not spellings: ^I and \C-i are the same key.
-  if ! tab_binding=$(builtin bindkey -M "$map" '^I') || \
-      ! ctrl_g_binding=$(builtin bindkey -M "$map" '^G'); then
-    builtin bindkey -D "$map"
-    return 1
-  fi
-  word_saved=
-  word_binding=
-  if [[ -n "$word_key" ]]; then
-    word_saved=$(builtin bindkey -L -M "$map" "$word_key" 2>/dev/null) || word_key=
-    if [[ -n "$word_key" ]]; then
-      word_binding=$(builtin bindkey -M "$map" "$word_key" 2>/dev/null) || word_key=
-      if [[ "$word_binding" == "$tab_binding" || "$word_binding" == "$ctrl_g_binding" ]]; then
+  # The saved commands already use canonical key spellings (^I == \C-i).
+  word_saved=$(builtin bindkey -L -M "$map" -- "$word_key" 2>/dev/null) || word_key=
+  if [[ $word_saved == "$tab" || $word_saved == "$ctrl_g" ]]; then
+    word_key=
+  elif [[ -n $word_key && $word_saved != *' undefined-key' ]]; then
+    reserved_keys=("$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT"
+      "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP"
+      "$LMLINE_KEY_HISTORY_SEARCH")
+    for reserved_key in "${reserved_keys[@]}"; do
+      [[ -n $reserved_key ]] || continue
+      reserved_binding=$(builtin bindkey -L -M "$map" -- "$reserved_key" 2>/dev/null) || continue
+      if [[ $word_saved == "$reserved_binding" ]]; then
         word_key=
-      else
-        reserved_keys=("$LMLINE_KEY_GENERATE" "$LMLINE_KEY_REWRITE" "$LMLINE_KEY_NEXT" \
-          "$LMLINE_KEY_PREV" "$LMLINE_KEY_EXPLAIN" "$LMLINE_KEY_FIX" "$LMLINE_KEY_CLIP" \
-          "$LMLINE_KEY_HISTORY_SEARCH")
-        for reserved_key in "${reserved_keys[@]}"; do
-          [[ -n "$reserved_key" ]] || continue
-          reserved_binding=$(builtin bindkey -M "$map" "$reserved_key" 2>/dev/null) || continue
-          if [[ "$word_binding" == "$reserved_binding" && "$reserved_binding" != *' undefined-key' ]]; then
-            word_key=
-            break
-          fi
-        done
+        break
       fi
-    fi
+    done
   fi
   typeset -g __LMLINE_ZSH_PREVIEW_KEYMAP=$KEYMAP __LMLINE_ZSH_PREVIEW_BUFFER=$BUFFER \
     __LMLINE_ZSH_PREVIEW_CURSOR=$CURSOR __LMLINE_ZSH_PREVIEW_TAB=$tab __LMLINE_ZSH_PREVIEW_CTRL_G=$ctrl_g
@@ -1643,7 +1627,7 @@ __lmline_zsh_preview_start() {
     __LMLINE_ZSH_PREVIEW_OFFSET=0
   builtin bindkey -M "$map" '^I' __lmline_zsh_preview_accept &&
     builtin bindkey -M "$map" '^G' __lmline_zsh_preview_cancel || return 1
-  [[ -z "$word_key" ]] || builtin bindkey -M "$map" "$word_key" __lmline_zsh_preview_accept_word
+  [[ -z "$word_key" ]] || builtin bindkey -M "$map" -- "$word_key" __lmline_zsh_preview_accept_word
 }
 
 __lmline_zsh_offer_index() {
@@ -1795,7 +1779,7 @@ __lmline_zsh_history_search_enabled() {
 }
 
 # bindkey -L quotes widget names and marks string macros with -s.
-__lmline_zsh_history_binding_is() {
+__lmline_zsh_binding_is() {
   local binding
   binding=$(builtin bindkey -L -M "$1" -- "$2" 2>/dev/null) || return 1
   [[ $binding == "bindkey -M $1 "*" $3" ]]
@@ -1846,7 +1830,7 @@ __lmline_zsh_history_prefix_bound() {
     (( i += step ))
     if (( i <= ${#canon} )); then
       prefix=${canon[1,i-1]}
-      __lmline_zsh_history_binding_is "$map" "$prefix" undefined-key || return 0
+      __lmline_zsh_binding_is "$map" "$prefix" undefined-key || return 0
     fi
   done
   return 1
@@ -1903,7 +1887,7 @@ __lmline_zsh_history_search_key_ok() {
   fi
   local map
   for map in emacs viins; do
-    if ! __lmline_zsh_history_binding_is "$map" "$key" undefined-key; then
+    if ! __lmline_zsh_binding_is "$map" "$key" undefined-key; then
       print -ru2 -- "lmline: LMLINE_KEY_HISTORY_SEARCH must be free in $map; history search key not bound"
       return 1
     fi
@@ -2241,7 +2225,7 @@ __lmline_zsh_unbind_history_search() {
   unsetopt xtrace allexport
   local map
   for map in emacs viins; do
-    if __lmline_zsh_history_binding_is "$map" "$1" lmline-zsh-history-search-widget; then
+    if __lmline_zsh_binding_is "$map" "$1" lmline-zsh-history-search-widget; then
       builtin bindkey -r -M "$map" -- "$1"
     fi
   done
