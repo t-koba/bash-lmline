@@ -409,15 +409,10 @@ __lmline_tool_command_name_valid() {
 # Local tool implementations exposed to the engine
 
 __lmline_tool_commands() {
-  local query=${1-} all_commands
-  all_commands=$(__lmline_collect_all_commands)
-  if [[ -z "$query" ]]; then
-    printf '%s\n' "$all_commands" | sed -n "1,${LMLINE_TOOL_COMMANDS_LIMIT}p"
-    return 0
-  fi
-  printf '%s\n' "$all_commands" |
-    awk -v query="$query" -v limit="${LMLINE_TOOL_COMMANDS_LIMIT}" '
+  __lmline_collect_all_commands |
+    LMLINE_SEARCH_QUERY=${1-} awk -v limit="${LMLINE_TOOL_COMMANDS_LIMIT:-120}" '
       BEGIN {
+        query = ENVIRON["LMLINE_SEARCH_QUERY"]
         q = tolower(query)
         n = split(query, raw, /[[:space:]]+/)
         for (i = 1; i <= n; i++) {
@@ -426,16 +421,15 @@ __lmline_tool_commands() {
           if (length(token) >= 3) tokens[++token_count] = tolower(token)
         }
       }
-      {
+      count < limit {
         line = tolower($0)
-        matched = (index(line, q) > 0)
+        matched = (q == "" || index(line, q) > 0)
         for (i = 1; !matched && i <= token_count; i++) {
           matched = (index(line, tokens[i]) > 0)
         }
         if (matched && !seen[$0]++) {
           print
           count++
-          if (count >= limit) exit
         }
       }
     '
@@ -536,29 +530,25 @@ __lmline_validate_tool_info_timeout() {
   }
 }
 
-# Output caps fail closed: awk accepts a numeric prefix (so "200000x" would
-# behave as 200000 and widen the untrusted text sent to the model), so a
-# malformed nonempty limit must be rejected before any tool output is
-# generated. Unset/empty keep the documented defaults (40 lines, 240 bytes);
-# leading zeros stay accepted and keep their numeric value.
-__lmline_validate_tool_info_limits() {
-  local lines=${LMLINE_TOOL_INFO_LINES:-40} bytes=${LMLINE_TOOL_INFO_LINE_BYTES:-240} display_value
-  [[ "$lines" =~ ^0*[1-9][0-9]*$ ]] || {
-    display_value=$(__lmline_display_field "${LMLINE_TOOL_INFO_LINES-}") || display_value='[unavailable]'
-    printf 'lmline: invalid LMLINE_TOOL_INFO_LINES: %s (expected a positive integer)\n' "$display_value" >&2
+# Reject malformed caps before collection: awk accepts numeric prefixes.
+# Empty settings use the defaults installed when this file is sourced.
+__lmline_validate_tool_limits() {
+  local key value display_value
+  for key in LMLINE_TOOL_INFO_LINES LMLINE_TOOL_INFO_LINE_BYTES LMLINE_TOOL_COMMANDS_LIMIT \
+             LMLINE_TOOL_FILES_LIMIT LMLINE_TOOL_GIT_STATUS_LINES LMLINE_TOOL_FILE_EXCERPT_LINES; do
+    value=${!key-}
+    [[ -z "$value" || "$value" =~ ^0*[1-9][0-9]*$ ]] && continue
+    display_value=$(__lmline_display_field "$value") || display_value='[unavailable]'
+    printf 'lmline: invalid %s: %s (expected a positive integer)\n' "$key" "$display_value" >&2
     return 2
-  }
-  [[ "$bytes" =~ ^0*[1-9][0-9]*$ ]] || {
-    display_value=$(__lmline_display_field "${LMLINE_TOOL_INFO_LINE_BYTES-}") || display_value='[unavailable]'
-    printf 'lmline: invalid LMLINE_TOOL_INFO_LINE_BYTES: %s (expected a positive integer)\n' "$display_value" >&2
-    return 2
-  }
+  done
+  return 0
 }
 
 __lmline_probe_command() {
   local cmd=$1 flag=$2 timeout_s=${LMLINE_TOOL_INFO_TIMEOUT:-2} max_lines=${LMLINE_TOOL_INFO_LINES:-40} max_bytes=${LMLINE_TOOL_INFO_LINE_BYTES:-240}
   __lmline_validate_tool_info_timeout || return $?
-  __lmline_validate_tool_info_limits || return $?
+  __lmline_validate_tool_limits || return $?
   local tmp status=0
   tmp=$(mktemp "$(__lmline_tmp_root)/lmline-probe.XXXXXX") || return 1
   __lmline_timeout_run "$timeout_s" "$cmd" "$flag" </dev/null >"$tmp" 2>&1 || status=$?
@@ -584,7 +574,7 @@ __lmline_tool_command_info() {
   __lmline_clamp_int max_commands 30 2147483647 1
   [[ $max_commands != 0 ]] || max_commands=30
   __lmline_validate_tool_info_timeout || return $?
-  __lmline_validate_tool_info_limits || return $?
+  __lmline_validate_tool_limits || return $?
   local aliases
   local -a command_words=()
   aliases=$(__lmline_caller_alias_names) || return 1
@@ -657,13 +647,12 @@ __lmline_tool_files() {
     else
       cat
     fi |
-    sed -n "1,${LMLINE_TOOL_FILES_LIMIT}p" |
+    awk -v limit="${LMLINE_TOOL_FILES_LIMIT:-80}" 'NR <= limit' |
     __lmline_tool_data_block "FILES" "${LMLINE_TOOL_FILES_LIMIT:-80}" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
 }
 
 __lmline_tool_git_status() {
   local max_lines=${LMLINE_TOOL_GIT_STATUS_LINES:-80} root
-  [[ "$max_lines" =~ ^[1-9][0-9]*$ ]] || max_lines=80
   if ! command -v git >/dev/null 2>&1 || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     printf 'repository=none\n' |
       __lmline_tool_data_block "GIT_STATUS" "$max_lines" "${LMLINE_TOOL_INFO_LINE_BYTES:-240}"
@@ -679,7 +668,6 @@ __lmline_tool_git_status() {
 __lmline_tool_file_excerpt() {
   local path=${1-} query=${2-} max_lines=${LMLINE_TOOL_FILE_EXCERPT_LINES:-80}
   local dir base cwd_real dir_real file_real size lines counts separators safe_query safe_path
-  [[ "$max_lines" =~ ^[1-9][0-9]*$ ]] || max_lines=80
   path=${path#./}
   if [[ -z "$path" ]]; then
     printf 'error=missing_path\n'

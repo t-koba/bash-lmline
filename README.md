@@ -1902,6 +1902,10 @@ file_excerpt    bounded excerpt from one NUL-free text file under the current di
                 optional single-line literal filter; disabled by default
 ```
 
+Tool result limits for `commands`, `files`, `git_status`, `file_excerpt` and the
+command-info line and byte caps must be positive decimal integers. Empty values
+use the defaults. Invalid limits stop the request before contacting the provider.
+
 Suggestion tools provide reference data only; a provider response cannot execute
 model-selected commands. Run a command explicitly with `lmline sandbox run -- COMMAND`;
 that path requires microsandbox and never falls back to local execution. Tool results
