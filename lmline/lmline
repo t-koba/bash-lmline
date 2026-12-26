@@ -1177,7 +1177,7 @@ EOF
 __lmline_config_file_apply() {
   local file=$1 tmp key value assignment quoted pattern='' line
   local -a keys=() lines=()
-  local first=1 i
+  local first=1 i has_assignment=0
   shift
   (( $# > 0 )) || return 2
   # Render every assignment before touching the file. An argument is either
@@ -1214,9 +1214,15 @@ __lmline_config_file_apply() {
       exit 2
     }
     quoted=$(quote_bash "$value")
+    has_assignment=1
     keys+=("$key")
     lines+=("export ${key}=${quoted}")
   done
+  # A pure removal from a file that does not exist changes nothing; do not
+  # create an empty settings file (or its directory) for it.
+  if (( has_assignment == 0 )) && [[ ! -e "$file" ]]; then
+    return 0
+  fi
   mkdir -p "${file%/*}"
   touch "$file"
   # Stage beside the destination so the final mv is a same-filesystem rename

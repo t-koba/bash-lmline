@@ -1892,6 +1892,18 @@ LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config get | gr
   LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-unset LMLINE_ASYNC
   ! LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-get | grep -q "LMLINE_ASYNC="
 )
+# Unsetting a key from a missing settings/project file is a no-op and must
+# not create an empty config file.
+missing_unset_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-missing-unset.XXXXXX")
+mkdir "$missing_unset_tmp/work"
+(
+  cd "$missing_unset_tmp/work" || fail "could not enter missing-unset directory"
+  LMLINE_CONFIG_DIR="$missing_unset_tmp/config" "$repo_dir/lmline/lmline" config project-unset LMLINE_MODEL
+  [[ ! -e .lmline.bash ]] || fail "project-unset on a missing file created .lmline.bash"
+)
+LMLINE_CONFIG_DIR="$missing_unset_tmp/config" "$repo_dir/lmline/lmline" config unset LMLINE_MODEL
+[[ ! -e "$missing_unset_tmp/config/settings.bash" ]] || fail "unset on a missing file created settings.bash"
+rm -rf "$missing_unset_tmp"
 safe_project=$(mktemp -d "${TMPDIR:-/tmp}/lmline-safe-project.XXXXXX")
 LMLINE_CONFIG_DIR="$cfg_tmp/config-safe" "$repo_dir/lmline/lmline" config set LMLINE_PROJECT_CONFIG 1
 (
