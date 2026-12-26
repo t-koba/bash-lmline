@@ -1930,7 +1930,7 @@ case "$cmd" in
     fi
     for secret_file in "$config_dir"/secrets/*.secret; do
       [[ -f "$secret_file" ]] || continue
-      secret_perm=$(stat -f %Lp "$secret_file" 2>/dev/null || stat -c %a "$secret_file" 2>/dev/null || true)
+      secret_perm=$(stat -c %a "$secret_file" 2>/dev/null || stat -f %Lp "$secret_file" 2>/dev/null || true)
       if [[ -n "$secret_perm" && "$secret_perm" != 600 ]]; then
         printf '  WARNING: secret file is not mode 600 (%s): %s\n' "$secret_perm" "$secret_file"
         profile_issues=$((profile_issues + 1))
