@@ -1523,6 +1523,12 @@ __lmline_decode_response_candidate() {
 }
 
 __lmline_response_rejection_reason() {
+  # Response framing removes final newlines. An echo is still a no-op;
+  # keep the actual editor bytes for the separate prefix check below.
+  if [[ $1 == "$line" || ( $original_line == "$1"* && ${original_line#"$1"} != *[!$'\n']* ) ]]; then
+    printf 'same-as-input'
+    return 0
+  fi
   if [[ -n ${generate_prefix-} && $1 != "$generate_prefix"* ]]; then
     printf 'changed-prefix'
     return 0
@@ -1537,7 +1543,7 @@ __lmline_response_rejection_reason() {
 # cached candidate remains valid under the current policy.
 __lmline_cache_emit() {
   local response=$1 cached_line body flags candidate rejection risk_fields
-  local valid_count=0 valid_output='' line plain_output='' escaped decoded rendered
+  local valid_count=0 valid_output='' plain_output='' escaped decoded rendered
   if [[ "$mode" == explain || "$mode" == clip ]]; then
     __lmline_cache_emit_status
     __lmline_replay_answer <"$response"
@@ -1573,8 +1579,8 @@ __lmline_cache_emit() {
     rejection=$(__lmline_response_rejection_reason "$decoded")
     [[ "$rejection" == ok ]] || continue
     __lmline_candidate_risk_fields "$decoded" "${shell_name:-bash}" risk_fields
-    printf -v line 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$candidate"
-    valid_output+="$line"
+    printf -v rendered 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$candidate"
+    valid_output+="$rendered"
     valid_count=$((valid_count + 1))
   done <"$response"
   (( valid_count > 0 )) || return 1
@@ -1925,10 +1931,6 @@ __lmline_emit_candidates() {
         continue
       }
       truncated=1
-    fi
-    if [[ "$candidate" == "$line" || "$candidate" == "$original_line" ]]; then
-      printf 'same-as-input\t%s\n' "$candidate" >>"$rejected_file"
-      continue
     fi
     if [[ "$LMLINE_TOOL_MODE" == none ]] && __lmline_contains_tool_request "$candidate"; then
       printf 'invalid:tool-request-unsupported\t%s\n' "$candidate" >>"$rejected_file"
