@@ -130,3 +130,40 @@ env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/d
   bash --noprofile --norc -i "$work/builtin-alias.bash" "$repo_dir" \
   >"$work/builtin-alias.log" 2>&1 || { cat "$work/builtin-alias.log" >&2; fail "Bash startup with builtin alias"; }
 ok "Bash ignores the builtin alias and refuses deferred loads after command is shadowed"
+
+# The first widget use sources async.bash with alias expansion temporarily
+# disabled. The worker must still receive aliases from the editing shell.
+cat >"$work/async-alias-engine" <<'ENGINE'
+#!/usr/bin/env bash
+printf '%s' "${LMLINE_SHELL_ALIASES-}" >"$TEST_ALIAS_OUTPUT"
+printf 'lmline-candidate: low\tno matching risk rule\t-\techo safe\n'
+ENGINE
+chmod +x "$work/async-alias-engine"
+cat >"$work/async-alias.bash" <<'BASH'
+set -e
+shopt -s expand_aliases
+alias lmline_async_alias_probe=':'
+source "$1/lmline/init.bash"
+__lmline_load_runtime
+shopt -q expand_aliases || { echo 'runtime load changed expand_aliases' >&2; exit 1; }
+__lmline_async_start generate 'echo sample' 11 "$2/result" probe-key
+wait "$__LMLINE_ASYNC_PID"
+grep -Fxq lmline_async_alias_probe "$3" || {
+  echo 'async engine did not receive active caller alias' >&2
+  exit 1
+}
+grep -q '^lmline-candidate: ' "$2/result" || {
+  echo 'async worker did not publish candidate' >&2
+  exit 1
+}
+BASH
+mkdir "$work/async-config"
+env -i HOME="$work/interactive-state" PATH="$PATH" LC_ALL=C TERM=dumb INPUTRC=/dev/null \
+  LMLINE_CONFIG_DIR="$work/async-config" LMLINE_BIND_KEYS=0 \
+  LMLINE_ENGINE="$work/async-alias-engine" TEST_ALIAS_OUTPUT="$work/async-aliases" \
+  bash --noprofile --norc -i "$work/async-alias.bash" \
+  "$repo_dir" "$work" "$work/async-aliases" >"$work/async-alias.log" 2>&1 || {
+    cat "$work/async-alias.log" >&2
+    fail "Bash async validation receives aliases after deferred runtime loading"
+  }
+ok "Bash async validation keeps active caller aliases after deferred runtime loading"
