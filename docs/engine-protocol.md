@@ -282,6 +282,8 @@ explanation-truncated original_bytes=<N> max_bytes=<M>   # explain
 clip-output-truncated original_bytes=<N> max_bytes=<M>   # clip
 ```
 
+The engine reads one JSON object per `data:` line. It recognizes `[DONE]`
+or, on a successful transport, a string `finish_reason` on the first choice.
 A streamed round that ends without usable output and without a recognized tool call
 follows the buffered request path, preserving any successfully completed tool rounds.
 In particular, when an interrupted stream has emitted zero user-visible bytes, the

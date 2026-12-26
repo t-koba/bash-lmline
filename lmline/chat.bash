@@ -1647,11 +1647,25 @@ __lmline_stream_handle_line() {
   return 0
 }
 
-__lmline_stream_curl() {
+# Decode each data line as it arrives. NUL frames preserve trailing newlines;
+# remove embedded NULs from text before framing (Bash cannot store them).
+__lmline_stream_events() (
+  set -o pipefail
   # -q first: ignore implicit curlrc so only the configured provider is contacted.
   curl -q -sS -N --max-time "$LMLINE_ENGINE_TIMEOUT" "${curl_headers[@]}" \
-    -X POST --data-binary @"$1" "$base/chat/completions" 2>"$err_file"
-}
+    -X POST --data-binary @"$1" "$base/chat/completions" 2>"$err_file" |
+    jq --unbuffered -Rj '
+      select(startswith("data:")) | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r")
+      | if . == "[DONE]" then "done"
+        else (try fromjson catch {})
+        | (try .choices[0] catch {}) as $choice
+        | (if ($choice.finish_reason? | type) == "string" then "finish" else empty end),
+          (if $choice.delta.tool_calls? then "tools:" + tojson else empty end),
+          (if .usage.prompt_tokens? != null then "usage:" + tojson else empty end),
+          ("text:" + (($choice.delta.content? // "") | strings | gsub("\u0000"; "")))
+        end | ., "\u0000"
+    ' 2>/dev/null && printf 'ok\0'
+)
 
 # Appends the streamed assistant turn to the conversation before a tool round.
 __lmline_stream_append_assistant() {
@@ -1677,10 +1691,9 @@ __lmline_stream_chat() {
   local content_file=$work_dir/stream-content.round-${tool_round}.txt
   local tc_raw_file=$work_dir/stream-tool-chunks.round-${tool_round}.jsonl
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
-  local data chunk buf sse_line out_line attempt saw_data=0 stream_skip=0
+  local event chunk buf out_line attempt saw_data=0 stream_skip=0
   local content_bytes=0 emitted_bytes=0 stripped_text
-  local saw_done=0 saw_finish=0 stream_complete=0 curl_status
-  local curl_status_file=$work_dir/stream-curl.status.round-${tool_round}
+  local saw_done=0 saw_finish=0 stream_complete=0 transport_ok=0
   # stream_options.include_usage enables token counts in the status line, but
   # some providers reject it; retry once without it when no SSE data arrived.
   for attempt in with-usage plain; do
@@ -1696,25 +1709,20 @@ __lmline_stream_chat() {
     : >"$content_file"
     : >"$tc_raw_file"
     : >"$usage_chunk_file"
-    : >"$curl_status_file"
-    while IFS= read -r sse_line; do
-      sse_line=${sse_line%$'\r'}
-      [[ "$sse_line" == data:* ]] || continue
-      data=${sse_line#data:}
-      data=${data# }
-      [[ "$data" == '[DONE]' ]] && { saw_done=1; break; }
+    transport_ok=0
+    while IFS= read -r -d '' event; do
+      case $event in
+        ok) transport_ok=1; continue ;;
+        done) saw_done=1; break ;;
+      esac
       saw_data=1
-      # A non-null finish_reason marks the provider-side end of the answer for
-      # providers that never send [DONE].
-      [[ "$data" == *'"finish_reason":"'* || "$data" == *'"finish_reason": "'* ]] && saw_finish=1
-      if [[ "$data" == *'"tool_calls"'* ]]; then
-        printf '%s\n' "$data" >>"$tc_raw_file"
-      fi
-      if [[ "$data" == *'"usage"'* && "$data" == *'"prompt_tokens"'* ]]; then
-        printf '%s' "$data" >"$usage_chunk_file"
-      fi
-      chunk=$(printf '%s' "$data" | jq -j '.choices[0].delta.content // empty' 2>/dev/null; printf x)
-      chunk=${chunk%x}
+      case $event in
+        finish) saw_finish=1; continue ;;
+        tools:*) printf '%s\n' "${event#tools:}" >>"$tc_raw_file"; continue ;;
+        usage:*) printf '%s' "${event#usage:}" >"$usage_chunk_file"; continue ;;
+        text:*) chunk=${event#text:} ;;
+        *) continue ;;
+      esac
       [[ -n "$chunk" ]] || continue
       printf '%s' "$chunk" >>"$content_file"
       buf+=${chunk//$'\r'/$'\n'}
@@ -1723,23 +1731,22 @@ __lmline_stream_chat() {
         buf=${buf#*$'\n'}
         __lmline_stream_handle_line "$out_line" || :
       done
-    done < <(__lmline_stream_curl "$stream_payload"; printf '%s' "$?" >"$curl_status_file")
+    done < <(__lmline_stream_events "$stream_payload")
     if [[ -n "$buf" ]]; then
       __lmline_stream_handle_line "$buf" || :
     fi
-    curl_status=$(cat "$curl_status_file" 2>/dev/null) || curl_status=1
     if (( saw_data == 1 )); then
       break
     fi
     # Retry without stream_options only after a successful curl with no SSE
     # data; a transport failure may have reached the provider already.
-    if [[ "$attempt" != with-usage || "$curl_status" != 0 ]]; then
+    if [[ "$attempt" != with-usage || "$transport_ok" != 1 ]]; then
       break
     fi
   done
   (( saw_data == 1 )) || return 1
   stream_complete=$saw_done
-  [[ "$curl_status" == 0 ]] && (( saw_finish == 1 )) && stream_complete=1
+  (( transport_ok && saw_finish )) && stream_complete=1
   if (( stream_complete == 0 && emitted_bytes == 0 )); then
     # Interrupted before anything reached the user; the buffered fallback
     # can retry the whole request cleanly.

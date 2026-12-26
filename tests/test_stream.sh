@@ -166,7 +166,7 @@ option_retry_out=$(run_stream_engine)
 grep -q 'compatibility stream' <<<"$option_retry_out" || fail "no-usage stream compatibility retry"
 [[ $(cat "$CURL_LOG") == $'with-usage\nplain' ]] || fail "successful no-data response retries once without stream_options"
 
-# A complete stream ([DONE] received) must not be flagged as interrupted.
+# A parsed finish reason also completes a successful stream without [DONE].
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 streaming=0
@@ -184,9 +184,7 @@ if (( streaming )); then
   cat <<'SSE'
 data: {"choices":[{"delta":{"content":"complete explanation"},"finish_reason":null}]}
 
-data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
-
-data: [DONE]
+data: {"choices":[{"delta":{},"finish_reason" :  "stop"}]}
 
 SSE
   exit 0
