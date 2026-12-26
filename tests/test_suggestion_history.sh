@@ -873,7 +873,7 @@ for shell in bash zsh; do
   command -v "$shell" >/dev/null || continue
   id_dir="$tmp/id-sequence-$shell"
   mkdir -m 700 "$id_dir"
-  (exec_history_writer "$shell" "$id_dir" record-twice id-sequence "$tmp/id-sequence-$shell.out") ||
+  (exec_history_writer "$shell" "$id_dir" record-twice id-sequence-日本 "$tmp/id-sequence-$shell.out") ||
     fail "$shell generated duplicate IDs for two same-second records"
   committed_history "$id_dir" >"$tmp/id-sequence-$shell.records" ||
     fail "$shell did not commit same-second records"

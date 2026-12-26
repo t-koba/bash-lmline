@@ -740,14 +740,12 @@ __lmline_record_suggestion() {
   # Only an exact 1 enables recording; unset, empty and other values skip it.
   [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
   # BASHPID tracks the actual process; $$ stays the parent shell PID in subshells.
-  local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes append_status=0 writer_pid=${BASHPID:-$$}
-  # Bash 4.2+ printf %T avoids two external date processes. Keep the normal
+  local mode=$1 original=$2 candidate=$3 date_id timestamp tz_declaration tz_attributes record bytes=0 append_status=0 writer_pid=${BASHPID:-$$}
+  # Bash 4.2+ printf %T avoids an external date process. Keep the normal
   # command path when either utility is overridden by a shell function.
   if builtin declare -F date >/dev/null 2>&1 || builtin declare -F printf >/dev/null 2>&1; then
-    date_id=$(date +%Y%m%d%H%M%S)
     timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
   else
-    printf -v date_id '%(%Y%m%d%H%M%S)T' -1
     # A readonly TZ cannot be temporarily overridden for UTC formatting.
     tz_declaration=$(builtin declare -p TZ 2>/dev/null) || tz_declaration=
     tz_attributes=${tz_declaration#declare }
@@ -757,18 +755,22 @@ __lmline_record_suggestion() {
       *) TZ=UTC0 printf -v timestamp '%(%Y-%m-%dT%H:%M:%SZ)T' -1 ;;
     esac
   fi
+  case $timestamp in
+    ????-??-??T??:??:??Z) date_id=${timestamp//[-:TZ]/} ;;
+    *) date_id=$timestamp ;;
+  esac
   # Two accepts in one second from the same shell still need distinct IDs.
   case ${__LMLINE_HISTORY_ID_SEQUENCE-} in
     ''|*[!0-9]*) __LMLINE_HISTORY_ID_SEQUENCE=0 ;;
   esac
   __LMLINE_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_HISTORY_ID_SEQUENCE + 1))
   __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid-$__LMLINE_HISTORY_ID_SEQUENCE
-  builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q' \
-    "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate"
+  # %n counts the quoted bytes; the here-string adds one newline.
+  builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q%n' \
+    "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate" bytes || return 2
   __lmline_history_dir_ready || return 2
   __lmline_history_log_ready || return 2
-  bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
-  command perl -- "$__LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes))" \
+  command perl -- "$__LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes + 1))" \
     "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null <<<"$record" || append_status=$?
   # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in

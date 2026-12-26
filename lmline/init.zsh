@@ -1234,21 +1234,20 @@ __lmline_zsh_record_suggestion() {
   # Only an exact 1 enables recording; unset, empty and other values skip it.
   [[ ${LMLINE_RECORD_SUGGESTIONS-} == 1 ]] || return 0
   # zsh's $$ stays the main shell PID in a subshell; load sysparams only there.
-  local mode=$1 original=$2 candidate=$3 id timestamp record bytes append_status=0 writer_pid=$$
+  local mode=$1 original=$2 candidate=$3 id timestamp record append_status=0 writer_pid=$$
   if (( ${ZSH_SUBSHELL:-0} > 0 )); then
     zmodload zsh/system 2>/dev/null || return 2
     writer_pid=${sysparams[pid]:-}
     case $writer_pid in ''|*[!0-9]*|0*) return 2 ;;
     esac
   fi
-  id=$(date -u +%Y%m%d%H%M%S 2>/dev/null || print '0')-$writer_pid
   timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || print 'unknown')
   # Two accepts in one second from the same shell still need distinct IDs.
   case ${__LMLINE_ZSH_HISTORY_ID_SEQUENCE-} in
     ''|*[!0-9]*) __LMLINE_ZSH_HISTORY_ID_SEQUENCE=0 ;;
   esac
   __LMLINE_ZSH_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_ZSH_HISTORY_ID_SEQUENCE + 1))
-  id=$id-$__LMLINE_ZSH_HISTORY_ID_SEQUENCE
+  id=${timestamp//[-:TZ]/}-$writer_pid-$__LMLINE_ZSH_HISTORY_ID_SEQUENCE
   __LMLINE_ZSH_LAST_SUGGESTION_ID=$id
   print -r -v record "id=${(q)id}
 timestamp=${(q)timestamp}
@@ -1258,8 +1257,9 @@ original=${(q)original}
 candidate=${(q)candidate}"
   __lmline_zsh_history_dir_ready || return 2
   __lmline_zsh_history_log_ready || return 2
-  bytes=$(command wc -c 2>/dev/null <<<"$record") || return 2
-  command perl -- "$LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes))" \
+  # Count bytes after shell quoting, including the here-string newline.
+  setopt localoptions nomultibyte
+  command perl -- "$LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$(( ${#record} + 1 ))" \
     "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null <<<"$record" || append_status=$?
   # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in
