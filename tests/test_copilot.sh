@@ -230,6 +230,7 @@ async function earlySignalShutdown() {
       require('net').createServer().listen(process.argv[1], () => process.exit(0));
     `, socket]);
     assert(fs.existsSync(socket), 'stale socket fixture missing');
+    assert.match((await cli('doctor')).stdout, /^daemon=stopped$/m);
     fs.unlinkSync(process.env.LMLINE_TEST_LSP_STOPPED);
     const countInitializations = () => fs.readFileSync(process.env.LMLINE_FAKE_COPILOT_LOG, 'utf8')
       .split('\n').filter(line => line === 'initialize').length;

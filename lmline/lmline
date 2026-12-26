@@ -1883,12 +1883,7 @@ case "$cmd" in
     printf '\ncopilot\n'
     if [[ -d "$config_dir/copilot/node_modules/@github/copilot-language-server" ]]; then
       printf 'package=installed\n'
-      if [[ -S "${LMLINE_COPILOT_RUNTIME_DIR:-$config_dir/copilot/runtime}/daemon.sock" ]]; then
-        printf 'daemon=running\n'
-        copilot_client status 2>/dev/null || printf 'auth=unavailable\n'
-      else
-        printf 'daemon=stopped\nstatus=run lmline copilot status\n'
-      fi
+      copilot_client doctor 2>/dev/null || printf 'daemon=unavailable\nstatus=run lmline copilot status\n'
     else
       printf 'package=not-installed\n  -> lmline copilot setup\n'
     fi

@@ -154,6 +154,7 @@ async function call(payload, timeout = timeoutMs) {
   try { return await connect(payload, timeout); }
   catch (error) {
     if (error && error.code && (error.code === 'ECONNREFUSED' || error.code === 'ENOENT')) {
+      if (payload.op === 'doctor') return { ok: true, stopped: true };
       if (payload.op === 'accept') return { ok: true };
       await startDaemon();
       return connect(payload, timeout);
@@ -437,10 +438,14 @@ async function runDaemon() {
       return { ok: true };
     }
     if (request.op === 'logout') clearFeedback();
-    await lsp.start();
-    if (request.op === 'status') {
+    const localChecksOnly = request.op === 'doctor';
+    if (localChecksOnly) {
+      if (!lsp.ready()) return { ok: true };
+    } else await lsp.start();
+    if (localChecksOnly || request.op === 'status') {
       let result;
-      try { result = await lsp.request('checkStatus', { localChecksOnly: false }); } catch (_) { result = lsp.status; }
+      try { result = await lsp.request('checkStatus', { localChecksOnly }); } catch (_) { result = localChecksOnly ? null : lsp.status; }
+      if (localChecksOnly) return { ok: true, status: result };
       return { ok: true, status: result, messages: lsp.messages.splice(0) };
     }
     if (request.op === 'login') {
@@ -627,7 +632,7 @@ async function main() {
     if (mode) payload.mode = String(mode);
     if (contextText) payload.contextText = String(contextText);
   } else if (command === 'accept') payload = { op: 'accept', token: process.argv[3] || '' };
-  else if (['status', 'login', 'logout'].includes(command)) payload = { op: command };
+  else if (['doctor', 'status', 'login', 'logout'].includes(command)) payload = { op: command };
   else fail('usage: copilot-client.js edit LINE POINT CWD | accept TOKEN | login | status | logout | restart', 2);
   const timeout = command === 'login' ? timeoutMs * 3 + 5000 : timeoutMs;
   const response = await call(payload, timeout);
@@ -662,7 +667,9 @@ async function main() {
       }
       process.stderr.write('lmline-copilot: complete the sign-in in the browser, then run: lmline copilot status\n');
     }
-  } else if (command === 'status') {
+  } else if (command === 'status' || command === 'doctor') {
+    if (response.stopped) return process.stdout.write('daemon=stopped\nstatus=run lmline copilot status\n');
+    if (command === 'doctor') process.stdout.write('daemon=running\n');
     const status = response.status || {};
     process.stdout.write(`status=${terminalText(status.status || status.kind || 'unknown')}\n`);
     if (status.user) process.stdout.write(`user=${terminalText(status.user)}\n`);

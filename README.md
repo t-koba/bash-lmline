@@ -1275,6 +1275,8 @@ and `LMLINE_HISTORY_SEARCH_BYTES` offline without reading history. It warns abou
 the first invalid bound; set it to a positive integer. Values above the limits
 are capped, not rejected. `--raw` omits this guidance.
 
+Doctor checks Copilot locally, without starting the daemon or language server.
+Run `lmline copilot status` to start them and check sign-in with the provider.
 `doctor --check-api` calls the configured endpoint's model catalog. Doctor
 output is terminal-safe by default; use `--raw` for exact machine output.
 `sandbox run` requires the microsandbox CLI and never falls back to host
