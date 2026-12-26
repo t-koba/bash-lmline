@@ -10,7 +10,7 @@ const { pathToFileURL } = require('url');
 const terminalText = require('./terminal-text');
 
 const configDir = process.env.LMLINE_CONFIG_DIR || path.join(os.homedir(), '.config', 'lmline');
-const runtimeDir = process.env.LMLINE_COPILOT_RUNTIME_DIR || path.join(configDir, 'copilot', 'runtime');
+const runtimeDir = path.resolve(process.env.LMLINE_COPILOT_RUNTIME_DIR || path.join(configDir, 'copilot', 'runtime'));
 const socketPath = path.join(runtimeDir, 'daemon.sock');
 const logPath = path.join(runtimeDir, 'daemon.log');
 const timeoutMs = positiveInt(process.env.LMLINE_COPILOT_TIMEOUT, 15000);
@@ -36,7 +36,21 @@ function stdinText() {
 
 function ensureRuntime() {
   fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
-  try { fs.chmodSync(runtimeDir, 0o700); } catch (_) {}
+  checkRuntime();
+}
+
+function checkRuntime() {
+  const dir = fs.lstatSync(runtimeDir);
+  if (!dir.isDirectory() || dir.uid !== process.geteuid() || (dir.mode & 0o777) !== 0o700) {
+    throw new Error('Copilot runtime must be a user-owned directory with mode 0700');
+  }
+}
+
+function checkSocket() {
+  checkRuntime();
+  const stat = fs.lstatSync(socketPath);
+  if (!stat.isSocket() || stat.uid !== process.geteuid()) throw new Error('unsafe Copilot socket');
+  return stat;
 }
 
 function readJsonLine(socket, timeout = timeoutMs) {
@@ -60,6 +74,7 @@ function readJsonLine(socket, timeout = timeoutMs) {
 
 function connect(payload, timeout = timeoutMs) {
   return new Promise((resolve, reject) => {
+    checkSocket();
     const socket = net.createConnection(socketPath);
     socket.once('connect', async () => {
       socket.write(`${JSON.stringify(payload)}\n`);
@@ -72,7 +87,8 @@ function connect(payload, timeout = timeoutMs) {
 
 // Only the private socket establishes daemon liveness; a recorded PID alone
 // may belong to an unrelated process.
-function daemonAlive() {
+async function daemonAlive() {
+  if (socketIdentity() === null) return false;
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(socketPath);
     socket.once('connect', () => { socket.destroy(); resolve(true); });
@@ -86,12 +102,19 @@ function daemonAlive() {
 async function startDaemon() {
   ensureRuntime();
   if (await daemonAlive()) return;
-  const log = fs.openSync(logPath, 'a', 0o600);
-  const child = spawn(process.execPath, [__filename, 'daemon'], {
-    detached: true, stdio: ['ignore', log, log], env: process.env
-  });
-  fs.closeSync(log);
-  child.unref();
+  const { O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const log = fs.openSync(logPath, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, 0o600);
+  let child;
+  try {
+    const stat = fs.fstatSync(log);
+    if (!stat.isFile() || stat.uid !== process.geteuid() || stat.nlink !== 1 || (stat.mode & 0o077)) {
+      throw new Error('unsafe Copilot daemon log');
+    }
+    child = spawn(process.execPath, [__filename, 'daemon'], {
+      detached: true, stdio: ['ignore', log, log], env: process.env
+    });
+    child.unref();
+  } finally { fs.closeSync(log); }
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -102,7 +125,7 @@ async function startDaemon() {
 }
 
 function socketIdentity() {
-  try { const stat = fs.lstatSync(socketPath); return `${stat.dev}:${stat.ino}:${stat.ctimeMs}`; }
+  try { const stat = checkSocket(); return `${stat.dev}:${stat.ino}:${stat.ctimeMs}`; }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
@@ -253,7 +276,7 @@ class Lsp {
     child.stdout.on('data', chunk => this.onData(chunk, server));
     child.stdout.on('end', () => fail(new Error('Language Server closed its output')));
     child.stderr.on('data', chunk => {
-      if (this.server === server && !server.failure) fs.appendFileSync(logPath, chunk, { mode: 0o600 });
+      if (this.server === server && !server.failure) process.stderr.write(chunk);
     });
     child.on('error', error => fail(new Error(`Language Server failed: ${error.message}`)));
     child.on('exit', (code, signal) => fail(new Error(`Language Server exited (${signal || code})`)));
@@ -550,7 +573,7 @@ async function runDaemon() {
   if (!await listen(server)) return;
   fs.chmodSync(socketPath, 0o600);
   identity = socketIdentity();
-  server.on('error', error => { fs.appendFileSync(logPath, `daemon socket error: ${error.message}\n`, { mode: 0o600 }); stop(1); });
+  server.on('error', error => { process.stderr.write(`daemon socket error: ${error.message}\n`); stop(1); });
 }
 
 async function restartDaemon() {

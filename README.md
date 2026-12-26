@@ -2112,7 +2112,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_FIX_CONTEXT_SOURCE` | `rerun` | fix context source: `rerun` or `clipboard` |
 | `LMLINE_COPILOT_FEEDBACK_MS` | `300000` | How long the daemon keeps each completion's acceptance command, in milliseconds. Insertion sends feedback at most once. Logout or a new sign-in discards pending feedback. Zero or invalid values (not decimal or above `2147483647`) disable acceptance feedback without disabling suggestions. Restart the daemon after changes. |
 | `LMLINE_COPILOT_TIMEOUT` | `15000` | Copilot LSP request timeout in milliseconds |
-| `LMLINE_COPILOT_RUNTIME_DIR` | `$LMLINE_CONFIG_DIR/copilot/runtime` | Copilot daemon runtime directory |
+| `LMLINE_COPILOT_RUNTIME_DIR` | `$LMLINE_CONFIG_DIR/copilot/runtime` | Copilot creates this directory with mode `0700`. Use a trusted parent and a real directory owned by you, not a symlink. The socket must also belong to you and the log must be a private regular file without links. |
 | `LMLINE_COPILOT_COMMAND` | empty | optional Language Server executable override |
 | `LMLINE_COPILOT_OPEN_LOG` | empty | file the Copilot client records the URIs it opens in |
 | `LMLINE_PROMPT_DIR` | installed prompts | prompt override directory |

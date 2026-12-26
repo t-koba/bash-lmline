@@ -20,9 +20,8 @@ copilot_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-copilot-test.XXXXXX")
 # The daemon's socket path is short by design, so the runtime lives in a
 # short directory of its own rather than under the long temporary directory
 # or the source tree, which a read-only checkout does not allow.
-copilot_run_root="${TMPDIR:-/tmp}/lmlc.$$"
+copilot_run_root=$(mktemp -d /tmp/lmlc.XXXXXX)
 copilot_runtime="$copilot_run_root/run"
-mkdir -p "$copilot_runtime"
 trap 'LMLINE_CONFIG_DIR="$copilot_tmp/config" LMLINE_COPILOT_RUNTIME_DIR="$copilot_runtime" node "$repo_dir/lmline/copilot-client.js" restart >/dev/null 2>&1 || true; rm -rf "$copilot_tmp" "$copilot_run_root"' EXIT
 mkdir -p "$copilot_tmp/config"
 
@@ -110,7 +109,7 @@ async function waitFor(daemon, predicate, label) {
 async function directSignalShutdown(withChild) {
   const directRuntime = path.join(path.dirname(runtime), withChild ? 'sigterm-child' : 'sigterm-empty');
   fs.rmSync(directRuntime, { recursive: true, force: true });
-  fs.mkdirSync(directRuntime, { recursive: true });
+  fs.mkdirSync(directRuntime, { recursive: true, mode: 0o700 });
   const env = { ...process.env, LMLINE_COPILOT_RUNTIME_DIR: directRuntime };
   const stopped = process.env.LMLINE_TEST_LSP_STOPPED;
   if (withChild) {
@@ -156,7 +155,7 @@ async function directSignalShutdown(withChild) {
 async function earlySignalShutdown() {
   const earlyRuntime = path.join(path.dirname(runtime), 'sigterm-early');
   fs.rmSync(earlyRuntime, { recursive: true, force: true });
-  fs.mkdirSync(earlyRuntime, { recursive: true });
+  fs.mkdirSync(earlyRuntime, { recursive: true, mode: 0o700 });
   const preload = path.join(path.dirname(runtime), 'delay-listen.js');
   fs.writeFileSync(preload, `
     const net = require('net');
@@ -205,10 +204,13 @@ async function earlySignalShutdown() {
 
 (async () => {
   try {
-    fs.mkdirSync(runtime, { recursive: true });
+    fs.mkdirSync(runtime, { recursive: true, mode: 0o700 });
     await cli('restart');
     assert(!fs.existsSync(socket), 'inactive restart started a daemon');
     await cli('status');
+    fs.chmodSync(runtime, 0o755);
+    try { await assert.rejects(cli('status'), /mode 0700/); }
+    finally { fs.chmodSync(runtime, 0o700); }
     await cli('restart');
     await cleaned();
 
@@ -376,8 +378,7 @@ grep -q '^didFocus-uri=yes$' "$copilot_tmp/lsp.log" || fail "Copilot didFocus ca
   [[ $(grep -c '^workspace/didChangeWorkspaceFolders$' "$copilot_tmp/recovery-lsp.log") == 2 ]] || fail "Copilot restores workspace for replacement child"
 )
 
-empty_rt="$copilot_tmp/empty-run"
-mkdir -p "$empty_rt"
+empty_rt="$copilot_run_root/empty-run"
 empty_out=$(env "${copilot_env[@]}" LMLINE_COPILOT_RUNTIME_DIR="$empty_rt" LMLINE_FAKE_COPILOT_EMPTY=1 \
   node "$repo_dir/lmline/copilot-client.js" edit 'echo x' 6 "$repo_dir" 2>&1) || fail "Copilot empty-result edit"
 grep -q 'no candidates from Copilot' <<<"$empty_out" || fail "Copilot empty-result diagnostic"
