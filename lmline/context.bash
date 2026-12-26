@@ -1494,45 +1494,6 @@ __lmline_context_file() {
   } >"$out"
 }
 
-# Hash shell-local inputs used when constructing the initial context file.
-# Keep this list aligned with __lmline_context_file and its direct helpers; the
-# exported environment is already covered by the async settings key.
-__lmline_context_settings_key() (
-  set -o pipefail
-  local name
-  __lmline_require_policy_support || return 1
-  __lmline_unexport_all_exported || return 1
-  {
-    for name in \
-      LMLINE_INCLUDE_SHELL_CONTEXT \
-      LMLINE_INCLUDE_PROJECT_CONTEXT \
-      LMLINE_INCLUDE_CWD_CONTEXT \
-      LMLINE_INCLUDE_GIT_CONTEXT \
-      LMLINE_INCLUDE_SUGGESTED_COMMANDS \
-      LMLINE_TOOL_MODE \
-      LMLINE_TOOL_COMMAND_EXISTS \
-      LMLINE_TOOL_COMMANDS \
-      LMLINE_TOOL_COMMAND_INFO \
-      LMLINE_TOOL_FILES \
-      LMLINE_TOOL_GIT_STATUS \
-      LMLINE_TOOL_FILE_EXCERPT \
-      LMLINE_TOOL_GIT_STATUS_LINES \
-      LMLINE_TOOL_INFO_LINE_BYTES \
-      LMLINE_SUGGESTED_COMMANDS_FILE \
-      LMLINE_SUGGESTED_COMMANDS_LIMIT \
-      LMLINE_PROJECT_MARKERS_FILE \
-      LMLINE_USER_RULES_DIR \
-      LMLINE_DEFAULTS_DIR; do
-      printf '%s\0' "$name"
-      if [[ -v $name ]]; then
-        printf 'set\0%s\0' "${!name}"
-      else
-        printf 'unset\0'
-      fi
-    done
-  } | __lmline_hash_stdin
-)
-
 __lmline_hash_stdin() (
   # Common hash consumers already unexported live functions once; only the
   # cheap residual-transport guard runs here. Direct unsanitized sites call
@@ -1548,20 +1509,6 @@ __lmline_hash_stdin() (
   else
     cksum | awk '{print $1}'
   fi
-)
-
-# Fingerprint PATH with explicit set/unset framing, without putting it in a key.
-__lmline_path_key() (
-  set -o pipefail
-  local digest name
-  __lmline_require_policy_support || return 1
-  __lmline_unexport_all_exported || return 1
-  digest=$(
-    { if [[ -v PATH ]]; then printf 'set\0%s\0' "$PATH"; else printf 'unset\0'; fi; } |
-      __lmline_hash_stdin 2>/dev/null
-  ) || return 1
-  [[ -n "$digest" ]] || return 1
-  printf '%s' "$digest"
 )
 
 __lmline_request_key() (

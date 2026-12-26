@@ -444,9 +444,9 @@ set -e
 source "$1/lmline/init.bash"
 __lmline_load_runtime || exit 1
 foo%bar() { :; }
-for helper in __lmline_async_caller_names_key __lmline_path_key; do
+for helper in __lmline_async_caller_names_key __lmline_async_frontend_key; do
   rm -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak"
-  if "$helper" >/dev/null 2>&1; then exit 1; fi
+  if "$helper" generate >/dev/null 2>&1; then exit 1; fi
   [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
   [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
 done
@@ -455,7 +455,7 @@ cat >"$widget_tmp/function-names/protected-malformed-name-check.bash" <<'EOF'
 set -e
 source "$1/lmline/init.bash"
 __lmline_load_runtime || exit 1
-if __lmline_path_key >/dev/null 2>&1; then exit 1; fi
+if __lmline_async_frontend_key generate >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
 [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
 EOF
@@ -476,10 +476,10 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-hash" bash --norc -e -i -c '
   (
     saved_path=$PATH
     __lmline_hash_stdin() { PATH=$saved_path command cksum; }
-    unset PATH; unset_key=$(__lmline_path_key)
-    PATH=; empty_key=$(__lmline_path_key)
-    PATH="value"; value_key=$(__lmline_path_key)
-    PATH=$'"'"'value\n'"'"'; newline_key=$(__lmline_path_key)
+    unset PATH; unset_key=$(__lmline_async_frontend_key generate)
+    PATH=; empty_key=$(__lmline_async_frontend_key generate)
+    PATH="value"; value_key=$(__lmline_async_frontend_key generate)
+    PATH=$'"'"'value\n'"'"'; newline_key=$(__lmline_async_frontend_key generate)
     [[ "$unset_key" != "$empty_key" && "$value_key" != "$newline_key" ]]
   )
   ( export PATH="$2/fail-hash-bin"; ! __lmline_async_settings_key >/dev/null )
@@ -739,9 +739,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/sibling-key-collisions/config" \
   done <<< "$exported_probe_names"
   [[ $exported_probe_found == 1 ]]
   helpers=(__lmline_async_caller_names_key __lmline_async_settings_key
-    __lmline_async_frontend_key __lmline_context_settings_key
+    __lmline_async_frontend_key
     __lmline_suggested_commands_key __lmline_project_markers_key
-    __lmline_git_context_key __lmline_path_key __lmline_request_key)
+    __lmline_git_context_key __lmline_request_key)
   for shadow in read compgen; do
     case $shadow in
       read)
@@ -908,9 +908,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     [[ $state != readonly-exported ]] || LMLINE_TEST_EXPECT_POSIX=x:1
     declare -x LMLINE_TEST_EXPECT_POSIX
     helpers=(__lmline_async_caller_names_key __lmline_async_settings_key
-      __lmline_async_frontend_key __lmline_context_settings_key
+      __lmline_async_frontend_key
       __lmline_suggested_commands_key __lmline_project_markers_key
-      __lmline_git_context_key __lmline_path_key __lmline_request_key)
+      __lmline_git_context_key __lmline_request_key)
     # The protected-shell variant only adds the inherited-name collector.
     [[ $state != readonly-privileged ]] || helpers=(__lmline_async_caller_names_key)
     state_exported_functions=$(__lmline_collect_exported_functions)
@@ -960,17 +960,14 @@ LMLINE_CONFIG_DIR="$widget_tmp/function-names/config-collisions" \
     before=$(declare -p POSIXLY_CORRECT; set +o)
     ! __lmline_async_caller_names_key >/dev/null 2>&1
     ! __lmline_async_frontend_key generate >/dev/null 2>&1
-    ! __lmline_path_key >/dev/null 2>&1
     ! __lmline_request_key generate input >/dev/null 2>&1
     after=$(declare -p POSIXLY_CORRECT; set +o)
     [[ "$before" == "$after" ]]
     [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
   )
   state=final
-  # One helper from each remaining source file exercises the same private
-  # unexport path with the collision functions still active.
+  # Exercise the private unexport path with the collision functions active.
   [[ -n "$(__lmline_async_frontend_key generate)" ]]
-  [[ -n "$(__lmline_path_key)" ]]
   [[ -f "$LMLINE_TEST_FUNCTION_NAMES_DIR/checked" ]]
   [[ ! -e "$LMLINE_TEST_FUNCTION_NAMES_DIR/leak" ]]
   # A raw inherited punctuation name is visible in protected mode but was
@@ -1937,8 +1934,6 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   ( PATH="$LMLINE_TEST_SUGGESTED_DIR/privacy-bin:$PATH"; __lmline_suggested_commands_key >/dev/null )
   [[ -s "$LMLINE_TEST_SUGGESTED_DIR/checked" && ! -e "$LMLINE_TEST_SUGGESTED_DIR/leak" ]]
   unset -f lmline_privacy_probe
-  ( __lmline_hash_stdin() { return 1; }; ! __lmline_path_key >/dev/null )
-  ( __lmline_hash_stdin() { return 0; }; ! __lmline_path_key >/dev/null )
   key=$(__lmline_suggested_commands_key)
   [[ "$key" != *printf* && "$key" != *"$LMLINE_SUGGESTED_COMMANDS_FILE"* ]]
   mkfifo "$LMLINE_TEST_SUGGESTED_DIR/list-fifo"
@@ -1958,13 +1953,13 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
   # An unchanged PATH reuses pending work; a byte change cancels it.
-  path_key=$(__lmline_path_key)
+  path_key=$(__lmline_async_frontend_key generate)
   [[ "$path_key" != *"$PATH"* ]]
   __lmline_generate_widget >/dev/null 2>&1
   [[ "$__LMLINE_ASYNC_PID" == "$first_pid" ]]
   rm -f "$LMLINE_TEST_SUGGESTED_DIR/printf.ready"
   export PATH="$LMLINE_TEST_SUGGESTED_DIR:$PATH"
-  [[ "$path_key" != "$(__lmline_path_key)" ]]
+  [[ "$path_key" != "$(__lmline_async_frontend_key generate)" ]]
   __lmline_generate_widget >/dev/null 2>&1
   path_pid=$__LMLINE_ASYNC_PID
   [[ "$first_pid" != "$path_pid" && "$READLINE_LINE" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
@@ -1996,14 +1991,14 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/missing
   LMLINE_INCLUDE_SUGGESTED_COMMANDS=0
   [[ "$(__lmline_suggested_commands_key)" == disabled ]]
-  # Failure or empty output from the PATH digest must never reuse pending work.
+  # Failure or empty output from the frontend digest must never reuse pending work.
   __lmline_generate_widget >/dev/null 2>&1
-  [[ -n "$__LMLINE_ASYNC_KEY" && "$__LMLINE_ASYNC_KEY" != caller-context-unavailable ]]
-  __lmline_path_key() { return 1; }
+  [[ -n "$__LMLINE_ASYNC_KEY" ]]
+  __lmline_async_frontend_key() { return 1; }
   failed_pid=$__LMLINE_ASYNC_PID
   __lmline_generate_widget >/dev/null 2>&1
   [[ "$__LMLINE_ASYNC_PID" != "$failed_pid" && "$READLINE_LINE" == "# list" ]]
-  __lmline_path_key() { return 0; }
+  __lmline_async_frontend_key() { return 0; }
   failed_pid=$__LMLINE_ASYNC_PID
   __lmline_generate_widget >/dev/null 2>&1
   [[ "$__LMLINE_ASYNC_PID" != "$failed_pid" && "$READLINE_LINE" == "# list" ]]
@@ -2199,16 +2194,15 @@ LMLINE_TEST_MODEL_DIR="$widget_tmp/model-change" LMLINE_CONFIG_DIR="$widget_tmp/
   export -n LMLINE_INCLUDE_SHELL_CONTEXT LMLINE_USER_RULES_DIR
   LMLINE_INCLUDE_SHELL_CONTEXT=0
   LMLINE_USER_RULES_DIR=context-path-marker
-  context_key=$(__lmline_context_settings_key)
+  context_key=$(__lmline_async_frontend_key generate)
   [[ -n "$context_key" && "$context_key" != *context-path-marker* ]]
   LMLINE_INCLUDE_SHELL_CONTEXT=1
-  [[ "$context_key" != "$(__lmline_context_settings_key)" ]]
+  [[ "$context_key" != "$(__lmline_async_frontend_key generate)" ]]
   LMLINE_TEST_UNEXPORTED=one
-  context_key=$(__lmline_context_settings_key)
+  context_key=$(__lmline_async_frontend_key generate)
   LMLINE_TEST_UNEXPORTED=two
-  [[ "$context_key" == "$(__lmline_context_settings_key)" ]]
+  [[ "$context_key" == "$(__lmline_async_frontend_key generate)" ]]
   unset LMLINE_TEST_UNEXPORTED
-  ( __lmline_hash_stdin() { return 1; }; ! __lmline_context_settings_key >/dev/null )
 
   cleanup_model_probe() {
     for model in model-one model-two; do

@@ -565,7 +565,8 @@ __lmline_async_settings_key() (
   '
 )
 
-# Include front-end selections that may be shell-local, without exposing them.
+# Hash shell-local context settings, PATH and the effective front end in one
+# private pass. The child environment is covered by __lmline_async_settings_key.
 __lmline_async_frontend_key() (
   set -o pipefail
   local backend digest name
@@ -576,7 +577,36 @@ __lmline_async_frontend_key() (
     rewrite) backend=${LMLINE_REWRITE_BACKEND:-engine} ;;
     *) return 1 ;;
   esac
-  digest=$(printf '%s\0%s\0' "${LMLINE_ENGINE-}" "$backend" | __lmline_hash_stdin 2>/dev/null) || return 1
+  digest=$({
+    printf '%s\0%s\0' "${LMLINE_ENGINE-}" "$backend"
+    for name in PATH \
+      LMLINE_INCLUDE_SHELL_CONTEXT \
+      LMLINE_INCLUDE_PROJECT_CONTEXT \
+      LMLINE_INCLUDE_CWD_CONTEXT \
+      LMLINE_INCLUDE_GIT_CONTEXT \
+      LMLINE_INCLUDE_SUGGESTED_COMMANDS \
+      LMLINE_TOOL_MODE \
+      LMLINE_TOOL_COMMAND_EXISTS \
+      LMLINE_TOOL_COMMANDS \
+      LMLINE_TOOL_COMMAND_INFO \
+      LMLINE_TOOL_FILES \
+      LMLINE_TOOL_GIT_STATUS \
+      LMLINE_TOOL_FILE_EXCERPT \
+      LMLINE_TOOL_GIT_STATUS_LINES \
+      LMLINE_TOOL_INFO_LINE_BYTES \
+      LMLINE_SUGGESTED_COMMANDS_FILE \
+      LMLINE_SUGGESTED_COMMANDS_LIMIT \
+      LMLINE_PROJECT_MARKERS_FILE \
+      LMLINE_USER_RULES_DIR \
+      LMLINE_DEFAULTS_DIR; do
+      printf '%s\0' "$name"
+      if [[ -v $name ]]; then
+        printf 'set\0%s\0' "${!name}"
+      else
+        printf 'unset\0'
+      fi
+    done
+  } | __lmline_hash_stdin 2>/dev/null) || return 1
   [[ -n "$digest" ]] || return 1
   printf '%s' "$digest"
 )
@@ -657,11 +687,7 @@ __lmline_async_start() {
     fi
   ) &
   __LMLINE_ASYNC_PID=$!
-  if [[ "$request_key" == caller-context-unavailable ]]; then
-    __LMLINE_ASYNC_KEY="caller-context-unavailable:$__LMLINE_ASYNC_PID"
-  else
-    __LMLINE_ASYNC_KEY=$request_key
-  fi
+  __LMLINE_ASYNC_KEY=$request_key
   __LMLINE_ASYNC_FILE=$async_file
   __LMLINE_ASYNC_MODE=$mode
   __LMLINE_ASYNC_POINT=$point
@@ -957,9 +983,16 @@ __lmline_complete_generation() {
 }
 
 __lmline_generate_async_widget() {
-  local original=$1 mode=$2 point=$3 async_file current_key async_status_file request_key caller_names_key settings_key frontend_key context_key suggested_key project_key git_key path_key spool_base
-  if caller_names_key=$(__lmline_async_caller_names_key) && settings_key=$(__lmline_async_settings_key) && [[ -n "$settings_key" ]] && frontend_key=$(__lmline_async_frontend_key "$mode") && context_key=$(__lmline_context_settings_key) && [[ -n "$context_key" ]] && suggested_key=$(__lmline_suggested_commands_key) && [[ -n "$suggested_key" ]] && project_key=$(__lmline_project_markers_key) && [[ -n "$project_key" ]] && git_key=$(__lmline_git_context_key) && [[ -n "$git_key" ]] && path_key=$(__lmline_path_key) && [[ -n "$path_key" ]] && request_key=$(__lmline_request_key "$mode" "$original") && [[ -n "$request_key" ]]; then
-    current_key="$request_key:$caller_names_key:$point:${__LMLINE_SETTINGS_CKSUM:-}:${LMLINE_CANDIDATE_COUNT-}:$settings_key:$frontend_key:$context_key:$suggested_key:$project_key:$git_key:$path_key"
+  local original=$1 mode=$2 point=$3 async_file current_key async_status_file spool_base
+  local request_key caller_names_key settings_key frontend_key suggested_key project_key git_key
+  if caller_names_key=$(__lmline_async_caller_names_key) &&
+    settings_key=$(__lmline_async_settings_key) && [[ -n $settings_key ]] &&
+    frontend_key=$(__lmline_async_frontend_key "$mode") && [[ -n $frontend_key ]] &&
+    suggested_key=$(__lmline_suggested_commands_key) && [[ -n $suggested_key ]] &&
+    project_key=$(__lmline_project_markers_key) && [[ -n $project_key ]] &&
+    git_key=$(__lmline_git_context_key) && [[ -n $git_key ]] &&
+    request_key=$(__lmline_request_key "$mode" "$original") && [[ -n $request_key ]]; then
+    current_key="$request_key:$caller_names_key:$point:${__LMLINE_SETTINGS_CKSUM:-}:${LMLINE_CANDIDATE_COUNT-}:$settings_key:$frontend_key:$suggested_key:$project_key:$git_key"
   else
     current_key=
   fi

@@ -86,18 +86,18 @@ else
   real=$HASH_REAL_CKSUM; args=()
   if [[ $3 == cksum ]]; then
     sandbox_expected=${expected%% *}
-    frontend_expected=$(printf '%s\0%s\0' "$LMLINE_ENGINE" engine | "$HASH_REAL_CKSUM")
-    frontend_expected=${frontend_expected%% *}
   else
     if [[ $3 == sha256sum ]]; then real=$HASH_REAL_SHA256SUM; args=()
     else real=$HASH_REAL_SHASUM; args=(-a 256); fi
     sandbox_expected=$("$real" "${args[@]}" <"$LMLINE_CONFIG_DIR/settings.bash")
     sandbox_expected=${sandbox_expected:0:16}
-    frontend_expected=$(printf '%s\0%s\0' "$LMLINE_ENGINE" engine | "$real" "${args[@]}")
-    frontend_expected=${frontend_expected%% *}
   fi
   [[ $(__lmline_sandbox_hash <"$LMLINE_CONFIG_DIR/settings.bash") == "$sandbox_expected" ]]
-  [[ $(__lmline_async_frontend_key generate) == "$frontend_expected" ]]
+  frontend_expected=$(
+    __lmline_hash_stdin() { "$real" "${args[@]}"; }
+    __lmline_async_frontend_key generate
+  )
+  [[ $(__lmline_async_frontend_key generate) == "${frontend_expected%% *}" ]]
   [[ -n $(__lmline_async_settings_key) ]]
   # Custom PATH executables retain the established stdin-only interface;
   # hash raw bytes and freshly collected membership separately, preserving NULs.
