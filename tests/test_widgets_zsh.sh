@@ -479,13 +479,12 @@ EOF
       failed=$(__lmline_zsh_request_key generate input 0) && exit 1
       [[ -z "$failed" ]]
     )
-    __lmline_zsh_identity_key() { return 1; }
+    __lmline_zsh_identity_key() { (( ++starts )); return 1; }
     __lmline_zsh_hint() { :; }
-    __lmline_zsh_async_start() { rm -f "$4"; __LMLINE_ZSH_ASYNC_KEY=$5; __LMLINE_ZSH_ASYNC_PID=$$; (( ++starts )); }
     starts=0
     __lmline_zsh_generate_async input generate 0
     __lmline_zsh_generate_async input generate 0
-    [[ $starts == 2 && -z "$__LMLINE_ZSH_ASYNC_KEY" ]]
+    [[ $starts == 2 && -z "$__LMLINE_ZSH_ASYNC_KEY" && -z "$__LMLINE_ZSH_ASYNC_FILE" && $__LMLINE_ZSH_ASYNC_PID == 0 ]]
   ' _ "$repo_dir" "$zsh_tmp" || fail "zsh portable settings hash and failed identity"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-function" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine-function" LMLINE_WIDGET_FUNCTION_MARKER="$zsh_tmp/function-called" zsh -efic '
     lmline/widget-function-probe() { : >"$LMLINE_WIDGET_FUNCTION_MARKER"; }

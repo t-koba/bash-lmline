@@ -1079,53 +1079,36 @@ __lmline_zsh_async_request_timed_out() {
   (( started > 0 && elapsed > timeout + 5 ))
 }
 
+__lmline_zsh_async_progress() {
+  local mode=$1 phase=$2 elapsed
+  elapsed=$(( $(date +%s) - __LMLINE_ZSH_ASYNC_STARTED ))
+  if __lmline_zsh_async_request_timed_out "$__LMLINE_ZSH_ASYNC_STARTED" "$elapsed"; then
+    __lmline_zsh_hint "${LMLINE_PS0}[$mode] async generation timed out (${elapsed}s)"
+    __lmline_zsh_async_cleanup
+  else
+    __lmline_zsh_hint "${LMLINE_PS0}[$mode] still $phase (${elapsed}s)..."
+  fi
+  zle redisplay 2>/dev/null || true
+}
+
 __lmline_zsh_generate_async() {
-  local original=$1 mode=$2 point=$3 async_file current_key async_status_file err_msg async_elapsed spool_base
-  local -i async_key_ready=0
+  local original=$1 mode=$2 point=$3 async_file current_key= err_msg spool_base
   if (( __LMLINE_ZSH_ASYNC_PID > 0 )); then
-    # Check publication before any live-key work: a live supervisor without
-    # a published key is still preparing. Never restart or reuse yet, and
-    # avoid extra identity work while the first hash is still blocked.
+    # Only a complete published key warrants computing a live identity.
+    # A failed key must restart, not wait for publication or reuse output.
     if __lmline_zsh_async_read_key; then
-      async_key_ready=1
       current_key=$(__lmline_zsh_request_key "$mode" "$original" "$point") || current_key=
-    elif [[ -n "${__LMLINE_ZSH_ASYNC_FILE:-}" && -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" ]]; then
-      # Explicit unavailable state: the worker could not compute a key but
-      # still runs the provider. Fall through to restart without reuse; the
-      # failed marker prevents mistaking this for a pending key.
-      current_key=
-    elif [[ -n "${__LMLINE_ZSH_ASYNC_FILE:-}" ]] && kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
-      # Key not yet published and no failure: retain the live supervisor.
-      # The key is published before provider invocation and live-key equality
-      # is still required before reuse/insertion, so waiting is safe even if
-      # inputs changed; exact revalidation after publication will reject.
-      async_elapsed=$(( $(date +%s) - __LMLINE_ZSH_ASYNC_STARTED ))
-      if __lmline_zsh_async_request_timed_out "$__LMLINE_ZSH_ASYNC_STARTED" "$async_elapsed"; then
-        __lmline_zsh_hint "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"
-        __lmline_zsh_async_cleanup
-        zle redisplay 2>/dev/null || true
-        return 0
-      fi
-      __lmline_zsh_hint "${LMLINE_PS0}[$mode] still preparing (${async_elapsed}s)..."
-      zle redisplay 2>/dev/null || true
+    elif [[ -n "$__LMLINE_ZSH_ASYNC_FILE" && ! -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" ]] &&
+        kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
+      __lmline_zsh_async_progress "$mode" preparing
       return 0
-    else
-      current_key=
     fi
   fi
 
-  if (( async_key_ready )) && [[ -n "$current_key" && "$__LMLINE_ZSH_ASYNC_KEY" == "$current_key" && $__LMLINE_ZSH_ASYNC_PID -gt 0 ]]; then
+  if (( __LMLINE_ZSH_ASYNC_PID > 0 )) && [[ -n "$current_key" && "$__LMLINE_ZSH_ASYNC_KEY" == "$current_key" ]]; then
     async_file=$__LMLINE_ZSH_ASYNC_FILE
     if kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
-      async_elapsed=$(( $(date +%s) - __LMLINE_ZSH_ASYNC_STARTED ))
-      if __lmline_zsh_async_request_timed_out "$__LMLINE_ZSH_ASYNC_STARTED" "$async_elapsed"; then
-        __lmline_zsh_hint "${LMLINE_PS0}[$mode] async generation timed out (${async_elapsed}s)"
-        __lmline_zsh_async_cleanup
-        zle redisplay 2>/dev/null || true
-        return 0
-      fi
-      __lmline_zsh_hint "${LMLINE_PS0}[$mode] still generating (${async_elapsed}s)..."
-      zle redisplay 2>/dev/null || true
+      __lmline_zsh_async_progress "$mode" generating
       return 0
     fi
     if [[ -s "$async_file" ]]; then
@@ -1168,7 +1151,7 @@ __lmline_zsh_generate_async() {
     zle redisplay 2>/dev/null || true
     return 0
   fi
-  __lmline_zsh_async_start "$mode" "$original" "$point" "$async_file" "$current_key" || {
+  __lmline_zsh_async_start "$mode" "$original" "$point" "$async_file" || {
     __lmline_zsh_hint "${LMLINE_PS0}async identity capture failed"
     return 0
   }
