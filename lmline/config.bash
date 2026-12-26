@@ -285,9 +285,7 @@ __lmline_load_export_file() {
     [[ $key != LMLINE_CONFIG_DIR ]] || continue
     __lmline_parse_export_value "$raw" value || continue
     printf -v "$key" '%s' "$value"
-    # SC2163: the name is set dynamically by printf -v above.
-    # shellcheck disable=SC2163
-    export "$key"
+    export "${key?}"
     file_keys+="$key"$'\n'
   done <"$file" || return 1
   # A project declaring a destination must opt in to its credential in
@@ -380,9 +378,9 @@ __lmline_reconcile_config_load() {
         base=__LMLINE_ENV_BASELINE_$k
         printf -v "$k" '%s' "${!base}"
         if __lmline_key_in_list "$__LMLINE_ENV_EXPORTS" "$k"; then
-          builtin export "$k"
+          builtin export "${k?}"
         else
-          builtin export -n "$k"
+          builtin export -n "${k?}"
         fi
       else
         unset "$k"
@@ -555,7 +553,7 @@ __lmline_load_all_config() {
       local IFS=$'\n'
       # Only validated names, delimited by newlines.
       # shellcheck disable=SC2086
-      builtin export -n $__LMLINE_FILE_KEYS
+      builtin export -n ${__LMLINE_FILE_KEYS?}
     fi
     __lmline_widget_defaults
   fi
