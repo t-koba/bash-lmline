@@ -703,6 +703,9 @@ function inner_piece_open(s, p, inner_q,   i, pc, nc, open_state, ck, key) {
 # Find the close of an open nested quote piece. Values in one multiline
 # piece share that close; cache it so each span is walked once. The bound
 # keeps the cache exact when a value starts inside a preceding slash run.
+# A no-close result is cached too: it stays valid for later positions in
+# the view up to the first slash run whose parity rejected a candidate,
+# past which a later start could count that run differently.
 function auth_inner_piece_end(s, p, inner_q,   ck, key, ls, qend_search, bs, bs_run, piece_end, bound) {
   ck = s SUBSEP inner_q
   key = view_source[s] SUBSEP view_first[s] SUBSEP view_size[s]
@@ -715,7 +718,10 @@ function auth_inner_piece_end(s, p, inner_q,   ck, key, ls, qend_search, bs, bs_
       if (scan_slice(s, ls, 1) != "\\" || scan_slice(s, ls + 1, 1) != "\"") continue
       bs_run = 0
       for (qend_search = ls; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs_run++
-      if (bs_run % 2 == 0) continue
+      if (bs_run % 2 == 0) {
+        if (!bound || qend_search + 1 < bound) bound = qend_search + 1
+        continue
+      }
       if (scan_slice(s, ls + 2, 1) ~ /[A-Za-z0-9_]/) continue
       piece_end = ls
       bound = qend_search + 1
@@ -727,7 +733,10 @@ function auth_inner_piece_end(s, p, inner_q,   ck, key, ls, qend_search, bs, bs_
       if (scan_slice(s, ls + 1, 1) ~ /[A-Za-z0-9_]/) continue
       bs = 0
       for (qend_search = ls - 1; qend_search >= p && scan_slice(s, qend_search, 1) == "\\"; qend_search--) bs++
-      if (bs % 2 == 1) continue
+      if (bs % 2 == 1) {
+        if (!bound || qend_search + 1 < bound) bound = qend_search + 1
+        continue
+      }
       piece_end = ls
       bound = qend_search + 1
       break
@@ -739,10 +748,10 @@ function auth_inner_piece_end(s, p, inner_q,   ck, key, ls, qend_search, bs, bs_
     inner_piece_close_at[ck] = piece_end
     inner_piece_close_bound[ck] = bound
   } else {
-    delete inner_piece_close_key[ck]
-    delete inner_piece_close_from[ck]
-    delete inner_piece_close_at[ck]
-    delete inner_piece_close_bound[ck]
+    inner_piece_close_key[ck] = key
+    inner_piece_close_from[ck] = p
+    inner_piece_close_at[ck] = 0
+    inner_piece_close_bound[ck] = bound ? bound : view_size[s]
   }
   return piece_end
 }

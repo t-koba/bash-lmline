@@ -131,6 +131,16 @@ growth_remote_input() {
   printf 'echo KEEP_AFTER\n'
   printf "'\n"
 }
+# Same quoted-script shape without the closing quote, as produced by a
+# paste truncated at the send limit: the inner-piece close lookup must not
+# rescan to end of input for every value.
+growth_unterminated_input() {
+  local n=$1 i
+  printf "ssh host '"
+  for ((i = 0; i < n; i++)); do
+    printf 'curl -H "Authorization: Bearer tok%s" --password "p%s" https://h/%s\n' "$i" "$i" "$i"
+  done
+}
 growth_work_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-clip-work.XXXXXX") || fail 'could not create work-count fixture'
 trap 'rm -rf "$growth_work_dir"' EXIT
 instrumented_classifier=$growth_work_dir/clip-classifier.awk
@@ -166,6 +176,8 @@ scan_work_count() {
     unset LMLINE_CREDENTIAL_ARGUMENTS_FILE LMLINE_CLIP_USERINFO_MIN
     if [[ $shape == records ]]; then
       LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_input "$n") >/dev/null
+    elif [[ $shape == unterminated ]]; then
+      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_unterminated_input "$n") >/dev/null
     else
       LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_remote_input "$n") >/dev/null
     fi
@@ -192,6 +204,13 @@ assert_linear_work "$record_work_small" "$record_work_large" 'ordinary-record'
 remote_work_small=$(scan_work_count remote 200)
 remote_work_large=$(scan_work_count remote 400)
 assert_linear_work "$remote_work_small" "$remote_work_large" 'quoted-script'
+
+unterminated_work_small=$(scan_work_count unterminated 200)
+unterminated_work_large=$(scan_work_count unterminated 400)
+assert_linear_work "$unterminated_work_small" "$unterminated_work_large" 'unterminated-quoted-script'
+unterminated_out=$(printf '%s' "$(growth_unterminated_input 20)" | __lmline_redact_clip_text)
+[[ $unterminated_out != *'Bearer tok7'* && $unterminated_out == *'***REDACTED***'* ]] ||
+  fail "unterminated growth input not redacted: $unterminated_out"
 growth_out=$(printf '%s' "$(growth_input 50)" | __lmline_redact_clip_text)
 [[ $growth_out != *'Bearer tok7'* && $growth_out == *'***REDACTED***'* ]] ||
   fail "growth input not redacted: $growth_out"
