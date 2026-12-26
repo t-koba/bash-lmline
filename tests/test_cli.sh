@@ -2346,13 +2346,13 @@ all_disabled_payload_out=$(LMLINE_TOOL_COMMAND_EXISTS=0 LMLINE_TOOL_COMMANDS=0 L
 all_disabled_context_out=$(LMLINE_TOOL_COMMAND_EXISTS=0 LMLINE_TOOL_COMMANDS=0 LMLINE_TOOL_COMMAND_INFO=0 LMLINE_TOOL_FILES=0 LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" context "# list files")
 ! grep -q '^## available_tools$' <<<"$all_disabled_context_out" || fail "all disabled tools context heading sent"
 files_tmp="$cfg_tmp/files"
-mkdir -p "$files_tmp/node_modules/pkg" "$files_tmp/src" "$files_tmp/.git"
-printf 'x\n' >"$files_tmp/node_modules/pkg/ignored.js"
+mkdir -p "$files_tmp/node_modules" "$files_tmp/src" "$files_tmp/.git"
+printf 'x\n' >"$files_tmp/node_modules/ignored.js"
 printf 'x\n' >"$files_tmp/src/kept.sh"
 printf 'node_modules\n.git\n' >"$cfg_tmp/config/file_search_excludes.txt"
+touch "$files_tmp/"$'fake\nrecord'
 files_out=$(cd "$files_tmp" && LMLINE_CONFIG_DIR="$cfg_tmp/config" bash -c 'source "$1/lmline/config.bash"; __lmline_init_dirs "$1/lmline"; source "$1/lmline/context.bash"; __lmline_collect_files' _ "$repo_dir")
-grep -q '^src/kept.sh$' <<<"$files_out" || fail "collect files kept source file"
-! grep -q 'node_modules' <<<"$files_out" || fail "collect files excluded node_modules"
+[[ "$files_out" == src/kept.sh ]] || fail "file search must omit excluded and multiline paths"
 
 late_find_tmp="$cfg_tmp/late-find"
 mkdir -p "$late_find_tmp/bin" "$late_find_tmp/repo"

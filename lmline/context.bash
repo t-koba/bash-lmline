@@ -805,7 +805,8 @@ __lmline_run_command_capture_with_backend() {
 
 __lmline_collect_files() {
   local excludes_file exclude
-  local -a find_args=(. -maxdepth 2 -type f)
+  # A newline inside a path would invent extra search results.
+  local -a find_args=(. -maxdepth 2 -type f -not -path $'*\n*')
   excludes_file=$(__lmline_resolve_data_file file_search_excludes \
     "${LMLINE_FILE_SEARCH_EXCLUDES_FILE:-}" \
     "$LMLINE_USER_RULES_DIR/file_search_excludes.txt" \

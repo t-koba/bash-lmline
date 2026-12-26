@@ -1895,7 +1895,8 @@ command_exists  command -v for specific command names
 command_info    command path, kind, type -a, and bounded version/help output;
                 external probes require local_commands.txt; disabled by default
 commands        local command-name search by fragment
-files           local file-name search from find . -maxdepth 2
+files           single-line literal search from find . -maxdepth 2;
+                paths containing newlines are omitted
 git_status      git --no-optional-locks status --short --branch,
                 disabled by default
 file_excerpt    bounded excerpt from one NUL-free text file under the current directory,
