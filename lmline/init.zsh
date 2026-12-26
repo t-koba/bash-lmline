@@ -239,24 +239,20 @@ __lmline_zsh_project_cksum() {
     print -r -- no-project-config
     return 0
   fi
-  local root= file
+  local root=
   local -a files
   files=()
   if (( $+commands[git] )); then
     root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
   fi
-  [[ -n "$root" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
+  [[ -n "$root" && ! "$root" -ef "$PWD" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
   [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
   if (( ${#files} == 0 )); then
     print -r -- no-project-file
     return 0
   fi
-  {
-    for file in "${files[@]}"; do
-      printf '%s\n' "$file"
-      command cat -- "$file"
-    done
-  } | cksum
+  # A single cksum preserves file boundaries and reports any read error.
+  cksum "${files[@]}"
 }
 
 # Keep the opt-in prompt hook synchronized with reloaded interactive settings.
@@ -292,7 +288,10 @@ __lmline_zsh_reload_settings_if_changed() {
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
   fi
-  project_sum=$(__lmline_zsh_project_cksum 2>/dev/null) || project_sum=
+  project_sum=no-project-config
+  if [[ ${__LMLINE_PROJECT_FILES_APPLIED:-0} == 1 ]]; then
+    project_sum=$(__lmline_zsh_project_cksum 2>/dev/null) || project_sum=
+  fi
   if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
         -n "$project_sum" && "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" &&
         "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then

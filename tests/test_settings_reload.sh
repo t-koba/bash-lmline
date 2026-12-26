@@ -649,15 +649,7 @@ LMLINE_CONFIG_DIR="$failed_project/bash/config" bash --norc -c '
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
   # Fail only project hashing, after priming the settings checksum.
-  project_marker=$2/project/.lmline.bash
-  hash_input=$3/hash-input
-  cksum() {
-    command cat >"$hash_input" || return 1
-    if command grep -qF -- "$project_marker" "$hash_input"; then
-      return 1
-    fi
-    command cksum <"$hash_input"
-  }
+  __lmline_project_cksum_body() { return 1; }
   [[ $LMLINE_PROGRESS == 1 ]] || exit 71
   printf "%s\n" \
     "export LMLINE_PROJECT_CONFIG=1" "export LMLINE_TOOL_COMMAND_INFO=1" \

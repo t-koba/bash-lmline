@@ -174,23 +174,19 @@ __lmline_project_cksum_body() {
     printf 'no-project-config\n'
     return 0
   fi
-  local root='' file
+  local root=''
   local -a files=()
   if command -v git >/dev/null 2>&1; then
     root=$(command git rev-parse --show-toplevel 2>/dev/null) || root=
   fi
-  [[ -n "$root" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
+  [[ -n "$root" && ! "$root" -ef "$PWD" && -f "$root/.lmline.bash" ]] && files+=("$root/.lmline.bash")
   [[ -f "$PWD/.lmline.bash" ]] && files+=("$PWD/.lmline.bash")
   if (( ${#files[@]} == 0 )); then
     printf 'no-project-file\n'
     return 0
   fi
-  {
-    for file in "${files[@]}"; do
-      printf '%s\n' "$file"
-      command cat -- "$file"
-    done
-  } | cksum
+  # A single cksum preserves file boundaries and reports any read error.
+  cksum "${files[@]}"
 }
 
 # Public standalone helpers keep their original interface for init.bash
@@ -554,7 +550,8 @@ __lmline_load_all_config() {
     # Hash the bytes about to be applied, not a later read of the files: an
     # atomic save between load and hash must stay detectable on the next call.
     __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
-    if command -v git >/dev/null 2>&1 && root=$(git rev-parse --show-toplevel 2>/dev/null); then
+    if command -v git >/dev/null 2>&1 && root=$(command git rev-parse --show-toplevel 2>/dev/null) &&
+        [[ -n $root && ! $root -ef $PWD ]]; then
       __lmline_load_export_file "$root/.lmline.bash" project
     fi
     __lmline_load_export_file "$PWD/.lmline.bash" project
@@ -579,9 +576,12 @@ __lmline_load_all_config() {
 __lmline_reload_settings_if_changed() {
   local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file __lmline_sums sum project_sum
   file=$config_dir/settings.bash
-  __lmline_sums=$(__lmline_reload_cksums "$file" 2>/dev/null) || __lmline_sums=
-  sum=${__lmline_sums%%$'\t'*}
-  project_sum=${__lmline_sums#*$'\t'}
+  sum='' project_sum=no-project-config
+  if [[ -f $file || ${__LMLINE_PROJECT_FILES_APPLIED:-0} == 1 ]]; then
+    __lmline_sums=$(__lmline_reload_cksums "$file" 2>/dev/null) || __lmline_sums=
+    sum=${__lmline_sums%%$'\t'*}
+    project_sum=${__lmline_sums#*$'\t'}
+  fi
   if [[ -f "$file" ]]; then
     if [[ -z "$sum" ]]; then
       # Without a content identity, do not assume the file is unchanged:
