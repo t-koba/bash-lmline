@@ -1374,7 +1374,8 @@ __lmline_contains_tool_request() {
 }
 
 __lmline_text_tool_requests_from_text() {
-  local text=$1 out=$2 line request name name_raw rest value args_json count=0
+  local text=$1 out=$2 line request name name_raw rest field value query
+  local -a calls=()
   text=$(__lmline_normalize_tool_requests "$text")
   : >"$out"
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -1407,41 +1408,33 @@ __lmline_text_tool_requests_from_text() {
       continue
     fi
     case "$name" in
-      command_exists|command_info)
-        case "$rest" in commands=*) value=${rest#commands=} ;; *) value=$rest ;; esac
-        case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
-        args_json=$(jq -n --arg commands "$value" '{commands: $commands}') || return 1
-        ;;
-      commands|files)
-        case "$rest" in query=*) value=${rest#query=} ;; *) value=$rest ;; esac
-        case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
-        args_json=$(jq -n --arg query "$value" '{query: $query}') || return 1
-        ;;
-      git_status)
-        args_json=$(jq -n '{}') || return 1
-        ;;
-      file_excerpt)
-        case "$rest" in path=*) value=${rest#path=} ;; *) value=$rest ;; esac
-        query=
-        if [[ "$value" == *" query="* ]]; then
-          query=${value#* query=}
-          value=${value%% query=*}
-        fi
-        case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
-        case "$query" in \"*\") query=${query#\"}; query=${query%\"} ;; \'*\') query=${query#\'}; query=${query%\'} ;; esac
-        [[ -n "$value" ]] || return 1
-        args_json=$(jq -n --arg path "$value" --arg query "$query" \
-          '{path: $path} + if $query == "" then {} else {query: $query} end') || return 1
-        ;;
+      command_exists|command_info) field=commands ;;
+      commands|files) field=query ;;
+      file_excerpt) field=path ;;
+      git_status) calls+=("$name" "" "" ""); continue ;;
+      *) return 1 ;;
     esac
-    count=$((count + 1))
-    jq -cn \
-      --arg id "text_$count" \
-      --arg name "$name" \
-      --argjson arguments "$args_json" \
-      '{id: $id, type: "function", function: {name: $name, arguments: ($arguments | tojson)}}' >>"$out"
+    value=${rest#"$field="}
+    query=
+    if [[ "$field" == path && "$value" == *" query="* ]]; then
+      query=${value#* query=}
+      value=${value%% query=*}
+      case "$query" in \"*\") query=${query#\"}; query=${query%\"} ;; \'*\') query=${query#\'}; query=${query%\'} ;; esac
+    fi
+    case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
+    [[ "$field" != path || -n "$value" ]] || return 1
+    calls+=("$name" "$field" "$value" "$query")
   done <<<"$text"
-  (( count > 0 ))
+  (( ${#calls[@]} )) || return 1
+  # Each field comes from a single line. Read four lines per call, including
+  # empty fields, so arguments never travel in the encoder command line.
+  printf '%s\n' "${calls[@]}" | jq -Rnc '
+    foreach inputs as $name (0; . + 1;
+      input as $field | input as $value | input as $query |
+      (if $field == "" then {} else {($field): $value} end +
+       if $query == "" then {} else {query: $query} end) as $args |
+      {id: "text_\(.)", type: "function", function: {name: $name, arguments: ($args | tojson)}})
+  ' >"$out"
 }
 
 # --- Response cache ---------------------------------------------------------

@@ -51,11 +51,15 @@ echo "see; TOOL files query=x"|no
 CASES
 ok "the candidate check and the parser answer the same way"
 
-# The appended request names the tool it asks for and keeps its argument.
-__lmline_text_tool_requests_from_text "ls; TOOL files query=x" "$proto_tmp/calls"
-jq -e 'select(.function.name == "files") | .function.arguments | fromjson | .query == "x"' \
-  "$proto_tmp/calls" >/dev/null || fail "the appended request names no tool or loses its argument"
-ok "the appended request is parsed"
+# Mixed calls preserve order, empty arguments and quoted values.
+LMLINE_TOOL_GIT_STATUS=1 LMLINE_TOOL_FILE_EXCERPT=1 \
+  __lmline_text_tool_requests_from_text 'ls; TOOL files query=x
+TOOL git_status
+TOOL file_excerpt path="two words" query="a b"' "$proto_tmp/calls"
+jq -se 'map([.id, .function.name, (.function.arguments | fromjson)]) == [
+  ["text_1", "files", {query:"x"}], ["text_2", "git_status", {}],
+  ["text_3", "file_excerpt", {path:"two words",query:"a b"}]]' "$proto_tmp/calls" >/dev/null \
+  || fail "mixed requests lost order or arguments"
 
 # A request that names no known tool is traced and produces no call.
 trace_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-tool-trace.XXXXXX")
