@@ -226,19 +226,14 @@ __lmline_truncate_bytes() {
   printf '%s' "$text"
 }
 
-__lmline_truncate_candidate() {
-  local cmd=$1 max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096}
-  __lmline_clamp_int max_len 4096 0 1
-  __lmline_truncate_bytes "$cmd" "$max_len"
-}
-
+# Even a syntactically valid prefix may do something different. Include all
+# comment markers in the byte budget, never return a live partial command.
 __lmline_truncated_comment_candidate() {
-  local cmd=$1 max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096} prefix="# TRUNCATED: " body_len
+  local LC_ALL=C max_len=${LMLINE_MAX_CANDIDATE_BYTES:-4096} prefix='# TRUNCATED: ' body
   __lmline_clamp_int max_len 4096 0 1
-  body_len=$((max_len - ${#prefix}))
-  (( body_len > 0 )) || { __lmline_truncate_candidate "$cmd"; return 0; }
-  printf '%s' "$prefix"
-  __lmline_truncate_bytes "$cmd" "$body_len"
+  (( max_len > ${#prefix} )) || return 1
+  body=${1:0:max_len}
+  __lmline_truncate_bytes "$prefix${body//$'\n'/$'\n# '}" "$max_len"
 }
 
 # Match C1 and Unicode Bidi_Control codepoints, not ordinary UTF-8 bytes.
@@ -451,22 +446,15 @@ __lmline_valid_candidates() {
     __lmline_validation_run valid-candidates "$@"
     return
   fi
-  local escaped decoded candidate reason
+  local escaped decoded candidate
   while IFS= builtin read -r escaped || [[ -n $escaped ]]; do
     [[ -n $escaped ]] || continue
     __lmline_decode_candidate_from_protocol "$escaped" decoded || continue
-    [[ -n $decoded ]] || continue
+    [[ -n $decoded && $decoded != *$'\r'* ]] || continue
     __lmline_has_unsafe_candidate_control "$decoded" && continue
     candidate=$decoded
     if __lmline_candidate_truncated "$candidate"; then
-      candidate=$(__lmline_truncate_candidate "$candidate")
-      reason=$(__lmline_candidate_rejection_reason "$candidate")
-      if [[ $reason != ok ]]; then
-        if [[ $candidate == *$'\n'* ]]; then
-          continue
-        fi
-        candidate=$(__lmline_truncated_comment_candidate "$candidate")
-      fi
+      candidate=$(__lmline_truncated_comment_candidate "$candidate") || continue
     fi
     __lmline_validate_candidate "$candidate" && printf '%s\n' "$candidate"
   done < <(__lmline_extract_response_candidates)

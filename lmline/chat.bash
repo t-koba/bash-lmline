@@ -1475,11 +1475,9 @@ __lmline_cache_key() {
   {
     __lmline_request_key "$mode" "$line"
     printf 'cwd=%s\n' "${cwd:-$PWD}"
-    # Every cache-eligible response is subject to the terminal-status policy;
-    # version all cached identities so an entry written under a permissive
-    # policy misses instead of being served without a request. Bump this
-    # revision whenever the accepted or rejected terminal-status set changes.
-    printf 'terminal_status_policy=terminal-status-v4\n'
+    # Invalidate old output when terminal status or candidate admission
+    # changes: plain cached text cannot identify previously live prefixes.
+    printf 'response_policy=v5\n'
 
     printf 'base=%s\nmodel=%s\napi_format=%s\nauth_mode=%s\nweb_search=%s\nn=%s\nmax_bytes=%s\nformat=%s\n' \
       "$base" "$LMLINE_MODEL" "${LMLINE_API_FORMAT:-chat}" "${LMLINE_AUTH_MODE:-api-key}" \
@@ -1903,7 +1901,10 @@ __lmline_emit_candidates() {
     fi
     truncated=0
     if __lmline_candidate_truncated "$candidate"; then
-      candidate=$(__lmline_truncate_candidate "$candidate")
+      candidate=$(__lmline_truncated_comment_candidate "$candidate") || {
+        printf 'invalid:candidate-too-long\t%s\n' "$raw_candidate" >>"$rejected_file"
+        continue
+      }
       truncated=1
     fi
     if [[ "$candidate" == "$line" || "$candidate" == "$original_line" || ( "$mode" != generate && "$candidate" == "$request_text" ) ]]; then
@@ -1916,22 +1917,8 @@ __lmline_emit_candidates() {
     fi
     reason=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
     if [[ "$reason" != ok ]]; then
-      if (( truncated == 1 )); then
-        if [[ "$candidate" == *$'\n'* || "$raw_candidate" == *$'\n'* ]]; then
-          printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
-          continue
-        fi
-        printf 'truncated-then-commented:%s\t%s\n' "${reason:-unknown}" "$raw_candidate" >>"$rejected_file"
-        candidate=$(__lmline_truncated_comment_candidate "$raw_candidate")
-        reason=$(__lmline_candidate_rejection_reason "$candidate" "$mode" "${shell_name:-bash}")
-        [[ "$reason" == ok ]] || {
-          printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
-          continue
-        }
-      else
-        printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
-        continue
-      fi
+      printf 'invalid:%s\t%s\n' "${reason:-unknown}" "$candidate" >>"$rejected_file"
+      continue
     fi
     # Deduplicate the exact candidate that will be emitted, after truncation.
     # Encode it so embedded newlines remain one record in the seen file.

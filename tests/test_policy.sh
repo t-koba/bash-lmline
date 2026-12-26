@@ -1111,7 +1111,8 @@ bash -c '
   long_candidate=$(printf "printf %%s "; printf "a%.0s" {1..5000})
   [[ ${#long_candidate} -gt 4096 ]]
   truncated_candidate=$(printf "%s\n" "$long_candidate" | __lmline_valid_candidates)
-  [[ -n "$truncated_candidate" ]]
+  [[ "$truncated_candidate" == "# TRUNCATED: "* ]]
+  [[ -z $(printf "%s\n" "echo one && echo two" | LMLINE_MAX_CANDIDATE_BYTES=08 __lmline_valid_candidates) ]]
   [[ ${#truncated_candidate} == 4096 ]]
   LMLINE_MAX_CANDIDATE_BYTES=8192
   printf "%s\n" "$long_candidate" | __lmline_valid_candidates | grep -Fxq "$long_candidate"
@@ -1152,11 +1153,7 @@ bash -c '
   LMLINE_MAX_CANDIDATE_BYTES=08
   __lmline_candidate_truncated "$nine_bytes"
   [[ "$LMLINE_MAX_CANDIDATE_BYTES" == 08 ]] || exit 33
-  truncated_eight=$(LMLINE_MAX_CANDIDATE_BYTES=08 __lmline_truncate_candidate "$nine_bytes")
-  [[ "${#truncated_eight}" == 8 ]]
-  # Byte limits must not create incomplete UTF-8 tails in either ordinary
-  # candidates or the marked fallback. Check every partial boundary for
-  # representative two-, three-, and four-byte code points.
+  # Check every partial UTF-8 boundary after accounting for the comment marker.
   printf -v utf8_two "\\303\\251"
   printf -v utf8_three "\\346\\227\\245"
   printf -v utf8_four "\\360\\237\\230\\200"
@@ -1167,15 +1164,12 @@ bash -c '
   for index in "${!utf8_codepoints[@]}"; do
     codepoint=${utf8_codepoints[index]}
     size=${utf8_sizes[index]}
-    [[ $(LMLINE_MAX_CANDIDATE_BYTES=$size __lmline_truncate_candidate "$codepoint") == "$codepoint" ]]
-    for ((partial = 1; partial < size; partial++)); do
-      [[ -z $(LMLINE_MAX_CANDIDATE_BYTES=$partial __lmline_truncate_candidate "$codepoint") ]]
-      [[ $(LMLINE_MAX_CANDIDATE_BYTES=$((truncated_prefix_bytes + partial)) \
-        __lmline_truncated_comment_candidate "$codepoint") == "$truncated_prefix" ]]
-      normal_candidate="echo a$codepoint"
-      normal_output=$(printf "%s\n" "$normal_candidate" | \
-        LMLINE_MAX_CANDIDATE_BYTES=$((6 + partial)) __lmline_valid_candidates)
-      [[ "$normal_output" == "echo a" ]]
+    for ((partial = 1; partial <= size; partial++)); do
+      normal_output=$(printf "%s\n" "echo a${codepoint} and more trailing text" | \
+        LMLINE_MAX_CANDIDATE_BYTES=$((truncated_prefix_bytes + 6 + partial)) __lmline_valid_candidates)
+      expected="${truncated_prefix}echo a"
+      if (( partial == size )); then expected+=$codepoint; fi
+      [[ "$normal_output" == "$expected" ]]
     done
   done
   LMLINE_MAX_CANDIDATE_BYTES=08

@@ -998,8 +998,9 @@ printing them:
 - command words containing `/` available only as literal paths to regular executable files (filesystem `-f`/`-x` metadata only, symlinks followed). The supported subset is a whitespace-free word using ASCII letters, digits, `_/:.+@-`, optionally enclosed in one whole pair of single or double quotes. Dynamic, escaped, concatenated and other opaque command spellings fail closed without expansion. Relative slash paths after a possible directory change fail closed even with an all-absolute inherited `PATH`; absolute paths stay independent of cwd. Direct `PATH=...` command prefixes use the same file check
 - deduplicated
 - truncated to `LMLINE_MAX_CANDIDATE_BYTES` when needed (decoded script size;
-  a truncated multi-line script that no longer validates is dropped rather than
-  emitted as a partially live comment)
+  truncated suggestions start with `# TRUNCATED: ` and every retained line
+  is commented, even if the prefix alone is valid syntax. If the limit cannot
+  fit the marker and a byte of content, the suggestion is dropped)
 
 Only names cross the validator boundary: candidate text is parsed but never
 executed, and caller function bodies and alias definitions are not transferred.

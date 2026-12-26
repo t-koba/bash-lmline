@@ -127,7 +127,7 @@ fi
 long=$(printf 'echo a%.0s' {1..5000})
 [[ ${#long} -gt 4096 ]] || exit 50
 __lmline_candidate_truncated "$long" || exit 51
-trunc=$(__lmline_truncate_candidate "$long")
+trunc=$(__lmline_truncated_comment_candidate "$long")
 [[ ${#trunc} -le 4096 ]] || exit 52
 # No execution during validation/risk/framing.
 [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || exit 60
@@ -221,27 +221,28 @@ engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLIN
   "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
   --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>/dev/null) || fail "dedup engine run"
 [[ "$(grep -c '^lmline-candidate: ' <<<"$engine_out" | tr -d ' ')" == 1 ]] || fail "duplicate fenced blocks not deduped"
-# Distinct oversized fenced candidates that truncate to the same valid script
+# Distinct oversized fenced candidates that truncate to the same commented prefix
 # must also deduplicate on the emitted value.
 cat >"$cfg_tmp/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 out=
 while (($#)); do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
 content='```sh
-echo hi #one
-echo extra one
+echo hi
+echo extra one and more trailing text
 ```
 ```sh
-echo hi #two
-echo extra two
+echo hi
+echo extra two and more trailing text
 ```'
 jq -Rn --arg s "$content" '{"choices":[{"message":{"content":$s},"finish_reason":"stop"}]}' >"$out"
 printf '200\tapplication/json'
 CURL
-engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none LMLINE_MAX_CANDIDATE_BYTES=9 \
+engine_out=$(PATH="$cfg_tmp/bin:$PATH" LMLINE_CONFIG_DIR="$cfg_tmp/config" LMLINE_BASE_URL=https://api.test.invalid/v1 LMLINE_MODEL=test-model LMLINE_TOOL_MODE=none LMLINE_MAX_CANDIDATE_BYTES=33 \
   "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 \
   --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 2 2>/dev/null) || fail "truncated duplicate engine run"
 [[ "$(grep -c '^lmline-candidate: ' <<<"$engine_out" | tr -d ' ')" == 1 ]] || fail "truncated candidates were not deduplicated"
+[[ $engine_out == *'# TRUNCATED: echo hi\n# echo extra' ]] || fail "truncated script must remain fully commented: $engine_out"
 ok "engine deduplicates fenced and truncation-collapsed candidates"
 
 # Plain format emits fenced block for multi-line.
