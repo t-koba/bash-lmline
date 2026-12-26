@@ -1700,7 +1700,8 @@ grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config
 cmp -s <(printf '%s' 'rotated-secret') "$eof_secret_path" || fail "rotated credential stored exactly"
 eof_secret_mode=$(stat -c %a "$eof_secret_path" 2>/dev/null || stat -f %Lp "$eof_secret_path")
 [[ "$eof_secret_mode" == 600 ]] || fail "EOF-delimited secret mode is 600"
-[[ -z $(find "$eof_secret_tmp/config/secrets" -type f ! -path "$eof_secret_path" -print) ]] || fail "set-secret left temporary secret files"
+other_secret_path=$(awk -F'\t' '$1=="other" {print $5}' "$eof_secret_tmp/config/endpoints.tsv")
+[[ -z $(find "$eof_secret_tmp/config/secrets" -type f ! -path "$eof_secret_path" ! -path "$other_secret_path" -print) ]] || fail "set-secret left temporary secret files"
 ! grep -Fq "$eof_secret" "$eof_secret_tmp/stdout" "$eof_secret_tmp/stderr" || fail "EOF-delimited secret leaked to output"
 rm -rf "$eof_secret_tmp"
 # A symlinked secrets directory must never receive a credential.
