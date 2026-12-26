@@ -686,30 +686,17 @@ __lmline_zsh_alias_names() {
 
 __lmline_zsh_bridge() {
   setopt localoptions noxtrace noallexport
-  local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key declaration caller_functions caller_aliases
+  local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key caller_functions caller_aliases
   local identity_frame=${6-}
   local -a bridge_command identity_command
   identity_command=("${@:7}")
   # Only the background async invocation may replace its Zsh subshell.
   bridge_command=(command)
   [[ -z "$async_file" ]] || bridge_command=(exec)
-  local -a bridge_env bridge_env_unset bridge_env_set
+  local -a bridge_env
   local +x __lmline_bridge_record __lmline_bridge_name __lmline_bridge_status
   local -a __lmline_bridge_scrub=()
   local __lmline_bridge_pre
-  # The bridge runs in Bash, but zsh session settings are often globals that
-  # were never exported. Pass those values for this invocation without
-  # exporting them permanently or carrying function-local bookkeeping into
-  # the child.
-  for key in ${(k)parameters}; do
-    [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
-    bridge_env_unset+=(-u "$key")
-    case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
-    [[ "${parameters[$key]}" == scalar || "${parameters[$key]}" == scalar-export ]] || continue
-    declaration=$(typeset -p "$key" 2>/dev/null) || continue
-    [[ "$declaration" == "typeset -g "* || "$declaration" == "export "* ]] || continue
-    bridge_env_set+=("$key=${(P)key}")
-  done
   # Bash function transport survives `bash -p` as plain BASH_FUNC_* records
   # for later children (mktemp, engine). Strip those names here so the
   # supervisor and its descendants never see a body. Only names enter env's
@@ -739,10 +726,24 @@ __lmline_zsh_bridge() {
       fi
     done < <(/usr/bin/env -0; builtin printf '\0%s\0' "$?")
   fi
+  # Mirror identity_frame's global scalar selection. Export private settings
+  # only in this function, never as arguments visible in a process listing.
+  for key in ${(k)parameters}; do
+    [[ "$key" =~ "^LMLINE_[A-Z0-9_]+$" ]] || continue
+    case "$key" in
+      LMLINE_SHELL_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;;
+      LMLINE_EXPORTED_FUNCTIONS) bridge_env+=(-u "$key"); continue;;
+    esac
+    case ${parameters[$key]} in
+      scalar) local -x -- "$key=${(P)key}" || return 1 ;;
+      scalar-export) ;;
+      *) bridge_env+=(-u "$key") ;;
+    esac
+  done
   # The parent zsh has already loaded the current config hierarchy. Seed the
   # child's reload identity so it does not re-apply settings files over a
   # session value that the user changed after that load.
-  bridge_env=("${bridge_env_unset[@]}" "${bridge_env_set[@]}" "__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_PROJECT_FILES_APPLIED=${__LMLINE_PROJECT_FILES_APPLIED-0}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
+  bridge_env+=("__LMLINE_SETTINGS_CKSUM=$__LMLINE_ZSH_SETTINGS_CKSUM" "__LMLINE_PROJECT_CKSUM=${__LMLINE_ZSH_PROJECT_CKSUM-}" "__LMLINE_PROJECT_FILES_APPLIED=${__LMLINE_PROJECT_FILES_APPLIED-0}" "__LMLINE_CONFIG_PWD=${__LMLINE_ZSH_CONFIG_PWD-}")
   # Carry keys only. Snapshot and unset the transports before any Bash child
   # of the bridge (including the async identity worker or the Copilot client).
   caller_functions=$(print -l -- ${(ok)functions} 2>/dev/null) || caller_functions=

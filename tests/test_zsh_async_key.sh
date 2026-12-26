@@ -60,13 +60,19 @@ cat >"$work/bin/git" <<'GIT'
 printf used >"$ASYNC_KEY_WORK/git-used"
 exec "$ASYNC_KEY_REAL_GIT" "$@"
 GIT
+cat >"$work/bin/env" <<'ENV'
+#!/bin/sh
+case "$*" in *private:scalar*) exit 95;; esac
+exec /usr/bin/env "$@"
+ENV
 cat >"$work/engine" <<'ENGINE'
 #!/usr/bin/env bash
 if env | grep -q '^BASH_FUNC_' || env | grep -q '^lmline_async_transport=() {' || declare -F lmline_async_transport >/dev/null 2>&1; then exit 96; fi
+[[ ${LMLINE_KEY_PRIVATE-} == $'private:scalar\nvalue' ]] || exit 95
 printf used >"$ASYNC_KEY_WORK/engine-used"
 printf 'lmline-candidate: low\t-\t-\techo async-key\n'
 ENGINE
-chmod +x "$work/bin/"{sha256sum,mktemp,mv,git} "$work/engine"
+chmod +x "$work/bin/"{sha256sum,mktemp,mv,git,env} "$work/engine"
 mkfifo "$work/gate"
 git -C "$work/repo" init -q
 git -C "$work/repo" -c user.name=Test -c user.email=test@example.invalid commit --allow-empty -qm initial
