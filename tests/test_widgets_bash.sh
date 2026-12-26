@@ -1426,6 +1426,7 @@ for session in 1 2; do
     [[ "$READLINE_LINE" == "# "*unconsumed && -s $async_file && -f $async_file.status.err ]]
     [[ $(<"$async_file.status") == ok ]]
     grep -Fq "echo one" "$async_file"
+    shopt -s failglob
     if [[ $2 == 2 ]]; then exit 23; fi
     exit 0
   ' _ "$repo_dir" "$session" || status=$?

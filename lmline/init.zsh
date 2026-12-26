@@ -370,7 +370,6 @@ __lmline_zsh_async_cleanup() {
     fi
     wait "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null || true
   fi
-  rm -f "$__LMLINE_ZSH_ASYNC_FILE" "$__LMLINE_ZSH_ASYNC_FILE.status" "$__LMLINE_ZSH_ASYNC_FILE.status.err" "$__LMLINE_ZSH_ASYNC_FILE.tmp."*(N) "$__LMLINE_ZSH_ASYNC_FILE.frame."*(N) "$__LMLINE_ZSH_ASYNC_FILE.key"*(N)
   if [[ -n "${__LMLINE_ZSH_ASYNC_DIR:-}" ]]; then
     command rm -rf -- "$__LMLINE_ZSH_ASYNC_DIR"
     __LMLINE_ZSH_ASYNC_DIR=
@@ -1018,8 +1017,6 @@ __lmline_zsh_load_candidates_from_file() {
 __lmline_zsh_async_start() {
   local mode=$1 line=$2 point=$3 async_file=$4 __lmline_zsh_identity_frame_file
   local -a __lmline_zsh_identity_command
-  __lmline_zsh_async_cleanup
-  rm -f "$async_file.status" "$async_file.status.err" "$async_file"
   __LMLINE_ZSH_ASYNC_FILE=$async_file
   __lmline_zsh_identity_key request "$mode" "$line" "$point" "$async_file" || {
     __lmline_zsh_async_cleanup
@@ -1151,8 +1148,6 @@ __lmline_zsh_generate_async() {
     return 0
   fi
 
-  # Drop the previous spool before creating the next private directory: the
-  # async starter calls cleanup again before it takes ownership.
   __lmline_zsh_async_cleanup
   local async_dir
   spool_base=$(__lmline_zsh_tmp_root)

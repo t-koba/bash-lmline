@@ -592,9 +592,8 @@ __lmline_async_cleanup() {
     kill -TERM "$__LMLINE_ASYNC_PID" 2>/dev/null || true
     wait "$__LMLINE_ASYNC_PID" 2>/dev/null || true
   fi
-  rm -f "$__LMLINE_ASYNC_FILE" "$__LMLINE_ASYNC_FILE.status" "$__LMLINE_ASYNC_FILE.status.err" "$__LMLINE_ASYNC_FILE.tmp."*
   if [[ -n "${__LMLINE_ASYNC_DIR:-}" ]]; then
-    rm -rf -- "$__LMLINE_ASYNC_DIR"
+    command rm -rf -- "$__LMLINE_ASYNC_DIR"
     __LMLINE_ASYNC_DIR=""
   fi
   __LMLINE_ASYNC_FILE=""
@@ -623,12 +622,10 @@ __lmline_async_install_exit_trap() {
 
 __lmline_async_start() {
   local mode=$1 line=$2 point=$3 async_file=$4 request_key=${5-} async_status_file tmp_out
-  __lmline_async_cleanup
   __lmline_async_install_exit_trap
   __LMLINE_ASYNC_OWNER=$BASHPID
   async_status_file=$async_file.status
   tmp_out=$async_file.tmp.$$
-  rm -f "$async_status_file" "$tmp_out"
   (
     # Scope privacy to the worker and its descendants; the interactive shell's
     # umask stays unchanged. The inner redirections happen after this point.
