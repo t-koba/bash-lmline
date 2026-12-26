@@ -1,7 +1,7 @@
 # lmline
 
-`lmline` is a Bash/zsh line-editing helper. It asks an OpenAI-compatible chat
-completion endpoint for command candidates and inserts the selected candidate
+`lmline` is a Bash/zsh line-editing helper. It asks an OpenAI-compatible API
+for command candidates and inserts the selected candidate
 into the current shell line buffer. Single-line candidates arrive as plain
 lines; multi-line scripts arrive as fenced ```sh blocks with each block one
 candidate. Candidates are inserted without pressing Enter, and generated
