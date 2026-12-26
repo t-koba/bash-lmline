@@ -588,28 +588,6 @@ sub publish_history {
     return 0;
 }
 
-sub report_history {
-    my ($mode, $scan) = @_;
-    my (@shown, %counts);
-    my $total = 0;
-    my $show = $mode ne 'tendencies';
-    $scan->(sub {
-        if ($show) {
-            push @shown, record_text($_[0]);
-            return $mode eq 'show-all' || @shown < 7;
-        }
-        my $mode_name = substr($_[0]->[2], length('mode='));
-        if (length $mode_name) { ++$counts{$mode_name}; ++$total; }
-        return 1;
-    }) or return 2;
-    if ($show) {
-        print reverse @shown;
-    } else {
-        print "total=$total\n", map { "$_=$counts{$_}\n" } sort keys %counts;
-    }
-    return 0;
-}
-
 sub scan_root {
     my ($stem, $root, $visit, $all) = @_;
     return 1 unless $root->{total};
@@ -695,4 +673,25 @@ if ($clear) {
     $scan->(sub { 0 }) or exit 2;
     exit replace_history($dir, $stem, $log, $log_path, $root, $index, [], 0);
 }
-exit report_history($mode, $scan);
+
+my (@shown, %counts);
+my $total = 0;
+my $show = $mode ne 'tendencies';
+$scan->(sub {
+    if ($show) {
+        push @shown, record_text($_[0]);
+        return $mode eq 'show-all' || @shown < 7;
+    }
+    my $mode_name = substr($_[0]->[2], length('mode='));
+    if (length $mode_name) { ++$counts{$mode_name}; ++$total; }
+    return 1;
+}) or exit 2;
+
+# Output can block indefinitely. The validated report no longer needs either lock.
+close($log) or exit 2 if $log;
+close($lock) or exit 2;
+if ($show) {
+    print reverse @shown;
+} else {
+    print "total=$total\n", map { "$_=$counts{$_}\n" } sort keys %counts;
+}

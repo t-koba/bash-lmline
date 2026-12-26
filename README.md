@@ -1791,7 +1791,10 @@ visits old segments only as needed and rewrites at most one retained segment to
 remove expired records from it. Once any upgrade is complete, saves do not
 enumerate the directory or rewrite a list of segments.
 
-Readers and writers use the stable `.suggestions.log.lock`. A fixed-size
+Readers and writers use the stable `.suggestions.log.lock`. Reports release
+their locks before printing, so a paused pager does not block saves or
+deletions. An open report can still show entries deleted after its scan.
+A fixed-size
 `.suggestions.log.root` describes the live range of ordered segment IDs and
 the committed tail length. Replacing the root atomically publishes a save,
 forget, or clear operation. Clear validates the full live history before
