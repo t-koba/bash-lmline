@@ -1828,23 +1828,14 @@ EOF
     [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.finished" ]]
     [[ ! -e "$LMLINE_TEST_FUNCTIONS_DIR/body-ran" ]]
   ' _ "$repo_dir" || fail "zsh async function identity"
-  printf '#!/usr/bin/env bash\nprintf "lmline-engine: request failed: synthetic zsh async failure\\n" >&2\nexit 1\n' >"$zsh_tmp/engine-async-fail"
+  printf '#!/usr/bin/env bash\nprintf "lmline-progress: timeout budget\\n" >&2\nprintf "lmline-engine: request failed: synthetic zsh async failure\\n" >&2\nexit 1\n' >"$zsh_tmp/engine-async-fail"
   chmod +x "$zsh_tmp/engine-async-fail"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-async-fail" LMLINE_ASYNC=1 LMLINE_ENGINE="$zsh_tmp/engine-async-fail" zsh -efic '
     source "$1/lmline/init.zsh"
     BUFFER="# fail"
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >"$zsh_tmp/async-fail1.out" 2>"$zsh_tmp/async-fail1.err"
-    # The failed engine writes its reason when it finishes, and the widget
-    # reports it only once the engine is gone. The test waits for both
-    # instead of for a second.
-    for i in {1..150}; do
-      if [[ -s "$__LMLINE_ZSH_ASYNC_FILE.status.err" ]] && ! kill -0 "$__LMLINE_ZSH_ASYNC_PID" 2>/dev/null; then
-        break
-      fi
-      sleep 0.1
-    done
-    [[ -s "$__LMLINE_ZSH_ASYNC_FILE.status.err" ]]
+    wait "$__LMLINE_ZSH_ASYNC_PID" || exit 1
     lmline-zsh-generate-widget >"$zsh_tmp/async-fail2.out" 2>"$zsh_tmp/async-fail2.err"
     grep -q "synthetic zsh async failure" "$zsh_tmp/async-fail2.err"
   ' _ "$repo_dir" || fail "zsh async failure hint"

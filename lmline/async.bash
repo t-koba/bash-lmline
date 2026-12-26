@@ -23,7 +23,7 @@ __lmline_supervise() {
   wait "$worker" || worker_status=$?
   trap - TERM
   if (( worker_status == 0 )); then
-    local failure="no valid candidate"
+    local failure="no valid candidate: empty response"
     # Only the atomic result signals readiness, never metadata by itself.
     while IFS= read -r row; do
       [ "${row#lmline-candidate: }" != "$row" ] || continue

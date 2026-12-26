@@ -624,13 +624,14 @@ __lmline_zsh_wait_with_spinner() {
 }
 
 __lmline_zsh_engine_hint() {
-  local output=$1
-  output=$(LMLINE_CONFIG_DIR=$LMLINE_CONFIG_DIR bash -c '
-    source "$1/context.bash"
-    source "$1/actions.bash"
-    __lmline_engine_error_message "$2" "$3"
-  ' _ "$LMLINE_DIR" "$LMLINE_PS0" "${output[1,200]}")
-  print -nr -- "${output%$'\n'}"
+  LMLINE_CONFIG_DIR=$LMLINE_CONFIG_DIR LMLINE_PS0=$LMLINE_PS0 \
+    LMLINE_ENGINE_TIMEOUT=${LMLINE_ENGINE_TIMEOUT-} LMLINE_AUTH_MODE=${LMLINE_AUTH_MODE-} \
+    bash -p -c '
+      source "$1/context.bash" || exit 1
+      source "$1/http.bash" || exit 1
+      detail=$(__lmline_display_error_line 200)
+      __lmline_engine_error_message "$LMLINE_PS0" "${detail:-engine failed}"
+    ' _ "$LMLINE_DIR"
 }
 
 __lmline_zsh_mode() {
@@ -1069,7 +1070,7 @@ __lmline_zsh_async_progress() {
 }
 
 __lmline_zsh_generate_async() {
-  local original=$1 mode=$2 point=$3 async_file current_key= err_msg spool_base
+  local original=$1 mode=$2 point=$3 async_file current_key= spool_base
   if (( __LMLINE_ZSH_ASYNC_PID > 0 )); then
     # Only a complete published key warrants computing a live identity.
     # A failed key must restart, not wait for publication or reuse output.
@@ -1098,8 +1099,7 @@ __lmline_zsh_generate_async() {
       return 0
     fi
     if [[ -f "$async_file.status.err" ]]; then
-      err_msg=$(LC_ALL=C cut -c 1-300 "$async_file.status.err")
-      __lmline_zsh_hint "$(__lmline_zsh_engine_hint "$err_msg")"
+      __lmline_zsh_hint "$(__lmline_zsh_strip_progress_lines <"$async_file.status.err" | __lmline_zsh_engine_hint)"
     else
       __lmline_zsh_hint "${LMLINE_PS0}generation failed"
     fi
@@ -1608,7 +1608,7 @@ __lmline_zsh_bridge_candidates() {
     if (( bridge_status == 3 )); then
       __lmline_zsh_hint "${output%%$'\n'*}"
     else
-      __lmline_zsh_hint "$(__lmline_zsh_engine_hint "$output")"
+      __lmline_zsh_hint "$(__lmline_zsh_engine_hint <<<"$output")"
     fi
     zle redisplay 2>/dev/null || true
     return 1
@@ -2137,7 +2137,7 @@ lmline-zsh-history-search-widget() {
     if (( bridge_status == 3 )); then
       __lmline_zsh_hint "${__LMLINE_ZSH_BRIDGE_OUTPUT%%$'\n'*}"
     else
-      __lmline_zsh_hint "$(__lmline_zsh_engine_hint "$__LMLINE_ZSH_BRIDGE_OUTPUT")"
+      __lmline_zsh_hint "$(__lmline_zsh_engine_hint <<<"$__LMLINE_ZSH_BRIDGE_OUTPUT")"
     fi
     zle redisplay 2>/dev/null || true
     return 0

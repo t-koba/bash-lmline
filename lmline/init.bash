@@ -969,7 +969,7 @@ __lmline_generate_async_widget() {
       return 0
     fi
     if [[ -f "$async_file.status.err" ]]; then
-      __LMLINE_ENGINE_ERROR=$(__lmline_display_error_line 200 <"$async_file.status.err")
+      __LMLINE_ENGINE_ERROR=$(__lmline_strip_progress_lines <"$async_file.status.err" | __lmline_display_error_line 200)
       __lmline_hint show "$(__lmline_engine_error_hint)"
     else
       __lmline_hint show "${LMLINE_PS0}async generation failed"

@@ -2751,7 +2751,7 @@ LMLINE_TEST_FUNCTIONS_DIR="$widget_tmp/functions-change" LMLINE_CONFIG_DIR="$wid
   [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.finished" ]]
   [[ ! -e "$LMLINE_TEST_FUNCTIONS_DIR/body-ran" ]]
 ' _ "$repo_dir" || fail "async function identity"
-printf '#!/usr/bin/env bash\nprintf "lmline-engine: request failed: synthetic async failure\\n" >&2\nexit 1\n' >"$widget_tmp/engine-fail"
+printf '#!/usr/bin/env bash\nprintf "lmline-progress: timeout budget\\n" >&2\nprintf "lmline-engine: request failed: synthetic async failure\\n" >&2\nexit 1\n' >"$widget_tmp/engine-fail"
 chmod +x "$widget_tmp/engine-fail"
 LMLINE_CONFIG_DIR="$widget_tmp/config-async-fail" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-fail" bash --norc -e -i -c '
   source "$1/lmline/init.bash"
