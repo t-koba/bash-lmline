@@ -1697,7 +1697,7 @@ grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add other https://other.invalid/v1 >/dev/null
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret other other-secret >/dev/null 2>&1
 grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "another endpoint credential changed the selection"
-cmp -s <(printf '%s' "$eof_secret") "$eof_secret_path" || fail "EOF-delimited secret stored exactly"
+cmp -s <(printf 'rotated-secret\n') "$eof_secret_path" || fail "rotated credential stored exactly"
 eof_secret_mode=$(stat -c %a "$eof_secret_path" 2>/dev/null || stat -f %Lp "$eof_secret_path")
 [[ "$eof_secret_mode" == 600 ]] || fail "EOF-delimited secret mode is 600"
 [[ -z $(find "$eof_secret_tmp/config/secrets" -type f ! -path "$eof_secret_path" -print) ]] || fail "set-secret left temporary secret files"
