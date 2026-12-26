@@ -1695,7 +1695,13 @@ LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint se
 grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "rotation did not restore the selected credential"
 [[ $(cat "$eof_secret_path") == rotated-secret ]] || fail "rotated credential was not stored"
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add other https://other.invalid/v1 >/dev/null
-LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint set-secret other other-secret >/dev/null 2>&1
+(
+  cd "$eof_secret_tmp" || exit 1
+  export LMLINE_CONFIG_DIR=$eof_secret_tmp/config
+  "$repo_dir/lmline/lmline" model add other eof-model >/dev/null
+  printf "%s\n" "export LMLINE_ACTIVE_ENDPOINT='other'" "export LMLINE_BASE_URL='https://other.invalid/v1'" >.lmline.bash
+  LMLINE_PROJECT_CONFIG=1 "$repo_dir/lmline/lmline" endpoint set-secret other <<<other-secret >/dev/null 2>&1
+)
 grep -Fq "export LMLINE_API_KEY_FILE='$eof_secret_path'" "$eof_secret_tmp/config/settings.bash" || fail "another endpoint credential changed the selection"
 cmp -s <(printf '%s' 'rotated-secret') "$eof_secret_path" || fail "rotated credential stored exactly"
 eof_secret_mode=$(stat -c %a "$eof_secret_path" 2>/dev/null || stat -f %Lp "$eof_secret_path")

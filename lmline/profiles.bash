@@ -365,12 +365,14 @@ profile_endpoint_set_secret() {
     profile_endpoint_store "$name" "$base" "$auth_header" "$auth_scheme" "$secret_file" "$old_temp" "$old_tokens" "$old_tool" "$old_models_url" "$old_models_jq" "$old_models_prefix" "$old_models_include" "$old_models_exclude" "$old_auth_mode" "$old_models_pagination" || return 1
     __lmline_forget_tmp "$secret_file"
   fi
-  # The catalog now names this credential. If the selected profile coherently
-  # points at this endpoint, point its settings at the credential too, so a
-  # key saved after selection works without selecting the model again. A
-  # mismatched base URL or model is not treated as this endpoint's selection.
-  if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" && ${LMLINE_BASE_URL:-} == "$base" && -n ${LMLINE_MODEL:-} ]] &&
-    profile_find_line "$models_file" "$name" "${LMLINE_MODEL:-}" >/dev/null; then
+  # Re-read only the global selection under the config lock. The startup
+  # view can be stale and includes environment and project overrides.
+  if (
+    LMLINE_ACTIVE_ENDPOINT='' LMLINE_BASE_URL='' LMLINE_MODEL=''
+    __lmline_load_export_file "$config_file" &&
+      [[ $LMLINE_ACTIVE_ENDPOINT == "$name" && $LMLINE_BASE_URL == "$base" && -n $LMLINE_MODEL ]] &&
+      profile_find_line "$models_file" "$name" "$LMLINE_MODEL" >/dev/null
+  ); then
     write_config_value LMLINE_API_KEY_FILE "$secret_file"
   fi
 }
