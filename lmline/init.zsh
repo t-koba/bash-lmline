@@ -1449,8 +1449,8 @@ __lmline_zsh_preview_accept() {
 __lmline_zsh_render_candidate() {
   local candidate=$1 risk=$2
   # Both the option and the third histchars character govern ZLE comments.
-  if [[ $risk == high || $candidate == '#'* ]]; then
-    [[ -o interactivecomments && ${histchars-} == ??'#'* ]] || return 1
+  if [[ ! -o interactivecomments || ${histchars-} != ??'#'* ]]; then
+    [[ $risk != high && " $candidate" != *[[:space:]';&|()<>']'#'* ]] || return 1
   fi
   if [[ "$risk" == high ]]; then
     local comment_break=$'\n# '

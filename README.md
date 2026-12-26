@@ -1073,7 +1073,9 @@ High-risk candidates are inserted as comments prefixed with
 `# REVIEW REQUIRED:` (every physical line of a multi-line script is commented,
 so no line stays live). If interactive `#` comments are disabled, lmline
 leaves the buffer unchanged instead of inserting a high-risk candidate or a
-candidate starting with `#`. Bash normally enables `interactive_comments`;
+candidate with a possible `#` comment (at the start, after whitespace, or
+after a shell operator). This conservative check can also match quoted text.
+Bash normally enables `interactive_comments`;
 lmline enables zsh `INTERACTIVE_COMMENTS` at startup and checks that the
 third character of `histchars` is still `#` at insertion. The marker follows
 the candidate's stored risk on every application, including async completion
