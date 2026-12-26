@@ -765,7 +765,8 @@ __lmline_zsh_bridge() {
           point=$4
           tmp=$(mktemp -d "$(__lmline_tmp_root)/lmline-zsh.XXXXXX") || exit 1
           command chmod 0700 "$tmp" || { command rmdir -- "$tmp"; exit 1; }
-          trap "rm -rf \"$tmp\"" EXIT
+          printf -v cleanup "rm -rf -- %q" "$tmp"
+          trap "$cleanup" EXIT
           engine_file="$tmp/engine"
           status=0
           if { [[ "$mode" == rewrite && "${LMLINE_REWRITE_BACKEND:-engine}" == copilot ]] ||

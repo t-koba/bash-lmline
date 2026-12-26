@@ -1843,10 +1843,13 @@ EOF
     lmline-zsh-generate-widget >"$zsh_tmp/async-fail2.out" 2>"$zsh_tmp/async-fail2.err"
     grep -q "synthetic zsh async failure" "$zsh_tmp/async-fail2.err"
   ' _ "$repo_dir" || fail "zsh async failure hint"
-  LMLINE_CONFIG_DIR="$zsh_tmp/config2" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine" zsh -efic '
+  bridge_tmp="$zsh_tmp/literal \$HOME"
+  mkdir "$bridge_tmp"
+  TMPDIR="$bridge_tmp" LMLINE_CONFIG_DIR="$zsh_tmp/config2" LMLINE_ASYNC=0 LMLINE_ENGINE="$zsh_tmp/engine" zsh -efic '
     source "$1/lmline/init.zsh"
     [[ $(__lmline_zsh_bridge generate generate "# say one" 0) == "lmline-candidate: low"*"echo zsh-widget" ]]
   ' _ "$repo_dir" || fail "zsh bridge"
+  rmdir "$bridge_tmp" || fail "zsh bridge left private request files behind"
   LMLINE_CONFIG_DIR="$zsh_tmp/config-output" zsh -efic '
     source "$1/lmline/init.zsh"
     output_file="$2/bridge-output"
