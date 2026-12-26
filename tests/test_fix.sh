@@ -17,6 +17,15 @@ LMLINE_CONFIG_DIR="$fix_tmp/config" LMLINE_EXEC_BACKEND=local LMLINE_ASYNC=0 LML
   __lmline_fix_widget >"$fix_tmp/widget-fix.out" 2>"$fix_tmp/widget-fix.err"
   [[ "$READLINE_LINE" == "echo fixed" ]]
 ' _ "$repo_dir" || fail "fix widget"
+if command -v zsh >/dev/null; then
+  LMLINE_CONFIG_DIR="$fix_tmp/config" LMLINE_EXEC_BACKEND=local LMLINE_ENGINE="$fix_tmp/engine" zsh -fic '
+    source "$1/lmline/init.zsh"
+    BUFFER="read -r value"
+    CURSOR=${#BUFFER}
+    lmline-zsh-fix-widget <<<queued 2>"$fix_tmp/zsh-fix.err"
+    [[ $BUFFER == "echo fixed" ]]
+  ' _ "$repo_dir" || fail "zsh fix rerun should see EOF, not queued input"
+fi
 LMLINE_CONFIG_DIR="$fix_tmp/config" LMLINE_EXEC_BACKEND=local LMLINE_ENGINE="$fix_tmp/engine" bash --norc -i -c '
   source "$1/lmline/init.bash"
   READLINE_LINE="rm -rf build"

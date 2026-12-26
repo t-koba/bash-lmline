@@ -718,7 +718,7 @@ __lmline_fix_rerun() (
     esac
   fi
   printf 'lmline-progress: re-running failed command via %s (timeout %ss)\n' "$backend" "$timeout"
-  if ! __lmline_run_command_capture_with_backend "$backend" "$line" "$timeout" "$tmp/stdout" "$tmp/stderr"; then
+  if ! __lmline_run_command_capture_with_backend "$backend" "$line" "$timeout" "$tmp/stdout" "$tmp/stderr" </dev/null; then
     printf '%sfix execution failed via %s: %s\n' "$prefix" "$backend" "${__LMLINE_EXEC_ERROR:-unknown}" >&2
     if [[ -s "$tmp/stderr" ]]; then
       sed -n '1,5p' "$tmp/stderr" >&2
