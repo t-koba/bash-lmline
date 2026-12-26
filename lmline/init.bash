@@ -671,7 +671,7 @@ __lmline_async_start() {
 __lmline_sync_prompt_hook() {
   local hook=$'\n__lmline_async_prompt_check' current=${PROMPT_COMMAND-}
   local updated=${current%"$hook"}
-  if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && -n $__LMLINE_ASYNC_FILE ]]; then
+  if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && $__LMLINE_ASYNC_NOTIFIED == 0 && -n $__LMLINE_ASYNC_FILE ]]; then
     updated+=$hook
   fi
   [ "$current" = "$updated" ] || PROMPT_COMMAND=$updated
@@ -680,12 +680,14 @@ __lmline_sync_prompt_hook() {
 # Opt-in prompt hook (LMLINE_ASYNC_NOTIFY=1): announces once, at the next
 # prompt, that a background generation finished and which key inserts it.
 __lmline_async_prompt_check() {
-  [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
   [[ -n "${__LMLINE_ASYNC_FILE:-}" && ${__LMLINE_ASYNC_PID:-0} -gt 0 ]] || return 0
   (( __LMLINE_ASYNC_NOTIFIED == 0 )) || return 0
   __lmline_async_running && return 0
+  __LMLINE_ASYNC_NOTIFIED=1
+  __lmline_sync_prompt_hook
   if [[ -s "$__LMLINE_ASYNC_FILE" ]]; then
-    __LMLINE_ASYNC_NOTIFIED=1
+    __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR" || return 0
+    [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
     local shortcut=$LMLINE_KEY_GENERATE
     [[ $__LMLINE_ASYNC_MODE == rewrite ]] && shortcut=$LMLINE_KEY_REWRITE
     printf '%ssuggestion ready; press %s to insert\n' "$LMLINE_PS0" "$shortcut" >&2

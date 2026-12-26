@@ -1404,6 +1404,8 @@ for session in 1 2; do
   status=0
   TMPDIR="$spool_dir" LMLINE_CONFIG_DIR="$widget_tmp/config-async-exit-$session" LMLINE_PROJECT_CONFIG=0 \
     LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-async" bash --norc -e -i -c '
+    PROMPT_COMMAND=":"
+    LMLINE_ASYNC_NOTIFY=1
     umask 022
     source "$1/lmline/init.bash"
     exit_probe() {
@@ -1439,6 +1441,10 @@ for session in 1 2; do
       async_file=$__LMLINE_ASYNC_FILE
     fi
     [[ "$READLINE_LINE" == "# "*unconsumed && -s $async_file && -f $async_file.status.err ]]
+    mkdir -p "$LMLINE_CONFIG_DIR"
+    echo "export LMLINE_ASYNC_NOTIFY=0" >"$LMLINE_CONFIG_DIR/settings.bash"
+    eval "$PROMPT_COMMAND" 2>"$TMPDIR/revoked"
+    [[ ! -s "$TMPDIR/revoked" && $PROMPT_COMMAND == : ]] || exit 2
     grep -Fq "echo one" "$async_file"
     shopt -s failglob
     if [[ $2 == 2 ]]; then exit 23; fi
