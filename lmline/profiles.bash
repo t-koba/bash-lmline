@@ -162,28 +162,24 @@ profile_split_tsv() {
   IFS=$sep read -r "$@" <<<"$line"
 }
 
-# Remove stored rows whose key columns exactly match the supplied text keys.
-profile_filter_out_key() {
-  local file=$1 key_fields=$2 tmp
-  shift 2
-  __lmline_mktemp tmp "$(__lmline_tmp_root)/lmline-profile.XXXXXX"
-  # ENVIRON preserves backslashes; concatenation forces textual comparison so
-  # numeric-looking identifiers (01 and 1) do not alias.
-  LM_PROFILE_KEY_1=${1-} LM_PROFILE_KEY_2=${2-} \
-    awk -F '\t' -v key_fields="$key_fields" '
-      BEGIN {
-        k1=ENVIRON["LM_PROFILE_KEY_1"]
-        k2=ENVIRON["LM_PROFILE_KEY_2"]
-      }
-      {
-        drop=1
-        for (i=1; i<=key_fields; i++) {
-          if (i == 1) { if (($i "") != (k1 "")) drop=0 } else { if (($i "") != (k2 "")) drop=0 }
-        }
-        if (!drop) print
-      }
-    ' "$file" >"$tmp" || { rm -f "$tmp"; return 1; }
-  mv "$tmp" "$file"
+# Under the config lock, replace matching rows (or delete if no row is
+# supplied). Stage beside the catalog so mv never copies across filesystems.
+profile_replace_rows() {
+  local file=$1 endpoint=$2 model=${3-} row=${4-} tmp
+  [[ ! -e "$file" || -f "$file" ]] || return 1
+  __lmline_mktemp tmp "${file}.XXXXXX"
+  if [[ -f "$file" ]]; then
+    # ENVIRON preserves backslashes; force text comparisons for 01 versus 1.
+    LM_PROFILE_KEY_1=$endpoint LM_PROFILE_KEY_2=$model awk -F '\t' '
+      BEGIN { ep=ENVIRON["LM_PROFILE_KEY_1"]; model=ENVIRON["LM_PROFILE_KEY_2"] }
+      ($1 "") != (ep "") || (model != "" && ($2 "") != (model ""))
+    ' <"$file" >"$tmp" || return 1
+  fi
+  if [[ -n "$row" ]]; then
+    printf '%s\n' "$row" >>"$tmp" || return 1
+  fi
+  mv "$tmp" "$file" || return 1
+  __lmline_forget_tmp "$tmp"
 }
 
 profile_find_line() {
@@ -198,40 +194,9 @@ profile_find_line() {
   return 1
 }
 
-# Callers that run from the CLI dispatcher must already hold the config-dir
-# lock (with_config_lock); this function does not lock on its own.
-profile_upsert_line() {
-  local file=$1 key_fields=$2 line=$3 tmp newfile
-  mkdir -p "${file%/*}"
-  touch "$file"
-  __lmline_mktemp tmp "$(__lmline_tmp_root)/lmline-profile.XXXXXX"
-  __lmline_mktemp newfile "$(__lmline_tmp_root)/lmline-profile-row.XXXXXX"
-  # The row travels through a file, not through an awk assignment: an
-  # assignment decodes the escape sequences its value carries, and the row
-  # must be stored byte for byte.
-  printf '%s\n' "$line" >"$newfile"
-  # Keys compare as text: concatenating "" keeps numeric-looking keys such
-  # as 01 and 1 distinct, where a plain ==/!= would coerce them numerically.
-  awk -F '\t' -v key_fields="$key_fields" -v new_file="$newfile" '
-    BEGIN {
-      if ((getline new_line < new_file) > 0) { n=split(new_line, nf, "\t") }
-      close(new_file)
-    }
-    {
-      keep=0
-      for (i=1; i<=key_fields; i++) if (($i "") != (nf[i] "")) keep=1
-      if (keep) print
-    }
-  ' "$file" >"$tmp" || { rm -f "$tmp" "$newfile"; return 1; }
-  printf '%s\n' "$line" >>"$tmp"
-  rm -f "$newfile"
-  mv "$tmp" "$file"
-  chmod 600 "$file" 2>/dev/null || true
-}
-
 profile_endpoint_store() {
   local IFS=$'\t'
-  profile_upsert_line "$endpoints_file" 1 "$*"
+  profile_replace_rows "$endpoints_file" "$1" '' "$*"
 }
 
 profile_endpoint_add() {
@@ -409,11 +374,9 @@ profile_endpoint_remove() {
       *) printf 'lmline: secret file outside %s/secrets was kept: %s\n' "$(profile_display_path "$config_dir")" "$(profile_display_path "$api_key_file")" >&2 ;;
     esac
   fi
-  profile_filter_out_key "$endpoints_file" 1 "$name"
-  chmod 600 "$endpoints_file" 2>/dev/null || true
+  profile_replace_rows "$endpoints_file" "$name"
   if [[ -f "$models_file" ]]; then
-    profile_filter_out_key "$models_file" 1 "$name"
-    chmod 600 "$models_file" 2>/dev/null || true
+    profile_replace_rows "$models_file" "$name"
   fi
   if [[ "${LMLINE_ACTIVE_ENDPOINT:-}" == "$name" ]]; then
     printf 'lmline: removed endpoint %s was active; run lmline use ENDPOINT [MODEL] to select another\n' "$( __lmline_display_endpoint "$name" )" >&2
@@ -429,8 +392,7 @@ profile_model_remove() {
     printf 'lmline: unknown model for %s: %s\n' "$( __lmline_display_endpoint "$endpoint" )" "$( __lmline_display_catalog_model "$model" )" >&2
     exit 2
   }
-  profile_filter_out_key "$models_file" 2 "$endpoint" "$model"
-  chmod 600 "$models_file" 2>/dev/null || true
+  profile_replace_rows "$models_file" "$endpoint" "$model"
 }
 
 profile_model_add() {
@@ -461,7 +423,7 @@ profile_model_add() {
   if [[ -z "$api_format" && "$auth_mode" == chatgpt ]]; then
     api_format=responses
   fi
-  profile_upsert_line "$models_file" 2 "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$endpoint" "$model" "$temperature" "$max_tokens" "$tool_mode" "$api_format")"
+  profile_replace_rows "$models_file" "$endpoint" "$model" "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$endpoint" "$model" "$temperature" "$max_tokens" "$tool_mode" "$api_format")"
 }
 
 profile_model_list() {
