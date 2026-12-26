@@ -1443,24 +1443,6 @@ __lmline_zsh_preview_word_next_offset() {
   return 0
 }
 
-__lmline_zsh_preview_word_hint() {
-  local index=$__LMLINE_ZSH_INDEX
-  local candidate=${__LMLINE_ZSH_CANDIDATES[$index]:-}
-  local risk=${__LMLINE_ZSH_RISKS[$index]:-high} flags=${__LMLINE_ZSH_FLAGS[$index]:--}
-  local annotation=
-  case "$risk" in
-    high) annotation='; high risk, accepted as a comment' ;;
-    medium) annotation='; medium risk, review before Enter' ;;
-  esac
-  if [[ ",$flags," == *,truncated,* || "$candidate" == '# TRUNCATED: '* ]]; then
-    annotation+='; candidate truncated'
-  fi
-  candidate=${candidate//$'\r'/^M}
-  candidate=${candidate//$'\t'/^I}
-  [[ $flags != original ]] || candidate=${(V)candidate}
-  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] word-accept unavailable for this candidate; Tab accepts full candidate / Ctrl-G cancels"$'\n'"$candidate"
-}
-
 __lmline_zsh_preview_accept_word() {
   local index=$__LMLINE_ZSH_INDEX
   if ! __lmline_zsh_preview_matches; then
@@ -1472,7 +1454,7 @@ __lmline_zsh_preview_accept_word() {
   local flags=${__LMLINE_ZSH_FLAGS[$index]:--}
   [[ -n "$candidate" ]] || return 0
   if ! __lmline_zsh_preview_word_supported "$candidate" "$risk" "$flags"; then
-    __lmline_zsh_preview_word_hint 2>/dev/null || true
+    __lmline_zsh_preview_message word-refused 2>/dev/null || true
     return 0
   fi
   local offset=${__LMLINE_ZSH_PREVIEW_OFFSET:-0}
@@ -1519,11 +1501,13 @@ __lmline_zsh_preview_message() {
   local index=$__LMLINE_ZSH_INDEX
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}
   local risk=${__LMLINE_ZSH_RISKS[$index]:-high} flags=${__LMLINE_ZSH_FLAGS[$index]:--}
-  local annotation= word_action='word accept unavailable'
+  local annotation= actions='word accept unavailable / Tab accepts'
   [[ -n "$candidate" ]] || return 1
-  if [[ -n ${__LMLINE_ZSH_PREVIEW_WORD_KEY-} ]] && \
+  if [[ ${1-} == word-refused ]]; then
+    actions='word-accept unavailable for this candidate; Tab accepts full candidate'
+  elif [[ -n ${__LMLINE_ZSH_PREVIEW_WORD_KEY-} ]] && \
       __lmline_zsh_preview_word_supported "$candidate" "$risk" "$flags"; then
-    word_action='word key accepts next word'
+    actions='word key accepts next word / Tab accepts'
   fi
   case "$risk" in
     high) annotation='; high risk, accepted as a comment' ;;
@@ -1539,7 +1523,7 @@ __lmline_zsh_preview_message() {
   candidate=${candidate//$'\r'/^M}
   candidate=${candidate//$'\t'/^I}
   [[ $flags != original ]] || candidate=${(V)candidate}
-  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] $word_action / Tab accepts / Ctrl-G cancels"$'\n'"$candidate"
+  builtin zle -M -- "[lmline preview $index/${#__LMLINE_ZSH_CANDIDATES[@]}$annotation] $actions / Ctrl-G cancels"$'\n'"$candidate"
 }
 
 __lmline_zsh_preview_drop_candidates() {
