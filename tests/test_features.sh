@@ -491,6 +491,31 @@ grep -q 'leak via shell history' "$cfg_tmp/secret-warn.err" || fail "set-secret 
 lm model add ep solo-model >/dev/null
 lm use ep >/dev/null || fail "use auto-select single model"
 grep -q "LMLINE_MODEL=.*solo-model" "$crud_dir/settings.bash" || fail "use auto-select persisted"
+# A model switch is one settings rename: counting settings renames also proves
+# a failed rename cannot leave a mixture of the old and new selections.
+export LMLINE_SETTINGS_MV_LOG="$cfg_tmp/settings-mv.log"
+cat >"$fake_bin/mv" <<'SH'
+#!/bin/sh
+case "$2" in */settings.bash) printf 'x\n' >>"$LMLINE_SETTINGS_MV_LOG" ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$fake_bin/mv"
+: >"$LMLINE_SETTINGS_MV_LOG"
+PATH="$fake_bin:$PATH" lm use ep >/dev/null || fail "counted use"
+[[ $(wc -l <"$LMLINE_SETTINGS_MV_LOG") -eq 1 ]] || fail "use did not publish settings in one rename"
+cp "$crud_dir/settings.bash" "$cfg_tmp/settings-before-failed-use"
+cat >"$fake_bin/mv" <<'SH'
+#!/bin/sh
+case "$2" in */settings.bash) exit 1 ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$fake_bin/mv"
+if PATH="$fake_bin:$PATH" lm use ep >/dev/null 2>&1; then
+  fail "failed settings rename reported success"
+fi
+cmp -s "$cfg_tmp/settings-before-failed-use" "$crud_dir/settings.bash" || fail "failed use changed settings"
+rm -f "$fake_bin/mv"
+unset LMLINE_SETTINGS_MV_LOG
 lm model add ep second-model >/dev/null
 if lm use ep >/dev/null 2>"$cfg_tmp/use-multi.err"; then
   fail "use with multiple models must fail"
@@ -599,11 +624,13 @@ ok "engine uses a dash-leading relative TMPDIR"
     LMLINE_CONFIG_DIR="$crud_dir" "$repo_dir/lmline/lmline" \
     config set LMLINE_DEBUG 1 >/dev/null 2>&1 || fail "CLI run with dash-leading TMPDIR"
 )
-cut -f1 "$cfg_tmp/mktemp.log" | grep -q '^\./-tmp/lmline-cfg' ||
-  fail "CLI did not pass a safe mktemp operand"
-cut -f2 "$cfg_tmp/mktemp.log" | grep -q "^$cfg_tmp/-tmp/lmline-cfg" ||
-  fail "CLI did not use the configured dash-leading TMPDIR"
-ok "CLI uses a dash-leading relative TMPDIR"
+cut -f1 "$cfg_tmp/mktemp.log" | grep -Fq "$crud_dir/settings.bash." ||
+  fail "CLI did not stage settings beside the destination"
+! cut -f1 "$cfg_tmp/mktemp.log" | grep -q '^-' ||
+  fail "mktemp reinterpreted a dash-leading settings path as options"
+grep -Fxq "export LMLINE_DEBUG='1'" "$crud_dir/settings.bash" ||
+  fail "CLI settings were not written"
+ok "CLI stages settings beside destination with dash-leading TMPDIR"
 
 # Mirrors the Bash subprocess the zsh bridge starts with context/actions sourced.
 cat >"$cfg_tmp/probe_helper.sh" <<'EOF'

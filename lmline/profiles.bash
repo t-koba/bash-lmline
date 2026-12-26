@@ -10,6 +10,7 @@
 #   config_dir, endpoints_file, models_file   - profile storage paths
 #   usage                                     - CLI usage printer
 #   write_config_value, unset_config_value    - settings.bash writers
+#   __lmline_config_file_apply                - atomic multi-setting writer
 #   __lmline_mktemp                           - tracked temp file helper
 # It also requires http.bash for __lmline_http_build_headers/__lmline_http_get.
 
@@ -1430,7 +1431,7 @@ profile_model_refresh_warn_removed() {
 
 profile_use() {
   local endpoint=${1-} model=${2-} endpoint_line model_line quoted_model quoted_endpoint _ base auth_header auth_scheme api_key_file e_temp e_tokens e_tool e_models_url e_models_jq e_models_prefix e_models_include e_models_exclude e_auth_mode e_models_pagination m_temp m_tokens m_tool m_api_format
-  local -a available
+  local -a available settings
   [[ -n "$endpoint" ]] || { usage; exit 2; }
   endpoint_line=$(profile_find_line "$endpoints_file" "$endpoint") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$endpoint" )" >&2; exit 2; }
   if [[ -z "$model" ]]; then
@@ -1461,75 +1462,78 @@ profile_use() {
   e_auth_mode=$(profile_stored_auth_mode "$e_auth_mode")
   profile_split_tsv "$model_line" _ _ m_temp m_tokens m_tool m_api_format
   [[ -z "$api_key_file" || -r "$api_key_file" ]] || { printf 'lmline: endpoint secret file not readable: %s\n' "$(profile_display_path "$api_key_file")" >&2; exit 1; }
-  write_config_value LMLINE_BASE_URL "$base"
-  write_config_value LMLINE_MODEL "$model"
-  write_config_value LMLINE_AUTH_HEADER "$auth_header"
-  write_config_value LMLINE_AUTH_SCHEME "$auth_scheme"
-  if [[ -n "$api_key_file" ]]; then
-    write_config_value LMLINE_API_KEY_FILE "$api_key_file"
+  settings=(
+    "LMLINE_BASE_URL=$base"
+    "LMLINE_MODEL=$model"
+    "LMLINE_AUTH_HEADER=$auth_header"
+    "LMLINE_AUTH_SCHEME=$auth_scheme"
+  )
+  if [[ -n $api_key_file ]]; then
+    settings+=("LMLINE_API_KEY_FILE=$api_key_file")
   else
-    unset_config_value LMLINE_API_KEY_FILE
+    settings+=("!LMLINE_API_KEY_FILE")
   fi
-  if [[ -n "${m_temp:-$e_temp}" ]]; then
-    write_config_value LMLINE_TEMPERATURE "${m_temp:-$e_temp}"
+  if [[ -n ${m_temp:-$e_temp} ]]; then
+    settings+=("LMLINE_TEMPERATURE=${m_temp:-$e_temp}")
   else
-    unset_config_value LMLINE_TEMPERATURE
+    settings+=("!LMLINE_TEMPERATURE")
   fi
-  if [[ -n "${m_tokens:-$e_tokens}" ]]; then
-    write_config_value LMLINE_MAX_TOKENS "${m_tokens:-$e_tokens}"
+  if [[ -n ${m_tokens:-$e_tokens} ]]; then
+    settings+=("LMLINE_MAX_TOKENS=${m_tokens:-$e_tokens}")
   else
-    unset_config_value LMLINE_MAX_TOKENS
+    settings+=("!LMLINE_MAX_TOKENS")
   fi
-  if [[ -n "${m_tool:-$e_tool}" ]]; then
-    write_config_value LMLINE_TOOL_MODE "${m_tool:-$e_tool}"
+  if [[ -n ${m_tool:-$e_tool} ]]; then
+    settings+=("LMLINE_TOOL_MODE=${m_tool:-$e_tool}")
   else
-    unset_config_value LMLINE_TOOL_MODE
+    settings+=("!LMLINE_TOOL_MODE")
   fi
-  if [[ -n "$m_api_format" ]]; then
-    write_config_value LMLINE_API_FORMAT "$m_api_format"
-  elif [[ "$e_auth_mode" == chatgpt ]]; then
+  if [[ -n $m_api_format ]]; then
+    settings+=("LMLINE_API_FORMAT=$m_api_format")
+  elif [[ $e_auth_mode == chatgpt ]]; then
     # The plan route speaks Responses; resolve it for a switched endpoint or
     # a legacy model that was registered without a format.
-    write_config_value LMLINE_API_FORMAT responses
+    settings+=("LMLINE_API_FORMAT=responses")
   else
-    unset_config_value LMLINE_API_FORMAT
+    settings+=("!LMLINE_API_FORMAT")
   fi
-  if [[ -n "$e_models_url" ]]; then
-    write_config_value LMLINE_MODELS_URL "$e_models_url"
+  if [[ -n $e_models_url ]]; then
+    settings+=("LMLINE_MODELS_URL=$e_models_url")
   else
-    unset_config_value LMLINE_MODELS_URL
+    settings+=("!LMLINE_MODELS_URL")
   fi
-  if [[ -n "$e_models_pagination" ]]; then
-    write_config_value LMLINE_MODELS_PAGINATION "$e_models_pagination"
+  if [[ -n $e_models_pagination ]]; then
+    settings+=("LMLINE_MODELS_PAGINATION=$e_models_pagination")
   else
-    unset_config_value LMLINE_MODELS_PAGINATION
+    settings+=("!LMLINE_MODELS_PAGINATION")
   fi
-  if [[ -n "$e_models_jq" ]]; then
-    write_config_value LMLINE_MODELS_JQ "$e_models_jq"
+  if [[ -n $e_models_jq ]]; then
+    settings+=("LMLINE_MODELS_JQ=$e_models_jq")
   else
-    unset_config_value LMLINE_MODELS_JQ
+    settings+=("!LMLINE_MODELS_JQ")
   fi
-  if [[ -n "$e_models_prefix" ]]; then
-    write_config_value LMLINE_MODELS_PREFIX "$e_models_prefix"
+  if [[ -n $e_models_prefix ]]; then
+    settings+=("LMLINE_MODELS_PREFIX=$e_models_prefix")
   else
-    unset_config_value LMLINE_MODELS_PREFIX
+    settings+=("!LMLINE_MODELS_PREFIX")
   fi
-  if [[ -n "$e_models_include" ]]; then
-    write_config_value LMLINE_MODELS_INCLUDE "$e_models_include"
+  if [[ -n $e_models_include ]]; then
+    settings+=("LMLINE_MODELS_INCLUDE=$e_models_include")
   else
-    unset_config_value LMLINE_MODELS_INCLUDE
+    settings+=("!LMLINE_MODELS_INCLUDE")
   fi
-  if [[ -n "$e_models_exclude" ]]; then
-    write_config_value LMLINE_MODELS_EXCLUDE "$e_models_exclude"
+  if [[ -n $e_models_exclude ]]; then
+    settings+=("LMLINE_MODELS_EXCLUDE=$e_models_exclude")
   else
-    unset_config_value LMLINE_MODELS_EXCLUDE
+    settings+=("!LMLINE_MODELS_EXCLUDE")
   fi
-  if [[ -n "$e_auth_mode" ]]; then
-    write_config_value LMLINE_AUTH_MODE "$e_auth_mode"
+  if [[ -n $e_auth_mode ]]; then
+    settings+=("LMLINE_AUTH_MODE=$e_auth_mode")
   else
-    unset_config_value LMLINE_AUTH_MODE
+    settings+=("!LMLINE_AUTH_MODE")
   fi
-  write_config_value LMLINE_ACTIVE_ENDPOINT "$endpoint"
+  settings+=("LMLINE_ACTIVE_ENDPOINT=$endpoint")
+  __lmline_config_file_apply "$config_file" "${settings[@]}"
 }
 
 profile_current() {

@@ -1174,49 +1174,89 @@ EOF
   esac
 }
 
-__lmline_config_file_op() {
-  local op=$1 file=$2 key=$3 value=${4-} tmp
-  [[ "$key" =~ ^LMLINE_[A-Z0-9_]+$ ]] || {
-    printf 'lmline: invalid key: %s\n' "$key" >&2
-    exit 2
-  }
-  case "$op" in
-    set)
-      if [[ "$key" == LMLINE_OPENCODE_GO ]]; then
-        __lmline_validate_opencode_go "$value" || exit $?
-      fi
-      # The file holds one assignment per line, so a value carrying a control
-      # character cannot be written: the loader would read its lines as
-      # further settings, and the value set would not be the value in effect.
-      [[ "$value" != *[$'\001'-$'\037'$'\177']* ]] || {
-        printf 'lmline: invalid value for %s: control characters are not allowed\n' "$key" >&2
+__lmline_config_file_apply() {
+  local file=$1 tmp key value assignment quoted pattern='' line
+  local -a keys=() lines=()
+  local first=1 i
+  shift
+  (( $# > 0 )) || return 2
+  # Render every assignment before touching the file. An argument is either
+  # KEY=VALUE (which may set an empty value) or !KEY to remove the setting.
+  for assignment in "$@"; do
+    if [[ $assignment == '!'* ]]; then
+      key=${assignment:1}
+      [[ $key =~ ^LMLINE_[A-Z0-9_]+$ ]] || {
+        printf 'lmline: invalid key: %s\n' "$key" >&2
         exit 2
       }
-      mkdir -p "${file%/*}"
-      touch "$file"
-      __lmline_mktemp tmp "$(__lmline_tmp_root)/lmline-cfg.XXXXXX"
-      grep -v -E "^export ${key}=" "$file" >"$tmp" || true
-      printf 'export %s=%s\n' "$key" "$(quote_bash "$value")" >>"$tmp"
-      grep -qxF "export ${key}=$(quote_bash "$value")" "$tmp" || {
-        printf 'lmline: failed to write %s\n' "$key" >&2
-        exit 1
+      keys+=("$key")
+      lines+=('')
+      continue
+    fi
+    [[ $assignment == *=* ]] || {
+      printf 'lmline: invalid setting assignment\n' >&2
+      exit 2
+    }
+    key=${assignment%%=*}
+    value=${assignment#*=}
+    [[ $key =~ ^LMLINE_[A-Z0-9_]+$ ]] || {
+      printf 'lmline: invalid key: %s\n' "$key" >&2
+      exit 2
+    }
+    if [[ $key == LMLINE_OPENCODE_GO ]]; then
+      __lmline_validate_opencode_go "$value" || exit $?
+    fi
+    # The file holds one assignment per line, so a value carrying a control
+    # character cannot be written: the loader would read its lines as
+    # further settings, and the value set would not be the value in effect.
+    [[ $value != *[$'\001'-$'\037'$'\177']* ]] || {
+      printf 'lmline: invalid value for %s: control characters are not allowed\n' "$key" >&2
+      exit 2
+    }
+    quoted=$(quote_bash "$value")
+    keys+=("$key")
+    lines+=("export ${key}=${quoted}")
+  done
+  mkdir -p "${file%/*}"
+  touch "$file"
+  # Stage beside the destination so the final mv is a same-filesystem rename
+  # and a group of settings becomes visible all at once.
+  __lmline_mktemp tmp "${file}.XXXXXX"
+  for key in "${keys[@]}"; do
+    if (( first )); then
+      pattern=$key
+      first=0
+    else
+      pattern+="|$key"
+    fi
+  done
+  grep -v -E "^export (${pattern})=" "$file" >"$tmp" || true
+  for line in "${lines[@]}"; do
+    [[ -n $line ]] && printf '%s\n' "$line" >>"$tmp"
+  done
+  for ((i = 0; i < ${#keys[@]}; i++)); do
+    if [[ -n ${lines[i]} ]]; then
+      grep -qxF "${lines[i]}" "$tmp" || {
+        printf 'lmline: failed to write %s\n' "${keys[i]}" >&2
+        return 1
       }
-      mv "$tmp" "$file"
-      __lmline_forget_tmp "$tmp"
-      chmod 600 "$file" 2>/dev/null || true
-      ;;
-    unset)
-      [[ -f "$file" ]] || return 0
-      __lmline_mktemp tmp "$(__lmline_tmp_root)/lmline-cfg.XXXXXX"
-      grep -v -E "^export ${key}=" "$file" >"$tmp" || true
-      ! grep -qE "^export ${key}=" "$tmp" || {
-        printf 'lmline: failed to remove %s\n' "$key" >&2
-        exit 1
+    else
+      ! grep -qE "^export ${keys[i]}=" "$tmp" || {
+        printf 'lmline: failed to remove %s\n' "${keys[i]}" >&2
+        return 1
       }
-      mv "$tmp" "$file"
-      __lmline_forget_tmp "$tmp"
-      chmod 600 "$file" 2>/dev/null || true
-      ;;
+    fi
+  done
+  mv "$tmp" "$file" || return 1
+  __lmline_forget_tmp "$tmp"
+  chmod 600 "$file" 2>/dev/null || true
+}
+
+__lmline_config_file_op() {
+  local op=$1 file=$2 key=$3 value=${4-}
+  case "$op" in
+    set) __lmline_config_file_apply "$file" "$key=$value" ;;
+    unset) __lmline_config_file_apply "$file" "!$key" ;;
     *) return 2 ;;
   esac
 }
