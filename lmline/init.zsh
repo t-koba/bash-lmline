@@ -1355,7 +1355,11 @@ __lmline_zsh_preview_restore_key() {
   emulate -L zsh
   local key=$1 widget=$2 saved=$3 map=__lmline_zsh_preview_map
   local -a words
-  [[ -n "$saved" && $(builtin bindkey -M "$map" "$key" 2>/dev/null) == "\"$key\" $widget" ]] || return 0
+  # bindkey canonicalizes the key spelling. Check only the resolved widget.
+  local current
+  current=$(builtin bindkey -M "$map" "$key" 2>/dev/null) || return 0
+  words=(${(z)current})
+  [[ -n "$saved" && ${#words} == 2 && $words[2] == "$widget" ]] || return 0
   # Replay bindkey's shell-quoted words without eval, including string macros.
   words=(${(z)saved})
   builtin bindkey "${(@Q)words[2,-1]}" 2>/dev/null || true

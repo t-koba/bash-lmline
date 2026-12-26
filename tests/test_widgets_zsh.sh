@@ -2182,14 +2182,14 @@ __lmline_zsh_preview_start || exit 84
 [[ $(builtin bindkey -M __lmline_zsh_preview_map "^X^W") == *preview_accept_word* ]] || exit 85
 __lmline_zsh_preview_clear || exit 86
 [[ $(builtin bindkey -M emacs "^X^W") == *undefined-key* ]] || exit 87
-LMLINE_KEY_PREVIEW_WORD="^X^T"
+builtin bindkey -M emacs '^X^T' backward-char
+LMLINE_KEY_PREVIEW_WORD='\C-x\C-t'
 BUFFER="orig-custom"
 CURSOR=11
 __lmline_zsh_preview_start || exit 88
 [[ $(builtin bindkey -M __lmline_zsh_preview_map "^X^T") == *preview_accept_word* ]] || exit 89
-[[ "$__LMLINE_ZSH_PREVIEW_WORD_KEY" == "^X^T" && "$__LMLINE_ZSH_PREVIEW_WORD_SAVED" == *undefined-key* ]] || exit 90
 __lmline_zsh_preview_clear || exit 91
-[[ $(builtin bindkey -M emacs "^X^T") == *undefined-key* ]] || exit 92
+[[ $(builtin bindkey -M emacs "^X^T") == *backward-char ]] || exit 92
 builtin bindkey -M emacs -r "^X^T" 2>/dev/null || true
 # A colliding setting never replaces the preview's Tab or Ctrl-G actions.
 LMLINE_KEY_PREVIEW_WORD='\C-i'
