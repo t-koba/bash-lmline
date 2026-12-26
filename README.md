@@ -660,6 +660,10 @@ endpoint selected in `settings.bash`. Project and environment overrides do
 not determine which credential is saved in global settings. When `VALUE` is omitted, the key is read from stdin, with or
 without a trailing newline.
 
+`lmline use` saves the endpoint’s authentication mode, key file and catalog
+URL together. An endpoint without a key or custom catalog uses no API key
+and discovers models at its own base, even if the shell exports old values.
+
 Profile listings and configuration views render endpoint and model names as
 terminal-safe labels; controls may be removed, so labels are not lookup keys. Stored names and
 exact selection remain unchanged, and command hints use reversible shell quoting.

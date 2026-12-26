@@ -1516,12 +1516,12 @@ profile_use() {
     "LMLINE_MODEL=$model"
     "LMLINE_AUTH_HEADER=$auth_header"
     "LMLINE_AUTH_SCHEME=$auth_scheme"
+    # Empty values suppress stale provider settings inherited from the shell.
+    "LMLINE_API_KEY_FILE=$api_key_file"
+    "LMLINE_MODELS_URL=$e_models_url"
+    "LMLINE_AUTH_MODE=${e_auth_mode:-api-key}"
+    "LMLINE_ACTIVE_ENDPOINT=$endpoint"
   )
-  if [[ -n $api_key_file ]]; then
-    settings+=("LMLINE_API_KEY_FILE=$api_key_file")
-  else
-    settings+=("!LMLINE_API_KEY_FILE")
-  fi
   if [[ -n ${m_temp:-$e_temp} ]]; then
     settings+=("LMLINE_TEMPERATURE=${m_temp:-$e_temp}")
   else
@@ -1545,11 +1545,6 @@ profile_use() {
     settings+=("LMLINE_API_FORMAT=responses")
   else
     settings+=("!LMLINE_API_FORMAT")
-  fi
-  if [[ -n $e_models_url ]]; then
-    settings+=("LMLINE_MODELS_URL=$e_models_url")
-  else
-    settings+=("!LMLINE_MODELS_URL")
   fi
   if [[ -n $e_models_pagination ]]; then
     settings+=("LMLINE_MODELS_PAGINATION=$e_models_pagination")
@@ -1576,12 +1571,6 @@ profile_use() {
   else
     settings+=("!LMLINE_MODELS_EXCLUDE")
   fi
-  if [[ -n $e_auth_mode ]]; then
-    settings+=("LMLINE_AUTH_MODE=$e_auth_mode")
-  else
-    settings+=("!LMLINE_AUTH_MODE")
-  fi
-  settings+=("LMLINE_ACTIVE_ENDPOINT=$endpoint")
   __lmline_config_file_apply "$config_file" "${settings[@]}"
 }
 

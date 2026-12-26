@@ -1677,7 +1677,12 @@ eof_secret='eof-secret-sentinel'
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" endpoint add eof https://example.invalid/v1 >/dev/null
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" model add eof eof-model >/dev/null
 LMLINE_CONFIG_DIR="$eof_secret_tmp/config" "$repo_dir/lmline/lmline" use eof eof-model >/dev/null
-! grep -q '^export LMLINE_API_KEY_FILE=' "$eof_secret_tmp/config/settings.bash" || fail "selected profile gained a credential before set-secret"
+LMLINE_CONFIG_DIR="$eof_secret_tmp/config" LMLINE_API_KEY_FILE=previous-path LMLINE_AUTH_MODE=chatgpt \
+  LMLINE_MODELS_URL=https://previous.invalid/models bash -c '
+    source "$1/lmline/config.bash"
+    __lmline_load_all_config
+    [[ -z $LMLINE_API_KEY_FILE && -z $LMLINE_MODELS_URL && $LMLINE_AUTH_MODE == api-key ]]
+  ' _ "$repo_dir" || fail "unkeyed profile inherited a prior credential or catalog"
 # A failed catalog commit must not leave an unreferenced credential behind.
 mkdir "$eof_secret_tmp/bin"
 cat >"$eof_secret_tmp/bin/mv" <<'SH'
