@@ -120,6 +120,8 @@ __lmline_source_runtime() {
   source "$__LMLINE_DIR/context.bash" || return 1
   # shellcheck source=lmline/policy.bash
   source "$__LMLINE_DIR/policy.bash" || return 1
+  # shellcheck source=lmline/async.bash
+  source "$__LMLINE_DIR/async.bash" || return 1
   # shellcheck source=lmline/actions.bash
   source "$__LMLINE_DIR/actions.bash"
 }
@@ -648,46 +650,10 @@ __lmline_async_install_exit_trap() {
 }
 
 __lmline_async_start() {
-  local mode=$1 line=$2 point=$3 async_file=$4 request_key=${5-} async_status_file tmp_out
+  local mode=$1 line=$2 point=$3 async_file=$4 request_key=${5-}
   __lmline_async_install_exit_trap
   __LMLINE_ASYNC_OWNER=$BASHPID
-  async_status_file=$async_file.status
-  tmp_out=$async_file.tmp.$$
-  (
-    # Scope privacy to the worker and its descendants; the interactive shell's
-    # umask stays unchanged. The inner redirections happen after this point.
-    umask 077
-    # Only the worker and its descendants enter this private process group.
-    # The supervisor stays outside it so TERM can cancel and reap the worker
-    # before cleanup removes any files. Do not change the caller's job control.
-    set -m 2>/dev/null
-    worker=0 cancelled=0
-    __lmline_cancel_worker() {
-      cancelled=1
-      if (( worker > 0 )); then
-        kill -TERM -- "-$worker" 2>/dev/null || true
-        wait "$worker" 2>/dev/null || true
-        exit 143
-      fi
-    }
-    trap __lmline_cancel_worker TERM
-    ( set +m; __lmline_call_engine_raw "$mode" "$line" "$point" async ) >"$tmp_out" 2>"$async_status_file.err" &
-    worker=$!
-    # TERM can arrive between installing the trap and assigning the child PID.
-    (( cancelled == 0 )) || __lmline_cancel_worker
-    if wait "$worker"; then
-      if mv "$tmp_out" "$async_file" 2>/dev/null; then
-        printf 'ok\n' >"$async_status_file"
-      else
-        rm -f "$tmp_out" "$async_file"
-        printf 'lmline-engine: async result publication failed\n' >"$async_status_file.err"
-        printf 'failed\n' >"$async_status_file"
-      fi
-    else
-      rm -f "$tmp_out"
-      printf 'failed\n' >"$async_status_file"
-    fi
-  ) &
+  __lmline_supervise "$async_file" __lmline_call_engine_raw "$mode" "$line" "$point" async &
   __LMLINE_ASYNC_PID=$!
   __LMLINE_ASYNC_KEY=$request_key
   __LMLINE_ASYNC_FILE=$async_file
@@ -968,7 +934,7 @@ __lmline_complete_generation() {
 }
 
 __lmline_generate_async_widget() {
-  local original=$1 mode=$2 point=$3 async_file current_key async_status_file spool_base
+  local original=$1 mode=$2 point=$3 async_file current_key spool_base
   local request_key caller_names_key settings_key frontend_key suggested_key project_key git_key
   if caller_names_key=$(__lmline_async_caller_names_key) &&
     settings_key=$(__lmline_async_settings_key) && [[ -n $settings_key ]] &&

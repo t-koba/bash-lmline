@@ -823,24 +823,11 @@ __lmline_zsh_bridge() {
     # owns a worker group even there; exec preserves the tracked request PID.
     if [[ -n "$4" ]]; then
       async_file=$4
-      tmp_out=$async_file.tmp.$$
       frame=$5
       __lmline_async_key_cleanup() { rm -f "$frame" "$async_file.key.tmp."*; }
       trap __lmline_async_key_cleanup EXIT
-      umask 077
-      set -m 2>/dev/null || { printf "failed\n" >"$async_file.status"; exit 1; }
-      worker=0 cancelled=0
-      __lmline_cancel_worker() {
-        cancelled=1
-        if (( worker > 0 )); then
-          kill -TERM -- "-$worker" 2>/dev/null || true
-          wait "$worker" 2>/dev/null || true
-          exit 143
-        fi
-      }
-      trap __lmline_cancel_worker TERM
-      (
-        set +m
+      source "$LMLINE_DIR/async.bash" || exit 1
+      __lmline_bridge_worker() {
         tmp_key=$(mktemp "$async_file.key.tmp.XXXXXX") || exit 1
         # The captured frame contains values, the command contains only the
         # shared identity implementation and request arguments. No eval.
@@ -853,21 +840,8 @@ __lmline_zsh_bridge() {
           printf "failed\n" >"$async_file.key.failed" || exit 1
         fi
         __lmline_bridge_main "$@"
-      ) >"$tmp_out" 2>"$async_file.status.err" &
-      worker=$!
-      (( cancelled == 0 )) || __lmline_cancel_worker
-      if wait "$worker" && [[ -s "$tmp_out" ]]; then
-        if mv "$tmp_out" "$async_file" 2>/dev/null; then
-          printf "ok\n" >"$async_file.status"
-        else
-          rm -f "$tmp_out" "$async_file"
-          printf "lmline-engine: async result publication failed\n" >"$async_file.status.err"
-          printf "failed\n" >"$async_file.status"
-        fi
-      else
-        rm -f "$tmp_out" "$async_file"
-        printf "failed\n" >"$async_file.status"
-      fi
+      }
+      __lmline_supervise "$async_file" __lmline_bridge_worker "$@"
       exit
     fi
     __lmline_bridge_main "$@"

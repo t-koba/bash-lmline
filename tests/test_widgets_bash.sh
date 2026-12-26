@@ -1368,6 +1368,9 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-selector-multiline" LMLINE_ASYNC=0 \
   ' _ "$repo_dir" || fail "Bash selector maps multiline rows to the exact candidate"
 cat >"$widget_tmp/engine-async" <<'EOF'
 #!/usr/bin/env bash
+if [[ ${CHECK_ASYNC_ALIAS:-0} == 1 ]]; then
+  grep -Fxq lmline-async-demo <<<"$LMLINE_SHELL_ALIASES" || exit 1
+fi
 sleep 0.3
 printf 'lmline-candidate: low\tno matching risk rule\t-\techo one\nlmline-candidate: low\tno matching risk rule\t-\techo two\n'
 EOF
@@ -1376,6 +1379,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp
   PROMPT_COMMAND="seen=\$?; # prompt"
   LMLINE_ASYNC_NOTIFY=1
   source "$1/lmline/init.bash"
+  alias lmline-async-demo="echo demo"
+  export CHECK_ASYNC_ALIAS=1
   READLINE_LINE="# say one"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >"$widget_tmp/async1.out" 2>"$widget_tmp/async1.err"
@@ -1428,7 +1433,7 @@ for session in 1 2; do
       # Force the parent handler to run in a child even though Bash normally resets it.
       ( eval "$saved_trap"; exit 0 )
       mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
-      for file in "$async_file" "$async_file.status" "$async_file.status.err"; do
+      for file in "$async_file" "$async_file.status.err"; do
         [[ $(mode "$file") == 600 ]]
       done
     else
@@ -1442,7 +1447,6 @@ for session in 1 2; do
       async_file=$__LMLINE_ASYNC_FILE
     fi
     [[ "$READLINE_LINE" == "# "*unconsumed && -s $async_file && -f $async_file.status.err ]]
-    [[ $(<"$async_file.status") == ok ]]
     grep -Fq "echo one" "$async_file"
     shopt -s failglob
     if [[ $2 == 2 ]]; then exit 23; fi
@@ -1496,7 +1500,6 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-publish-fail" LMLINE_ASYNC=1 LMLINE_ENGINE
   __lmline_generate_widget >/dev/null 2>&1
   async_file=$__LMLINE_ASYNC_FILE
   wait "$__LMLINE_ASYNC_PID"
-  [[ $(cat "$async_file.status") == failed ]]
   [[ ! -e "$async_file" ]]
   stages=("$async_file.tmp."*)
   [[ ! -e "${stages[0]}" ]]
@@ -1598,7 +1601,7 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     [[ ! -d "$(cat "$LMLINE_TEST_ASYNC_DIR/first.context-dir")" ]]
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/first.engine.finished" ]]
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/first.child.finished" ]]
-    [[ ! -e "$old_file" && ! -e "$old_file.status" && ! -e "$old_file.status.err" ]]
+    [[ ! -e "$old_file" && ! -e "$old_file.status.err" ]]
     kill -0 "$unrelated"
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/unrelated.child.stopped" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.engine.ready"
@@ -1609,7 +1612,7 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     [[ "$READLINE_LINE" == "echo second" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.engine.finished" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.child.finished" ]]
-    [[ ! -e "$old_file" && ! -e "$old_file.status" ]]
+    [[ ! -e "$old_file" ]]
     # Timeout uses the same cancellation path, not a supervisor-only kill.
     READLINE_LINE="# timeout"
     READLINE_POINT=${#READLINE_LINE}
@@ -1625,7 +1628,7 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/timeout.child.stopped"
     ! kill -0 "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.engine.ready")" 2>/dev/null
     ! kill -0 "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.child.ready")" 2>/dev/null
-    [[ ! -e "$timeout_file" && ! -e "$timeout_file.status" && ! -e "$timeout_file.status.err" ]]
+    [[ ! -e "$timeout_file" && ! -e "$timeout_file.status.err" ]]
     [[ ! -d "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.context-dir")" ]]
     kill -0 "$unrelated"
 ' _ "$repo_dir" || fail "async cleanup"
@@ -2738,7 +2741,7 @@ LMLINE_TEST_FUNCTIONS_DIR="$widget_tmp/functions-change" LMLINE_CONFIG_DIR="$wid
   [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/first.stopped" ]]
   [[ ! -e "$LMLINE_TEST_FUNCTIONS_DIR/first.finished" ]]
   ! kill -0 "$first_pid" 2>/dev/null
-  [[ ! -e "$first_file" && ! -e "$first_file.status" && ! -e "$first_file.status.err" ]]
+  [[ ! -e "$first_file" && ! -e "$first_file.status.err" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.ready" ]]
   printf "release\n" >"$LMLINE_TEST_FUNCTIONS_DIR/second.gate"

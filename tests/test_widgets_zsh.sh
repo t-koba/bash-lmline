@@ -558,7 +558,7 @@ EOF
           (( SECONDS < deadline )) || exit 1
           sleep 0.1
         done
-        [[ -s "$__LMLINE_ZSH_ASYNC_FILE" && $(<"$__LMLINE_ZSH_ASYNC_FILE.status") == ok ]]
+        [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]]
         spool_parent=${__LMLINE_ZSH_ASYNC_FILE%/*}
         [[ -e $spool_parent && -d $spool_parent && $(ls -ld "$spool_parent" | cut -c2-10) == rwx------ ]]
         lmline-zsh-generate-widget
@@ -590,7 +590,6 @@ EOF
       done
       spool=$__LMLINE_ZSH_ASYNC_FILE
       [[ "$BUFFER" == "# leave unconsumed" && -s "$spool" && -s "$spool.key" && -f "$spool.status.err" ]]
-      [[ $(<"$spool.status") == ok ]]
       if [[ $2 == 2 ]]; then
         source "$1/lmline/init.zsh"
         [[ "${(j: :)zshexit_functions}" == "exit_probe_before exit_probe_after __lmline_zsh_async_cleanup" ]]
@@ -618,7 +617,6 @@ EOF
     spool=$__LMLINE_ZSH_ASYNC_FILE
     [[ $spool == /* ]]
     [[ -s $spool && -s $spool.key && -f $spool.status.err ]]
-    [[ $(<"$spool.status") == ok ]]
     cd -- "$1"
     exit 0
   ' _ "$repo_dir" "$zsh_tmp" "$cursor_wait_seconds" || fail "zsh async relative TMPDIR spool creation"
@@ -643,7 +641,6 @@ EOF
     lmline-zsh-generate-widget >/dev/null 2>&1
     async_file=$__LMLINE_ZSH_ASYNC_FILE
     wait "$__LMLINE_ZSH_ASYNC_PID"
-    [[ $(cat "$async_file.status") == failed ]]
     [[ ! -e "$async_file" ]]
     stages=("$async_file.tmp."*(N))
     [[ ${#stages} == 0 ]]
@@ -766,7 +763,7 @@ EOF
     [[ "$BUFFER" == "echo second" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.engine.finished" ]]
     [[ -s "$LMLINE_TEST_ASYNC_DIR/second.child.finished" ]]
-    [[ ! -e "$old_file" && ! -e "$old_file.status" ]]
+    [[ ! -e "$old_file" ]]
     # Timeout uses the same cancellation path, not a supervisor-only kill.
     BUFFER="# timeout"
     CURSOR=${#BUFFER}
@@ -781,7 +778,7 @@ EOF
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/timeout.child.stopped"
     ! kill -0 "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.engine.ready")" 2>/dev/null
     ! kill -0 "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.child.ready")" 2>/dev/null
-    [[ ! -e "$timeout_file" && ! -e "$timeout_file.status" && ! -e "$timeout_file.status.err" ]]
+    [[ ! -e "$timeout_file" && ! -e "$timeout_file.status.err" ]]
     [[ ! -d "$(cat "$LMLINE_TEST_ASYNC_DIR/timeout.context-dir")" ]]
     kill -0 "$unrelated"
   ' _ "$repo_dir" || fail "zsh async cleanup"
@@ -1817,7 +1814,7 @@ EOF
     [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/first.stopped" ]]
     [[ ! -e "$LMLINE_TEST_FUNCTIONS_DIR/first.finished" ]]
     ! kill -0 "$first_pid" 2>/dev/null
-    [[ ! -e "$first_file" && ! -e "$first_file.status" && ! -e "$first_file.status.err" ]]
+    [[ ! -e "$first_file" && ! -e "$first_file.status.err" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/second.ready" ]]
     printf "release\\n" >"$LMLINE_TEST_FUNCTIONS_DIR/second.gate"
