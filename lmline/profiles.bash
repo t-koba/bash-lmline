@@ -200,13 +200,12 @@ profile_replace_rows() {
 }
 
 profile_find_line() {
-  local file=$1 key1=$2 key2=${3-} line f1 f2
-  [[ -f "$file" ]] || return 1
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    profile_split_tsv "$line" f1 f2 _
-    [[ "$f1" == "$key1" ]] || continue
-    [[ -z "$key2" || "$f2" == "$key2" ]] && { printf '%s\n' "$line"; return 0; }
+  local file=$1 key=$2 model=${3-} line
+  [[ -f $file && -n $key && $key != \#* && $key$model != *$'\t'* ]] || return 1
+  [[ -z $model ]] || key+=$'\t'$model
+  # Compare whole literal fields, including the last field of a short row.
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line$'\t' == "$key"$'\t'* ]] && { printf '%s\n' "$line"; return 0; }
   done <"$file"
   return 1
 }
