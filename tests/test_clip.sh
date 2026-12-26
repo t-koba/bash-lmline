@@ -2517,7 +2517,7 @@ grep -q 'clipboard provider=fake' "$clip_test_dir/one-byte-output" || fail "auto
 cat >"$clip_test_dir/engine-limits" <<'EOF'
 #!/usr/bin/env bash
 printf 'lmline-meta: model=limit-model tokens=10 prompt=7 completion=3\n' >&2
-printf 'lmline-status: m=limit-model; tok=7/3/10\n' >&2
+printf 'lmline-status: m=limit-\033[31mmodel\033[0m; tok=7/3/10\n' >&2
 printf '%s\n' "$LMLINE_TEST_ANSWER"
 EOF
 chmod +x "$clip_test_dir/engine-limits"

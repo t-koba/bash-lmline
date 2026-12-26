@@ -303,7 +303,8 @@ lmline-citation: <url>\t<title>  # a URL the answer cites (native search)
 
 - `lmline-meta:` is machine-readable usage metadata.
 - `lmline-status:` is the single preformatted status line frontends display
-  verbatim (formatting lives in the engine; frontends never rebuild it).
+  with terminal controls removed or made visible. The engine owns
+  formatting; frontends never rebuild the line.
   Cache hits emit `lmline-status: m=<model>; cached`.
 - `lmline-search:` names a web search the provider ran for the answer, and
   `lmline-citation:` names a cited URL as a tab-separated URL and title. Both

@@ -437,7 +437,7 @@ __lmline_zsh_progress_label() {
   print -nr -- "${label:-$fallback}"
 }
 
-# The engine emits one preformatted "lmline-status:" line; display it verbatim.
+# The engine emits one preformatted "lmline-status:" line; render controls visibly in hints.
 __lmline_zsh_read_meta() {
   local file=$1
   __LMLINE_ZSH_STATUS_LINE=
@@ -470,8 +470,9 @@ __lmline_zsh_process_bridge_output() {
   IFS= read -r __LMLINE_ZSH_STATUS_LINE <"$status_file" || :
 }
 
-__lmline_zsh_meta_status() {
-  print -nr -- "$__LMLINE_ZSH_STATUS_LINE"
+__lmline_zsh_candidate_count_hint() {
+  local detail=${(V)__LMLINE_ZSH_STATUS_LINE}
+  __lmline_zsh_hint "${LMLINE_PS0}${1} candidates${detail:+; $detail}"
 }
 
 # Decodes single-physical-line multi-line framing (see policy.bash): `\\`
@@ -1291,7 +1292,7 @@ __lmline_zsh_apply_index() {
     BUFFER=$candidate
     CURSOR=${#BUFFER}
     if (( __LMLINE_ZSH_SHOW_CANDIDATE_COUNT == 1 && n > 1 )); then
-      __lmline_zsh_hint "${LMLINE_PS0}${n} candidates$(__lmline_zsh_meta_status | sed 's/^/; /')"
+      __lmline_zsh_candidate_count_hint "$n"
     elif (( n > 1 )); then
       __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} (original)"
     else
@@ -1325,7 +1326,7 @@ __lmline_zsh_apply_index() {
       if (( truncated == 1 )); then
         __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n} candidate-truncated to ${LMLINE_MAX_CANDIDATE_BYTES:-4096} bytes"
       elif (( __LMLINE_ZSH_SHOW_CANDIDATE_COUNT == 1 && n > 1 )); then
-        __lmline_zsh_hint "${LMLINE_PS0}${n} candidates$(__lmline_zsh_meta_status | sed 's/^/; /')"
+        __lmline_zsh_candidate_count_hint "$n"
       elif (( n > 1 )); then
         # Cycling: show the position so next/prev never feel like a no-op.
         __lmline_zsh_hint "${LMLINE_PS0}${pos}/${n}"

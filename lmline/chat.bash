@@ -345,7 +345,7 @@ __lmline_emit_meta() {
   fi
 }
 
-# Emits the single preformatted status line all frontends display verbatim.
+# Emits the single preformatted status line for all frontends.
 # Formatting lives here so bash/zsh/CLI frontends do not duplicate it.
 __lmline_emit_status() {
   local usage_model usage_prompt usage_completion usage_total tools elapsed extra_text

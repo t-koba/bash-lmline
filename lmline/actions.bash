@@ -116,10 +116,15 @@ __lmline_copilot_accept() {
   disown "$pid" 2>/dev/null || true
 }
 
-# The engine emits one preformatted "lmline-status:" line; extract it verbatim.
+# Keep the engine's formatting, not terminal controls from status-shaped text.
 __lmline_action_meta_status() {
-  local output=$1
-  printf '%s\n' "$output" | awk '/^lmline-status: / { sub(/^lmline-status: /, ""); last=$0 } END { if (last != "") print last }'
+  local detail LC_ALL=C
+  detail=$(awk '/^lmline-status: / { sub(/^lmline-status: /, ""); last=$0 } END { print last }') || return 1
+  if [[ $detail == *[![:print:]]* ]]; then
+    __lmline_display_field "$detail"
+  else
+    printf '%s' "$detail"
+  fi
 }
 
 __lmline_action_strip_runtime_lines() {
@@ -162,7 +167,7 @@ __lmline_action_stream_engine() {
   if (( display_status != 0 )); then
     return "$display_status"
   fi
-  meta_status=$(__lmline_action_meta_status "$(cat "$stderr_file" 2>/dev/null)")
+  meta_status=$(__lmline_action_meta_status <"$stderr_file")
   [[ -n "$meta_status" ]] && printf '%s%s\n' "$prefix" "$meta_status"
   return 0
 }
@@ -449,7 +454,7 @@ __lmline_action_buffered_answer() {
     __lmline_engine_error_message "$prefix" "$error"
     return "$engine_status"
   fi
-  meta_status=$(__lmline_action_meta_status "$output")
+  meta_status=$(__lmline_action_meta_status <<<"$output")
   output=$(printf '%s\n' "$output" | __lmline_action_strip_runtime_lines)
   [[ -n "$meta_status" ]] && printf '%s%s\n' "$prefix" "$meta_status"
   # Apply the byte budget to the raw answer, before terminal sanitization.

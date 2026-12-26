@@ -192,7 +192,7 @@ __lmline_hint() {
 __lmline_candidate_position_hint() {
   local count=$1 detail=""
   (( count > 1 )) || return 0
-  detail=$(__lmline_engine_meta_status)
+  detail=$__LMLINE_ENGINE_STATUS_LINE
   case "${LMLINE_STATUS_MODE:-inline}" in
     log|debug) printf '%s%s candidates%s\n' "$LMLINE_PS0" "$count" "${detail:+; $detail}" >&2 ;;
     silent|none) ;;
@@ -240,16 +240,11 @@ __lmline_strip_progress_lines() {
   sed '/^lmline-progress: /d; /^lmline-meta: /d; /^lmline-status: /d; /^lmline-search: /d; /^lmline-citation: /d'
 }
 
-# The engine emits one preformatted "lmline-status:" line; display it verbatim.
 __lmline_read_engine_meta() {
   local file=$1
   __LMLINE_ENGINE_STATUS_LINE=""
   [[ -f "$file" ]] || return 0
-  __LMLINE_ENGINE_STATUS_LINE=$(awk '/^lmline-status: / { sub(/^lmline-status: /, ""); last=$0 } END { print last }' "$file" 2>/dev/null)
-}
-
-__lmline_engine_meta_status() {
-  printf '%s' "$__LMLINE_ENGINE_STATUS_LINE"
+  __LMLINE_ENGINE_STATUS_LINE=$(__lmline_action_meta_status <"$file" 2>/dev/null) || __LMLINE_ENGINE_STATUS_LINE=""
 }
 
 __lmline_clear_candidates() {
