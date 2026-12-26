@@ -2136,6 +2136,60 @@ LMLINE_TEST_SETTINGS_DIR="$widget_tmp/settings-change" LMLINE_CONFIG_DIR="$widge
   [[ "$READLINE_LINE" == "echo count-3" ]]
   [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-3.finished" ]]
 ' _ "$repo_dir" || fail "async candidate-count identity"
+mkdir -p "$widget_tmp/scoped-settings/config"
+cat >"$widget_tmp/scoped-settings/config/settings.bash" <<'EOF'
+export LMLINE_TOOL_MODE=auto
+export LMLINE_WEB_SEARCH=1
+export LMLINE_INCLUDE_SHELL_CONTEXT=1
+export LMLINE_MAX_TOOL_ROUNDS=4
+EOF
+cat >"$widget_tmp/scoped-settings/engine" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf '%s\0%s\0%s\0%s\0' "$LMLINE_TOOL_MODE" "$LMLINE_WEB_SEARCH" "$LMLINE_INCLUDE_SHELL_CONTEXT" "$LMLINE_MAX_TOOL_ROUNDS" >"$LMLINE_TEST_CAPTURE"
+context_file=
+while (($#)); do
+  if [[ $1 == --context-file ]]; then context_file=$2; break; fi
+  shift
+done
+[[ -n $context_file ]]
+cp -- "$context_file" "$LMLINE_TEST_CONTEXT_CAPTURE"
+printf 'lmline-candidate: low\t-\t-\techo scoped-settings\n'
+EOF
+chmod +x "$widget_tmp/scoped-settings/engine"
+LMLINE_CONFIG_DIR="$widget_tmp/scoped-settings/config" \
+LMLINE_ENGINE="$widget_tmp/scoped-settings/engine" \
+LMLINE_TEST_CAPTURE="$widget_tmp/scoped-settings/capture" \
+LMLINE_TEST_CONTEXT_CAPTURE="$widget_tmp/scoped-settings/context" \
+LMLINE_TOOL_MODE=auto LMLINE_WEB_SEARCH=1 LMLINE_INCLUDE_SHELL_CONTEXT=1 LMLINE_MAX_TOOL_ROUNDS=4 \
+bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  __lmline_load_runtime || exit 1
+  check_scoped_settings() {
+    local key_a key_b
+    local LMLINE_TOOL_MODE=none LMLINE_WEB_SEARCH=0 LMLINE_INCLUDE_SHELL_CONTEXT=0
+    local -i LMLINE_MAX_TOOL_ROUNDS=7
+    export -n LMLINE_TOOL_MODE LMLINE_WEB_SEARCH LMLINE_INCLUDE_SHELL_CONTEXT LMLINE_MAX_TOOL_ROUNDS
+    key_a=$(__lmline_async_settings_key)
+    LMLINE_TOOL_MODE=text
+    key_b=$(__lmline_async_settings_key)
+    [[ -n $key_a && $key_a != "$key_b" ]]
+    LMLINE_TOOL_MODE=none
+    __lmline_call_engine_raw generate "# list files" 0 >/dev/null || return 1
+    case $(builtin declare -p LMLINE_TOOL_MODE) in "declare --"*) ;; *) return 1 ;; esac
+  }
+  check_scoped_settings || exit 1
+  exec 3<"$LMLINE_TEST_CAPTURE"
+  IFS= builtin read -r -d "" tool_mode <&3
+  IFS= builtin read -r -d "" web_search <&3
+  IFS= builtin read -r -d "" shell_context <&3
+  IFS= builtin read -r -d "" max_tool_rounds <&3
+  exec 3<&-
+  [[ $tool_mode == none && $web_search == 0 && $shell_context == 0 && $max_tool_rounds == 7 ]]
+  [[ $LMLINE_TOOL_MODE == auto && $LMLINE_WEB_SEARCH == 1 && $LMLINE_INCLUDE_SHELL_CONTEXT == 1 && $LMLINE_MAX_TOOL_ROUNDS == 4 ]]
+  ! grep -q "^## shell$" "$LMLINE_TEST_CONTEXT_CAPTURE"
+' _ "$repo_dir" || fail "Bash widgets forward scoped scalar settings without changing caller export state"
+
 mkdir "$widget_tmp/model-change"
 mkfifo "$widget_tmp/model-change/model-one.gate" "$widget_tmp/model-change/model-two.gate"
 cat >"$widget_tmp/engine-model" <<'EOF'
@@ -2173,7 +2227,7 @@ LMLINE_TEST_MODEL_DIR="$widget_tmp/model-change" LMLINE_CONFIG_DIR="$widget_tmp/
   LMLINE_TEST_UNEXPORTED=one
   key_a=$(__lmline_async_settings_key)
   LMLINE_TEST_UNEXPORTED=two
-  [[ "$key_a" == "$(__lmline_async_settings_key)" ]]
+  [[ "$key_a" != "$(__lmline_async_settings_key)" ]]
   unset LMLINE_TEST_UNEXPORTED
   export -n LMLINE_INCLUDE_SHELL_CONTEXT LMLINE_USER_RULES_DIR
   LMLINE_INCLUDE_SHELL_CONTEXT=0

@@ -409,12 +409,58 @@ __lmline_set_line() {
   READLINE_POINT=${#READLINE_LINE}
 }
 
-__lmline_call_engine_raw() {
+# Active scalar/integer settings may be shell locals as well as exported
+# values. Keep one filtered name list for engine forwarding and async identity.
+__lmline_widget_setting_names() {
+  local names declaration flags entry name
+  local -a variables=()
+  names=$(command builtin compgen -v LMLINE_) || return 1
+  while IFS= read -r name; do
+    [[ $name =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
+    case $name in LMLINE_SHELL_FUNCTIONS|LMLINE_SHELL_ALIASES|LMLINE_EXPORTED_FUNCTIONS) continue;; esac
+    variables+=("$name")
+  done <<< "$names"
+  ((${#variables[@]})) || return 0
+  declarations=$(command builtin declare -p -- "${variables[@]}") || return 1
+  names=$(
+    set -o pipefail
+    while IFS= read -r declaration; do
+      declaration=${declaration#declare }
+      flags=${declaration%% *}
+      entry=${declaration#* }
+      name=${entry%%=*}
+      [[ $flags != *a* && $flags != *A* && $flags != *n* ]] || continue
+      printf '%s\n' "$name" || return 1
+    done <<< "$declarations" | LC_ALL=C sort
+  ) || return 1
+  printf '%s\n' "$names"
+}
+
+__lmline_export_widget_settings() {
+  local names name
+  names=$(__lmline_widget_setting_names) || return 1
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    command builtin export "$name" || return 1
+  done <<< "$names"
+}
+
+__lmline_widget_settings_frame() {
+  local names name
+  names=$(__lmline_widget_setting_names) || return 1
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    printf '%s\0%s\0' "$name" "${!name}" || return 1
+  done <<< "$names"
+}
+
+__lmline_call_engine_raw() (
   local mode=$1
   local line=$2
   local point=$3
   local tmp line_file context_file status
   status=0
+  __lmline_export_widget_settings || return 1
   if { [[ "$mode" == rewrite && "${LMLINE_REWRITE_BACKEND:-engine}" == copilot ]] ||
        [[ "$mode" == generate && "${LMLINE_GENERATE_BACKEND:-engine}" == copilot ]]; }; then
     __lmline_copilot_candidates "$line" "$point" bash "$mode" || status=$?
@@ -451,7 +497,7 @@ __lmline_call_engine_raw() {
     --n "$LMLINE_CANDIDATE_COUNT" || status=$?
   rm -rf "$tmp"
   return "$status"
-}
+)
 
 __lmline_call_engine() {
   local mode=$1
@@ -546,24 +592,18 @@ __lmline_async_caller_names_key() (
   printf '%s' "$names_hash"
 )
 
-# Hash the environment as inherited by a fresh engine process. NUL framing
-# preserves empty values and newlines without exposing settings in arguments.
+# Hash the exact scalar/integer settings that widgets forward to each engine.
+# NUL framing distinguishes empty values and preserves embedded newlines.
 __lmline_async_settings_key() (
   __lmline_prepare_hash_environment || return 1
-  bash -p -c '
+  set -o pipefail
+  __lmline_widget_settings_frame | bash -p -c '
     set -o pipefail
     if command -v sha256sum >/dev/null 2>&1; then hash=sha256sum
     elif command -v shasum >/dev/null 2>&1; then hash=shasum
     elif command -v cksum >/dev/null 2>&1; then hash=cksum
     else exit 1; fi
-    keys=$(compgen -v LMLINE_ | LC_ALL=C sort) || exit 1
-    [[ -n "$keys" ]] || exit 1
-    {
-      while IFS= read -r key; do
-        case "$key" in LMLINE_SHELL_FUNCTIONS|LMLINE_EXPORTED_FUNCTIONS|LMLINE_SHELL_ALIASES) continue;; esac
-        printf "%s\0%s\0" "$key" "${!key}"
-      done <<< "$keys"
-    } | case $hash in
+    case $hash in
       sha256sum) sha256sum | cut -d " " -f 1;;
       shasum) shasum -a 256 | cut -d " " -f 1;;
       cksum) cksum;;

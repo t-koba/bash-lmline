@@ -2281,6 +2281,10 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_CONDENSE_RESCUE_LINES` | `20` | priority lines rescued from the omitted middle |
 | `LMLINE_CONDENSE_PATTERNS_FILE` | installed defaults | priority pattern file for condensation |
 
+Bash and Zsh widgets pass active scalar and integer `LMLINE_*` settings to the
+engine even when a setting is scoped in the current shell and is not exported.
+Async requests are restarted when those effective values change.
+
 </details>
 
 <details>

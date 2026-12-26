@@ -447,14 +447,25 @@ EOF
       __lmline_zsh_request_key generate input 0 >/dev/null
       [[ "$(cat "$child_log")" == child ]]
     )
-    # Exact parameter types exclude locals (even exported ones) and arrays.
-    identity_scope_probe() {
-      local LMLINE_MODEL=hidden
-      local -x LMLINE_LOCAL_EXPORTED=hidden
+    # Scoped scalar and integer settings change the request identity; arrays do not.
+    array_scope_probe() {
       local -a LMLINE_LOCAL_ARRAY=(hidden)
       [[ "$a" == "$(__lmline_zsh_frontend_key)" ]]
     }
-    a=$(__lmline_zsh_frontend_key); identity_scope_probe
+    scalar_scope_probe() {
+      local LMLINE_MODEL=hidden
+      [[ "$a" != "$(__lmline_zsh_frontend_key)" ]]
+    }
+    integer_scope_probe() {
+      local -i LMLINE_MAX_TOOL_ROUNDS=7
+      [[ "$a" != "$(__lmline_zsh_frontend_key)" ]]
+    }
+    exported_scope_probe() {
+      local -x LMLINE_LOCAL_EXPORTED=hidden
+      [[ "$a" != "$(__lmline_zsh_frontend_key)" ]]
+    }
+    a=$(__lmline_zsh_frontend_key)
+    array_scope_probe && scalar_scope_probe && integer_scope_probe && exported_scope_probe
     typeset -g LMLINE_MODEL=
     empty=$(__lmline_zsh_frontend_key)
     [[ "$a" != "$empty" ]]
