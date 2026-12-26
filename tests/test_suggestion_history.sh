@@ -804,29 +804,16 @@ cat >"$tmp/history-writer" <<'HISTORY_WRITER'
 source "$1/lmline/init.$2"
 original=$4-original
 candidate=$4-candidate
-if [[ $3 == record-twice ]]; then
-  if [[ $2 == bash ]]; then
+if [[ $3 == record || $3 == record-twice ]]; then
+  record=__lmline_record_suggestion
+  [[ $2 == bash ]] || record=__lmline_zsh_record_suggestion
+  if [[ $3 == record-twice ]]; then
     date() { printf fixed-date; }
-    __lmline_record_suggestion generate "$original" "$candidate" || exit $?
-    first_id=$__LMLINE_LAST_SUGGESTION_ID
-    __lmline_record_suggestion generate "$original-two" "$candidate-two" || exit $?
-    second_id=$__LMLINE_LAST_SUGGESTION_ID
-  else
-    date() { print -r -- fixed-date; }
-    __lmline_zsh_record_suggestion generate "$original" "$candidate" || exit $?
-    first_id=$__LMLINE_ZSH_LAST_SUGGESTION_ID
-    __lmline_zsh_record_suggestion generate "$original-two" "$candidate-two" || exit $?
-    second_id=$__LMLINE_ZSH_LAST_SUGGESTION_ID
+    "$record" generate "$original" "$candidate" || exit $?
+    original+=-two
+    candidate+=-two
   fi
-  [[ $first_id != "$second_id" ]] || exit 8
-  exit 0
-fi
-if [[ $3 == record ]]; then
-  if [[ $2 == bash ]]; then
-    __lmline_record_suggestion generate "$original" "$candidate"
-  else
-    __lmline_zsh_record_suggestion generate "$original" "$candidate"
-  fi
+  "$record" generate "$original" "$candidate"
   exit $?
 fi
 mode=generate
@@ -874,7 +861,7 @@ for shell in bash zsh; do
   id_dir="$tmp/id-sequence-$shell"
   mkdir -m 700 "$id_dir"
   (exec_history_writer "$shell" "$id_dir" record-twice id-sequence-日本 "$tmp/id-sequence-$shell.out") ||
-    fail "$shell generated duplicate IDs for two same-second records"
+    fail "$shell could not write two same-second records"
   committed_history "$id_dir" >"$tmp/id-sequence-$shell.records" ||
     fail "$shell did not commit same-second records"
   first_id=$(sed -n '1s/^id=//p' "$tmp/id-sequence-$shell.records")

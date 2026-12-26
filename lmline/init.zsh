@@ -352,7 +352,6 @@ typeset -ga __LMLINE_ZSH_FLAGS
 typeset -gi __LMLINE_ZSH_INDEX=1
 typeset -g __LMLINE_ZSH_LAST_ORIGINAL=
 typeset -g __LMLINE_ZSH_LAST_MODE=
-typeset -g __LMLINE_ZSH_LAST_SUGGESTION_ID=
 (( ${+__LMLINE_ZSH_ASYNC_MODE} )) || typeset -g __LMLINE_ZSH_ASYNC_MODE=
 (( ${+__LMLINE_ZSH_ASYNC_KEY} )) || typeset -g __LMLINE_ZSH_ASYNC_KEY=
 (( ${+__LMLINE_ZSH_ASYNC_FILE} )) || typeset -g __LMLINE_ZSH_ASYNC_FILE=
@@ -1213,7 +1212,6 @@ __lmline_zsh_record_suggestion() {
   esac
   __LMLINE_ZSH_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_ZSH_HISTORY_ID_SEQUENCE + 1))
   id=${timestamp//[-:TZ]/}-$writer_pid-$__LMLINE_ZSH_HISTORY_ID_SEQUENCE
-  __LMLINE_ZSH_LAST_SUGGESTION_ID=$id
   print -r -v record "id=${(q)id}
 timestamp=${(q)timestamp}
 cwd=${(q)PWD}

@@ -2068,7 +2068,7 @@ __lmline_zsh_preview_accept_word || exit 57
 __lmline_zsh_preview_accept_word || exit 59
 [[ "$BUFFER" == "$triple_tab" ]] || exit 60
 [[ -z "${__LMLINE_ZSH_PREVIEW_KEYMAP-}" ]] || exit 61
-[[ -n "${__LMLINE_ZSH_LAST_SUGGESTION_ID-}" ]] || exit 62
+[[ $("$1/lmline/lmline" history show | grep -c "^candidate=") == 1 ]] || exit 62
 # Tab still accepts the full candidate from a fresh preview.
 start_preview 'echo foo bar' orig-line
 __lmline_zsh_preview_accept || exit 63

@@ -157,7 +157,6 @@ declare -ga __LMLINE_CANDIDATE_FLAGS=()
 declare -gi __LMLINE_INDEX=0
 declare -g __LMLINE_LAST_MODE=""
 declare -g __LMLINE_LAST_ORIGINAL=""
-declare -g __LMLINE_LAST_SUGGESTION_ID=""
 declare -gi __LMLINE_ENGINE_STATUS=0
 declare -g __LMLINE_ENGINE_ERROR=""
 declare -g __LMLINE_ENGINE_OUTPUT=""
@@ -756,10 +755,9 @@ __lmline_record_suggestion() {
     ''|*[!0-9]*) __LMLINE_HISTORY_ID_SEQUENCE=0 ;;
   esac
   __LMLINE_HISTORY_ID_SEQUENCE=$((10#$__LMLINE_HISTORY_ID_SEQUENCE + 1))
-  __LMLINE_LAST_SUGGESTION_ID=$date_id-$writer_pid-$__LMLINE_HISTORY_ID_SEQUENCE
   # %n counts the quoted bytes; the here-string adds one newline.
   builtin printf -v record 'id=%q\ntimestamp=%q\ncwd=%q\nmode=%q\noriginal=%q\ncandidate=%q%n' \
-    "$__LMLINE_LAST_SUGGESTION_ID" "$timestamp" "$PWD" "$mode" "$original" "$candidate" bytes || return 2
+    "$date_id-$writer_pid-$__LMLINE_HISTORY_ID_SEQUENCE" "$timestamp" "$PWD" "$mode" "$original" "$candidate" bytes || return 2
   __lmline_history_dir_ready || return 2
   __lmline_history_log_ready || return 2
   command perl -- "$__LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes + 1))" \
