@@ -331,6 +331,7 @@ LMLINE_CONFIG_DIR	~/.config/lmline	config, installed support files, profiles, se
 LMLINE_BIN_DIR	~/.local/bin	install target for the lmline symlink
 LMLINE_HISTORY_DIR	$LMLINE_CONFIG_DIR/history	recorded suggestion log directory; must be a real, non-symlink, user-owned mode 0700 directory or records are skipped (trailing slash, "." or ".." cannot hide a symlink)
 LMLINE_HISTORY_MAX_BYTES	4194304	maximum suggestion history bytes (positive integer up to 999999999999999; invalid, zero, or larger values use the default)
+LMLINE_HISTORY_SAVE_WAIT_MS	250	widget history lock retry budget in milliseconds (0 to 30000; zero tries once, invalid uses default)
 LMLINE_RECORD_SUGGESTIONS	0	record accepted suggestions in the suggestion history log (exact 1 enables)
 LMLINE_DEFAULTS_DIR	installed defaults	packaged data-file defaults
 LMLINE_USER_RULES_DIR	$LMLINE_CONFIG_DIR	user override directory for data files
@@ -580,6 +581,9 @@ __lmline_effective_setting_value() {
   case "$key" in
     LMLINE_CONFIG_DIR) value=$config_dir ;;
     LMLINE_HISTORY_DIR) value=$history_dir ;;
+    LMLINE_HISTORY_SAVE_WAIT_MS)
+      value=$(command perl -- "$script_dir/history.pl" save-wait "${LMLINE_HISTORY_SAVE_WAIT_MS-}" 2>/dev/null) || value=$default
+      ;;
     LMLINE_HISTORY_MAX_BYTES)
       value=$(command perl -- "$script_dir/history.pl" limit "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null) || value=$default
       ;;

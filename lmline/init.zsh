@@ -1223,7 +1223,7 @@ candidate=${(q)candidate}"
   # Count bytes after shell quoting, including the here-string newline.
   setopt localoptions nomultibyte
   command perl -- "$LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$(( ${#record} + 1 ))" \
-    "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null <<<"$record" || append_status=$?
+    "${LMLINE_HISTORY_MAX_BYTES-}" "${LMLINE_HISTORY_SAVE_WAIT_MS-}" 2>/dev/null <<<"$record" || append_status=$?
   # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in
     0) return 0 ;;

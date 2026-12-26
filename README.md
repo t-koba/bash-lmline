@@ -2034,6 +2034,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
 | `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | suggestion history directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
 | `LMLINE_HISTORY_MAX_BYTES` | `4194304` | maximum suggestion history bytes; a positive decimal integer up to `999999999999999` overrides the default, while invalid, zero, or larger values use the default. On save, retain the newest complete records that fit; skip a new record larger than this bound. |
+| `LMLINE_HISTORY_SAVE_WAIT_MS` | `250` | total lock retry delay for each widget save, in milliseconds (`0` to `30000`, decimal; invalid values use the default). Set `0` to try each lock just once or increase it if concurrent saves often time out. CLI history operations still retry for up to 30 seconds. |
 | `LMLINE_RECORD_SUGGESTIONS` | `0` | record accepted suggestions in local suggestion history; only exactly `1` enables recording (unset, empty, or any other value keeps it off). If the history lock wait expires or the append fails, the suggestion is still inserted and a static status notice reports that it was not saved without exposing suggestion text. |
 | `LMLINE_DEFAULTS_DIR` | installed defaults | packaged data-file defaults |
 | `LMLINE_USER_RULES_DIR` | `$LMLINE_CONFIG_DIR` | user override directory for data files |

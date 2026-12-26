@@ -761,7 +761,7 @@ __lmline_record_suggestion() {
   __lmline_history_dir_ready || return 2
   __lmline_history_log_ready || return 2
   command perl -- "$__LMLINE_DIR/history.pl" write "$LMLINE_HISTORY_DIR" "$((bytes + 1))" \
-    "${LMLINE_HISTORY_MAX_BYTES-}" 2>/dev/null <<<"$record" || append_status=$?
+    "${LMLINE_HISTORY_MAX_BYTES-}" "${LMLINE_HISTORY_SAVE_WAIT_MS-}" 2>/dev/null <<<"$record" || append_status=$?
   # Exit 75 means contention and 76 an unterminated tail; other errors are not timeouts.
   case $append_status in
     0) return 0 ;;

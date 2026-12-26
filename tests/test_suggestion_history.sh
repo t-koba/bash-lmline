@@ -9,7 +9,7 @@ cleanup() {
 }
 trap cleanup EXIT
 umask 077
-unset LMLINE_HISTORY_MAX_BYTES
+unset LMLINE_HISTORY_MAX_BYTES LMLINE_HISTORY_SAVE_WAIT_MS
 
 cat >"$tmp/lock-holder.pl" <<'LOCK_HOLDER'
 use Fcntl qw(:flock);
@@ -179,10 +179,6 @@ mkdir "$tmp/history-fault"
 cat >"$tmp/history-fault/HistoryFault.pm" <<'PERL'
 use Errno qw(ENOSPC);
 
-BEGIN {
-  *CORE::GLOBAL::select = sub { return 0; } if $ENV{HISTORY_SKIP_LOCK_BACKOFF};
-}
-
 sub signal_fixture {
   my ($path, $value) = @_;
   open(my $file, '>', "$path.tmp") or die 'fixture ready file';
@@ -341,7 +337,7 @@ LOCK_PROBE
 # Exceed common stdio buffers, and use both shells on the same store when
 # available. The first writer pauses at the root commit boundary.
 check_concurrent_records() (
-  local shell=$1 other=$2 slow=$3 dir="$tmp/concurrent-$1-$3" locker='' n entry
+  local shell=$1 other=$2 dir="$tmp/concurrent-$1" locker='' n entry
   local -a pids=() pads flags writer_env
   trap 'for pid in "$locker" "${pids[@]}"; do
           [[ -z $pid ]] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
@@ -349,8 +345,7 @@ check_concurrent_records() (
   mkdir -m 700 "$dir"
   printf -v entry '%8192s' ''
   entry=${entry// /x}
-  pads=("$entry" "$entry" "$entry")
-  if ((slow)); then pads[1]=SHORT pads[2]=SHORT; fi
+  pads=("$entry" SHORT "$entry")
   for n in 0 1 2; do
     if ((n == 1)); then shell=$other; fi
     flags=(-f -e -i)
@@ -361,7 +356,7 @@ check_concurrent_records() (
       writer_env=(HISTORY_WAIT="$dir/wait-$n")
     fi
     LMLINE_HISTORY_DIR="$dir" LMLINE_CONFIG_DIR="$dir-config" LMLINE_BIND_KEYS=0 \
-      LMLINE_RECORD_SUGGESTIONS=1 \
+      LMLINE_RECORD_SUGGESTIONS=1 LMLINE_HISTORY_SAVE_WAIT_MS=30000 \
       with_history_fault exec env "${writer_env[@]}" "$shell" "${flags[@]}" -c '
         source "$1/lmline/init.$2"
         if [[ $2 == bash ]]; then record=__lmline_record_suggestion; else record=__lmline_zsh_record_suggestion; fi
@@ -379,7 +374,6 @@ check_concurrent_records() (
     await_file "$dir/wait-$n" && [[ $(<"$dir/wait-$n") == "$lock_inode" ]] ||
       fail "concurrent writer did not contend on the stable lock"
   done
-  if ((slow)); then sleep 2; fi
   : >"$dir/pause.release"
   for n in "${pids[@]}"; do wait "$n" || fail "concurrent writer failed"; done
   pids=() locker=''
@@ -400,14 +394,13 @@ check_concurrent_records() (
        $candidate == "candidate=candidate\ $n-${pads[n]}" ]] || fail "concurrent writer fields interleaved"
   done
   cmp -s "$dir/committed" <(history_perl show "$dir") || fail "concurrent history is not readable"
-  ok "concurrent $1/$other writers preserve complete records (slow mixed sizes: $slow)"
+  ok "concurrent $1/$other writers preserve complete records"
 )
 for shell in bash zsh; do
   command -v "$shell" >/dev/null || continue
   other=bash
   if [[ $shell == bash ]] && command -v zsh >/dev/null; then other=zsh; fi
-  check_concurrent_records "$shell" "$other" 0
-  check_concurrent_records "$shell" "$other" 1
+  check_concurrent_records "$shell" "$other"
 done
 
 # Zsh must keep shell-quoted newlines and backslashes escaped in the record;
@@ -967,7 +960,7 @@ check_timeout_and_holder_death() (
   perl "$tmp/lock-holder.pl" "$dir/suggestions.log" "$dir/ready" "$dir/holder.pid" "$holder_parent" &
   holder=$!
   await_file "$dir/ready" || fail "$shell timeout fixture could not lock the log"
-  (HISTORY_SKIP_LOCK_BACKOFF=1 with_history_fault \
+  (LMLINE_HISTORY_SAVE_WAIT_MS=0 \
     exec_history_writer "$shell" "$dir" "$branch" TIMEOUTSECRET "$dir/widget.out") ||
     fail "$shell widget did not keep the inserted line after contention"
   check_history_notice "$dir/widget.out" 'history lock timed out' TIMEOUTSECRET "$shell widget"
@@ -1065,8 +1058,6 @@ for shell in bash zsh; do
   ok "$shell fails closed without Fcntl"
 done
 
-# Keep genuine kernel lock contention in both shells, but skip only the
-# retry delay: timeout reporting and recovery matter, not a 30-second wait.
 timeout_pids=()
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null; then
@@ -1686,7 +1677,7 @@ check_replaced_inode() (
   holder=$!
   await_file "$dir/ready" || fail "$mode path-replacement fixture could not hold the log lock"
   PERL5LIB="$tmp/history-fault" PERL5OPT=-MHistoryFault HISTORY_WAIT="$dir/waiting" \
-    perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(byte_count <"$dir/input")" 4194304 \
+    perl "$repo_dir/lmline/history.pl" "$mode" "$dir" "$(byte_count <"$dir/input")" 4194304 30000 \
     <"$dir/input" >"$dir/out" 2>"$dir/err" &
   waiter=$!
   await_file "$dir/waiting" && [[ $(<"$dir/waiting") == "$inode" ]] ||
@@ -1822,7 +1813,7 @@ check_delete_transaction() (
       fail "show-all did not wait for $operation"
     if [[ $fault == committed ]]; then
       HISTORY_WAIT="$dir/writer.wait" with_history_fault \
-        exec perl -- "$repo_dir/lmline/history.pl" write "$dir" 500 27000 <"$dir/input" &
+        exec perl -- "$repo_dir/lmline/history.pl" write "$dir" 500 27000 30000 <"$dir/input" &
       writer=$!
       await_file "$dir/writer.wait" && [[ $(<"$dir/writer.wait") == "$lock_inode" ]] ||
         fail "append did not wait for $operation"

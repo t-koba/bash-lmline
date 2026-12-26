@@ -37,13 +37,21 @@ sub names_file {
     return @file && $path[0] == $file[0] && $path[1] == $file[1];
 }
 
+sub save_wait_ms {
+    my $ms = shift // '';
+    $ms =~ s/\A0+(?=[0-9])//;
+    return $ms =~ /\A[0-9]+\z/ && fits($ms, '30000') ? $ms : 250;
+}
+
 sub lock_file {
     my ($file, $path, $kind, $remaining) = @_;
     until (flock($file, $kind | LOCK_NB)) {
         next if $!{EINTR};
         return 2 unless $!{EWOULDBLOCK} || $!{EAGAIN};
-        return 75 unless $$remaining--;
-        select undef, undef, undef, 0.025;
+        return 75 unless $$remaining;
+        my $delay = $$remaining < 25 ? $$remaining : 25;
+        $$remaining -= $delay;
+        select undef, undef, undef, $delay / 1000;
     }
     # A process waiting on an unlinked or replaced inode must not use it.
     return names_file($path, $file) ? 0 : 2;
@@ -624,6 +632,7 @@ sub scan_root {
 
 my ($mode, $dir, $argument, $setting) = @ARGV;
 exit 2 unless defined($mode) && defined($dir);
+if ($mode eq 'save-wait') { print save_wait_ms($dir); exit 0; }
 if ($mode eq 'limit') { print byte_limit($dir); exit 0; }
 exit 2 unless $mode =~ /\A(?:write|forget|clear|show|show-all|tendencies)\z/;
 my $forget = $mode eq 'forget';
@@ -639,7 +648,8 @@ my $log_path = "$dir/suggestions.log";
 my $stem = "$dir/.suggestions.log";
 my $flags = $writing ? O_RDWR : O_RDONLY;
 my $kind = $writing ? LOCK_EX : LOCK_SH;
-my $remaining = 1200; # About 30 seconds across both locks.
+# One retry budget across both locks; optional widget saves favor responsiveness.
+my $remaining = $mode eq 'write' ? save_wait_ms($ARGV[4]) : 30000;
 my $lock_path = "$stem.lock";
 my $lock = private_file($lock_path, $flags | O_CREAT) or exit 2;
 my $status = lock_file($lock, $lock_path, $kind, \$remaining);
