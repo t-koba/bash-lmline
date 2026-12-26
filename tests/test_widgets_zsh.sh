@@ -728,6 +728,15 @@ EOF
     old_pid=$__LMLINE_ZSH_ASYNC_PID
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.engine.ready"
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.child.ready"
+    # Re-sourcing must preserve the live request and its cleanup ownership.
+    __lmline_zsh_async_read_key
+    old_key=$__LMLINE_ZSH_ASYNC_KEY
+    old_started=$__LMLINE_ZSH_ASYNC_STARTED
+    __LMLINE_ZSH_ASYNC_NOTIFIED=1
+    source "$1/lmline/init.zsh"
+    [[ $__LMLINE_ZSH_ASYNC_FILE == "$old_file" && $__LMLINE_ZSH_ASYNC_PID == "$old_pid" &&
+       $__LMLINE_ZSH_ASYNC_KEY == "$old_key" && $__LMLINE_ZSH_ASYNC_STARTED == "$old_started" &&
+       $__LMLINE_ZSH_ASYNC_NOTIFIED == 1 ]] || exit 61
     BUFFER="# second"
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -742,7 +751,7 @@ EOF
     [[ ! -d "$(cat "$LMLINE_TEST_ASYNC_DIR/first.context-dir")" ]]
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/first.engine.finished" ]]
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/first.child.finished" ]]
-    [[ ! -e "$old_file" && ! -e "$old_file.status" && ! -e "$old_file.status.err" ]]
+    [[ ! -e "${old_file%/*}" ]]
     kill -0 "$unrelated"
     [[ ! -e "$LMLINE_TEST_ASYNC_DIR/unrelated.child.stopped" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/second.engine.ready"
