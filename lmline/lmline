@@ -327,7 +327,7 @@ __lmline_cli_subcommands() {
 
 __lmline_setting_catalog() {
   cat <<'EOF'
-LMLINE_CONFIG_DIR	~/.config/lmline	config, installed support files, profiles, secrets, cache, traces
+LMLINE_CONFIG_DIR	~/.config/lmline	environment only: config, installed support files, profiles, secrets, cache, traces
 LMLINE_BIN_DIR	~/.local/bin	install target for the lmline symlink
 LMLINE_HISTORY_DIR	$LMLINE_CONFIG_DIR/history	recorded suggestion log directory; must be a real, non-symlink, user-owned mode 0700 directory or records are skipped (trailing slash, "." or ".." cannot hide a symlink)
 LMLINE_HISTORY_MAX_BYTES	4194304	maximum suggestion history bytes (positive integer up to 999999999999999; invalid, zero, or larger values use the default)
@@ -1278,6 +1278,23 @@ __lmline_check_route_edit() (
   return 2
 )
 
+__lmline_validate_setting_assignment() {
+  local operation=$1 key=${2-}
+  # A value must be present but may be empty (e.g. LMLINE_AUTH_SCHEME).
+  [[ $key =~ ^LMLINE_[A-Z0-9_]+$ && $# -ge 3 ]] || {
+    printf 'lmline: config %s requires KEY like LMLINE_MODEL and VALUE\n' "$operation" >&2
+    return 2
+  }
+  if [[ $key == LMLINE_CONFIG_DIR ]]; then
+    printf 'lmline: set LMLINE_CONFIG_DIR in your environment, not in a config file\n' >&2
+    return 2
+  fi
+  __lmline_setting_catalog_line "$key" >/dev/null || {
+    printf 'lmline: unknown setting: %s\n' "$key" >&2
+    return 2
+  }
+}
+
 __lmline_config_file_op() {
   local op=$1 file=$2 key=$3 value=${4-}
   if [[ $key == LMLINE_BASE_URL || $key == LMLINE_MODELS_URL ]]; then
@@ -2223,19 +2240,8 @@ case "$cmd" in
         ;;
       set)
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config set; exit 0; }
-        key=${1-}; value=${2-}
-        # An explicitly empty VALUE is allowed (e.g. LMLINE_AUTH_SCHEME='' for
-        # raw-header authentication); the argument must still be present.
-        [[ "$key" =~ ^LMLINE_[A-Z0-9_]+$ && $# -ge 2 ]] || {
-          printf 'lmline: config set requires KEY like LMLINE_MODEL and VALUE\n' >&2
-          exit 2
-        }
-        # The catalog is the list of settings that exist, so a name outside it
-        # is refused here rather than persisted and later reported as unknown.
-        __lmline_setting_catalog_line "$key" >/dev/null || {
-          printf 'lmline: unknown setting: %s\n' "$key" >&2
-          exit 2
-        }
+        __lmline_validate_setting_assignment set "$@" || exit 2
+        key=$1 value=$2
         if [[ $key == LMLINE_HISTORY_SEARCH && $value != 0 && $value != 1 ]]; then
           printf 'lmline: LMLINE_HISTORY_SEARCH must be 0 or 1\n' >&2
           exit 2
@@ -2277,17 +2283,8 @@ case "$cmd" in
         ;;
       project-set)
         [[ "${1-}" == -h || "${1-}" == --help ]] && { print_cli_help config project-set; exit 0; }
-        key=${1-}; value=${2-}
-        [[ "$key" =~ ^LMLINE_[A-Z0-9_]+$ && $# -ge 2 ]] || {
-          printf 'lmline: config project-set requires KEY like LMLINE_MODEL and VALUE\n' >&2
-          exit 2
-        }
-        # The catalog is the list of settings that exist, so a name outside it
-        # is refused here rather than persisted and later reported as unknown.
-        __lmline_setting_catalog_line "$key" >/dev/null || {
-          printf 'lmline: unknown setting: %s\n' "$key" >&2
-          exit 2
-        }
+        __lmline_validate_setting_assignment project-set "$@" || exit 2
+        key=$1 value=$2
         with_config_lock __lmline_config_file_op set "$PWD/.lmline.bash" "$key" "$value"
         ;;
       project-unset)

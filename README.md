@@ -745,6 +745,8 @@ Config files are loaded in this order:
 3. `.lmline.bash` at the Git root, if `git` is available.
 4. `.lmline.bash` in `$PWD`, if present.
 
+Set `LMLINE_CONFIG_DIR` in the environment before starting lmline. Settings
+files cannot relocate that directory.
 Later files override earlier values. Unset settings use built-in defaults.
 To avoid sending an inherited API key to another provider, a project file
 that sets `LMLINE_BASE_URL` or `LMLINE_MODELS_URL` must specify
@@ -2067,7 +2069,7 @@ redaction. Detailed tables are grouped below.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `LMLINE_CONFIG_DIR` | `~/.config/lmline` | config, installed support files, profiles, secrets, cache, traces |
+| `LMLINE_CONFIG_DIR` | `~/.config/lmline` | environment only: config, installed support files, profiles, secrets, cache, traces |
 | `LMLINE_BIN_DIR` | `~/.local/bin` | install target for the `lmline` symlink |
 | `LMLINE_HISTORY_DIR` | `$LMLINE_CONFIG_DIR/history` | suggestion history directory; must be a real, user-owned mode `0700` directory that is not itself a symlink, or records are skipped (a trailing slash or `.`/`..` component does not hide a final symlink; linked ancestor directories are allowed) |
 | `LMLINE_HISTORY_MAX_BYTES` | `4194304` | maximum suggestion history bytes; a positive decimal integer up to `999999999999999` overrides the default, while invalid, zero, or larger values use the default. On save, retain the newest complete records that fit; skip a new record larger than this bound. |

@@ -281,6 +281,8 @@ __lmline_load_export_file() {
     key=${line%%=*}
     raw=${line#*=}
     [[ "$key" =~ ^LMLINE_[A-Z0-9_]+$ && "$line" == *=* ]] || continue
+    # Files cannot relocate the settings, support files or secret store.
+    [[ $key != LMLINE_CONFIG_DIR ]] || continue
     __lmline_parse_export_value "$raw" value || continue
     printf -v "$key" '%s' "$value"
     # SC2163: the name is set dynamically by printf -v above.
@@ -332,7 +334,7 @@ __lmline_forget_bridge_keys() {
   for k in ${__LMLINE_ZSH_PREV_KEYS-}; do
     [[ "$k" =~ ^LMLINE_[A-Z0-9_]+$ ]] || continue
     # The bridge locates its files through LMLINE_CONFIG_DIR, so that
-    # locator survives forgetting; files defining it still override it.
+    # locator survives forgetting.
     [[ "$k" == LMLINE_CONFIG_DIR ]] && continue
     unset "$k"
   done
