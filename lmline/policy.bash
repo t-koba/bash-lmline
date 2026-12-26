@@ -481,6 +481,16 @@ __lmline_validate_candidate() {
   [[ $(__lmline_candidate_rejection_reason "$@") == ok ]]
 }
 
+# Assemble the two leading annotated protocol fields from current policy,
+# never from cached metadata. Return them together in the caller's variable.
+__lmline_candidate_risk_fields() {
+  local match reason
+  match=$(__lmline_risk_match "$1" "$2") || match=$'high\trisk rules unavailable'
+  [[ -n $match ]] || match=$'low\tno matching risk rule'
+  reason=${match#*$'\t'}
+  printf -v "$3" '%s\t%s' "${match%%$'\t'*}" "${reason//$'\t'/ }"
+}
+
 # Plain candidate protocol, with an optional output variable for cache assembly.
 __lmline_format_plain_candidate() {
   local text=$1

@@ -79,7 +79,7 @@ __lmline_copilot_candidate_fields() {
 # callers still accept token<TAB>candidate records; Node uses v1 JSONL.
 __lmline_copilot_filter_candidates() (
   set -o pipefail
-  local shell_name=$1 mode=$2 format=${4:-annotated} token candidate rejection risk_match risk reason copilot_flags
+  local shell_name=$1 mode=$2 format=${4:-annotated} token candidate rejection risk_fields copilot_flags
   __lmline_copilot_candidate_fields "${3:-tsv}" |
   while IFS= read -r -d '' token && IFS= read -r -d '' candidate; do
     [[ "$token" != *,* && "$token" != *[[:cntrl:]]* ]] || continue
@@ -94,17 +94,13 @@ __lmline_copilot_filter_candidates() (
       __lmline_format_plain_candidate "$candidate"
       continue
     fi
-    risk_match=$(__lmline_risk_match "$candidate" "$shell_name") || risk_match=$'high\trisk rules unavailable'
-    risk=${risk_match%%$'\t'*}
-    reason=${risk_match#*$'\t'}
-    [[ -n "$risk_match" ]] || { risk=low; reason='no matching risk rule'; }
-    reason=${reason//$'\t'/ }
+    __lmline_candidate_risk_fields "$candidate" "$shell_name" risk_fields
     copilot_flags="copilot:${token:--}"
     if [[ "$candidate" == *$'\n'* ]]; then
       candidate=$(__lmline_encode_candidate_for_protocol "$candidate") || continue
       copilot_flags+=",multiline"
     fi
-    printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "${reason:--}" "$copilot_flags" "$candidate"
+    printf 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$copilot_flags" "$candidate"
   done
 )
 

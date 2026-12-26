@@ -1524,7 +1524,7 @@ __lmline_cache_emit_status() {
 # risk metadata and is served verbatim. Returns non-zero when no cached
 # candidate remains valid under the current policy, so the caller refetches.
 __lmline_cache_emit() {
-  local response=$1 cached_line body flags candidate rejection risk_match risk reason
+  local response=$1 cached_line body flags candidate rejection risk_fields
   local valid_count=0 valid_output='' line plain_output='' escaped decoded rendered
   if [[ "$output_format" != annotated ]]; then
     if [[ "$mode" != explain && "$mode" != clip ]]; then
@@ -1560,18 +1560,8 @@ __lmline_cache_emit() {
     [[ -n "$decoded" ]] || continue
     rejection=$(__lmline_candidate_rejection_reason "$decoded" "$mode" "${shell_name:-bash}")
     [[ "$rejection" == ok ]] || continue
-    if ! risk_match=$(__lmline_risk_match "$decoded" "${shell_name:-bash}"); then
-      risk_match=$'high\trisk rules unavailable'
-    fi
-    if [[ -n "$risk_match" ]]; then
-      risk=${risk_match%%$'\t'*}
-      reason=${risk_match#*$'\t'}
-    else
-      risk=low
-      reason='no matching risk rule'
-    fi
-    reason=${reason//$'\t'/ }
-    printf -v line 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$candidate"
+    __lmline_candidate_risk_fields "$decoded" "${shell_name:-bash}" risk_fields
+    printf -v line 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$candidate"
     valid_output+="$line"
     valid_count=$((valid_count + 1))
   done <"$response"
@@ -1819,7 +1809,7 @@ __lmline_stream_loop() {
 # `lmline-candidate:` line with backslash-escaped newlines and a `multiline`
 # flag; plain emits one fenced sh block per multi-line candidate. No eval.
 __lmline_print_candidate() {
-  local candidate=$1 truncated=$2 risk_match risk reason flags protocol_candidate escaped
+  local candidate=$1 truncated=$2 risk_fields flags protocol_candidate escaped
   local is_multiline=0
   [[ "$candidate" == *$'\n'* ]] && is_multiline=1
   if [[ "$output_format" != annotated ]]; then
@@ -1827,17 +1817,7 @@ __lmline_print_candidate() {
     __lmline_format_plain_candidate "$candidate" >>"$emitted_file"
     return 0
   fi
-  if ! risk_match=$(__lmline_risk_match "$candidate" "${shell_name:-bash}"); then
-    risk_match=$'high\trisk rules unavailable'
-  fi
-  if [[ -n "$risk_match" ]]; then
-    risk=${risk_match%%$'\t'*}
-    reason=${risk_match#*$'\t'}
-  else
-    risk=low
-    reason='no matching risk rule'
-  fi
-  reason=${reason//$'\t'/ }
+  __lmline_candidate_risk_fields "$candidate" "${shell_name:-bash}" risk_fields
   flags='-'
   (( truncated == 1 )) && flags=truncated
   protocol_candidate=$candidate
@@ -1850,8 +1830,8 @@ __lmline_print_candidate() {
       flags+=",multiline"
     fi
   fi
-  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$protocol_candidate"
-  printf 'lmline-candidate: %s\t%s\t%s\t%s\n' "$risk" "$reason" "$flags" "$protocol_candidate" >>"$emitted_file"
+  printf 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$protocol_candidate"
+  printf 'lmline-candidate: %s\t%s\t%s\n' "$risk_fields" "$flags" "$protocol_candidate" >>"$emitted_file"
 }
 
 __lmline_emit_candidates() {
