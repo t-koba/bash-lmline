@@ -2016,15 +2016,6 @@ dollar='$'
 for _cand in "echo ${dquote}hi${dquote}" "echo ${squote}hi${squote}" "echo ${bslash}hi" "echo ${dollar}HOME" "echo ${backtick}date${backtick}" 'echo $(date)' 'echo a|cat' 'echo a&b' 'echo a;b' 'echo (sub)' 'echo a>out' 'echo a<in' 'echo a*' 'echo [a]' 'echo {a}' 'echo # comment' 'cat <<EOF' 'echo ~user' 'echo hi!' 'echo a^b' 'FOO=bar' ' leading' ""; do
   __lmline_zsh_preview_word_supported "$_cand" low "-" && exit 44
 done
-# Exact source offsets preserve every space/tab.
-__lmline_zsh_preview_word_next_offset "$triple_tab" 0 || exit 45
-[[ "$REPLY" == 6 ]] || exit 46
-__lmline_zsh_preview_word_next_offset "$triple_tab" 6 || exit 47
-[[ "$REPLY" == 10 ]] || exit 48
-__lmline_zsh_preview_word_next_offset "$triple_tab" 10 || exit 49
-[[ "$REPLY" == 14 ]] || exit 50
-[[ "${triple_tab:0:6}" == "echo  " ]] || exit 51
-[[ "${triple_tab:0:10}" == $'echo  foo\t' ]] || exit 52
 # Simulate redraw outside ZLE and reject any history or bridge calls.
 (
   __lmline_zsh_preview_message() { return 0; }

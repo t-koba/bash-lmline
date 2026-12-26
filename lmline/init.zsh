@@ -1403,47 +1403,15 @@ __lmline_zsh_preview_word_supported() {
   setopt localoptions nomultibyte extendedglob
   local LC_ALL=C
   local candidate=$1 risk=$2 flags=$3
-  local MATCH MBEGIN MEND
-  local -a match mbegin mend
-  [[ $risk == low ]] || return 1
-  [[ ,$flags, != *,truncated,* ]] || return 1
-  [[ ,$flags, != *,multiline,* ]] || return 1
-  [[ $candidate != *$'\n'* && $candidate != *$'\r'* ]] || return 1
-  [[ $candidate != '# TRUNCATED: '* && $candidate != '# REVIEW REQUIRED: '* ]] || return 1
-  [[ -n $candidate ]] || return 1
-  local word='[A-Za-z0-9_./:+,=@-]+'
-  local sep='[[:blank:]]+'
-  [[ $candidate =~ "^${word}(${sep}${word})*[[:blank:]]*$" ]] || return 1
+  [[ $risk == low && ,$flags, != *,(truncated|multiline),* ]] || return 1
+  [[ $candidate == [A-Za-z0-9_./:+,=@[:blank:]-]## ]] || return 1
   local first=${candidate%%[[:blank:]]*}
-  [[ $first != *=* ]] || return 1
-  return 0
-}
-
-# Computes the source offset after the next complete word (word plus its
-# trailing spaces/tabs) from $2 in $1. Sets REPLY; returns 1 when exhausted.
-__lmline_zsh_preview_word_next_offset() {
-  emulate -L zsh
-  setopt localoptions nomultibyte
-  local LC_ALL=C
-  local cand=$1 off=$2 n=${#1} i ch
-  (( off < n )) || return 1
-  i=$off
-  while (( i < n )); do
-    ch=${cand:$i:1}
-    [[ $ch == ' ' || $ch == $'\t' ]] && break
-    (( i++ ))
-  done
-  # Typing may already have finished the word but not its separators.
-  while (( i < n )); do
-    ch=${cand:$i:1}
-    [[ $ch == ' ' || $ch == $'\t' ]] || break
-    (( i++ ))
-  done
-  REPLY=$i
-  return 0
+  [[ -n $first && $first != *=* ]]
 }
 
 __lmline_zsh_preview_accept_word() {
+  emulate -L zsh
+  setopt extendedglob
   local index=$__LMLINE_ZSH_INDEX
   if ! __lmline_zsh_preview_matches; then
     __lmline_zsh_preview_clear
@@ -1458,12 +1426,13 @@ __lmline_zsh_preview_accept_word() {
     return 0
   fi
   local offset=${__LMLINE_ZSH_PREVIEW_OFFSET:-0}
-  local n=${#candidate} next=0
-  [[ "$offset" =~ '^[0-9]+$' ]] || offset=0
-  (( offset < n )) || return 0
-  __lmline_zsh_preview_word_next_offset "$candidate" "$offset" || return 0
-  next=$REPLY
-  if (( next >= n )); then
+  [[ $offset == <-> ]] || return 0
+  (( offset < ${#candidate} )) || return 0
+  # Consume the rest of the word (possibly empty) and its separators.
+  local rest=${candidate:$offset}
+  rest=${rest##[^[:blank:]]#[[:blank:]]#}
+  local next=$(( ${#candidate} - ${#rest} ))
+  if [[ -z $rest ]]; then
     __lmline_zsh_preview_clear
     __lmline_zsh_apply_index "$index"
     return 0
