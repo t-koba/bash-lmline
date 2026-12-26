@@ -2105,6 +2105,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_STDIN_CONTEXT_MAX_BYTES` | `65536` | maximum `lmline generate --stdin-context` input bytes (also applies to its payload preview) (nonnegative decimal integer up to 9223372036854775806) |
 | `LMLINE_FIX_BACKEND` | `engine` | fix provider: `engine` or `copilot` |
 | `LMLINE_FIX_CONTEXT_SOURCE` | `rerun` | fix context source: `rerun` or `clipboard` |
+| `LMLINE_COPILOT_FEEDBACK_MS` | `300000` | How long the daemon keeps each completion's acceptance command, in milliseconds. Insertion sends feedback at most once. Logout or a new sign-in discards pending feedback. Zero or invalid values (not decimal or above `2147483647`) disable acceptance feedback without disabling suggestions. Restart the daemon after changes. |
 | `LMLINE_COPILOT_TIMEOUT` | `15000` | Copilot LSP request timeout in milliseconds |
 | `LMLINE_COPILOT_RUNTIME_DIR` | `$LMLINE_CONFIG_DIR/copilot/runtime` | Copilot daemon runtime directory |
 | `LMLINE_COPILOT_COMMAND` | empty | optional Language Server executable override |

@@ -445,6 +445,9 @@ grep -q '^didFocus-uri=yes$' "$copilot_tmp/lsp.log" || fail "Copilot didFocus ca
   grep -q $'\techo 😀 new$' <<<"$after_kill" || fail "Copilot candidate after child death"
   [[ $(cat "$copilot_tmp/recovery-lsp.pid") != "$lsp_pid" ]] || fail "Copilot starts a new LSP child"
   [[ $(cat "$recovery_runtime/daemon.pid") == "$daemon_pid" ]] || fail "Copilot preserves daemon after child death"
+  env "${recovery_env[@]}" node "$repo_dir/lmline/copilot-client.js" logout >/dev/null
+  env "${recovery_env[@]}" node "$repo_dir/lmline/copilot-client.js" accept "${after_kill%%$'\t'*}" >/dev/null
+  [[ $(grep -cx 'github.copilot.didAcceptCompletionItem' "$copilot_tmp/recovery-lsp.log") == 1 ]] || fail "Copilot forwarded feedback after logout"
   kill -0 "$daemon_pid" || fail "Copilot daemon stays alive"
   ! grep -Eqi 'unhandled|throw er;' "$recovery_runtime/daemon.log" || fail "Copilot daemon has no unhandled pipe error"
   [[ $(grep -c '^initialize$' "$copilot_tmp/recovery-lsp.log") == 2 ]] || fail "Copilot initializes replacement child"

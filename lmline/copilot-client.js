@@ -134,6 +134,7 @@ async function call(payload, timeout = timeoutMs) {
   try { return await connect(payload, timeout); }
   catch (error) {
     if (error && error.code && (error.code === 'ECONNREFUSED' || error.code === 'ENOENT')) {
+      if (payload.op === 'accept') return { ok: true };
       await startDaemon();
       return connect(payload, timeout);
     }
@@ -383,12 +384,39 @@ class Lsp {
 async function runDaemon() {
   ensureRuntime();
   const lsp = new Lsp();
-  const accepted = new Map();
+  // Other shells can still be cycling an earlier result. Retire each command
+  // independently, including those filtered out before reaching the editor.
+  const feedback = new Map();
+  const ttl = process.env.LMLINE_COPILOT_FEEDBACK_MS ?? '300000';
+  const lifetime = /^\d+$/.test(ttl) && Number(ttl) <= 2147483647 ? Number(ttl) : 0;
+  function remember(command) {
+    if (!command || !lifetime) return '';
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const timer = setTimeout(() => feedback.delete(token), lifetime).unref();
+    feedback.set(token, { timer, command: command.command, arguments: command.arguments || [] });
+    return token;
+  }
+  function clearFeedback() {
+    for (const { timer } of feedback.values()) clearTimeout(timer);
+    feedback.clear();
+  }
   let queue = Promise.resolve();
 
   async function handle(request) {
     if (stopping) throw new Error('daemon is stopping');
     if (request.op === 'restart') return { ok: true };
+    if (request.op === 'accept') {
+      const entry = feedback.get(request.token);
+      if (entry) {
+        const { timer, ...command } = entry;
+        feedback.delete(request.token);
+        clearTimeout(timer);
+        await lsp.start();
+        await lsp.request('workspace/executeCommand', command);
+      }
+      return { ok: true };
+    }
+    if (request.op === 'logout') clearFeedback();
     await lsp.start();
     if (request.op === 'status') {
       let result;
@@ -401,6 +429,7 @@ async function runDaemon() {
       if (current && ['OK', 'MaybeOk', 'AlreadySignedIn'].includes(current.status)) {
         return { ok: true, alreadySignedIn: true, result: current, messages: lsp.messages.splice(0) };
       }
+      clearFeedback();
       lsp.lastOpenedUri = null;
       lsp.lastOpenedAt = 0;
       lsp.lastOpenResult = Promise.resolve(false);
@@ -419,11 +448,6 @@ async function runDaemon() {
       return { ok: true, browserOpened, commandError, uri: lsp.lastOpenedUri, messages: lsp.messages.splice(0) };
     }
     if (request.op === 'logout') return { ok: true, result: await lsp.request('signOut', {}) };
-    if (request.op === 'accept') {
-      const command = accepted.get(request.token);
-      if (command) { accepted.delete(request.token); await lsp.request('workspace/executeCommand', command); }
-      return { ok: true };
-    }
     if (request.op !== 'edit') throw new Error('unknown operation');
     const mode = (request.mode === 'generate' || request.mode === 'fix') ? request.mode : 'rewrite';
     const line = String(request.line || '');
@@ -465,10 +489,8 @@ async function runDaemon() {
       for (const item of result?.items || []) {
         const text = applyInlineItem(line, rows, item, cursor);
         if (text === null || (mode === 'generate' && !text.startsWith(prefix)) || candidates.some(candidate => candidate.text === text)) continue;
-        const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        if (item.command) accepted.set(token, { command: item.command.command, arguments: item.command.arguments || [] });
         lsp.notify('textDocument/didShowCompletion', { item });
-        candidates.push({ text, token: item.command ? token : '' });
+        candidates.push({ text, token: remember(item.command) });
       }
     } finally {
       lsp.notify('textDocument/didClose', { textDocument: { uri } });
