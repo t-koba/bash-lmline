@@ -1486,7 +1486,7 @@ __lmline_cache_key() {
     # version all cached identities so an entry written under a permissive
     # policy misses instead of being served without a request. Bump this
     # revision whenever the accepted or rejected terminal-status set changes.
-    printf 'terminal_status_policy=terminal-status-v3\n'
+    printf 'terminal_status_policy=terminal-status-v4\n'
 
     printf 'base=%s\nmodel=%s\napi_format=%s\nauth_mode=%s\nweb_search=%s\nn=%s\nmax_bytes=%s\nformat=%s\n' \
       "$base" "$LMLINE_MODEL" "${LMLINE_API_FORMAT:-chat}" "${LMLINE_AUTH_MODE:-api-key}" \
@@ -1659,7 +1659,13 @@ __lmline_stream_events() (
       | if . == "[DONE]" then "done"
         else (try fromjson catch {})
         | (try .choices[0] catch {}) as $choice
-        | (if ($choice.finish_reason? | type) == "string" then "finish" else empty end),
+        | (if .error? or $choice.error? then "failed:error"
+           else $choice.finish_reason? | strings | ascii_downcase as $reason
+           | if ["length", "max_tokens", "incomplete", "model_context_window_exceeded"] | index($reason)
+             then "incomplete:" + $reason
+             elif ["error", "failed", "content_filter"] | index($reason) then "failed:" + $reason
+             else "finish" end
+           end),
           (if $choice.delta.tool_calls? then "tools:" + tojson else empty end),
           (if .usage.prompt_tokens? != null then "usage:" + tojson else empty end),
           ("text:" + (($choice.delta.content? // "") | strings | gsub("\u0000"; "")))
@@ -1686,6 +1692,7 @@ __lmline_stream_append_assistant() {
 #   2 - tool calls collected into $tool_calls_file ($tool_source set,
 #       assistant turn appended to $messages_file)
 #   1 - streaming unusable; caller falls back to the buffered path
+#   3 - provider rejected or cut off the answer; never retry or run tools
 __lmline_stream_chat() {
   local stream_payload=$work_dir/payload.stream.json
   local content_file=$work_dir/stream-content.round-${tool_round}.txt
@@ -1717,6 +1724,10 @@ __lmline_stream_chat() {
       esac
       saw_data=1
       case $event in
+        failed:*|incomplete:*)
+          # Only fixed labels from the decoder reach this diagnostic.
+          printf 'lmline-engine: provider stream %s (%s)\n' "${event%%:*}" "${event#*:}" >&2
+          return 3 ;;
         finish) saw_finish=1; continue ;;
         tools:*) printf '%s\n' "${event#tools:}" >>"$tc_raw_file"; continue ;;
         usage:*) printf '%s' "${event#usage:}" >"$usage_chunk_file"; continue ;;
@@ -1756,7 +1767,8 @@ __lmline_stream_chat() {
   if (( stream_complete == 0 || content_bytes > emitted_bytes )); then
     cache_key=''
   fi
-  if [[ -s "$tc_raw_file" && ( "$LMLINE_TOOL_MODE" == openai || "$LMLINE_TOOL_MODE" == auto ) ]]; then
+  # Visible text is not evidence that a tool call finished arriving.
+  if (( stream_complete )) && [[ -s "$tc_raw_file" && ( "$LMLINE_TOOL_MODE" == openai || "$LMLINE_TOOL_MODE" == auto ) ]]; then
     if jq -cs '
         [ .[].choices[0].delta.tool_calls[]? ]
         | group_by(.index // 0)
@@ -1775,8 +1787,8 @@ __lmline_stream_chat() {
       return 2
     fi
   fi
-  stripped_text=$(__lmline_strip_thinking <"$content_file")
-  if [[ "$LMLINE_TOOL_MODE" == text || "$LMLINE_TOOL_MODE" == auto ]] &&
+  if (( stream_complete )) && [[ "$LMLINE_TOOL_MODE" == text || "$LMLINE_TOOL_MODE" == auto ]] &&
+    stripped_text=$(__lmline_strip_thinking <"$content_file") &&
     __lmline_text_tool_requests_from_text "$stripped_text" "$tool_calls_file"; then
     tool_source=text
     __lmline_stream_append_assistant || return 1
@@ -1797,8 +1809,8 @@ __lmline_stream_chat() {
 # Streamed conversation loop: streams every round, runs collected tool calls
 # locally, and hands control back to the buffered loop (with the conversation
 # state intact) on ordinary stream failures or when the tool round budget is
-# exhausted. Returns 2 when local tool-round execution fails, which must not
-# trigger a buffered retry because a tool may already have caused side effects.
+# exhausted. Returns 2 for explicit provider failures and local tool
+# failures, neither of which should trigger another request.
 __lmline_stream_loop() {
   local stream_status
   while :; do
@@ -1814,6 +1826,7 @@ __lmline_stream_loop() {
       __lmline_emit_status
       return 0
     fi
+    (( stream_status == 3 )) && return 2
     (( stream_status == 2 )) || return 1
     if (( tool_round >= LMLINE_MAX_TOOL_ROUNDS )); then
       # Let the buffered path produce the forced final answer.

@@ -13,7 +13,7 @@ fake_bin="$cfg_tmp/fake-bin"
 mkdir -p "$fake_bin"
 
 run_stream_engine() {
-  PATH="$fake_bin:$PATH" LMLINE_STREAM=1 LMLINE_TOOL_MODE=none LMLINE_CONFIG_DIR="$cfg_tmp/config" \
+  PATH="$fake_bin:$PATH" LMLINE_STREAM=1 LMLINE_TOOL_MODE="${LMLINE_TOOL_MODE:-none}" LMLINE_CONFIG_DIR="$cfg_tmp/config" \
     "$repo_dir/lmline/engine" --mode explain --shell bash --cwd "$repo_dir" --point 0 \
     --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1
 }
@@ -37,7 +37,7 @@ if (( streaming )); then
   cat <<'SSE'
 data: {"choices":[{"delta":{"content":"streamed explanation line\n"}}]}
 
-data: {"choices":[{"delta":{"content":"cut off"}}]}
+data: {"choices":[{"delta":{"content":"cut off","tool_calls":[{"index":0,"function":{"name":"command_exists","arguments":"{\"commands\":\"ls\"}"}}]}}]}
 
 SSE
   exit 56
@@ -48,7 +48,8 @@ JSON
 printf '200'
 EOF
 chmod +x "$fake_bin/curl"
-interrupted_out=$(run_stream_engine)
+interrupted_out=$(LMLINE_TOOL_MODE=openai run_stream_engine 2>"$cfg_tmp/interrupted.err")
+! grep -q 'lmline-progress: tool ' "$cfg_tmp/interrupted.err" || fail "interrupted stream dispatched a tool"
 grep -q 'streamed explanation line' <<<"$interrupted_out" || fail "interrupted stream content"
 grep -q '^stream-interrupted emitted_bytes=' <<<"$interrupted_out" || fail "stream-interrupted marker"
 

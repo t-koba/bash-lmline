@@ -284,16 +284,17 @@ clip-output-truncated original_bytes=<N> max_bytes=<M>   # clip
 
 The engine reads one JSON object per `data:` line. It recognizes `[DONE]`
 or, on a successful transport, a string `finish_reason` on the first choice.
-A streamed round that ends without usable output and without a recognized tool call
-follows the buffered request path, preserving any successfully completed tool rounds.
-In particular, when an interrupted stream has emitted zero user-visible bytes, the
-engine returns to buffered fallback before parsing tool-call deltas; calls from that
-stream are not dispatched, even if they look valid. If an interrupted final-answer
-round has emitted user-visible text and has no recognized tool call, the engine keeps
-the text, appends `stream-interrupted emitted_bytes=<N>`, and does not send a buffered
-retry. If an interrupted round has emitted user-visible text and contains a recognized
-tool call, the engine handles it as a tool round; while the round budget permits, it
-executes the calls and continues streaming without adding the marker for that round.
+A top-level or choice error, or a finish reason of `error`, `failed`,
+`content_filter`, `length`, `max_tokens`, `incomplete` or
+`model_context_window_exceeded`, ends the request with an error even if
+`[DONE]` follows. Already displayed lines remain visible; the engine does
+not run that round's tools, retry the request or cache the partial answer.
+
+An interrupted transport never authorizes tool calls from that round.
+Without visible output the engine falls back to a buffered request,
+preserving successfully completed tool rounds. With visible output it keeps
+the text, appends `stream-interrupted emitted_bytes=<N>` and does not retry.
+A completed round with neither usable output nor a tool call also falls back.
 A local tool-round execution failure is fatal and does not trigger a buffered request,
 which could repeat side effects.
 
@@ -372,7 +373,7 @@ lmline-citation: <url>\t<title>  # a URL the answer cites (native search)
   statuses, and shortening the prompt/context for context-window exhaustion. A
   Responses stream that ends before any terminal event is a local interruption:
   it is rejected with a stream-ended message and never recommends raising the
-  token limit. Streaming behavior is unchanged.
+  token limit.
 - With `LMLINE_CACHE_TTL` > 0, generate/rewrite/explain responses are
   cached under `~/.config/lmline/cache/` (mode 0700) and replayed for
   identical requests in the same declared working directory (`--cwd`). Cache
