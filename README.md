@@ -753,7 +753,8 @@ base URL also resets model discovery to that base unless the file sets a
 catalog URL explicitly.
 
 Shell integrations re-read these files on the next widget invocation when any
-of them changes or the working directory changes.
+of them changes or the working directory changes. If the zsh configuration
+bridge fails, the widget skips the request and retries on the next invocation.
 Config files are parsed as simple `export LMLINE_NAME='value'` assignments;
 they are not sourced as shell code.
 

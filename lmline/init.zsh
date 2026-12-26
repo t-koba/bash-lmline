@@ -76,6 +76,7 @@ __lmline_zsh_remove_temp_file() {
 }
 
 __lmline_zsh_load_all_config() {
+  setopt localoptions noksharrays
   local export_file key value new_keys old_keys cur stamp ref base uk
   local system_features feature export_fd export_path export_script export_status status_key
   local status_seen=0 invalid_export=0
@@ -135,19 +136,19 @@ __lmline_zsh_load_all_config() {
       fi
     fi
     export_script='
-      source "$1/config.bash"
+      source "$1/config.bash" || exit 1
       unset __LMLINE_PROJECT_FILES_APPLIED
       __lmline_forget_bridge_keys
       if [[ "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET:-0}" == 1 ]]; then
         printf -v LMLINE_PROJECT_CONFIG "%s" "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE-}"
         export LMLINE_PROJECT_CONFIG
       fi
-      __lmline_load_all_config
-      printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}"
-      printf "%s\0%s\0" "__LMLINE_ZSH_PROJECT_CKSUM" "${__LMLINE_PROJECT_CKSUM-}"
+      __lmline_load_all_config || exit 1
+      printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}" || exit 1
+      printf "%s\0%s\0" "__LMLINE_ZSH_PROJECT_CKSUM" "${__LMLINE_PROJECT_CKSUM-}" || exit 1
       while IFS= read -r key; do
         [[ "$key" =~ ^LMLINE_[A-Z0-9_]*$ ]] || continue
-        printf "%s\0%s\0" "$key" "${!key}"
+        printf "%s\0%s\0" "$key" "${!key}" || exit 1
       done < <(compgen -e LMLINE_)
     '
     if (( anonymous_export )); then
@@ -187,6 +188,8 @@ __lmline_zsh_load_all_config() {
     done
     (( anonymous_export || status_seen )) &&
       [[ -z "$key" && "$export_status" == 0 && "$invalid_export" == 0 ]] || return 1
+    [[ ${export_pairs[1]-} == __LMLINE_PROJECT_FILES_APPLIED &&
+       ${export_pairs[3]-} == __LMLINE_ZSH_PROJECT_CKSUM ]] || return 1
     new_keys=
     for key value in "${export_pairs[@]}"; do
       typeset -gx "$key=$value"
@@ -276,14 +279,6 @@ __lmline_zsh_reload_settings_if_changed() {
   local file=$LMLINE_CONFIG_DIR/settings.bash sum project_sum
   if [[ -f "$file" ]]; then
     sum=$(cksum <"$file" 2>/dev/null) || sum=
-    if [[ -z "$sum" ]]; then
-      # Without a content identity, reload safely and invalidate the old sum
-      # so checksum recovery cannot trust it for the content loaded meanwhile.
-      __lmline_zsh_load_all_config
-      __LMLINE_ZSH_SETTINGS_CKSUM=
-      __lmline_zsh_sync_async_notify_hook
-      return 0
-    fi
   else
     # A deleted file is also a change: reload so file-owned values are dropped.
     sum="no-settings-file"
@@ -292,15 +287,18 @@ __lmline_zsh_reload_settings_if_changed() {
   if [[ ${__LMLINE_PROJECT_FILES_APPLIED:-0} == 1 ]]; then
     project_sum=$(__lmline_zsh_project_cksum 2>/dev/null) || project_sum=
   fi
-  if [[ "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
+  if [[ -n "$sum" && "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
         -n "$project_sum" && "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" &&
         "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then
     __lmline_zsh_sync_async_notify_hook
     return 0
   fi
   __LMLINE_ZSH_SETTINGS_CKSUM=$sum
-  __LMLINE_ZSH_PROJECT_CKSUM=$project_sum
-  __lmline_zsh_load_all_config
+  __lmline_zsh_load_all_config || {
+    __LMLINE_ZSH_SETTINGS_CKSUM=
+    print -ru2 -- 'lmline: cannot reload configuration; request skipped'
+    return 1
+  }
   __lmline_zsh_sync_async_notify_hook
   return 0
 }
@@ -312,8 +310,8 @@ else
   __LMLINE_ZSH_SETTINGS_CKSUM=no-settings-file
 fi
 __LMLINE_ZSH_PROJECT_CKSUM=$(__lmline_zsh_project_cksum 2>/dev/null) || __LMLINE_ZSH_PROJECT_CKSUM=
-__lmline_zsh_load_all_config
-__lmline_zsh_reload_settings_if_changed
+__lmline_zsh_load_all_config || __LMLINE_ZSH_SETTINGS_CKSUM=
+__lmline_zsh_reload_settings_if_changed || :
 
 typeset -g LMLINE_ENGINE=${LMLINE_ENGINE:-$LMLINE_DIR/engine}
 typeset -g LMLINE_HISTORY_DIR=${LMLINE_HISTORY_DIR:-$LMLINE_CONFIG_DIR/history}
@@ -1026,7 +1024,7 @@ __lmline_zsh_async_prompt_check() {
   __lmline_zsh_async_running && return 0
   if [[ -s "$__LMLINE_ZSH_ASYNC_FILE" ]]; then
     # Refresh consent before announcing, not on every idle prompt.
-    __lmline_zsh_reload_settings_if_changed
+    __lmline_zsh_reload_settings_if_changed || return 0
     [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
     __LMLINE_ZSH_ASYNC_NOTIFIED=1
     local shortcut=$LMLINE_KEY_GENERATE
@@ -1623,7 +1621,7 @@ lmline-zsh-rewrite-widget() { __lmline_zsh_generate_or_rewrite rewrite; }
 
 __lmline_zsh_generate_or_rewrite() {
   __lmline_zsh_preview_clear
-  __lmline_zsh_reload_settings_if_changed
+  __lmline_zsh_reload_settings_if_changed || return 0
   local mode=$1 line=$BUFFER point=$CURSOR
   if [[ $mode == rewrite && -z "${line//[[:space:]]/}" ]]; then
     __lmline_zsh_hint "${LMLINE_PS0}no command to rewrite"
@@ -1664,7 +1662,7 @@ __lmline_zsh_stream_enabled() {
 
 lmline-zsh-explain-widget() {
   __lmline_zsh_preview_clear
-  __lmline_zsh_reload_settings_if_changed
+  __lmline_zsh_reload_settings_if_changed || return 0
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
     __lmline_zsh_bridge explain "" "$BUFFER" "$CURSOR" >&2
@@ -1679,7 +1677,7 @@ lmline-zsh-explain-widget() {
 
 lmline-zsh-clip-widget() {
   __lmline_zsh_preview_clear
-  __lmline_zsh_reload_settings_if_changed
+  __lmline_zsh_reload_settings_if_changed || return 0
   print -ru2 -- ""
   if __lmline_zsh_stream_enabled; then
     __lmline_zsh_bridge clip "" "" "$CURSOR" >&2
@@ -1700,7 +1698,7 @@ lmline-zsh-fix-widget() {
     zle redisplay 2>/dev/null || true
     return 0
   fi
-  __lmline_zsh_reload_settings_if_changed
+  __lmline_zsh_reload_settings_if_changed || return 0
   __lmline_zsh_begin_request "fix" "$line"
   __lmline_zsh_bridge_candidates "[fix]" fix fix "$line" "$point"
 }
@@ -2046,7 +2044,7 @@ __lmline_zsh_history_search_filter_candidates() {
 lmline-zsh-history-search-widget() {
   setopt localoptions noxtrace noallexport
   __lmline_zsh_preview_clear
-  __lmline_zsh_reload_settings_if_changed
+  __lmline_zsh_reload_settings_if_changed || return 0
   if ! __lmline_zsh_history_search_enabled; then
     __lmline_zsh_hint "${LMLINE_PS0}history search is off; set LMLINE_HISTORY_SEARCH=1 to enable it"
     zle redisplay 2>/dev/null || true

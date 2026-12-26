@@ -47,7 +47,7 @@ EOF
       setopt DEBUG_BEFORE_CMD
       LM_TEST_RACE_WRITTEN=0
       TRAPDEBUG() {
-        if [[ "$ZSH_DEBUG_CMD" == __lmline_zsh_load_all_config &&
+        if [[ "$ZSH_DEBUG_CMD" == __lmline_zsh_load_all_config* &&
               "$__LMLINE_ZSH_SETTINGS_CKSUM" == no-settings-file &&
               "$LM_TEST_RACE_WRITTEN" == 0 &&
               ! -e "$LMLINE_CONFIG_DIR/settings.bash" ]]; then

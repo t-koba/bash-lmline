@@ -741,6 +741,12 @@ if command -v zsh >/dev/null 2>&1; then
     fail_checksum=0
     printf "%s\n" "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_PROGRESS=A" \
       >"$2/settings.bash"
+    # A failed import must neither dispatch with stale consent nor cache A.
+    bash() { return 1; }
+    __lmline_zsh_begin_request() { exit 85; }
+    BUFFER="# probe" CURSOR=7
+    lmline-zsh-generate-widget
+    unfunction bash
     __lmline_zsh_reload_settings_if_changed || exit 3
     [[ $LMLINE_PROGRESS == A && -z ${LMLINE_TOOL_COMMAND_INFO-} ]] || exit 84
   ' _ "$repo_dir" "$recovered_settings/zsh" >/dev/null 2>&1 \
