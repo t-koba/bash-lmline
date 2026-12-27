@@ -755,6 +755,8 @@ __lmline_sync_prompt_hook() {
   if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && $__LMLINE_ASYNC_NOTIFIED == 0 && -n $__LMLINE_ASYNC_FILE ]]; then
     updated+=$hook
   fi
+  # Scalar form: this path runs only when PROMPT_COMMAND is not an array.
+  # shellcheck disable=SC2178
   [ "$current" = "$updated" ] || PROMPT_COMMAND=$updated
 }
 

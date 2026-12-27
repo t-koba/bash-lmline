@@ -1830,7 +1830,7 @@ __lmline_stream_chat() {
         fi
         continue
       fi
-      if [[ $event == done ]]; then
+      if [[ $event == "done" ]]; then
         saw_done=1; break
       fi
       if [[ $event == buffered:* ]]; then
