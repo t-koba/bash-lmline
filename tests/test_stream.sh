@@ -167,6 +167,81 @@ option_retry_out=$(run_stream_engine)
 grep -q 'compatibility stream' <<<"$option_retry_out" || fail "no-usage stream compatibility retry"
 [[ $(cat "$CURL_LOG") == $'with-usage\nplain' ]] || fail "successful no-data response retries once without stream_options"
 
+# The output limit spans assistant text from every streamed tool round.
+# Over-budget completions are not cached as visible prefixes; complete
+# in-budget multi-round answers still replay identically from cache.
+printf 'printf stream-round\n' >"$cfg_tmp/line"
+printf '0\n' >"$cfg_tmp/round-state"
+cat >"$fake_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+streaming=0
+out=
+for a in "$@"; do
+  case "$a" in
+    -N) streaming=1 ;;
+    -o) out_next=1 ;;
+    *) if [[ ${out_next:-0} == 1 ]]; then out=$a; out_next=0; fi ;;
+  esac
+done
+state=${LMLINE_FAKE_CURL_STATE:?}
+count=0; [[ -f "$state" ]] && read -r count <"$state"
+count=$((count + 1)); printf '%s\n' "$count" >"$state"
+if (( ! streaming )); then
+  cat >"$out" <<'JSON'
+{"choices":[{"message":{"role":"assistant","content":"Lists hidden files.\n"},"finish_reason":"stop"}]}
+JSON
+  printf '200'
+elif [[ ${LMLINE_FAKE_CURL_EMPTY_FINAL:-0} == 1 ]] && (( count % 3 == 2 )); then
+  printf '%s\n\n' 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}'
+  printf 'data: [DONE]\n\n'
+elif [[ ${LMLINE_FAKE_CURL_EMPTY_FINAL:-0} != 1 ]] && (( count % 2 == 0 )); then
+  printf '%s\n\n' 'data: {"choices":[{"delta":{"content":"Lists hidden files.\n"}}]}'
+  printf 'data: [DONE]\n\n'
+else
+  cat <<'SSE'
+data: {"choices":[{"delta":{"content":"Checking ls.\n","tool_calls":[{"index":0,"id":"round_call","function":{"name":"command_exists","arguments":"{\"commands\":\"ls\"}"}}]}}]}
+
+data: [DONE]
+
+SSE
+fi
+EOF
+chmod +x "$fake_bin/curl"
+round_state="$cfg_tmp/round-state"
+round_live=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$round_state" LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=25 run_stream_engine 2>"$cfg_tmp/round-live.err") || fail "multi-round limited stream"
+round_second=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$round_state" LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=25 run_stream_engine 2>"$cfg_tmp/round-second.err") || fail "multi-round second request"
+round_expected=$'Checking ls.\nexplanation-truncated original_bytes=33 max_bytes=25'
+[[ "$round_live" == "$round_expected" && "$round_second" == "$round_expected" ]] || fail "multi-round response shares the 25-byte live and fallback budget"
+[[ $(cat "$round_state") == 4 ]] || fail "truncated multi-round stream was cached as a visible prefix"
+! grep -q 'tokens=cached' "$cfg_tmp/round-second.err" || fail "truncated multi-round response reported a cache hit"
+
+round_full=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$round_state" LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=40 run_stream_engine 2>"$cfg_tmp/round-full.err") || fail "multi-round full stream"
+round_full_replay=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$round_state" LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=40 run_stream_engine 2>"$cfg_tmp/round-full-replay.err") || fail "multi-round full replay"
+round_full_expected=$'Checking ls.\nLists hidden files.'
+[[ "$round_full" == "$round_full_expected" && "$round_full_replay" == "$round_full_expected" ]] || fail "multi-round complete stream and cache replay differ"
+[[ $(cat "$round_state") == 6 ]] || fail "complete multi-round response was not replayed from cache"
+grep -q 'tokens=cached' "$cfg_tmp/round-full-replay.err" || fail "complete multi-round cache hit was not reported"
+
+# A preamble from a streamed tool round cannot make an empty final stream
+# count as an answer or become the only content stored in cache. The buffered
+# answer still shares the response budget after the streamed prefix.
+printf 'printf empty-final-round\n' >"$cfg_tmp/line"
+printf '0\n' >"$cfg_tmp/empty-final-state"
+empty_final_state="$cfg_tmp/empty-final-state"
+empty_final_first=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$empty_final_state" \
+  LMLINE_FAKE_CURL_EMPTY_FINAL=1 LMLINE_MAX_TOOL_ROUNDS=1 LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=25 run_stream_engine 2>"$cfg_tmp/empty-final-first.err") || fail "empty final stream fallback"
+empty_final_second=$(LMLINE_TOOL_MODE=openai LMLINE_FAKE_CURL_STATE="$empty_final_state" \
+  LMLINE_FAKE_CURL_EMPTY_FINAL=1 LMLINE_MAX_TOOL_ROUNDS=1 LMLINE_CACHE_TTL=60 \
+  LMLINE_EXPLAIN_MAX_OUTPUT_BYTES=25 run_stream_engine 2>"$cfg_tmp/empty-final-second.err") || fail "empty final stream repeat"
+[[ "$empty_final_first" == "$round_expected" && "$empty_final_second" == "$round_expected" ]] || fail "empty final round falls back within the shared budget"
+[[ $(cat "$empty_final_state") == 6 ]] || fail "empty final stream cached a preamble-only response"
+! grep -q 'tokens=cached' "$cfg_tmp/empty-final-second.err" || fail "empty final stream reported a preamble-only cache hit"
+
 # A parsed finish reason also completes a successful stream without [DONE].
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash

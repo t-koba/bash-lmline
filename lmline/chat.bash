@@ -1604,25 +1604,27 @@ __lmline_cache_store() {
 # Live streams and already-filtered prose share the same whole-line budget.
 __lmline_stream_emit_line() {
   local LC_ALL=C
-  content_bytes=$((content_bytes + ${#1} + 1))
+  response_content_bytes=$((response_content_bytes + ${#1} + 1))
   # Count every eligible line, but never resume after dropping one.
-  (( content_bytes <= stream_budget )) || return 1
-  emitted_bytes=$content_bytes
+  (( response_content_bytes <= stream_budget )) || return 1
+  response_emitted_bytes=$response_content_bytes
   printf '%s\n' "$1"
 }
 
 __lmline_stream_notice() {
-  if (( content_bytes > emitted_bytes )); then
+  if (( response_content_bytes > response_emitted_bytes )); then
     if [[ "$mode" == clip ]]; then
-      printf 'clip-output-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
+      printf 'clip-output-truncated original_bytes=%s max_bytes=%s\n' "$response_content_bytes" "$stream_budget"
     else
-      printf 'explanation-truncated original_bytes=%s max_bytes=%s\n' "$content_bytes" "$stream_budget"
+      printf 'explanation-truncated original_bytes=%s max_bytes=%s\n' "$response_content_bytes" "$stream_budget"
     fi
   fi
 }
 
+# Use chat_run's response-scoped counters so buffered fallback continues the
+# same budget after any text already emitted by an earlier streamed round.
 __lmline_replay_answer() {
-  local answer_line content_bytes=0 emitted_bytes=0
+  local answer_line
   if [[ ${stream_budget:-0} == 0 ]]; then
     cat
     return
@@ -1659,6 +1661,7 @@ __lmline_stream_handle_line() {
       ;;
   esac
   [[ -n "$trimmed" ]] || return 1
+  round_content_bytes=$((round_content_bytes + ${#l} + 1))
   __lmline_stream_emit_line "$l" || return 1
   printf '%s\n' "$l" >>"$emitted_file"
   return 0
@@ -1717,8 +1720,8 @@ __lmline_stream_chat() {
   local content_file=$work_dir/stream-content.round-${tool_round}.txt
   local tc_raw_file=$work_dir/stream-tool-chunks.round-${tool_round}.jsonl
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
-  local event chunk buf out_line attempt saw_data=0 stream_skip=0
-  local content_bytes=0 emitted_bytes=0 stripped_text
+  local event chunk buf out_line attempt saw_data=0 stream_skip=0 round_content_bytes=0
+  local stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 transport_ok=0
   # stream_options.include_usage enables token counts in the status line, but
   # some providers reject it; retry once without it when no SSE data arrived.
@@ -1729,8 +1732,7 @@ __lmline_stream_chat() {
       jq '.stream = true' "$payload_file" >"$stream_payload" || return 1
     fi
     __lmline_trace_file "request.stream.round-${tool_round}.json" "$stream_payload"
-    saw_data=0 stream_skip=0 buf=""
-    content_bytes=0 emitted_bytes=0
+    saw_data=0 stream_skip=0 round_content_bytes=0 buf=""
     saw_done=0 saw_finish=0
     : >"$content_file"
     : >"$tc_raw_file"
@@ -1777,13 +1779,14 @@ __lmline_stream_chat() {
   (( saw_data == 1 )) || return 1
   stream_complete=$saw_done
   (( transport_ok && saw_finish )) && stream_complete=1
-  if (( stream_complete == 0 && emitted_bytes == 0 )); then
+  if (( stream_complete == 0 && response_emitted_bytes == 0 )); then
     # Interrupted before anything reached the user; the buffered fallback
     # can retry the whole request cleanly.
     return 1
   fi
-  # A cache hit cannot reproduce the interruption or truncation warning.
-  if (( stream_complete == 0 || content_bytes > emitted_bytes )); then
+  # A cache hit cannot reproduce an interruption; a complete truncation
+  # clears the key because emitted_file contains only its visible prefix.
+  if (( stream_complete == 0 || response_content_bytes > response_emitted_bytes )); then
     cache_key=''
   fi
   # Visible text is not evidence that a tool call finished arriving.
@@ -1813,13 +1816,14 @@ __lmline_stream_chat() {
     __lmline_stream_append_assistant || return 1
     return 2
   fi
-  (( content_bytes > 0 )) || return 1
+  # Earlier tool-round prose cannot make an empty final round an answer.
+  (( round_content_bytes > 0 )) || return 1
   if [[ -s "$usage_chunk_file" ]]; then
     __lmline_record_usage "$usage_chunk_file"
   fi
   __lmline_stream_notice
   if (( stream_complete == 0 )); then
-    printf 'stream-interrupted emitted_bytes=%s\n' "$emitted_bytes"
+    printf 'stream-interrupted emitted_bytes=%s\n' "$response_emitted_bytes"
   fi
   __lmline_trace_file "text.stream.round-${tool_round}.txt" "$content_file"
   return 0
@@ -2017,7 +2021,8 @@ __lmline_chat_run() {
 
   # The frontend selects its streaming renderer before the engine knows
   # whether the answer will come from SSE, cache, or a buffered request.
-  local stream_budget=0
+  # Streamed rounds and any buffered fallback share one response budget.
+  local stream_budget=0 response_content_bytes=0 response_emitted_bytes=0
   if [[ "$mode" == explain || "$mode" == clip ]] && __lmline_flag_enabled "$LMLINE_STREAM"; then
     if [[ "$mode" == clip ]]; then
       stream_budget=${LMLINE_CLIP_MAX_OUTPUT_BYTES-}
@@ -2048,6 +2053,14 @@ __lmline_chat_run() {
     fi
     if (( stream_status == 2 )); then
       exit 1
+    fi
+    if (( response_emitted_bytes > 0 )); then
+      # The user already saw a streamed prefix; the buffer must fit the same
+      # response budget, and the partial stream cannot be cached as complete.
+      cache_key=''
+    else
+      # Nothing reached the user, so buffered fallback starts the display.
+      response_content_bytes=0
     fi
     __lmline_progress "streaming unavailable; continuing with a buffered request"
   fi
