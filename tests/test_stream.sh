@@ -204,6 +204,17 @@ if (( streaming )); then
         printf '\n__lmline_http__\t200\ttext/event-stream'
       fi
       ;;
+    empty429)
+      printf '\n__lmline_http__\t429\ttext/plain'
+      ;;
+    empty200)
+      printf '\n__lmline_http__\t200\tapplication/json'
+      ;;
+    ssecomment)
+      printf '%s\n' ': OPENROUTER PROCESSING'
+      printf '\n__lmline_http__\t200\ttext/event-stream'
+      exit 56
+      ;;
     cutjson)
       printf '%s\n' '{"model":"m","choices":[{"message":{"role":"assistant","content":"partial json answer"},"finish_reason":"stop"}]}'
       printf '\n__lmline_http__\t000\tapplication/json'
@@ -243,6 +254,29 @@ grep -q 'compatibility stream' <<<"$nonsse_options_out" || fail "stream_options 
 nonsse_cut_out=$(LMLINE_FAKE_NONSSE_MODE=cutjson run_stream_engine 2>"$cfg_tmp/nonsse-cut.err") || fail "cut JSON stream fallback"
 grep -q 'buffered fallback answer' <<<"$nonsse_cut_out" || fail "cut JSON stream did not fall back"
 [[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "cut JSON stream should post once streaming and once buffered"
+
+# An empty-body rate limit is still a received response: report its status
+# once instead of discarding it and resubmitting through both retries.
+: >"$NONSSE_LOG"
+if LMLINE_FAKE_NONSSE_MODE=empty429 LMLINE_HTTP_RETRIES=0 run_stream_engine >"$cfg_tmp/nonsse-empty429.out" 2>"$cfg_tmp/nonsse-empty429.err"; then
+  fail "empty rate-limited stream answer was accepted"
+fi
+grep -q 'HTTP 429' "$cfg_tmp/nonsse-empty429.err" || fail "empty rate-limit status not reported"
+[[ $(cat "$NONSSE_LOG") == call ]] || fail "empty rate-limited stream request was resubmitted"
+
+# SSE pre-data comments are part of the stream, not a buffered body: a cut
+# before the first data line keeps the interrupted-stream buffered fallback.
+: >"$NONSSE_LOG"
+nonsse_comment_out=$(LMLINE_FAKE_NONSSE_MODE=ssecomment run_stream_engine 2>"$cfg_tmp/nonsse-comment.err") || fail "SSE comment cut fallback"
+grep -q 'buffered fallback answer' <<<"$nonsse_comment_out" || fail "SSE comment cut did not fall back"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "SSE comment cut should post once streaming and once buffered"
+
+# An empty 2xx body is not a usable buffered answer either; it keeps the
+# existing no-SSE-data path through the plain retry to the buffered post.
+: >"$NONSSE_LOG"
+nonsse_empty_out=$(LMLINE_FAKE_NONSSE_MODE=empty200 run_stream_engine 2>"$cfg_tmp/nonsse-empty200.err") || fail "empty 200 stream fallback"
+grep -q 'buffered fallback answer' <<<"$nonsse_empty_out" || fail "empty 200 stream did not fall back"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall\ncall' ]] || fail "empty 200 stream request count"
 
 # The output limit spans assistant text from every streamed tool round.
 # Over-budget completions are not cached as visible prefixes; complete

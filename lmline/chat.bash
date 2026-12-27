@@ -1711,10 +1711,10 @@ __lmline_stream_events() (
          else . end;
          if ($line | startswith("__lmline_http__\t")) then
            if .seen then empty
-           elif (.buf | test("\\S")) then
+           else
              ($line | split("\t")) as $meta
              | "buffered:" + ($meta[1] // "") + "\t" + ($meta[2] // "") + "\t" + .buf
-           else empty end
+           end
          elif ($line | startswith("data:")) then
            ($line | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r"))
            | if . == "[DONE]" then "done"
@@ -1739,6 +1739,55 @@ __lmline_stream_append_assistant() {
   mv "$messages_file.next" "$messages_file"
 }
 
+# Classifies a preserved non-SSE body once transport success is known.
+# Uses the dynamic-scope locals of __lmline_stream_chat. Returns 0 to keep
+# the existing no-data path (plain retry or buffered fallback), 1 to fall
+# back to a buffered request, 3 for a terminal provider failure, or 4 when
+# $body_file now holds the response to continue with.
+__lmline_stream_classify_buffered() {
+  local buffered_detail buffered_lower buffered_first buffered_blank
+  buffered_pending=0
+  if [[ -z $buffered_code || $buffered_code == 000 ]]; then
+    return 0
+  fi
+  if [[ $buffered_type == *event-stream* ]]; then
+    return 0
+  fi
+  buffered_first=${buffered_body%%$'\n'*}
+  case $buffered_first in
+    :*|event:*|id:*|retry:*|data:*) return 0 ;;
+  esac
+  buffered_blank=${buffered_body//[[:space:]]/}
+  if [[ -z $buffered_blank && $buffered_code == 2?? ]]; then
+    return 0
+  fi
+  buffered_detail=$(__lmline_response_error_detail "$buffered_file" "$buffered_type" 2>/dev/null || true)
+  buffered_lower=$(printf '%s' "$buffered_detail" | tr '[:upper:]' '[:lower:]')
+  if [[ $attempt == with-usage && $buffered_code == 400 && ( $buffered_lower == *stream_options* || $buffered_lower == *include_usage* ) ]]; then
+    return 0
+  fi
+  if [[ $buffered_code == 400 || $buffered_code == 501 ]] && [[ $buffered_lower == *stream* ]] &&
+    [[ $buffered_lower == *unsupported* || $buffered_lower == *not\ supported* || $buffered_lower == *unknown* ]]; then
+    return 1
+  fi
+  cp "$buffered_file" "$body_file"
+  __lmline_trace_file "response.round-${tool_round}.json" "$body_file"
+  if [[ $buffered_code == 2?? ]]; then
+    stream_buffered_ready=1
+    return 4
+  fi
+  if [[ $buffered_code == 429 || $buffered_code == 502 || $buffered_code == 503 || $buffered_code == 504 ]] &&
+    [[ ${LMLINE_HTTP_RETRIES:-1} =~ ^[0-9]+$ ]] && (( LMLINE_HTTP_RETRIES >= 1 )) &&
+    __lmline_request_repeat_allowed; then
+    return 1
+  fi
+  if __lmline_handle_failed_response "$payload_file" "$body_file" "response.round-${tool_round}.json" "$buffered_code" "$buffered_type"; then
+    stream_buffered_ready=2
+    return 4
+  fi
+  return 3
+}
+
 # One streamed round of the conversation. Returns:
 #   0 - final answer streamed to stdout (usage recorded when provided)
 #   2 - tool calls collected into $tool_calls_file ($tool_source set,
@@ -1753,7 +1802,7 @@ __lmline_stream_chat() {
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
   local buffered_file=$work_dir/stream-buffered.round-${tool_round}.json
   local event chunk buf out_line attempt saw_data=0 stream_skip=0 round_content_bytes=0
-  local buffered_rest buffered_code buffered_type buffered_body buffered_detail buffered_lower
+  local buffered_rest buffered_code buffered_type buffered_body buffered_pending=0 buffered_status=0
   local stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 transport_ok=0
   # stream_options.include_usage enables token counts in the status line, but
@@ -1765,17 +1814,25 @@ __lmline_stream_chat() {
       jq '.stream = true' "$payload_file" >"$stream_payload" || return 1
     fi
     __lmline_trace_file "request.stream.round-${tool_round}.json" "$stream_payload"
-    saw_data=0 stream_skip=0 round_content_bytes=0 buf=""
+    saw_data=0 stream_skip=0 round_content_bytes=0 buf="" buffered_pending=0
     saw_done=0 saw_finish=0
     : >"$content_file"
     : >"$tc_raw_file"
     : >"$usage_chunk_file"
     transport_ok=0
     while IFS= read -r -d '' event; do
-      case $event in
-        ok) transport_ok=1; continue ;;
-        done) saw_done=1; break ;;
-      esac
+      if [[ $event == ok ]]; then
+        transport_ok=1
+        if (( buffered_pending )); then
+          __lmline_stream_classify_buffered || buffered_status=$?
+          (( buffered_status == 0 )) || return $buffered_status
+          buffered_status=0
+        fi
+        continue
+      fi
+      if [[ $event == done ]]; then
+        saw_done=1; break
+      fi
       if [[ $event == buffered:* ]]; then
         buffered_rest=${event#buffered:}
         buffered_code=${buffered_rest%%$'\t'*}
@@ -1783,36 +1840,8 @@ __lmline_stream_chat() {
         buffered_type=${buffered_rest%%$'\t'*}
         buffered_body=${buffered_rest#*$'\t'}
         printf '%s' "$buffered_body" >"$buffered_file"
-        # Code 000 means curl itself failed; the partial body is not a
-        # provider response to preserve, so keep the transport fallback.
-        if [[ -z $buffered_code || $buffered_code == 000 ]]; then
-          continue
-        fi
-        buffered_detail=$(__lmline_response_error_detail "$buffered_file" "$buffered_type" 2>/dev/null || true)
-        buffered_lower=$(printf '%s' "$buffered_detail" | tr '[:upper:]' '[:lower:]')
-        if [[ $attempt == with-usage && $buffered_code == 400 && ( $buffered_lower == *stream_options* || $buffered_lower == *include_usage* ) ]]; then
-          continue
-        fi
-        if [[ $buffered_code == 400 || $buffered_code == 501 ]] && [[ $buffered_lower == *stream* ]] &&
-          [[ $buffered_lower == *unsupported* || $buffered_lower == *not\ supported* || $buffered_lower == *unknown* ]]; then
-          return 1
-        fi
-        cp "$buffered_file" "$body_file"
-        __lmline_trace_file "response.round-${tool_round}.json" "$body_file"
-        if [[ $buffered_code == 2?? ]]; then
-          stream_buffered_ready=1
-          return 4
-        fi
-        if [[ $buffered_code == 429 || $buffered_code == 502 || $buffered_code == 503 || $buffered_code == 504 ]] &&
-          [[ ${LMLINE_HTTP_RETRIES:-1} =~ ^[0-9]+$ ]] && (( LMLINE_HTTP_RETRIES >= 1 )) &&
-          __lmline_request_repeat_allowed; then
-          return 1
-        fi
-        if __lmline_handle_failed_response "$payload_file" "$body_file" "response.round-${tool_round}.json" "$buffered_code" "$buffered_type"; then
-          stream_buffered_ready=2
-          return 4
-        fi
-        return 3
+        buffered_pending=1
+        continue
       fi
       saw_data=1
       case $event in

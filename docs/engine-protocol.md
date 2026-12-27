@@ -278,8 +278,10 @@ and text-protocol `TOOL` lines are collected mid-stream, executed locally,
 and the next round streams again. Token usage is taken from the provider's
 `stream_options.include_usage` final chunk when available. A provider that
 ignores `stream: true` and answers with ordinary JSON keeps that one
-response: its body and HTTP status go through the buffered acceptance and
-failure handling without submitting the request again. Only a rejection
+response: its body and HTTP status (even for an empty error body) go through
+the buffered acceptance and failure handling without submitting the request
+again, once transport success is known. Pre-data SSE comments stay on the
+interrupted-stream path instead. Only a rejection
 naming `stream_options` earns one retry without it; a transport failure
 skips that retry, and empty or interrupted SSE keeps its distinct handling.
 The display byte limits (`LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` /
