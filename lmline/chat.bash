@@ -661,145 +661,145 @@ __lmline_accept_response() {
 __lmline_handle_failed_response() {
   local payload=$1 response=$2 label=${3:-response.json} http_code=$4 content_type=$5
   local retry_payload retry_meta retry_code retry_content_type compat_payload compat_meta compat_detail compat_lower store_payload store_meta store_detail store_lower responses_payload responses_store_value responses_detail responses_lower responses_meta responses_orig_code responses_orig_type repeat_allowed
-      # A repeated request can trigger another billed provider search, so the
-      # automatic fallbacks below are skipped on that route.
-      repeat_allowed=1
-      __lmline_request_repeat_allowed || repeat_allowed=0
-      # Provider compat (explicit opt-in): some OpenAI-compatible endpoints
-      # reject the store field. When LMLINE_STORE_FALLBACK is enabled and the
-      # 400 indicates the store field itself was rejected, retry once without
-      # it. By default (0) the request fails closed so an explicit
-      # store:false is never silently dropped to a retention-defaulting omit.
-      if [[ "$http_code" == 400 ]] \
-        && (( repeat_allowed == 1 )) \
-        && jq -e 'has("store")' "$payload" >/dev/null 2>&1 \
-        && __lmline_structured_error_retry_allowed "$content_type" "$response"; then
-        store_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
-        store_lower=$(printf '%s' "$store_detail" | tr '[:upper:]' '[:lower:]')
-        if __lmline_store_field_rejected "$store_lower"; then
-          if __lmline_flag_enabled "${LMLINE_STORE_FALLBACK:-0}"; then
-            store_payload=$work_dir/payload.no-store.json
-            if jq 'del(.store)' "$payload" >"$store_payload"; then
-              __lmline_progress "compatibility fallback: retrying without store field"
-              __lmline_trace_file "${label%.json}.no-store-request.json" "$store_payload"
-              if store_meta=$(__lmline_curl_chat_with_retry "$response" "$store_payload"); then
-                IFS=$'\t' read -r http_code content_type <<<"$store_meta"
-                case "$http_code" in
-                  2??)
-                    __lmline_accept_response "$response" "${label%.json}.no-store-response.json" || return 1
-                    return 0
-                    ;;
-                esac
-                payload=$store_payload
-              fi
-            fi
+  # A repeated request can trigger another billed provider search, so the
+  # automatic fallbacks below are skipped on that route.
+  repeat_allowed=1
+  __lmline_request_repeat_allowed || repeat_allowed=0
+  # Provider compat (explicit opt-in): some OpenAI-compatible endpoints
+  # reject the store field. When LMLINE_STORE_FALLBACK is enabled and the
+  # 400 indicates the store field itself was rejected, retry once without
+  # it. By default (0) the request fails closed so an explicit
+  # store:false is never silently dropped to a retention-defaulting omit.
+  if [[ "$http_code" == 400 ]] \
+    && (( repeat_allowed == 1 )) \
+    && jq -e 'has("store")' "$payload" >/dev/null 2>&1 \
+    && __lmline_structured_error_retry_allowed "$content_type" "$response"; then
+    store_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
+    store_lower=$(printf '%s' "$store_detail" | tr '[:upper:]' '[:lower:]')
+    if __lmline_store_field_rejected "$store_lower"; then
+      if __lmline_flag_enabled "${LMLINE_STORE_FALLBACK:-0}"; then
+        store_payload=$work_dir/payload.no-store.json
+        if jq 'del(.store)' "$payload" >"$store_payload"; then
+          __lmline_progress "compatibility fallback: retrying without store field"
+          __lmline_trace_file "${label%.json}.no-store-request.json" "$store_payload"
+          if store_meta=$(__lmline_curl_chat_with_retry "$response" "$store_payload"); then
+            IFS=$'\t' read -r http_code content_type <<<"$store_meta"
+            case "$http_code" in
+              2??)
+                __lmline_accept_response "$response" "${label%.json}.no-store-response.json" || return 1
+                return 0
+                ;;
+            esac
+            payload=$store_payload
           fi
         fi
       fi
-      # Reasoning-model compat: chat sends max_tokens + temperature and
-      # responses sends max_output_tokens + temperature, while
-      # o-series/GPT-5 require max_completion_tokens (chat) and default temperature.
-      # On a chat/responses 400 naming those params, retry once without
-      # temperature (and with the renamed token cap on chat).
-      if [[ "$http_code" == 400 ]] \
-        && (( repeat_allowed == 1 )) \
-        && case "${LMLINE_API_FORMAT:-chat}" in chat|responses) true ;; *) false ;; esac \
-        && jq -e 'has("max_tokens") or has("max_output_tokens")' "$payload" >/dev/null 2>&1 \
-        && __lmline_structured_error_retry_allowed "$content_type" "$response"; then
-        compat_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
-        compat_lower=$(printf '%s' "$compat_detail" | tr '[:upper:]' '[:lower:]')
-        case "$compat_lower" in
-          *max_tokens*|*max_completion_tokens*|*max_output_tokens*|*temperature*)
-            compat_payload=$work_dir/payload.compat.json
-            if jq 'if has("max_tokens") then .max_completion_tokens = .max_tokens | del(.max_tokens) else . end | del(.temperature)' "$payload" >"$compat_payload"; then
-              if [[ "${LMLINE_API_FORMAT:-chat}" == responses ]]; then
-                __lmline_progress "compatibility fallback: retrying without temperature"
-              else
-                __lmline_progress "compatibility fallback: retrying with max_completion_tokens and no temperature"
-              fi
-              __lmline_trace_file "${label%.json}.compat-request.json" "$compat_payload"
-              if compat_meta=$(__lmline_curl_chat_with_retry "$response" "$compat_payload"); then
-                IFS=$'\t' read -r http_code content_type <<<"$compat_meta"
-                case "$http_code" in
-                  2??)
-                    __lmline_accept_response "$response" "${label%.json}.compat-response.json" || return 1
-                    return 0
-                    ;;
-                esac
-                payload=$compat_payload
-              fi
-            fi
-            ;;
-        esac
-      fi
-      # Responses-model compat: GPT-5.4+/GPT-6 reject function tools and
-      # reasoning controls on chat with a 400 naming them. Convert the
-      # already-built chat payload and retry once against /responses so
-      # native tools keep working. The switch persists for this process so
-      # later tool rounds build responses payloads directly.
-      if [[ "$http_code" == 400 && "${LMLINE_API_FORMAT:-chat}" == chat ]] &&
-        (( repeat_allowed == 1 )) &&
-        __lmline_structured_error_retry_allowed "$content_type" "$response"; then
-        responses_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
-        responses_lower=$(printf '%s' "$responses_detail" | tr '[:upper:]' '[:lower:]')
-        case "$responses_lower" in
-          *responses\ instead*|*reasoning_effort*|*function\ tools*)
-            responses_payload=$work_dir/payload.responses.json
-            responses_store_value=false
-            __lmline_flag_enabled "${LMLINE_STORE:-0}" && responses_store_value=true
-            if __lmline_payload_for_format responses "$payload" "$responses_payload" \
-              && jq --argjson store "$responses_store_value" '. + {store: $store}' "$responses_payload" >"$responses_payload.store" \
-              && mv "$responses_payload.store" "$responses_payload"; then
-              __lmline_progress "compatibility fallback: retrying with LMLINE_API_FORMAT=responses"
-              __lmline_trace_file "${label%.json}.responses-request.json" "$responses_payload"
-              cp "$response" "$work_dir/payload.responses.orig-body.json"
-              responses_orig_code=$http_code
-              responses_orig_type=$content_type
-              if responses_meta=$(__lmline_request_api_format=responses __lmline_curl_chat_with_retry "$response" "$responses_payload"); then
-                IFS=$'\t' read -r http_code content_type <<<"$responses_meta"
-                case "$http_code" in
-                  2??)
-                    __lmline_accept_response "$response" "${label%.json}.responses-response.json" responses || return 1
-                    export LMLINE_API_FORMAT=responses
-                    return 0
-                    ;;
-                esac
-                cp "$work_dir/payload.responses.orig-body.json" "$response"
-                http_code=$responses_orig_code
-                content_type=$responses_orig_type
-              fi
-            fi
-            ;;
-        esac
-      fi
-      # Only a request rejection is evidence that native tools may be
-      # incompatible; do not retry server or rate-limit failures without them.
-      if [[ "$http_code" == 400 && "$LMLINE_TOOL_MODE" == auto ]] &&
-        (( repeat_allowed == 1 )) &&
-        __lmline_structured_error_retry_allowed "$content_type" "$response" &&
-        jq -e 'has("tools")' "$payload" >/dev/null 2>&1; then
-        retry_payload=$work_dir/payload.auto-text.json
-        jq 'del(.tools, .tool_choice)' "$payload" >"$retry_payload" || return 1
-        __lmline_trace_file "${label%.json}.auto-text-request.json" "$retry_payload"
-        retry_meta=$(__lmline_curl_chat_with_retry "$response" "$retry_payload") || {
-            __lmline_engine_error_message 'lmline-engine: request failed: ' "$(sed -n '1p' "$err_file")" >&2
-            return 1
-          }
-        IFS=$'\t' read -r retry_code retry_content_type <<<"$retry_meta"
-        case "$retry_code" in
-          2??)
-            __lmline_accept_response "$response" "${label%.json}.auto-text-response.json" || return 1
-            return 0
-            ;;
-        esac
-        http_code=$retry_code
-        content_type=$retry_content_type
-      fi
-      if (( repeat_allowed == 0 )); then
-        __lmline_progress "provider rejected the request; not repeating it because a repeated request can trigger another billed search"
-      fi
-      __lmline_report_request_failure "$http_code" "$content_type" "$response"
-      return 1
+    fi
+  fi
+  # Reasoning-model compat: chat sends max_tokens + temperature and
+  # responses sends max_output_tokens + temperature, while
+  # o-series/GPT-5 require max_completion_tokens (chat) and default temperature.
+  # On a chat/responses 400 naming those params, retry once without
+  # temperature (and with the renamed token cap on chat).
+  if [[ "$http_code" == 400 ]] \
+    && (( repeat_allowed == 1 )) \
+    && case "${LMLINE_API_FORMAT:-chat}" in chat|responses) true ;; *) false ;; esac \
+    && jq -e 'has("max_tokens") or has("max_output_tokens")' "$payload" >/dev/null 2>&1 \
+    && __lmline_structured_error_retry_allowed "$content_type" "$response"; then
+    compat_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
+    compat_lower=$(printf '%s' "$compat_detail" | tr '[:upper:]' '[:lower:]')
+    case "$compat_lower" in
+      *max_tokens*|*max_completion_tokens*|*max_output_tokens*|*temperature*)
+        compat_payload=$work_dir/payload.compat.json
+        if jq 'if has("max_tokens") then .max_completion_tokens = .max_tokens | del(.max_tokens) else . end | del(.temperature)' "$payload" >"$compat_payload"; then
+          if [[ "${LMLINE_API_FORMAT:-chat}" == responses ]]; then
+            __lmline_progress "compatibility fallback: retrying without temperature"
+          else
+            __lmline_progress "compatibility fallback: retrying with max_completion_tokens and no temperature"
+          fi
+          __lmline_trace_file "${label%.json}.compat-request.json" "$compat_payload"
+          if compat_meta=$(__lmline_curl_chat_with_retry "$response" "$compat_payload"); then
+            IFS=$'\t' read -r http_code content_type <<<"$compat_meta"
+            case "$http_code" in
+              2??)
+                __lmline_accept_response "$response" "${label%.json}.compat-response.json" || return 1
+                return 0
+                ;;
+            esac
+            payload=$compat_payload
+          fi
+        fi
+        ;;
+    esac
+  fi
+  # Responses-model compat: GPT-5.4+/GPT-6 reject function tools and
+  # reasoning controls on chat with a 400 naming them. Convert the
+  # already-built chat payload and retry once against /responses so
+  # native tools keep working. The switch persists for this process so
+  # later tool rounds build responses payloads directly.
+  if [[ "$http_code" == 400 && "${LMLINE_API_FORMAT:-chat}" == chat ]] &&
+    (( repeat_allowed == 1 )) &&
+    __lmline_structured_error_retry_allowed "$content_type" "$response"; then
+    responses_detail=$(__lmline_response_error_detail "$response" "$content_type" 2>/dev/null || true)
+    responses_lower=$(printf '%s' "$responses_detail" | tr '[:upper:]' '[:lower:]')
+    case "$responses_lower" in
+      *responses\ instead*|*reasoning_effort*|*function\ tools*)
+        responses_payload=$work_dir/payload.responses.json
+        responses_store_value=false
+        __lmline_flag_enabled "${LMLINE_STORE:-0}" && responses_store_value=true
+        if __lmline_payload_for_format responses "$payload" "$responses_payload" \
+          && jq --argjson store "$responses_store_value" '. + {store: $store}' "$responses_payload" >"$responses_payload.store" \
+          && mv "$responses_payload.store" "$responses_payload"; then
+          __lmline_progress "compatibility fallback: retrying with LMLINE_API_FORMAT=responses"
+          __lmline_trace_file "${label%.json}.responses-request.json" "$responses_payload"
+          cp "$response" "$work_dir/payload.responses.orig-body.json"
+          responses_orig_code=$http_code
+          responses_orig_type=$content_type
+          if responses_meta=$(__lmline_request_api_format=responses __lmline_curl_chat_with_retry "$response" "$responses_payload"); then
+            IFS=$'\t' read -r http_code content_type <<<"$responses_meta"
+            case "$http_code" in
+              2??)
+                __lmline_accept_response "$response" "${label%.json}.responses-response.json" responses || return 1
+                export LMLINE_API_FORMAT=responses
+                return 0
+                ;;
+            esac
+            cp "$work_dir/payload.responses.orig-body.json" "$response"
+            http_code=$responses_orig_code
+            content_type=$responses_orig_type
+          fi
+        fi
+        ;;
+    esac
+  fi
+  # Only a request rejection is evidence that native tools may be
+  # incompatible; do not retry server or rate-limit failures without them.
+  if [[ "$http_code" == 400 && "$LMLINE_TOOL_MODE" == auto ]] &&
+    (( repeat_allowed == 1 )) &&
+    __lmline_structured_error_retry_allowed "$content_type" "$response" &&
+    jq -e 'has("tools")' "$payload" >/dev/null 2>&1; then
+    retry_payload=$work_dir/payload.auto-text.json
+    jq 'del(.tools, .tool_choice)' "$payload" >"$retry_payload" || return 1
+    __lmline_trace_file "${label%.json}.auto-text-request.json" "$retry_payload"
+    retry_meta=$(__lmline_curl_chat_with_retry "$response" "$retry_payload") || {
+        __lmline_engine_error_message 'lmline-engine: request failed: ' "$(sed -n '1p' "$err_file")" >&2
+        return 1
+      }
+    IFS=$'\t' read -r retry_code retry_content_type <<<"$retry_meta"
+    case "$retry_code" in
+      2??)
+        __lmline_accept_response "$response" "${label%.json}.auto-text-response.json" || return 1
+        return 0
+        ;;
+    esac
+    http_code=$retry_code
+    content_type=$retry_content_type
+  fi
+  if (( repeat_allowed == 0 )); then
+    __lmline_progress "provider rejected the request; not repeating it because a repeated request can trigger another billed search"
+  fi
+  __lmline_report_request_failure "$http_code" "$content_type" "$response"
+  return 1
 }
 
 __lmline_post_chat() {
