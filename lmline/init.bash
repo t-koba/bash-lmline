@@ -170,6 +170,10 @@ if [[ ! -v __LMLINE_ASYNC_OWNER ]]; then
   declare -gi __LMLINE_ASYNC_STARTED=0
   declare -gi __LMLINE_ASYNC_NOTIFIED=0
 fi
+if [[ ! -v __LMLINE_ASYNC_PROMPT_HOOK_ARRAY ]]; then
+  declare -gi __LMLINE_ASYNC_PROMPT_HOOK_ARRAY=0
+  declare -gi __LMLINE_ASYNC_PROMPT_HOOK_INDEX=-1
+fi
 declare -gi __LMLINE_SHOW_CANDIDATE_COUNT=0
 
 
@@ -723,11 +727,31 @@ __lmline_async_start() {
 }
 
 # Run after the user's prompt code so it still sees $? and PIPESTATUS.
-# A newline also works after a trailing comment or semicolon. Scalar assignment
-# leaves any further PROMPT_COMMAND array elements alone.
+# Keep Bash 5's prompt-command array intact and remove only our own element.
 __lmline_sync_prompt_hook() {
-  local hook=$'\n__lmline_async_prompt_check' current=${PROMPT_COMMAND-}
-  local updated=${current%"$hook"}
+  local hook=$'\n__lmline_async_prompt_check' current=${PROMPT_COMMAND-} updated index=0 declaration
+  declaration=$(declare -p PROMPT_COMMAND 2>/dev/null || :)
+  if [[ $declaration == 'declare -a '* || $declaration == 'declare -ax '* ]]; then
+    if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && $__LMLINE_ASYNC_NOTIFIED == 0 && -n $__LMLINE_ASYNC_FILE ]]; then
+      if (( __LMLINE_ASYNC_PROMPT_HOOK_ARRAY )) &&
+        [[ ${PROMPT_COMMAND[$__LMLINE_ASYNC_PROMPT_HOOK_INDEX]-} == __lmline_async_prompt_check ]]; then
+        return 0
+      fi
+      PROMPT_COMMAND+=(__lmline_async_prompt_check)
+      for index in "${!PROMPT_COMMAND[@]}"; do :; done
+      __LMLINE_ASYNC_PROMPT_HOOK_ARRAY=1
+      __LMLINE_ASYNC_PROMPT_HOOK_INDEX=$index
+    elif (( __LMLINE_ASYNC_PROMPT_HOOK_ARRAY )); then
+      index=$__LMLINE_ASYNC_PROMPT_HOOK_INDEX
+      [[ ${PROMPT_COMMAND[$index]-} != __lmline_async_prompt_check ]] || unset "PROMPT_COMMAND[$index]"
+      __LMLINE_ASYNC_PROMPT_HOOK_ARRAY=0
+      __LMLINE_ASYNC_PROMPT_HOOK_INDEX=-1
+    fi
+    return 0
+  fi
+  __LMLINE_ASYNC_PROMPT_HOOK_ARRAY=0
+  __LMLINE_ASYNC_PROMPT_HOOK_INDEX=-1
+  updated=${current%"$hook"}
   if [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 && $__LMLINE_ASYNC_NOTIFIED == 0 && -n $__LMLINE_ASYNC_FILE ]]; then
     updated+=$hook
   fi

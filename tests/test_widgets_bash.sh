@@ -1388,6 +1388,30 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp
   __lmline_generate_widget >"$widget_tmp/async2.out" 2>"$widget_tmp/async2.err"
   [[ "$READLINE_LINE" == "echo one" && $PROMPT_COMMAND == "seen=\$?; # prompt" ]]
 ' _ "$repo_dir" || fail "async widget"
+# Bash 5 executes PROMPT_COMMAND arrays element-by-element. The notice must
+# follow all caller hooks and remove only its own array element afterwards.
+if (( BASH_VERSINFO[0] >= 5 )); then
+  LMLINE_CONFIG_DIR="$widget_tmp/config-async-array" LMLINE_PROJECT_CONFIG=0 LMLINE_ASYNC_NOTIFY=1 \
+    bash --norc -e -i -c '
+      source "$1/lmline/init.bash"
+      PROMPT_COMMAND=("printf first" "printf second")
+      __LMLINE_ASYNC_NOTIFIED=0
+      __LMLINE_ASYNC_FILE="$2/async-array-ready"
+      __LMLINE_ASYNC_PID=$BASHPID
+      printf candidate >"$__LMLINE_ASYNC_FILE"
+      __lmline_sync_prompt_hook
+      [[ ${#PROMPT_COMMAND[@]} == 3 && ${PROMPT_COMMAND[2]} == __lmline_async_prompt_check ]]
+      {
+        eval "${PROMPT_COMMAND[0]}"
+        eval "${PROMPT_COMMAND[1]}"
+        eval "${PROMPT_COMMAND[2]}"
+      } >"$2/async-array-order" 2>&1
+      order=$(<"$2/async-array-order")
+      [[ $order == firstsecond* && $order == *"suggestion ready; press $LMLINE_KEY_GENERATE"* ]]
+      [[ ${PROMPT_COMMAND[0]} == "printf first" &&
+        ${PROMPT_COMMAND[1]} == "printf second" && -z ${PROMPT_COMMAND[2]-} ]]
+    ' _ "$repo_dir" "$widget_tmp" || fail "async notice follows Bash prompt command array"
+fi
 # Async completion must be insert-only as well: a canary candidate that would
 # create a file must stay unrun after the worker finishes and is consumed.
 LMLINE_CONFIG_DIR="$widget_tmp/config-async-noexec" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-noexec" LMLINE_HISTORY_DIR="$widget_tmp/history-async-noexec" LMLINE_TEST_NOEXEC_MARKER="$widget_tmp/async-command-called" bash --norc -e -i -c '
