@@ -1783,6 +1783,11 @@ __lmline_stream_chat() {
         buffered_type=${buffered_rest%%$'\t'*}
         buffered_body=${buffered_rest#*$'\t'}
         printf '%s' "$buffered_body" >"$buffered_file"
+        # Code 000 means curl itself failed; the partial body is not a
+        # provider response to preserve, so keep the transport fallback.
+        if [[ -z $buffered_code || $buffered_code == 000 ]]; then
+          continue
+        fi
         buffered_detail=$(__lmline_response_error_detail "$buffered_file" "$buffered_type" 2>/dev/null || true)
         buffered_lower=$(printf '%s' "$buffered_detail" | tr '[:upper:]' '[:lower:]')
         if [[ $attempt == with-usage && $buffered_code == 400 && ( $buffered_lower == *stream_options* || $buffered_lower == *include_usage* ) ]]; then

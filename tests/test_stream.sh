@@ -142,7 +142,7 @@ done
 if (( ! streaming )); then
   printf 'buffered\n' >>"$CURL_LOG"
   cat >"$out" <<'JSON'
-{"model":"m","choices":[{"message":{"role":"assistant","content":"unexpected buffered response"},"finish_reason":"stop"}]}
+{"model":"m","choices":[{"message":{"role":"assistant","content":"buffered fallback answer"},"finish_reason":"stop"}]}
 JSON
   printf '200'
   exit 0
@@ -204,6 +204,11 @@ if (( streaming )); then
         printf '\n__lmline_http__\t200\ttext/event-stream'
       fi
       ;;
+    cutjson)
+      printf '%s\n' '{"model":"m","choices":[{"message":{"role":"assistant","content":"partial json answer"},"finish_reason":"stop"}]}'
+      printf '\n__lmline_http__\t000\tapplication/json'
+      exit 56
+      ;;
     *)
       printf '%s\n' '{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2},"choices":[{"message":{"role":"assistant","content":"json stream answer"},"finish_reason":"stop"}]}'
       printf '\n__lmline_http__\t200\tapplication/json'
@@ -212,7 +217,7 @@ if (( streaming )); then
   exit 0
 fi
 cat >"$out" <<'JSON'
-{"model":"m","choices":[{"message":{"role":"assistant","content":"unexpected buffered response"},"finish_reason":"stop"}]}
+{"model":"m","choices":[{"message":{"role":"assistant","content":"buffered fallback answer"},"finish_reason":"stop"}]}
 JSON
 printf '200\tapplication/json'
 EOF
@@ -231,6 +236,13 @@ grep -q 'HTTP 429' "$cfg_tmp/nonsse-429.err" || fail "rate-limited JSON stream a
 nonsse_options_out=$(LMLINE_FAKE_NONSSE_MODE=options run_stream_engine 2>"$cfg_tmp/nonsse-options.err") || fail "stream_options rejection retry"
 grep -q 'compatibility stream' <<<"$nonsse_options_out" || fail "stream_options rejection did not retry plain stream"
 [[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "stream_options rejection should retry exactly once without usage"
+
+# A transport cut can still leave write-out code 000 behind; that partial
+# body is not a preserved response, so the buffered fallback runs once.
+: >"$NONSSE_LOG"
+nonsse_cut_out=$(LMLINE_FAKE_NONSSE_MODE=cutjson run_stream_engine 2>"$cfg_tmp/nonsse-cut.err") || fail "cut JSON stream fallback"
+grep -q 'buffered fallback answer' <<<"$nonsse_cut_out" || fail "cut JSON stream did not fall back"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "cut JSON stream should post once streaming and once buffered"
 
 # The output limit spans assistant text from every streamed tool round.
 # Over-budget completions are not cached as visible prefixes; complete
