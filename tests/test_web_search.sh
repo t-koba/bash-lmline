@@ -380,6 +380,26 @@ __lmline_responses_body_from_sse "$ws_tmp/failed.sse" "$ws_tmp/failed.json" \
   || fail "failed SSE response reconstruction"
 jq -e '.status == "failed" and .error.message == "provider failure"' \
   "$ws_tmp/failed.json" >/dev/null || fail "failed SSE response status"
+cat >"$ws_tmp/error-flat.sse" <<'SSE'
+data: {"type":"response.created","response":{"id":"resp_err_flat","status":"in_progress"}}
+data: {"type":"response.output_item.done","item":{"type":"message","id":"msg_partial","role":"assistant","content":[]}}
+data: {"type":"error","sequence_number":3,"code":"context_length_exceeded","message":"input too long","param":"input"}
+data: [DONE]
+SSE
+__lmline_responses_body_from_sse "$ws_tmp/error-flat.sse" "$ws_tmp/error-flat.json" \
+  || fail "flat error SSE reconstruction"
+jq -e '.status == "failed" and .error.code == "context_length_exceeded" and .error.message == "input too long" and .error.param == "input" and .output[0].id == "msg_partial"' \
+  "$ws_tmp/error-flat.json" >/dev/null || fail "flat error event was not surfaced as a provider failure"
+cat >"$ws_tmp/error-nested.sse" <<'SSE'
+data: {"type":"response.created","response":{"id":"resp_err_nested","status":"in_progress"}}
+data: {"type":"response.output_item.done","item":{"type":"message","id":"msg_partial","role":"assistant","content":[]}}
+data: {"type":"error","sequence_number":4,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"Too Many Requests","param":null}}
+data: [DONE]
+SSE
+__lmline_responses_body_from_sse "$ws_tmp/error-nested.sse" "$ws_tmp/error-nested.json" \
+  || fail "nested error SSE reconstruction"
+jq -e '.status == "failed" and .error.code == "rate_limit_exceeded" and .error.message == "Too Many Requests" and .output[0].id == "msg_partial"' \
+  "$ws_tmp/error-nested.json" >/dev/null || fail "nested error event was not surfaced as a provider failure"
 cat >"$ws_tmp/incomplete.sse" <<'SSE'
 data: {"type":"response.incomplete","response":{"id":"resp_incomplete","status":"in_progress","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}
 data: [DONE]

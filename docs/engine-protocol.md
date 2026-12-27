@@ -276,9 +276,12 @@ When streaming is active (`LMLINE_STREAM=1`), text is written incrementally,
 line by line, and the tool loop keeps working: streamed `tool_calls` deltas
 and text-protocol `TOOL` lines are collected mid-stream, executed locally,
 and the next round streams again. Token usage is taken from the provider's
-`stream_options.include_usage` final chunk when available (after a successful
-curl with no SSE data, the engine retries once without `stream_options` for
-providers that reject it; a curl transport failure skips that retry).
+`stream_options.include_usage` final chunk when available. A provider that
+ignores `stream: true` and answers with ordinary JSON keeps that one
+response: its body and HTTP status go through the buffered acceptance and
+failure handling without submitting the request again. Only a rejection
+naming `stream_options` earns one retry without it; a transport failure
+skips that retry, and empty or interrupted SSE keeps its distinct handling.
 The display byte limits (`LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` /
 `LMLINE_CLIP_MAX_OUTPUT_BYTES`) apply whenever streaming is requested, including
 cache hits and buffered fallbacks. The engine counts whole
@@ -291,6 +294,12 @@ Interrupted or truncated streams are not cached. The truncation marker is:
 explanation-truncated original_bytes=<N> max_bytes=<M>   # explain
 clip-output-truncated original_bytes=<N> max_bytes=<M>   # clip
 ```
+
+On the Responses route, a top-level stream `error` event (flat or nested) is
+a provider failure: the reconstructed response is failed, the provider code
+is reported, and no partial output is accepted or cached as complete. A
+`content_filter` incomplete stop is reported as a policy stop, not as a
+token-limit truncation.
 
 The engine reads one JSON object per `data:` line. It recognizes `[DONE]`
 or, on a successful transport, a string `finish_reason` on the first choice.

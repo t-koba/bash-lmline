@@ -627,6 +627,8 @@ __lmline_accept_response() {
         length|max_tokens|incomplete)
           if [[ "${finish_status,,}" == incomplete && $incomplete_reason_is_stream_ended == 1 ]]; then
             printf 'lmline-engine: the response stream ended before completion; the command response is incomplete and was not accepted\n' >&2
+          elif [[ "${finish_status,,}" == incomplete && $display_reason == content_filter ]]; then
+            printf 'lmline-engine: provider returned an incomplete command response (incomplete: content_filter); change the request and retry\n' >&2
           else
             max_tokens_advice='increase LMLINE_MAX_TOKENS or shorten the request and retry'
             if [[ "${LMLINE_AUTH_MODE:-api-key}" == chatgpt ]] &&
@@ -652,25 +654,13 @@ __lmline_accept_response() {
   esac
 }
 
-__lmline_post_chat() {
-  local payload=$1 response=$2 label=${3:-response.json}
-  local curl_meta http_code content_type retry_payload retry_meta retry_code retry_content_type compat_payload compat_meta compat_detail compat_lower store_payload store_meta store_detail store_lower responses_payload responses_store_value responses_detail responses_lower responses_meta responses_orig_code responses_orig_type repeat_allowed
-  if [[ "${__lmline_search_requested:-0}" != 1 ]] &&
-    jq -e '[((.tools // []) + (.provider_tools // []))[] | select(.type? == "web_search")] | length > 0' "$payload" >/dev/null 2>&1; then
-    # The provider can bill this request for a search, so the later requests
-    # of this exchange must not ask for another one.
-    __lmline_web_search_request_done
-  fi
-  curl_meta=$(__lmline_curl_chat_with_retry "$response" "$payload") || {
-      __lmline_engine_error_message 'lmline-engine: request failed: ' "$(sed -n '1p' "$err_file")" >&2
-      return 1
-    }
-  IFS=$'\t' read -r http_code content_type <<<"$curl_meta"
-  case "$http_code" in
-    2??)
-      __lmline_accept_response "$response" "$label" || return 1
-      ;;
-    *)
+# Handles a non-2xx response that has already been received, whether from a
+# buffered POST or from a provider that answered a streaming request with
+# ordinary JSON. Compatibility retries use modified payloads; the received
+# response itself is never submitted again here.
+__lmline_handle_failed_response() {
+  local payload=$1 response=$2 label=${3:-response.json} http_code=$4 content_type=$5
+  local retry_payload retry_meta retry_code retry_content_type compat_payload compat_meta compat_detail compat_lower store_payload store_meta store_detail store_lower responses_payload responses_store_value responses_detail responses_lower responses_meta responses_orig_code responses_orig_type repeat_allowed
       # A repeated request can trigger another billed provider search, so the
       # automatic fallbacks below are skipped on that route.
       repeat_allowed=1
@@ -810,7 +800,28 @@ __lmline_post_chat() {
       fi
       __lmline_report_request_failure "$http_code" "$content_type" "$response"
       return 1
+}
+
+__lmline_post_chat() {
+  local payload=$1 response=$2 label=${3:-response.json}
+  local curl_meta http_code content_type
+  if [[ "${__lmline_search_requested:-0}" != 1 ]] &&
+    jq -e '[((.tools // []) + (.provider_tools // []))[] | select(.type? == "web_search")] | length > 0' "$payload" >/dev/null 2>&1; then
+    # The provider can bill this request for a search, so the later requests
+    # of this exchange must not ask for another one.
+    __lmline_web_search_request_done
+  fi
+  curl_meta=$(__lmline_curl_chat_with_retry "$response" "$payload") || {
+      __lmline_engine_error_message 'lmline-engine: request failed: ' "$(sed -n '1p' "$err_file")" >&2
+      return 1
+    }
+  IFS=$'\t' read -r http_code content_type <<<"$curl_meta"
+  case "$http_code" in
+    2??)
+      __lmline_accept_response "$response" "$label" || return 1
       ;;
+    *)
+      __lmline_handle_failed_response "$payload" "$response" "$label" "$http_code" "$content_type" || return 1
   esac
 }
 
@@ -1672,9 +1683,13 @@ __lmline_stream_handle_line() {
 __lmline_stream_events() (
   set -o pipefail
   # -q first: ignore implicit curlrc so only the configured provider is contacted.
+  # The trailing write-out marker carries the HTTP status past the decoder. A
+  # provider that ignores stream:true answers with ordinary JSON instead of
+  # SSE data lines; the decoder preserves that body in one buffered frame.
   curl -q -sS -N --max-time "$LMLINE_ENGINE_TIMEOUT" "${curl_headers[@]}" \
+    -w '\n__lmline_http__\t%{http_code}\t%{content_type}' \
     -X POST --data-binary @"$1" "$base/chat/completions" 2>"$err_file" |
-    jq --unbuffered -Rj '
+    jq --unbuffered -n -Rj '
       def events:
         if type != "object" then error("expected object") else . end
         | .choices[0] as $choice
@@ -1688,10 +1703,25 @@ __lmline_stream_events() (
           (if $choice.delta.tool_calls then "tools:" + tojson else empty end),
           (if .usage.prompt_tokens != null then "usage:" + tojson else empty end),
           ("text:" + (($choice.delta.content // "") | gsub("\u0000"; "")));
-      select(startswith("data:")) | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r")
-      | if . == "[DONE]" then "done"
-        else try (fromjson | events) catch "failed:malformed data"
-        end | ., "\u0000"
+      foreach inputs as $line
+        ({seen: false, buf: ""};
+         if ($line | startswith("data:")) then .seen = true
+         elif ($line | startswith("__lmline_http__\t")) then .
+         elif (.seen | not) then .buf += ($line + "\n")
+         else . end;
+         if ($line | startswith("__lmline_http__\t")) then
+           if .seen then empty
+           elif (.buf | test("\\S")) then
+             ($line | split("\t")) as $meta
+             | "buffered:" + ($meta[1] // "") + "\t" + ($meta[2] // "") + "\t" + .buf
+           else empty end
+         elif ($line | startswith("data:")) then
+           ($line | ltrimstr("data:") | ltrimstr(" ") | rtrimstr("\r"))
+           | if . == "[DONE]" then "done"
+             else try (fromjson | events) catch "failed:malformed data"
+             end
+         else empty end)
+      | ., "\u0000"
     ' 2>/dev/null && printf 'ok\0'
 )
 
@@ -1715,12 +1745,15 @@ __lmline_stream_append_assistant() {
 #       assistant turn appended to $messages_file)
 #   1 - streaming unusable; caller falls back to the buffered path
 #   3 - provider rejected or cut off the answer; never retry or run tools
+#   4 - provider answered with a buffered body; caller continues buffered
 __lmline_stream_chat() {
   local stream_payload=$work_dir/payload.stream.json
   local content_file=$work_dir/stream-content.round-${tool_round}.txt
   local tc_raw_file=$work_dir/stream-tool-chunks.round-${tool_round}.jsonl
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
+  local buffered_file=$work_dir/stream-buffered.round-${tool_round}.json
   local event chunk buf out_line attempt saw_data=0 stream_skip=0 round_content_bytes=0
+  local buffered_rest buffered_code buffered_type buffered_body buffered_detail buffered_lower
   local stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 transport_ok=0
   # stream_options.include_usage enables token counts in the status line, but
@@ -1743,6 +1776,39 @@ __lmline_stream_chat() {
         ok) transport_ok=1; continue ;;
         done) saw_done=1; break ;;
       esac
+      if [[ $event == buffered:* ]]; then
+        buffered_rest=${event#buffered:}
+        buffered_code=${buffered_rest%%$'\t'*}
+        buffered_rest=${buffered_rest#*$'\t'}
+        buffered_type=${buffered_rest%%$'\t'*}
+        buffered_body=${buffered_rest#*$'\t'}
+        printf '%s' "$buffered_body" >"$buffered_file"
+        buffered_detail=$(__lmline_response_error_detail "$buffered_file" "$buffered_type" 2>/dev/null || true)
+        buffered_lower=$(printf '%s' "$buffered_detail" | tr '[:upper:]' '[:lower:]')
+        if [[ $attempt == with-usage && $buffered_code == 400 && ( $buffered_lower == *stream_options* || $buffered_lower == *include_usage* ) ]]; then
+          continue
+        fi
+        if [[ $buffered_code == 400 || $buffered_code == 501 ]] && [[ $buffered_lower == *stream* ]] &&
+          [[ $buffered_lower == *unsupported* || $buffered_lower == *not\ supported* || $buffered_lower == *unknown* ]]; then
+          return 1
+        fi
+        cp "$buffered_file" "$body_file"
+        __lmline_trace_file "response.round-${tool_round}.json" "$body_file"
+        if [[ $buffered_code == 2?? ]]; then
+          stream_buffered_ready=1
+          return 4
+        fi
+        if [[ $buffered_code == 429 || $buffered_code == 502 || $buffered_code == 503 || $buffered_code == 504 ]] &&
+          [[ ${LMLINE_HTTP_RETRIES:-1} =~ ^[0-9]+$ ]] && (( LMLINE_HTTP_RETRIES >= 1 )) &&
+          __lmline_request_repeat_allowed; then
+          return 1
+        fi
+        if __lmline_handle_failed_response "$payload_file" "$body_file" "response.round-${tool_round}.json" "$buffered_code" "$buffered_type"; then
+          stream_buffered_ready=2
+          return 4
+        fi
+        return 3
+      fi
       saw_data=1
       case $event in
         failed:*|incomplete:*)
@@ -2022,7 +2088,7 @@ __lmline_chat_run() {
   # The frontend selects its streaming renderer before the engine knows
   # whether the answer will come from SSE, cache, or a buffered request.
   # Streamed rounds and any buffered fallback share one response budget.
-  local stream_budget=0 response_content_bytes=0 response_emitted_bytes=0
+  local stream_budget=0 response_content_bytes=0 response_emitted_bytes=0 stream_buffered_ready=0
   if [[ "$mode" == explain || "$mode" == clip ]] && __lmline_flag_enabled "$LMLINE_STREAM"; then
     if [[ "$mode" == clip ]]; then
       stream_budget=${LMLINE_CLIP_MAX_OUTPUT_BYTES-}
@@ -2067,7 +2133,17 @@ __lmline_chat_run() {
 
   while :; do
     response_label=response.round-${tool_round}.json
-    __lmline_post_chat "$payload_file" "$body_file" "$response_label" || exit 1
+    if (( stream_buffered_ready == 2 )); then
+      # A compat retry inside the failure handler already accepted this body.
+      stream_buffered_ready=0
+    elif (( stream_buffered_ready == 1 )); then
+      # The streaming request already returned this buffered body; accept it
+      # here without submitting the same request again.
+      stream_buffered_ready=0
+      __lmline_accept_response "$body_file" "$response_label" || exit 1
+    else
+      __lmline_post_chat "$payload_file" "$body_file" "$response_label" || exit 1
+    fi
     tool_source=none
     tool_calls_file=$work_dir/tool-calls.round-${tool_round}.jsonl
     : >"$tool_calls_file"

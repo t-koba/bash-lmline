@@ -388,3 +388,49 @@ invoke_engine
 grep -q 'cached' "$case_dir/stderr" || fail "fresh command cache status"
 
 ok "provider truncation acceptance, fallback paths, and command cache revision"
+
+# A Responses stream that ends with a top-level error event is a provider
+# failure, not a local interruption or a completed partial answer. In
+# explain mode the partial item must not be accepted or cached either.
+init_case responses-error-event-generate responses
+cat >"$case_dir/response.json" <<'SSE'
+data: {"type":"response.created","response":{"id":"resp_flat_err","status":"in_progress"}}
+data: {"type":"response.output_text.delta","delta":"echo partial"}
+data: {"type":"error","sequence_number":3,"code":"context_length_exceeded","message":"input too long","param":"input"}
+data: [DONE]
+SSE
+invoke_engine
+[[ $engine_status != 0 ]] || fail "flat error event unexpectedly succeeded"
+[[ -z "$(candidates_of <<<"$engine_output")" ]] || fail "flat error event emitted candidate"
+[[ $(cache_count) == 0 ]] || fail "flat error event cached"
+grep -Fq 'context_length_exceeded' "$case_dir/stderr" || fail "flat error code not reported"
+! grep -Fq 'response stream ended before completion' "$case_dir/stderr" || fail "flat error misreported as local interruption"
+
+init_case responses-error-event-explain responses
+cat >"$case_dir/response.json" <<'SSE'
+data: {"type":"response.created","response":{"id":"resp_nested_err","status":"in_progress"}}
+data: {"type":"response.output_item.done","item":{"type":"message","id":"msg_partial","role":"assistant","content":[{"type":"output_text","text":"partial explanation text"}]}}
+data: {"type":"error","sequence_number":4,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"Too Many Requests"}}
+data: [DONE]
+SSE
+invoke_engine none explain
+[[ $engine_status != 0 ]] || fail "nested error explain unexpectedly succeeded"
+[[ $engine_output != *'partial explanation text'* ]] || fail "nested error explain emitted partial text"
+[[ $(cache_count) == 0 ]] || fail "nested error explain cached partial text"
+grep -Fq 'rate_limit_exceeded' "$case_dir/stderr" || fail "nested error code not reported"
+invoke_engine none explain
+[[ $(cat "$case_dir/curl-count") == 2 ]] || fail "nested error explain repeated from cache"
+! grep -Fq 'tokens=cached' "$case_dir/stderr" || fail "nested error explain reported a cache hit"
+
+# A content_filter stop is not a token-limit truncation; the diagnostic must
+# not advise raising the output cap.
+init_case responses-content-filter responses
+cat >"$case_dir/response.json" <<'JSON'
+{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"echo provider-candidate"}]}]}
+JSON
+invoke_engine
+[[ $engine_status != 0 ]] || fail "content_filter response unexpectedly succeeded"
+[[ $(cache_count) == 0 ]] || fail "content_filter response cached"
+grep -Fq 'incomplete command response (incomplete: content_filter); change the request and retry' "$case_dir/stderr" \
+  || fail "content_filter diagnostic"
+! grep -Fq 'LMLINE_MAX_TOKENS' "$case_dir/stderr" || fail "content_filter advised raising the token cap"

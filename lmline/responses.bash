@@ -33,8 +33,19 @@ __lmline_responses_body_from_sse() {
     ) as $event
     (
       {done: null, failed: null, incomplete: null, start: null,
-       start_seen: false, items: []};
-      if $event.type == "response.completed" then .done = $event.response
+       start_seen: false, items: [], error: null};
+      if $event.type == "error" then
+        .error = (
+          ($event.error | if type == "object" then . else {} end) as $nested
+          | {
+              code: ($event.code // $nested.code // null),
+              message: ($event.message // $nested.message // null),
+              type: ($nested.type // null),
+              param: ($event.param // $nested.param // null)
+            }
+          | with_entries(select(.value != null and .value != ""))
+        )
+      elif $event.type == "response.completed" then .done = $event.response
       elif $event.type == "response.failed" then .failed = $event.response
       elif $event.type == "response.incomplete" then .incomplete = $event.response
       elif $event.type == "response.created" and (.start_seen | not) then
@@ -44,7 +55,13 @@ __lmline_responses_body_from_sse() {
       else .
       end
     )
-    | if .done != null then .done
+    | if .error != null then
+        ((.start // {}) + {
+          status: "failed",
+          error: .error,
+          output: (if (.items | length) > 0 then .items else ((.start // {}).output // []) end)
+        })
+      elif .done != null then .done
       elif .failed != null then (.failed + {status: "failed"})
       elif .incomplete != null then (.incomplete + {status: "incomplete"})
       else ((.start // {}) + {

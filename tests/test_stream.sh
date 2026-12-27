@@ -167,6 +167,71 @@ option_retry_out=$(run_stream_engine)
 grep -q 'compatibility stream' <<<"$option_retry_out" || fail "no-usage stream compatibility retry"
 [[ $(cat "$CURL_LOG") == $'with-usage\nplain' ]] || fail "successful no-data response retries once without stream_options"
 
+# A provider that ignores stream:true answers with ordinary JSON. Reuse that
+# one response instead of discarding it and submitting the request again;
+# only a real stream_options rejection earns the plain-stream retry.
+NONSSE_LOG="$cfg_tmp/nonsse-calls.log"
+export LMLINE_FAKE_NONSSE_LOG="$NONSSE_LOG"
+cat >"$fake_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+streaming=0
+out=
+payload=
+while (($#)); do
+  case "$1" in
+    -N) streaming=1; shift ;;
+    -o) out=$2; shift 2 ;;
+    -w) shift 2 ;;
+    --data-binary) payload=${2#@}; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf 'call\n' >>"$LMLINE_FAKE_NONSSE_LOG"
+if (( streaming )); then
+  case "${LMLINE_FAKE_NONSSE_MODE:-success}" in
+    ratelimit)
+      printf '%s\n' '{"error":{"message":"slow down","type":"rate_limit_error"}}'
+      printf '\n__lmline_http__\t429\tapplication/json'
+      ;;
+    options)
+      if grep -q 'stream_options' "$payload"; then
+        printf '%s\n' '{"error":{"message":"Unknown parameter: stream_options"}}'
+        printf '\n__lmline_http__\t400\tapplication/json'
+      else
+        printf '%s\n\n' 'data: {"choices":[{"delta":{"content":"compatibility stream"}}]}'
+        printf '%s\n\n' 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}'
+        printf '%s\n\n' 'data: [DONE]'
+        printf '\n__lmline_http__\t200\ttext/event-stream'
+      fi
+      ;;
+    *)
+      printf '%s\n' '{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2},"choices":[{"message":{"role":"assistant","content":"json stream answer"},"finish_reason":"stop"}]}'
+      printf '\n__lmline_http__\t200\tapplication/json'
+      ;;
+  esac
+  exit 0
+fi
+cat >"$out" <<'JSON'
+{"model":"m","choices":[{"message":{"role":"assistant","content":"unexpected buffered response"},"finish_reason":"stop"}]}
+JSON
+printf '200\tapplication/json'
+EOF
+chmod +x "$fake_bin/curl"
+: >"$NONSSE_LOG"
+nonsse_out=$(LMLINE_FAKE_NONSSE_MODE=success run_stream_engine 2>"$cfg_tmp/nonsse-success.err") || fail "JSON answer to a stream request"
+grep -q 'json stream answer' <<<"$nonsse_out" || fail "JSON stream answer content"
+[[ $(cat "$NONSSE_LOG") == call ]] || fail "JSON stream answer was resubmitted"
+: >"$NONSSE_LOG"
+if LMLINE_FAKE_NONSSE_MODE=ratelimit LMLINE_HTTP_RETRIES=0 run_stream_engine >"$cfg_tmp/nonsse-429.out" 2>"$cfg_tmp/nonsse-429.err"; then
+  fail "rate-limited JSON stream answer was accepted"
+fi
+grep -q 'HTTP 429' "$cfg_tmp/nonsse-429.err" || fail "rate-limited JSON stream answer status not reported"
+[[ $(cat "$NONSSE_LOG") == call ]] || fail "rate-limited stream request was resubmitted with retries off"
+: >"$NONSSE_LOG"
+nonsse_options_out=$(LMLINE_FAKE_NONSSE_MODE=options run_stream_engine 2>"$cfg_tmp/nonsse-options.err") || fail "stream_options rejection retry"
+grep -q 'compatibility stream' <<<"$nonsse_options_out" || fail "stream_options rejection did not retry plain stream"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "stream_options rejection should retry exactly once without usage"
+
 # The output limit spans assistant text from every streamed tool round.
 # Over-budget completions are not cached as visible prefixes; complete
 # in-budget multi-round answers still replay identically from cache.
