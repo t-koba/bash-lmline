@@ -7,7 +7,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  reuse_main_ci:
+    name: Verify reusable CI on main promotion
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      reusable: ${{ steps.check.outputs.reusable }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Check exact-SHA validation on the CI branch
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          # This is the repository's configured dispatch-only CI branch.
+          CI_VERIFICATION_BRANCH: mizu
+        run: .github/scripts/reuse-ci-on-main.sh
+
   test:
+    needs: reuse_main_ci
+    if: >-
+      ${{ !cancelled() &&
+          (needs.reuse_main_ci.result != 'success' ||
+           needs.reuse_main_ci.outputs.reusable != 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +89,11 @@ jobs:
           bash tests/test_pty.sh
 
   shellcheck:
+    needs: reuse_main_ci
+    if: >-
+      ${{ !cancelled() &&
+          (needs.reuse_main_ci.result != 'success' ||
+           needs.reuse_main_ci.outputs.reusable != 'true') }}
     name: Pinned ShellCheck
     runs-on: macos-latest
     permissions:
@@ -98,6 +130,11 @@ jobs:
           retention-days: 7
 
   bash_4_2:
+    needs: reuse_main_ci
+    if: >-
+      ${{ !cancelled() &&
+          (needs.reuse_main_ci.result != 'success' ||
+           needs.reuse_main_ci.outputs.reusable != 'true') }}
     name: Bash 4.2 minimum
     runs-on: ubuntu-24.04
     permissions:
