@@ -1741,9 +1741,9 @@ __lmline_stream_append_assistant() {
 
 # Classifies a preserved non-SSE body once transport success is known.
 # Uses the dynamic-scope locals of __lmline_stream_chat. Returns 0 to keep
-# the existing no-data path (plain retry or buffered fallback), 1 to fall
-# back to a buffered request, 3 for a terminal provider failure, or 4 when
-# $body_file now holds the response to continue with.
+# the no-data path (only an explicit options rejection sets
+# stream_options_retry), 1 to fall back to a buffered request, 3 for a
+# terminal provider failure, or 4 when $body_file holds a response to use.
 __lmline_stream_classify_buffered() {
   local buffered_detail buffered_lower buffered_first buffered_blank
   buffered_pending=0
@@ -1764,6 +1764,8 @@ __lmline_stream_classify_buffered() {
   buffered_detail=$(__lmline_response_error_detail "$buffered_file" "$buffered_type" 2>/dev/null || true)
   buffered_lower=$(printf '%s' "$buffered_detail" | tr '[:upper:]' '[:lower:]')
   if [[ $attempt == with-usage && $buffered_code == 400 && ( $buffered_lower == *stream_options* || $buffered_lower == *include_usage* ) ]]; then
+    # Only a concrete rejection authorizes a second streaming POST.
+    stream_options_retry=1
     return 0
   fi
   if [[ $buffered_code == 400 || $buffered_code == 501 ]] && [[ $buffered_lower == *stream* ]] &&
@@ -1802,7 +1804,7 @@ __lmline_stream_chat() {
   local usage_chunk_file=$work_dir/stream-usage.round-${tool_round}.json
   local buffered_file=$work_dir/stream-buffered.round-${tool_round}.json
   local event chunk buf out_line attempt saw_data=0 stream_skip=0 round_content_bytes=0
-  local buffered_rest buffered_code buffered_type buffered_body buffered_pending=0 buffered_status=0
+  local buffered_rest buffered_code buffered_type buffered_body buffered_pending=0 buffered_status=0 stream_options_retry=0
   local stripped_text
   local saw_done=0 saw_finish=0 stream_complete=0 transport_ok=0
   # stream_options.include_usage enables token counts in the status line, but
@@ -1814,7 +1816,7 @@ __lmline_stream_chat() {
       jq '.stream = true' "$payload_file" >"$stream_payload" || return 1
     fi
     __lmline_trace_file "request.stream.round-${tool_round}.json" "$stream_payload"
-    saw_data=0 stream_skip=0 round_content_bytes=0 buf="" buffered_pending=0
+    saw_data=0 stream_skip=0 round_content_bytes=0 buf="" buffered_pending=0 stream_options_retry=0
     saw_done=0 saw_finish=0
     : >"$content_file"
     : >"$tc_raw_file"
@@ -1825,7 +1827,7 @@ __lmline_stream_chat() {
         transport_ok=1
         if (( buffered_pending )); then
           __lmline_stream_classify_buffered || buffered_status=$?
-          (( buffered_status == 0 )) || return $buffered_status
+          (( buffered_status == 0 )) || return "$buffered_status"
           buffered_status=0
         fi
         continue
@@ -1870,9 +1872,9 @@ __lmline_stream_chat() {
     if (( saw_data == 1 )); then
       break
     fi
-    # Retry without stream_options only after a successful curl with no SSE
-    # data; a transport failure may have reached the provider already.
-    if [[ "$attempt" != with-usage || "$transport_ok" != 1 ]]; then
+    # A successful empty response is not evidence that stream_options was
+    # rejected. Retry only when the response explicitly named that option.
+    if [[ "$attempt" != with-usage || "$transport_ok" != 1 || "$stream_options_retry" != 1 ]]; then
       break
     fi
   done

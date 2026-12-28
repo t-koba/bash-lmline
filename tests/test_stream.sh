@@ -120,8 +120,8 @@ transport_out=$(run_stream_engine)
 grep -q 'transport fallback' <<<"$transport_out" || fail "transport failure buffered fallback"
 [[ $(cat "$CURL_LOG") == $'stream\nbuffered' ]] || fail "transport failure sends only one stream request before fallback"
 
-# A successful response with no SSE data retains the one-time no-usage
-# compatibility retry; a provider rejecting stream_options can then stream.
+# An explicit stream_options rejection retains the one-time no-usage
+# compatibility retry; an arbitrary empty success does not authorize it.
 CURL_LOG="$cfg_tmp/option-retry-calls.log"
 export CURL_LOG
 : >"$CURL_LOG"
@@ -150,6 +150,7 @@ fi
 if grep -q 'stream_options' "$payload"; then
   printf 'with-usage\n' >>"$CURL_LOG"
   printf '%s\n' '{"error":"unsupported stream_options"}'
+  printf '\n__lmline_http__\t400\tapplication/json'
   exit 0
 fi
 printf 'plain\n' >>"$CURL_LOG"
@@ -165,7 +166,7 @@ EOF
 chmod +x "$fake_bin/curl"
 option_retry_out=$(run_stream_engine)
 grep -q 'compatibility stream' <<<"$option_retry_out" || fail "no-usage stream compatibility retry"
-[[ $(cat "$CURL_LOG") == $'with-usage\nplain' ]] || fail "successful no-data response retries once without stream_options"
+[[ $(cat "$CURL_LOG") == $'with-usage\nplain' ]] || fail "explicit stream_options rejection retries once without the option"
 
 # A provider that ignores stream:true answers with ordinary JSON. Reuse that
 # one response instead of discarding it and submitting the request again;
@@ -214,6 +215,10 @@ if (( streaming )); then
       printf '%s\n' ': OPENROUTER PROCESSING'
       printf '\n__lmline_http__\t200\ttext/event-stream'
       exit 56
+      ;;
+    ssepreamble)
+      printf '%s\n' ': OPENROUTER PROCESSING'
+      printf '\n__lmline_http__\t200\ttext/event-stream'
       ;;
     cutjson)
       printf '%s\n' '{"model":"m","choices":[{"message":{"role":"assistant","content":"partial json answer"},"finish_reason":"stop"}]}'
@@ -276,7 +281,14 @@ grep -q 'buffered fallback answer' <<<"$nonsse_comment_out" || fail "SSE comment
 : >"$NONSSE_LOG"
 nonsse_empty_out=$(LMLINE_FAKE_NONSSE_MODE=empty200 run_stream_engine 2>"$cfg_tmp/nonsse-empty200.err") || fail "empty 200 stream fallback"
 grep -q 'buffered fallback answer' <<<"$nonsse_empty_out" || fail "empty 200 stream did not fall back"
-[[ $(cat "$NONSSE_LOG") == $'call\ncall\ncall' ]] || fail "empty 200 stream request count"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "empty 200 stream must fall back without a plain-stream retry"
+
+# A successful SSE response containing only a preamble has no answer data;
+# it should fall back directly rather than infer an options incompatibility.
+: >"$NONSSE_LOG"
+nonsse_preamble_out=$(LMLINE_FAKE_NONSSE_MODE=ssepreamble run_stream_engine 2>"$cfg_tmp/nonsse-preamble.err") || fail "SSE preamble fallback"
+grep -q 'buffered fallback answer' <<<"$nonsse_preamble_out" || fail "SSE preamble did not fall back"
+[[ $(cat "$NONSSE_LOG") == $'call\ncall' ]] || fail "SSE preamble must fall back without a plain-stream retry"
 
 # The output limit spans assistant text from every streamed tool round.
 # Over-budget completions are not cached as visible prefixes; complete

@@ -281,9 +281,10 @@ ignores `stream: true` and answers with ordinary JSON keeps that one
 response: its body and HTTP status (even for an empty error body) go through
 the buffered acceptance and failure handling without submitting the request
 again, once transport success is known. Pre-data SSE comments stay on the
-interrupted-stream path instead. Only a rejection
-naming `stream_options` earns one retry without it; a transport failure
-skips that retry, and empty or interrupted SSE keeps its distinct handling.
+interrupted-stream path instead. Only an explicit rejection naming
+`stream_options`/`include_usage` earns one retry without those options; an
+empty 2xx response or an SSE response with no data goes directly to buffered
+fallback, and a transport failure skips the options retry.
 The display byte limits (`LMLINE_EXPLAIN_MAX_OUTPUT_BYTES` /
 `LMLINE_CLIP_MAX_OUTPUT_BYTES`) apply whenever streaming is requested, including
 cache hits and buffered fallbacks. The engine counts whole
