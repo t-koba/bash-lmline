@@ -955,3 +955,62 @@ EXPECT
 else
   printf 'skip - history risk review PTY (expect not found)\n'
 fi
+
+# A completion notice on the fresh prompt after Ctrl-C must not promise that a
+# result tied to the abandoned input can be inserted immediately.
+if command -v expect >/dev/null 2>&1; then
+  async_notice_pty_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-async-notice-pty.XXXXXX")
+  cat >"$async_notice_pty_tmp/engine" <<'ENGINE'
+#!/usr/bin/env bash
+sleep 0.2
+printf 'lmline-candidate: low\tno matching risk rule\t-\techo replacement\n'
+printf ready >"${BASH_SOURCE[0]%/*}/ready"
+ENGINE
+  chmod +x "$async_notice_pty_tmp/engine"
+  cat >"$async_notice_pty_tmp/notice.exp" <<'EXPECT'
+set timeout 15
+log_user 1
+lassign $argv root tmp
+source "$root/tests/pty-expect-helpers.exp"
+spawn env \
+  "LMLINE_CONFIG_DIR=$tmp/config" \
+  "LMLINE_ENGINE=$tmp/engine" \
+  LMLINE_ASYNC=1 \
+  LMLINE_ASYNC_NOTIFY=1 \
+  bash --noprofile --norc -i
+expect {
+  -re {[$#] $} {}
+  timeout {puts stderr "async notice PTY initial prompt timeout"; exit 1}
+  eof {puts stderr "async notice PTY shell exited before prompt"; exit 1}
+}
+send -- "PS1='ASYNC_NOTICE> '; source '$root/lmline/init.bash'\r"
+expect_required -exact "\r\nASYNC_NOTICE> "
+send -- "echo original"
+send -- "\030\022"
+set deadline [expr {[clock seconds] + 10}]
+while {![file exists "$tmp/ready"] && [clock seconds] < $deadline} {after 50}
+if {![file exists "$tmp/ready"]} {
+  puts stderr "async notice PTY engine did not finish"
+  exit 1
+}
+# Let the supervisor atomically publish the completed candidate before the
+# current Readline line is cancelled.
+after 200
+send -- "\003"
+expect_required "only if the original request still matches"
+expect_required -exact "\r\nASYNC_NOTICE> "
+send -- "\030\022"
+expect_required "no command to rewrite"
+send -- "exit\r"
+expect eof
+EXPECT
+  if ! expect "$async_notice_pty_tmp/notice.exp" "$repo_dir" "$async_notice_pty_tmp" >"$async_notice_pty_tmp/transcript" 2>&1; then
+    cat "$async_notice_pty_tmp/transcript" >&2
+    rm -rf "$async_notice_pty_tmp"
+    fail "async ready notice explains matching-request requirement after Ctrl-C"
+  fi
+  rm -rf "$async_notice_pty_tmp"
+  ok "async ready notice explains matching-request requirement after Ctrl-C"
+else
+  printf 'skip - async ready notice matching-request PTY (expect not found)\n'
+fi

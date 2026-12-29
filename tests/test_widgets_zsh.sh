@@ -2238,8 +2238,10 @@ EOF
     __LMLINE_ZSH_ASYNC_FILE=$cfg/completed-result
     print -r -- candidate >"$__LMLINE_ZSH_ASYNC_FILE"
     __LMLINE_ZSH_ASYNC_PID=2147483647
+    BUFFER=
+    CURSOR=0
     { __lmline_zsh_async_prompt_check; __lmline_zsh_async_prompt_check; } 2>"$cfg/notice"
-    [[ $(<"$cfg/notice") == "${LMLINE_PS0}suggestion ready; press ^X^T to insert" ]] || exit 85
+    [[ $(<"$cfg/notice") == "${LMLINE_PS0}suggestion ready; press ^X^T to insert only if the original request still matches" ]] || exit 85
 
     __LMLINE_ZSH_ASYNC_NOTIFIED=0
     print -r -- "export LMLINE_ASYNC_NOTIFY=0" >"$cfg/settings.bash"

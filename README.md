@@ -1923,6 +1923,9 @@ a positive decimal capped at 2,147,483,642 seconds so the grace period fits
 portable async arithmetic; invalid values use the default of 60 seconds.
 `LMLINE_ASYNC_NOTIFY=1` additionally prints a one-line "suggestion ready"
 notice with the corresponding shortcut at the next prompt (via `PROMPT_COMMAND` / `precmd`).
+The shortcut can reuse the result only while the original request identity still
+matches, including the input and cursor; a notice on a fresh prompt is not a
+promise that the old result can be inserted immediately.
 
 `LMLINE_SELECTOR` is Bash-only. It is split on whitespace and executed as a
 command argv array when more than one candidate is available. The selector

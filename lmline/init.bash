@@ -773,7 +773,7 @@ __lmline_async_prompt_check() {
     [[ ${LMLINE_ASYNC_NOTIFY:-0} == 1 ]] || return 0
     local shortcut=$LMLINE_KEY_GENERATE
     [[ $__LMLINE_ASYNC_MODE == rewrite ]] && shortcut=$LMLINE_KEY_REWRITE
-    printf '%ssuggestion ready; press %s to insert\n' "$LMLINE_PS0" "$shortcut" >&2
+    printf '%ssuggestion ready; press %s to insert only if the original request still matches\n' "$LMLINE_PS0" "$shortcut" >&2
   fi
   return 0
 }

@@ -1033,7 +1033,7 @@ __lmline_zsh_async_prompt_check() {
     __LMLINE_ZSH_ASYNC_NOTIFIED=1
     local shortcut=$LMLINE_KEY_GENERATE
     [[ $__LMLINE_ZSH_ASYNC_MODE == rewrite ]] && shortcut=$LMLINE_KEY_REWRITE
-    print -u2 -r -- "${LMLINE_PS0}suggestion ready; press $shortcut to insert"
+    print -u2 -r -- "${LMLINE_PS0}suggestion ready; press $shortcut to insert only if the original request still matches"
   fi
   return 0
 }
