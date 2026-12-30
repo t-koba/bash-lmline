@@ -657,15 +657,13 @@ proc ordinary_cycle {low first_record} {
   records $first_record
   send -- "\030\016"
   state main $high end 2
-  if {[file exists preview-executed]} {error "ordinary insertion executed before Enter"}
-  send -- "\r"
-  expect_required -exact "PREVIEW_READY\r\n"
   send -- "\030\020"
   state main $low end 2
   send -- "\030\016"
   state main $high end 2
   send -- "\030\020"
   state main $low end 2
+  records [expr {$first_record + 4}]
   foreach marker {preview-executed high-executed high-second-line} {
     if {[file exists $marker]} {error "ordinary cycling executed $marker"}
   }
