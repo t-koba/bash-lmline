@@ -953,15 +953,17 @@ requote, restructure, or replace the whole command. For example, generate can
 complete `find . |`, while rewrite can replace a fragile file-processing loop
 with an equivalent pipeline. By default lmline inserts the first candidate
 immediately; use next/previous to compare alternatives without executing them.
-Outside preview mode these keys replace the whole buffer, including any edits,
-with a candidate from the last list.
+Outside preview mode these keys cycle only while the current line still
+matches the original request or the most recently inserted candidate; unrelated
+edits are left untouched. Run generate or rewrite again to request a fresh list.
 Rewrite lists the original command last, after any changed suggestions. If nothing differs, the buffer
 and cursor stay put and no suggestion is recorded.
 
 In interactive Zsh only, `lmline config set LMLINE_ZSH_PREVIEW 1` shows a
 plain-text preview below the prompt instead of inserting the candidate. Only
-`1` enables it. Next/previous change the preview; Tab accepts the full
-candidate, and Ctrl-G cancels. When available, `LMLINE_KEY_PREVIEW_WORD`
+`1` enables it. Next/previous change the preview without inserting it; Tab
+accepts the full candidate, and Ctrl-G cancels. When available,
+`LMLINE_KEY_PREVIEW_WORD`
 (default `\C-x\C-w`, zsh `^X^W`) accepts one complete word per press for
 low-risk, single-line candidates made only of unquoted ASCII plain words
 separated by spaces/tabs. It preserves exact source whitespace and leaves the
