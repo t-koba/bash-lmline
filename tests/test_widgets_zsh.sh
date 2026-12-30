@@ -1955,6 +1955,29 @@ EOF
     lmline-zsh-next-widget 2>>"$zsh_tmp/widget-cycle-risk.err"
     [[ "$BUFFER" == "# REVIEW REQUIRED: rm -rf /tmp/lmline-zsh-cycle-risk" ]]
   ' _ "$repo_dir" || fail "zsh cycling restores the high-risk review marker"
+  cat >"$zsh_tmp/engine-cycle-identity" <<'EOF'
+#!/usr/bin/env bash
+printf 'lmline-candidate: low\t-\t-\techo candidate-one\n'
+printf 'lmline-candidate: low\t-\t-\techo candidate-two\n'
+EOF
+  chmod +x "$zsh_tmp/engine-cycle-identity"
+  LMLINE_CONFIG_DIR="$zsh_tmp/config-cycle-identity" LMLINE_ASYNC=0 LMLINE_STATUS_MODE=none \
+    LMLINE_ENGINE="$zsh_tmp/engine-cycle-identity" zsh -efic '
+      source "$1/lmline/init.zsh"
+      BUFFER="# cycle identity"
+      CURSOR=${#BUFFER}
+      lmline-zsh-rewrite-widget >/dev/null 2>&1
+      [[ "$BUFFER" == "echo candidate-one" ]]
+      BUFFER="echo unrelated"
+      CURSOR=4
+      lmline-zsh-next-widget >/dev/null 2>&1
+      lmline-zsh-prev-widget >/dev/null 2>&1
+      [[ "$BUFFER" == "echo unrelated" && $CURSOR == 4 ]]
+      BUFFER="echo candidate-one"
+      CURSOR=${#BUFFER}
+      lmline-zsh-next-widget >/dev/null 2>&1
+      [[ "$BUFFER" == "echo candidate-two" ]]
+    ' _ "$repo_dir" || fail "zsh cycling preserves unrelated edits and accepts a candidate"
   # Opt-in Zsh preview incremental word acceptance: progressive prefixes with
   # exact whitespace, Tab full accept, Ctrl-G/interrupt after partial accept,
   # and conservative no-change fallback. Candidates never execute before Enter.

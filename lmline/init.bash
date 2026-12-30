@@ -155,6 +155,7 @@ declare -gi __LMLINE_INDEX=0
 declare -g __LMLINE_CANDIDATE_PWD="$PWD"
 declare -g __LMLINE_LAST_MODE=""
 declare -g __LMLINE_LAST_ORIGINAL=""
+declare -g __LMLINE_LAST_APPLIED_LINE=""
 declare -gi __LMLINE_ENGINE_STATUS=0
 declare -g __LMLINE_ENGINE_ERROR=""
 declare -g __LMLINE_ENGINE_OUTPUT=""
@@ -254,6 +255,7 @@ __lmline_clear_candidates() {
   __LMLINE_CANDIDATE_RISKS=()
   __LMLINE_CANDIDATE_REASONS=()
   __LMLINE_CANDIDATE_FLAGS=()
+  __LMLINE_LAST_APPLIED_LINE=
   __LMLINE_INDEX=0
   __LMLINE_SHOW_CANDIDATE_COUNT=0
 }
@@ -880,6 +882,7 @@ __lmline_apply_candidate() {
   if [ "${__LMLINE_LAST_MODE:-}" = rewrite ] && [ "$cmd" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
     READLINE_LINE=$cmd
     READLINE_POINT=${__LMLINE_ORIGINAL_POINT:-${#cmd}}
+    __LMLINE_LAST_APPLIED_LINE=$READLINE_LINE
     if (( __LMLINE_SHOW_CANDIDATE_COUNT == 1 )); then
       __lmline_candidate_position_hint "$n"
     elif (( n > 1 )); then
@@ -933,6 +936,7 @@ __lmline_apply_candidate() {
       fi
       ;;
   esac
+  __LMLINE_LAST_APPLIED_LINE=$READLINE_LINE
   __LMLINE_SHOW_CANDIDATE_COUNT=0
   __lmline_copilot_accept "$flags"
   local record_status=0
@@ -1172,6 +1176,10 @@ __lmline_cycle() {
   (( n > 0 )) || return 0
   if [ "$PWD" != "$__LMLINE_CANDIDATE_PWD" ]; then
     __lmline_clear_candidates
+    return 0
+  fi
+  if ! builtin test "$READLINE_LINE" = "$__LMLINE_LAST_ORIGINAL" &&
+      ! builtin test "$READLINE_LINE" = "$__LMLINE_LAST_APPLIED_LINE"; then
     return 0
   fi
   __lmline_reload_settings_if_changed "$__LMLINE_CONFIG_DIR"

@@ -1014,3 +1014,74 @@ EXPECT
 else
   printf 'skip - async ready notice matching-request PTY (expect not found)\n'
 fi
+
+# Cycling retained candidates must not replace unrelated text entered at a
+# later prompt in the same directory.
+if command -v expect >/dev/null 2>&1; then
+  cycle_pty_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lmline-cycle-buffer-pty.XXXXXX")
+  cat >"$cycle_pty_tmp/engine" <<'ENGINE'
+#!/usr/bin/env bash
+printf 'lmline-candidate: low\t-\t-\techo candidate-one\n'
+printf 'lmline-candidate: low\t-\t-\techo candidate-two\n'
+ENGINE
+  chmod +x "$cycle_pty_tmp/engine"
+  cat >"$cycle_pty_tmp/cycle.exp" <<'EXPECT'
+set timeout 15
+log_user 1
+lassign $argv root tmp
+source "$root/tests/pty-expect-helpers.exp"
+spawn env \
+  "LMLINE_CONFIG_DIR=$tmp/config" \
+  "LMLINE_ENGINE=$tmp/engine" \
+  "LMLINE_TEST_CYCLE_CAPTURE=$tmp/capture" \
+  LMLINE_ASYNC=0 \
+  LMLINE_STATUS_MODE=silent \
+  bash --noprofile --norc -i
+expect {
+  -re {[$#] $} {}
+  timeout {puts stderr "cycle PTY initial prompt timeout"; exit 1}
+  eof {puts stderr "cycle PTY shell exited before prompt"; exit 1}
+}
+set setup [format {PS1='CYCLE_PROMPT> '; source '%s/lmline/init.bash'; __lmline_capture_cycle_buffer() { printf '%%s|%%s' "$READLINE_LINE" "$READLINE_POINT" >"$LMLINE_TEST_CYCLE_CAPTURE"; }; bind -x '"\C-x\C-y":__lmline_capture_cycle_buffer'} $root]
+send -- "$setup\r"
+expect_required -exact "\r\nCYCLE_PROMPT> "
+send -- "echo original"
+send -- "\030\022"
+send -- "\r"
+expect_required "candidate-one"
+expect_required -exact "\r\nCYCLE_PROMPT> "
+send -- "echo unrelated"
+send -- "\030\016"
+send -- "\030\020"
+send -- "\030\031"
+set deadline [expr {[clock seconds] + 5}]
+while {(![file exists "$tmp/capture"] || [file size "$tmp/capture"] == 0) && [clock seconds] < $deadline} {after 20}
+if {![file exists "$tmp/capture"] || [file size "$tmp/capture"] == 0} {
+  puts stderr "cycle PTY read-only buffer probe did not run"
+  exit 1
+}
+set f [open "$tmp/capture" r]
+set captured [read $f]
+close $f
+set fields [split $captured |]
+set line [lindex $fields 0]
+set point [lindex $fields 1]
+if {$line ne "echo unrelated" || $point != [string length $line]} {
+  puts stderr "cycle PTY changed unrelated input: <$line> at $point"
+  exit 1
+}
+send -- "\003"
+expect_required -exact "\r\nCYCLE_PROMPT> "
+send -- "exit\r"
+expect eof
+EXPECT
+  if ! expect "$cycle_pty_tmp/cycle.exp" "$repo_dir" "$cycle_pty_tmp" >"$cycle_pty_tmp/transcript" 2>&1; then
+    cat "$cycle_pty_tmp/transcript" >&2
+    rm -rf "$cycle_pty_tmp"
+    fail "Bash candidate cycling preserves unrelated PTY input"
+  fi
+  rm -rf "$cycle_pty_tmp"
+  ok "Bash candidate cycling preserves unrelated PTY input"
+else
+  printf 'skip - candidate-cycle unrelated-input PTY (expect not found)\n'
+fi

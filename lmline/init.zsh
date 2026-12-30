@@ -354,6 +354,7 @@ typeset -ga __LMLINE_ZSH_REASONS
 typeset -ga __LMLINE_ZSH_FLAGS
 typeset -gi __LMLINE_ZSH_INDEX=1
 typeset -g __LMLINE_ZSH_LAST_ORIGINAL=
+typeset -g __LMLINE_ZSH_LAST_APPLIED_BUFFER=
 typeset -g __LMLINE_ZSH_CANDIDATE_PWD="$PWD"
 typeset -g __LMLINE_ZSH_LAST_MODE=
 (( ${+__LMLINE_ZSH_ASYNC_MODE} )) || typeset -g __LMLINE_ZSH_ASYNC_MODE=
@@ -509,6 +510,7 @@ __lmline_zsh_clear_candidates() {
   __LMLINE_ZSH_RISKS=()
   __LMLINE_ZSH_REASONS=()
   __LMLINE_ZSH_FLAGS=()
+  __LMLINE_ZSH_LAST_APPLIED_BUFFER=
   __LMLINE_ZSH_INDEX=1
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
   unset __LMLINE_ZSH_PREVIEW_OFFSET
@@ -1264,6 +1266,7 @@ __lmline_zsh_apply_index() {
   if [[ "${__LMLINE_ZSH_LAST_MODE:-}" == rewrite && "$candidate" == "${__LMLINE_ZSH_LAST_ORIGINAL:-}" ]]; then
     BUFFER=$candidate
     CURSOR=${__LMLINE_ZSH_ORIGINAL_CURSOR:-${#BUFFER}}
+    __LMLINE_ZSH_LAST_APPLIED_BUFFER=$BUFFER
     if (( __LMLINE_ZSH_SHOW_CANDIDATE_COUNT == 1 && n > 1 )); then
       __lmline_zsh_candidate_count_hint "$n"
     elif (( n > 1 )); then
@@ -1320,6 +1323,7 @@ __lmline_zsh_apply_index() {
     [[ -n "$token" && "$token" != - ]] && { node "$LMLINE_DIR/copilot-client.js" accept "$token" >/dev/null 2>&1 &! }
   fi
   CURSOR=${#BUFFER}
+  __LMLINE_ZSH_LAST_APPLIED_BUFFER=$BUFFER
   local record_status=0
   __lmline_zsh_record_suggestion "${__LMLINE_ZSH_LAST_MODE:-unknown}" "${__LMLINE_ZSH_LAST_ORIGINAL:-}" "$candidate" || record_status=$?
   zle redisplay 2>/dev/null || true
@@ -1673,8 +1677,13 @@ __lmline_zsh_cycle() {
   (( count )) || return 0
   __lmline_zsh_reuse_candidates || return 0
   # Queued keys can arrive before pre-redraw checks the previous prefix.
-  if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]] && ! __lmline_zsh_preview_matches redraw; then
-    __lmline_zsh_preview_cancel
+  if [[ -n ${__LMLINE_ZSH_PREVIEW_KEYMAP-} ]]; then
+    if ! __lmline_zsh_preview_matches redraw; then
+      __lmline_zsh_preview_cancel
+      return 0
+    fi
+  elif ! builtin test "$BUFFER" = "$__LMLINE_ZSH_LAST_ORIGINAL" &&
+      ! builtin test "$BUFFER" = "$__LMLINE_ZSH_LAST_APPLIED_BUFFER"; then
     return 0
   fi
   __LMLINE_ZSH_SHOW_CANDIDATE_COUNT=0
