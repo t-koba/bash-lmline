@@ -106,10 +106,12 @@ LMLINE_TEST_HS_CANDIDATE="echo deploy alpha" LMLINE_CONFIG_DIR="$hs_tmp/cfg-on" 
   set +ax
   [[ $BASHOPTS == "$parent_shopts" && ${trimmed-42} == 42 && ${redacted-ORIGINAL} == ORIGINAL ]] || exit 1
   [[ "$READLINE_LINE" == "echo deploy alpha" && $READLINE_POINT == ${#READLINE_LINE} ]] || exit 1
-  # Cycling live recall is private; a failed fix or pending generation retires it.
-  READLINE_LINE=fresh
+  # A retained history result cycles while active, but never replaces a manual edit.
   __lmline_next_widget
   [[ $READLINE_LINE == "echo deploy alpha" ]] || exit 1
+  READLINE_LINE=fresh READLINE_POINT=2
+  __lmline_next_widget
+  [[ $READLINE_LINE == fresh && $READLINE_POINT == 2 ]] || exit 1
   READLINE_LINE=fresh READLINE_POINT=5
   (
     __lmline_run_internal_job() { echo failed >"$2"; return 1; }
@@ -871,9 +873,11 @@ if command -v zsh >/dev/null 2>&1; then
     CURSOR=${#BUFFER}
     lmline-zsh-history-search-widget >/dev/null 2>"$HS_TMP/zerr.txt" <<<"y"
     [[ "$BUFFER" == "echo zsh deploy alpha" ]] || exit 1
-    BUFFER=fresh
     lmline-zsh-prev-widget
     [[ $BUFFER == "echo zsh deploy alpha" ]] || exit 1
+    BUFFER=fresh CURSOR=2
+    lmline-zsh-prev-widget
+    [[ $BUFFER == fresh && $CURSOR == 2 ]] || exit 1
     BUFFER=fresh CURSOR=5
     (
       __lmline_zsh_run_bridge() { __LMLINE_ZSH_BRIDGE_OUTPUT=failed; return 1; }
