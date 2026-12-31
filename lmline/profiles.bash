@@ -381,7 +381,7 @@ profile_endpoint_set_secret() {
 }
 
 profile_endpoint_remove() {
-  local name=${1-} keep_secret=0 line api_key_file secret_dir endpoints_tmp='' models_tmp=''
+  local name=${1-} keep_secret=0 line api_key_file secret_dir endpoints_tmp='' models_tmp='' saved_active_endpoint
   [[ -n "$name" ]] || { usage; exit 2; }
   shift
   while (($#)); do
@@ -397,10 +397,24 @@ profile_endpoint_remove() {
   # requests to the selected endpoint. Refuse removal instead of rewriting a
   # route that may intentionally be configured outside the catalog.
   __lmline_load_all_config || return 1
+  # A project override can mask the saved user selection in this directory,
+  # but `use` saved the route in user settings shared with every other
+  # directory. Removal must refuse that saved selection too; the parsed
+  # settings file is the authority, read in a subshell so its values cannot
+  # leak into the effective configuration loaded above.
+  saved_active_endpoint=$(
+    unset LMLINE_ACTIVE_ENDPOINT
+    __lmline_load_export_file "$config_dir/settings.bash" && printf '%s' "${LMLINE_ACTIVE_ENDPOINT-}"
+  ) || return 1
   if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" ]]; then
     printf 'lmline: cannot remove selected endpoint %s; change its effective selection to another endpoint first\n' \
       "$( __lmline_display_endpoint "$name" )" >&2
     printf 'lmline: `lmline use` changes user settings only; update any project or environment override too. Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active.\n' >&2
+    exit 2
+  elif [[ $saved_active_endpoint == "$name" ]]; then
+    printf 'lmline: cannot remove endpoint %s; it is still the saved user selection; select another endpoint with `lmline use` first\n' \
+      "$( __lmline_display_endpoint "$name" )" >&2
+    printf 'lmline: Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active.\n' >&2
     exit 2
   fi
   profile_split_tsv "$line" _ _ _ _ api_key_file _

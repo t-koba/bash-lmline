@@ -115,4 +115,38 @@ fi
 [[ $project_remove_status == 2 ]] || fail 'project-selected endpoint removal returns usage status'
 grep -Fq 'change its effective selection to another endpoint first' "$work/project-remove.err" || fail 'project-selected refusal explains effective selection'
 grep -Fq '`lmline use` changes user settings only; update any project or environment override too' "$work/project-remove.err" || fail 'project-selected refusal explains project overrides'
-ok 'endpoint removal protects selected routes, project overrides, and standalone configuration'
+# The inverse override masks the saved user selection, not the project one:
+# retiring the globally saved endpoint from inside a project must also fail,
+# because fresh invocations outside the project still route through it.
+inverse_dir=$work/inverse-project
+inverse_config=$work/inverse-config
+mkdir -p "$inverse_dir" "$inverse_config"
+export LMLINE_CONFIG_DIR=$inverse_config LMLINE_PROJECT_CONFIG=1
+"$cli" endpoint add retired https://retired.test.invalid/v1 >/dev/null
+"$cli" model add retired retired-model >/dev/null
+"$cli" endpoint add work https://work.test.invalid/v1 >/dev/null
+"$cli" model add work work-model >/dev/null
+"$cli" use retired retired-model >/dev/null
+cd "$inverse_dir"
+"$cli" config project-set LMLINE_ACTIVE_ENDPOINT work >/dev/null
+"$cli" config project-set LMLINE_BASE_URL https://work.test.invalid/v1 >/dev/null
+"$cli" config project-set LMLINE_MODEL work-model >/dev/null
+[[ $("$cli" current) == *$'endpoint=work\nprofile_status=matched'* ]] || fail 'project override masks the saved user selection'
+if "$cli" endpoint remove retired >"$work/inverse-remove.out" 2>"$work/inverse-remove.err"; then
+  fail 'removing the saved user selection under a project override unexpectedly succeeded'
+else
+  inverse_remove_status=$?
+fi
+[[ $inverse_remove_status == 2 ]] || fail 'saved-selection removal returns usage status'
+grep -Fq 'it is still the saved user selection' "$work/inverse-remove.err" || fail 'saved-selection refusal explains the saved user selection'
+grep -Fq 'select another endpoint with `lmline use` first' "$work/inverse-remove.err" || fail 'saved-selection refusal explains how to proceed'
+[[ $("$cli" complete models --raw retired) == retired-model ]] || fail 'refused saved-selection removal preserves the catalog'
+cd "$work"
+[[ $("$cli" current) == *$'endpoint=retired\nprofile_status=matched'* ]] || fail 'outside the project the saved selection stays active'
+: >"$work/requests"
+"$cli" generate 'show something' >"$work/inverse-candidates" 2>"$work/inverse-generate.err" || {
+  cat "$work/inverse-generate.err" >&2
+  fail 'generation through the saved user selection'
+}
+grep -Fxq 'https://retired.test.invalid/v1/chat/completions' "$work/requests" || fail 'saved user selection still routes outside the project'
+ok 'endpoint removal protects selected routes, project overrides, saved user selections, and standalone configuration'

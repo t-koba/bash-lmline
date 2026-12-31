@@ -939,8 +939,10 @@ EOF
 usage: lmline endpoint remove NAME [--keep-secret]
 
 Remove an unselected endpoint profile, its models, and by default its secret file.
-Change the effective selection to another endpoint before removing the selected one.
+Change every selection that names the endpoint before removing it.
 `lmline use` updates user settings; change project or environment overrides too.
+Removal is also refused while the endpoint is the saved user selection, even
+if a project override masks it in this directory.
 Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active as standalone configuration.
 EOF
       ;;
