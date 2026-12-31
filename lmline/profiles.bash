@@ -381,7 +381,7 @@ profile_endpoint_set_secret() {
 }
 
 profile_endpoint_remove() {
-  local name=${1-} keep_secret=0 line api_key_file secret_dir endpoints_tmp='' models_tmp='' saved_active_endpoint
+  local name=${1-} keep_secret=0 line api_key_file secret_dir endpoints_tmp='' models_tmp='' saved_user_selection lower_active_endpoint=''
   [[ -n "$name" ]] || { usage; exit 2; }
   shift
   while (($#)); do
@@ -397,22 +397,33 @@ profile_endpoint_remove() {
   # requests to the selected endpoint. Refuse removal instead of rewriting a
   # route that may intentionally be configured outside the catalog.
   __lmline_load_all_config || return 1
-  # A project override can mask the saved user selection in this directory,
-  # but `use` saved the route in user settings shared with every other
-  # directory. Removal must refuse that saved selection too; the parsed
-  # settings file is the authority, read in a subshell so its values cannot
-  # leak into the effective configuration loaded above.
-  saved_active_endpoint=$(
+  # A project may mask the selection used outside it. User settings override
+  # the original environment; when settings leave this key unset, the
+  # environment baseline remains active outside projects. Preserve that
+  # lower-layer selection too, without leaking the settings reload here.
+  saved_user_selection=$(
     unset LMLINE_ACTIVE_ENDPOINT
-    __lmline_load_export_file "$config_dir/settings.bash" && printf '%s' "${LMLINE_ACTIVE_ENDPOINT-}"
+    __LMLINE_LOAD_KEYS=
+    __lmline_load_export_file "$config_dir/settings.bash" || exit 1
+    if __lmline_key_in_list "$__LMLINE_LOAD_KEYS" LMLINE_ACTIVE_ENDPOINT; then
+      printf 'set:%s' "${LMLINE_ACTIVE_ENDPOINT-}"
+    else
+      printf 'unset:'
+    fi
   ) || return 1
+  case "$saved_user_selection" in
+    set:*) lower_active_endpoint=${saved_user_selection#set:} ;;
+    unset:*) lower_active_endpoint=${__LMLINE_ENV_BASELINE_LMLINE_ACTIVE_ENDPOINT-} ;;
+    *) return 1 ;;
+  esac
   if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" ]]; then
     printf 'lmline: cannot remove selected endpoint %s; change its effective selection to another endpoint first\n' \
       "$( __lmline_display_endpoint "$name" )" >&2
-    printf 'lmline: `lmline use` changes user settings only; update any project or environment override too. Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active.\n' >&2
+    printf 'lmline: `lmline use` changes user settings and overrides environment values.\n' >&2
+    printf 'lmline: update any project override too; clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active.\n' >&2
     exit 2
-  elif [[ $saved_active_endpoint == "$name" ]]; then
-    printf 'lmline: cannot remove endpoint %s; it is still the saved user selection; select another endpoint with `lmline use` first\n' \
+  elif [[ $lower_active_endpoint == "$name" ]]; then
+    printf 'lmline: cannot remove endpoint %s; a user or environment selection still names it outside this project; select another endpoint with `lmline use` first\n' \
       "$( __lmline_display_endpoint "$name" )" >&2
     printf 'lmline: Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active.\n' >&2
     exit 2

@@ -114,7 +114,8 @@ else
 fi
 [[ $project_remove_status == 2 ]] || fail 'project-selected endpoint removal returns usage status'
 grep -Fq 'change its effective selection to another endpoint first' "$work/project-remove.err" || fail 'project-selected refusal explains effective selection'
-grep -Fq '`lmline use` changes user settings only; update any project or environment override too' "$work/project-remove.err" || fail 'project-selected refusal explains project overrides'
+grep -Fq '`lmline use` changes user settings and overrides environment values.' "$work/project-remove.err" || fail 'project-selected refusal explains environment precedence'
+grep -Fq 'update any project override too' "$work/project-remove.err" || fail 'project-selected refusal explains project overrides'
 # The inverse override masks the saved user selection, not the project one:
 # retiring the globally saved endpoint from inside a project must also fail,
 # because fresh invocations outside the project still route through it.
@@ -138,7 +139,7 @@ else
   inverse_remove_status=$?
 fi
 [[ $inverse_remove_status == 2 ]] || fail 'saved-selection removal returns usage status'
-grep -Fq 'it is still the saved user selection' "$work/inverse-remove.err" || fail 'saved-selection refusal explains the saved user selection'
+grep -Fq 'a user or environment selection still names it outside this project' "$work/inverse-remove.err" || fail 'saved-selection refusal explains the saved selection'
 grep -Fq 'select another endpoint with `lmline use` first' "$work/inverse-remove.err" || fail 'saved-selection refusal explains how to proceed'
 [[ $("$cli" complete models --raw retired) == retired-model ]] || fail 'refused saved-selection removal preserves the catalog'
 cd "$work"
@@ -149,4 +150,45 @@ cd "$work"
   fail 'generation through the saved user selection'
 }
 grep -Fxq 'https://retired.test.invalid/v1/chat/completions' "$work/requests" || fail 'saved user selection still routes outside the project'
-ok 'endpoint removal protects selected routes, project overrides, saved user selections, and standalone configuration'
+
+# An environment selection can be masked by the project too, but remains
+# active outside it when no user settings assignment overrides it.
+env_project=$work/environment-project
+env_outside=$work/environment-outside
+env_config=$work/environment-config
+mkdir -p "$env_project" "$env_outside" "$env_config"
+export LMLINE_CONFIG_DIR=$env_config LMLINE_ACTIVE_ENDPOINT=env-retired \
+  LMLINE_BASE_URL=https://env-retired.test.invalid/v1 LMLINE_MODEL=env-model
+"$cli" endpoint add env-retired https://env-retired.test.invalid/v1 >/dev/null
+"$cli" model add env-retired env-model >/dev/null
+"$cli" endpoint add env-work https://env-work.test.invalid/v1 >/dev/null
+"$cli" model add env-work env-work-model >/dev/null
+cd "$env_project"
+"$cli" config project-set LMLINE_ACTIVE_ENDPOINT env-work >/dev/null
+"$cli" config project-set LMLINE_BASE_URL https://env-work.test.invalid/v1 >/dev/null
+"$cli" config project-set LMLINE_MODEL env-work-model >/dev/null
+[[ $("$cli" current) == *$'endpoint=env-work\nprofile_status=matched'* ]] || fail 'project masks the environment selection'
+if "$cli" endpoint remove env-retired >"$work/environment-remove.out" 2>"$work/environment-remove.err"; then
+  fail 'removing an environment-selected endpoint under a project override unexpectedly succeeded'
+else
+  env_remove_status=$?
+fi
+[[ $env_remove_status == 2 ]] || fail 'environment-selected removal returns usage status'
+grep -Fq 'user or environment selection still names it outside this project' "$work/environment-remove.err" || fail 'environment refusal explains the surviving selection'
+cd "$env_outside"
+[[ $("$cli" current) == *$'endpoint=env-retired\nprofile_status=matched'* ]] || fail 'environment selection remains matched outside project'
+: >"$work/requests"
+"$cli" generate 'show something' >"$work/environment-candidates" 2>"$work/environment-generate.err" || {
+  cat "$work/environment-generate.err" >&2
+  fail 'generation through environment selection outside project'
+}
+grep -Fxq 'https://env-retired.test.invalid/v1/chat/completions' "$work/requests" || fail 'environment selection routes outside the project'
+# An explicit user setting takes precedence over the environment baseline, so
+# a stale environment value must not block removal of the now-unselected row.
+"$cli" use env-work env-work-model >/dev/null
+cd "$env_project"
+"$cli" endpoint remove env-retired >/dev/null 2>"$work/environment-unselected.err"
+[[ -z $("$cli" model list env-retired) ]] || fail 'masked environment selection does not block unrelated removal'
+cd "$env_outside"
+[[ $("$cli" current) == *$'endpoint=env-work\nprofile_status=matched'* ]] || fail 'saved user selection takes precedence over environment'
+ok 'endpoint removal protects effective and surviving selections while preserving standalone routes'
