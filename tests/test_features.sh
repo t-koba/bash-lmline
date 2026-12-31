@@ -527,6 +527,9 @@ lm model remove ep second-model || fail "model remove"
 ! lm model list ep | grep -q second-model || fail "model removed from list"
 secret_path=$(awk -F '\t' '$1 == "ep" { print $5 }' "$crud_dir/endpoints.tsv")
 [[ -f "$secret_path" ]] || fail "secret exists before endpoint remove"
+# Removal refuses a selected endpoint; clearing the selection preserves the
+# copied route as explicit configuration and makes catalog cleanup deliberate.
+lm config unset LMLINE_ACTIVE_ENDPOINT || fail "clear active endpoint selection"
 lm endpoint remove ep 2>/dev/null || fail "endpoint remove"
 [[ ! -f "$secret_path" ]] || fail "endpoint remove deletes secret"
 ! lm endpoint list | grep -q '^ep' || fail "endpoint removed from list"

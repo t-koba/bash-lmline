@@ -392,6 +392,16 @@ profile_endpoint_remove() {
   done
   profile_require_name endpoint "$name"
   line=$(profile_find_line "$endpoints_file" "$name") || { printf 'lmline: unknown endpoint: %s\n' "$( __lmline_display_endpoint "$name" )" >&2; exit 2; }
+  # This command holds the config lock. Refresh effective settings inside it:
+  # `use` copies the route into settings, so catalog deletion alone cannot stop
+  # requests to the selected endpoint. Refuse removal instead of rewriting a
+  # route that may intentionally be configured outside the catalog.
+  __lmline_load_all_config || return 1
+  if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" ]]; then
+    printf 'lmline: cannot remove selected endpoint %s; select another endpoint or clear LMLINE_ACTIVE_ENDPOINT in effective settings first\n' \
+      "$( __lmline_display_endpoint "$name" )" >&2
+    exit 2
+  fi
   profile_split_tsv "$line" _ _ _ _ api_key_file _
   # Stage both catalog replacements before deleting the credential so a
   # failed replacement cannot leave the endpoint pointing at a deleted key.
@@ -421,9 +431,6 @@ profile_endpoint_remove() {
     profile_commit_replace_rows "$models_tmp" "$models_file" || return 1
   fi
   profile_commit_replace_rows "$endpoints_tmp" "$endpoints_file" || return 1
-  if [[ "${LMLINE_ACTIVE_ENDPOINT:-}" == "$name" ]]; then
-    printf 'lmline: removed endpoint %s was active; run lmline use ENDPOINT [MODEL] to select another\n' "$( __lmline_display_endpoint "$name" )" >&2
-  fi
 }
 
 profile_model_remove() {

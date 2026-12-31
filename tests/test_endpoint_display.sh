@@ -187,10 +187,22 @@ doctor=$(cli doctor)
 assert_safe_text "$doctor" 'doctor'
 [[ "$doctor" == *"endpoint $safe_endpoint_label has an invalid models_jq"* ]] || fail 'doctor sanitizes endpoint validation warnings'
 [[ "$doctor" == *"unknown endpoint: missing-$safe_endpoint_label/missing"* ]] || fail 'doctor sanitizes orphan endpoint warnings'
+if cli endpoint remove "$raw_endpoint" --keep-secret >"$work/remove.out" 2>"$work/remove.err"; then
+  fail 'selected endpoint removal must be refused'
+else
+  remove_status=$?
+fi
+[[ $remove_status == 2 ]] || fail 'selected endpoint removal returns usage status'
+remove=$(cat "$work/remove.err")
+assert_safe_text "$remove" 'selected endpoint removal'
+[[ "$remove" == *"cannot remove selected endpoint $safe_endpoint_label"* ]] || fail 'selected endpoint removal uses a safe label'
+[[ "$remove" == *"clear LMLINE_ACTIVE_ENDPOINT in effective settings first"* ]] || fail 'selected endpoint removal explains how to proceed'
+[[ $(cli complete models --raw "$raw_endpoint") == second ]] || fail 'refused removal preserves the selected endpoint models'
+cli use ordinary first >/dev/null
 cli endpoint remove "$raw_endpoint" --keep-secret >"$work/remove.out" 2>"$work/remove.err"
 remove=$(cat "$work/remove.err")
-assert_safe_text "$remove" 'endpoint removal'
-[[ "$remove" == *"removed endpoint $safe_endpoint_label was active"* ]] || fail 'active endpoint removal uses a safe label'
+assert_safe_text "$remove" 'unselected endpoint removal'
+[[ $(cli current) == *$'endpoint=ordinary\nprofile_status=matched'* ]] || fail 'removal preserves the newly selected endpoint'
 [[ $(cli complete models --raw "$safe_endpoint_label") == first ]] || fail 'removal keeps display-colliding endpoint models'
 
 # Selected model IDs remain raw in configuration storage but are safe in every

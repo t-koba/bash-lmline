@@ -664,6 +664,10 @@ without a trailing newline.
 `lmline use` saves the endpoint’s authentication mode, key file and catalog
 URL together. An endpoint without a key or custom catalog uses no API key
 and discovers models at its own base, even if the shell exports old values.
+`endpoint remove` refuses to remove the endpoint selected by
+`LMLINE_ACTIVE_ENDPOINT`; select another endpoint or clear that selection in
+effective settings first. Removing an unselected catalog entry leaves an
+explicitly configured standalone route unchanged.
 
 Profile listings strip terminal controls from every field. URLs, including
 query strings, remain visible: use `endpoint set-secret` for API keys, not URLs.

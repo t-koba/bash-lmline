@@ -264,7 +264,7 @@ commands:
   endpoint set-secret NAME [VALUE]
                           store endpoint API key in a 0600 file
   endpoint remove NAME [--keep-secret]
-                          remove an endpoint, its models, and its secret
+                          remove an unselected endpoint, its models, and its secret
   model add ENDPOINT MODEL [options]
                           register or update a model under an endpoint
   model list [ENDPOINT]   list registered models
@@ -938,7 +938,8 @@ EOF
     endpoint:remove) cat <<'EOF'
 usage: lmline endpoint remove NAME [--keep-secret]
 
-Remove an endpoint profile, its models, and by default its secret file.
+Remove an unselected endpoint profile, its models, and by default its secret file.
+A selected endpoint must be changed or cleared in effective settings first.
 EOF
       ;;
     model:) cat <<'EOF'
