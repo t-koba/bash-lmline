@@ -398,7 +398,7 @@ profile_endpoint_remove() {
   # route that may intentionally be configured outside the catalog.
   __lmline_load_all_config || return 1
   if [[ ${LMLINE_ACTIVE_ENDPOINT:-} == "$name" ]]; then
-    printf 'lmline: cannot remove selected endpoint %s; select another endpoint or clear LMLINE_ACTIVE_ENDPOINT in effective settings first\n' \
+    printf 'lmline: cannot remove selected endpoint %s; select another endpoint with `lmline use` first; clearing LMLINE_ACTIVE_ENDPOINT alone leaves its copied route active\n' \
       "$( __lmline_display_endpoint "$name" )" >&2
     exit 2
   fi
