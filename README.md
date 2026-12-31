@@ -665,9 +665,11 @@ without a trailing newline.
 URL together. An endpoint without a key or custom catalog uses no API key
 and discovers models at its own base, even if the shell exports old values.
 `endpoint remove` refuses to remove the endpoint selected by
-`LMLINE_ACTIVE_ENDPOINT`; select another endpoint with `lmline use` first.
-Clearing only the selection marker does not reset the copied URL, model, or
-credential reference: that route remains active as standalone configuration.
+`LMLINE_ACTIVE_ENDPOINT`; change the effective selection to another endpoint
+first. `lmline use` updates user settings, so an enabled project or environment
+override must be changed too. Clearing only the selection marker does not
+reset the copied URL, model, or credential reference: that route remains active
+as standalone configuration.
 Removing an unselected catalog entry leaves explicitly configured standalone
 routes unchanged.
 

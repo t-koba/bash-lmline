@@ -89,4 +89,30 @@ grep -Fxq 'https://standalone.test.invalid/v1/chat/completions' "$work/requests"
 if grep -Fq 'https://catalog.test.invalid/' "$work/requests"; then
   fail 'standalone generation contacted the removed catalog endpoint'
 fi
-ok 'endpoint removal protects selected routes and preserves standalone configuration'
+
+# An enabled project override remains effective after lmline use updates only
+# the global settings; the refusal must explain which selection to change.
+project_dir=$work/project
+config_dir=$work/project-config
+mkdir -p "$project_dir" "$config_dir"
+export LMLINE_CONFIG_DIR=$config_dir LMLINE_PROJECT_CONFIG=1
+cd "$project_dir"
+"$cli" endpoint add project-active https://project-active.test.invalid/v1 >/dev/null
+"$cli" model add project-active project-model >/dev/null
+"$cli" endpoint add user-choice https://user-choice.test.invalid/v1 >/dev/null
+"$cli" model add user-choice user-model >/dev/null
+"$cli" use project-active project-model >/dev/null
+"$cli" config project-set LMLINE_ACTIVE_ENDPOINT project-active >/dev/null
+"$cli" config project-set LMLINE_BASE_URL https://project-active.test.invalid/v1 >/dev/null
+"$cli" config project-set LMLINE_MODEL project-model >/dev/null
+"$cli" use user-choice user-model >/dev/null
+[[ $("$cli" current) == *$'endpoint=project-active\nprofile_status=matched'* ]] || fail 'project override stays effective after global use'
+if "$cli" endpoint remove project-active >"$work/project-remove.out" 2>"$work/project-remove.err"; then
+  fail 'project-selected endpoint removal unexpectedly succeeded'
+else
+  project_remove_status=$?
+fi
+[[ $project_remove_status == 2 ]] || fail 'project-selected endpoint removal returns usage status'
+grep -Fq 'change its effective selection to another endpoint first' "$work/project-remove.err" || fail 'project-selected refusal explains effective selection'
+grep -Fq '`lmline use` changes user settings only; update any project or environment override too' "$work/project-remove.err" || fail 'project-selected refusal explains project overrides'
+ok 'endpoint removal protects selected routes, project overrides, and standalone configuration'

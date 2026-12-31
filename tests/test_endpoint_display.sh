@@ -196,8 +196,9 @@ fi
 remove=$(cat "$work/remove.err")
 assert_safe_text "$remove" 'selected endpoint removal'
 [[ "$remove" == *"cannot remove selected endpoint $safe_endpoint_label"* ]] || fail 'selected endpoint removal uses a safe label'
-[[ "$remove" == *"select another endpoint with \`lmline use\` first"* ]] || fail 'selected endpoint removal explains how to proceed'
-[[ "$remove" == *"clearing LMLINE_ACTIVE_ENDPOINT alone leaves its copied route active"* ]] || fail 'selected endpoint removal warns that clearing its marker is insufficient'
+[[ "$remove" == *"change its effective selection to another endpoint first"* ]] || fail 'selected endpoint removal explains how to proceed'
+[[ "$remove" == *"\`lmline use\` changes user settings only; update any project or environment override too"* ]] || fail 'selected endpoint removal warns about effective overrides'
+[[ "$remove" == *"Clearing only LMLINE_ACTIVE_ENDPOINT leaves its copied route active"* ]] || fail 'selected endpoint removal warns that clearing its marker is insufficient'
 [[ $(cli complete models --raw "$raw_endpoint") == second ]] || fail 'refused removal preserves the selected endpoint models'
 cli use ordinary first >/dev/null
 cli endpoint remove "$raw_endpoint" --keep-secret >"$work/remove.out" 2>"$work/remove.err"
