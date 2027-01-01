@@ -84,7 +84,12 @@ _lmline() {
         model:add|model:list|model:refresh|model:remove) _lmline_complete_profile_names_zsh "$cmd" endpoints "" ;;
         config:get|config:effective|config:project-get) compadd -- --raw --help ;;
         config:describe) compadd -- --raw --help "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
-        config:set|config:unset|config:project-set|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
+        config:project-set)
+          local -a project_settings
+          project_settings=("${(@f)$($cmd complete settings 2>/dev/null)}")
+          compadd -- "${(@)project_settings:#LMLINE_PROJECT_CONFIG}"
+          ;;
+        config:set|config:unset|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         complete:subcommands) compadd -- "${(@f)$($cmd complete commands 2>/dev/null)}" ;;
         complete:setting-values) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         debug:trace) compadd -- on off ;;
@@ -97,6 +102,7 @@ _lmline() {
           [[ "$words[4]" == --workspace ]] && compadd -- readonly writable none
           ;;
         config:set|config:project-set)
+          [[ "$words[3]" == project-set && "$words[4]" == LMLINE_PROJECT_CONFIG ]] && return 0
           if [[ "$words[4]" == LMLINE_CLIPBOARD_PROVIDER ]]; then
             _lmline_complete_profile_names_zsh "$cmd" clipboard-providers ""
           else

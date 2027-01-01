@@ -481,6 +481,25 @@ PATH="$repo_dir/lmline:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" \
   COMP_CWORD=3
   __lmline_cli_complete
   printf "%s\n" "${COMPREPLY[@]}" | grep -q "^LMLINE_MICROSANDBOX_COMMAND$" || exit 1
+  COMP_WORDS=(lmline config set LMLINE_PROJECT_ "")
+  COMP_CWORD=3
+  COMP_LINE="lmline config set LMLINE_PROJECT_"
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_PROJECT_CONFIG" || exit 1
+  COMP_WORDS=(lmline config project-set LMLINE_ "")
+  COMP_CWORD=3
+  COMP_LINE="lmline config project-set LMLINE_"
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_ASYNC" || exit 1
+  if printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_PROJECT_CONFIG"; then exit 1; fi
+  COMP_WORDS=(lmline config project-set LMLINE_PROJECT_CONFIG "")
+  COMP_CWORD=4
+  COMP_LINE="lmline config project-set LMLINE_PROJECT_CONFIG "
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  [[ ${#COMPREPLY[@]} == 0 ]] || exit 1
   COMP_WORDS=(lmline config describe LMLINE_MIC "")
   COMP_CWORD=3
   __lmline_cli_complete
@@ -580,6 +599,25 @@ EOF
     CURRENT=4
     _lmline
     grep -q "^LMLINE_MICROSANDBOX_COMMAND$" "$OUT" || exit 1
+    OUT="$cfg_tmp/zsh-complete-user-consent.out"
+    : >"$OUT"
+    words=(lmline config set LMLINE_PROJECT_CONFIG "")
+    CURRENT=4
+    _lmline
+    grep -q "^LMLINE_PROJECT_CONFIG$" "$OUT" || exit 1
+    OUT="$cfg_tmp/zsh-complete-project-settings.out"
+    : >"$OUT"
+    words=(lmline config project-set LMLINE_ "")
+    CURRENT=4
+    _lmline
+    grep -q "^LMLINE_ASYNC$" "$OUT" || exit 1
+    if grep -q "^LMLINE_PROJECT_CONFIG$" "$OUT"; then exit 1; fi
+    OUT="$cfg_tmp/zsh-complete-project-consent-values.out"
+    : >"$OUT"
+    words=(lmline config project-set LMLINE_PROJECT_CONFIG "")
+    CURRENT=5
+    _lmline
+    [[ ! -s "$OUT" ]] || exit 1
     OUT="$cfg_tmp/zsh-complete-config-describe.out"
     : >"$OUT"
     words=(lmline config describe LMLINE_MIC "")

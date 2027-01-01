@@ -77,6 +77,7 @@ __lmline_cli_complete() {
   local subcommands="doctor context command-exists command-info commands generate payload sandbox clip config endpoint model copilot chatgpt use current complete history cache risk help debug keys explain enable disable"
   local command=${COMP_WORDS[1]-}
   local sub=${COMP_WORDS[2]-}
+  local setting project_settings
   if (( COMP_CWORD == 1 )); then
     __lmline_compgen_bash "$subcommands" "$cur"
   elif [[ $command == use && $COMP_CWORD == 2 ]]; then
@@ -146,8 +147,16 @@ __lmline_cli_complete() {
     __lmline_compgen_bash "--raw --help" "$cur"
   elif [[ $command == config && $COMP_CWORD == 3 && ${sub} == describe ]]; then
     __lmline_compgen_bash "--raw --help $(lmline complete settings 2>/dev/null)" "$cur"
-  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(set|unset|project-set|project-unset)$ ]]; then
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} == project-set ]]; then
+    project_settings=
+    while IFS= read -r setting; do
+      [[ $setting == LMLINE_PROJECT_CONFIG ]] || project_settings+="$setting "
+    done < <(lmline complete settings 2>/dev/null)
+    __lmline_compgen_bash "$project_settings" "$cur"
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(set|unset|project-unset)$ ]]; then
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
+  elif [[ $command == config && $COMP_CWORD == 4 && ${sub} == project-set && ${COMP_WORDS[3]} == LMLINE_PROJECT_CONFIG ]]; then
+    COMPREPLY=()
   elif [[ $command == config && $COMP_CWORD == 4 && ${sub} =~ ^(set|project-set)$ ]]; then
     if [[ ${COMP_WORDS[3]} == LMLINE_CLIPBOARD_PROVIDER ]]; then
       __lmline_complete_names_bash clipboard-providers "" "$cur"
