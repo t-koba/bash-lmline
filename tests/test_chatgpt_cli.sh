@@ -94,8 +94,8 @@ switched_doctor=$(lmline doctor)
 grep -q '^format=supported$' <<<"$switched_doctor" || fail "switched chatgpt doctor format"
 ok "a switched chatgpt endpoint resolves its model format on use"
 
-# 9. The effective report shows the paid route's budget, while an explicit
-# retry remains visible and an API-key profile keeps the catalog defaults.
+# 9. The effective report shows the shared retry budget on both routes,
+# while an explicit retry remains visible.
 budget_effective=$(lmline config effective)
 grep -q $'^LMLINE_HTTP_RETRIES\t0\t' <<<"$budget_effective" || fail "chatgpt effective retries"
 grep -q $'^LMLINE_TOOL_MODE\tnone\t' <<<"$budget_effective" || fail "chatgpt effective tool mode"
@@ -113,7 +113,7 @@ retry_effective=$(LMLINE_HTTP_RETRIES=2 lmline config effective)
 grep -q $'^LMLINE_HTTP_RETRIES\t2\t' <<<"$retry_effective" || fail "chatgpt explicit retries in effective report"
 lmline use plain gpt-5 >/dev/null || fail "use the api-key endpoint"
 plain_effective=$(lmline config effective)
-grep -q $'^LMLINE_HTTP_RETRIES\t1\t' <<<"$plain_effective" || fail "api-key effective retries"
+grep -q $'^LMLINE_HTTP_RETRIES\t0\t' <<<"$plain_effective" || fail "api-key effective retries"
 grep -q $'^LMLINE_TOOL_MODE\tauto\t' <<<"$plain_effective" || fail "api-key effective tool mode"
 grep -q $'^LMLINE_TEMPERATURE\t0.2\t' <<<"$plain_effective" || fail "api-key effective temperature"
 grep -q $'^LMLINE_MAX_TOKENS\t1200\t' <<<"$plain_effective" || fail "api-key effective max tokens"

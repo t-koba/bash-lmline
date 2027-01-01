@@ -262,7 +262,7 @@ describe_history=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline"
 grep -Fq 'must be a real, non-symlink, user-owned mode 0700 directory or records are skipped' <<<"$describe_history" || fail "config describe history privacy"
 grep -Fq 'trailing slash, "." or ".." cannot hide a symlink' <<<"$describe_history" || fail "config describe history dot components"
 describe_retries=$(LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config describe LMLINE_HTTP_RETRIES)
-grep -Fq '0 by default on ChatGPT or native-search routes' <<<"$describe_retries" || fail "config describe retry default"
+grep -Fq 'disabled by default because a failed response may follow an accepted request' <<<"$describe_retries" || fail "config describe retry default"
 if LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config describe LMLINE_NOT_A_SETTING >"$cfg_tmp/describe-bad.out" 2>"$cfg_tmp/describe-bad.err"; then
   fail "config describe unknown setting rejected"
 fi

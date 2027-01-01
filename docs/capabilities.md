@@ -111,7 +111,7 @@ Only exact matches of redacted single-line entries are returned; multiline
 entries are skipped rather than split.
 Native `Ctrl-r` reverse search is never bound by lmline.
 
-## Request budget on a paid route
+## Request budgets
 
 A repeated provider request can incur another API charge, spend plan usage,
 or repeat a billed search. This table separates HTTP retries from
@@ -119,15 +119,16 @@ application-level retries and local tool rounds:
 
 | Route | HTTP retries | Application-level retries | Local tool rounds |
 | --- | --- | --- | --- |
-| `api-key` without search | yes (default 1) | compatibility/format, candidate-validation, empty-answer, and optional chat-stream fallback | yes (`LMLINE_MAX_TOOL_ROUNDS`, default 4) |
-| `chatgpt` | no by default; a positive `LMLINE_HTTP_RETRIES` enables | none | none |
-| `api-key` with native search | no by default; a positive `LMLINE_HTTP_RETRIES` enables | none | yes |
+| `api-key` without search | disabled by default; positive `LMLINE_HTTP_RETRIES` opts in | compatibility/format, candidate-validation, empty-answer, and optional chat-stream fallback | yes (`LMLINE_MAX_TOOL_ROUNDS`, default 4) |
+| `chatgpt` | disabled by default; positive `LMLINE_HTTP_RETRIES` opts in | none | none |
+| `api-key` with native search | disabled by default; positive `LMLINE_HTTP_RETRIES` opts in | none | yes |
 
 `LMLINE_HTTP_RETRIES` covers transient HTTP statuses (429, 502, 503, and 504)
-and curl failures. A curl failure can happen after the provider accepts a
-request, so an explicitly enabled retry can repeat ChatGPT plan usage or a
-billed search. On routes where candidate-validation or empty-answer retries
-are allowed, those retries omit local function tools.
+and curl failures on every route. A curl failure can happen after the provider
+accepts a request, so an explicitly enabled retry can incur another API
+charge, spend plan usage, or repeat a billed search. On routes where
+candidate-validation or empty-answer retries are allowed, those retries omit
+local function tools.
 
 With `LMLINE_STREAM=1` on the `chat` format, an explain/clip request can also
 make one no-`stream_options` compatibility request after a successful curl

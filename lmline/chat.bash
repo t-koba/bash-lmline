@@ -112,7 +112,7 @@ __lmline_curl_chat() {
 # Retries transient failures (curl errors, HTTP 429/502/503/504) up to
 # LMLINE_HTTP_RETRIES times with LMLINE_RETRY_DELAY seconds between attempts.
 __lmline_curl_chat_with_retry() {
-  local response=$1 payload=$2 attempt=0 max_retries=${LMLINE_HTTP_RETRIES:-1} curl_meta http_code
+  local response=$1 payload=$2 attempt=0 max_retries=${LMLINE_HTTP_RETRIES:-0} curl_meta http_code
   while :; do
     if curl_meta=$(__lmline_curl_chat "$response" "$payload"); then
       http_code=${curl_meta%%$'\t'*}
@@ -1779,7 +1779,7 @@ __lmline_stream_classify_buffered() {
     return 4
   fi
   if [[ $buffered_code == 429 || $buffered_code == 502 || $buffered_code == 503 || $buffered_code == 504 ]] &&
-    [[ ${LMLINE_HTTP_RETRIES:-1} =~ ^[0-9]+$ ]] && (( LMLINE_HTTP_RETRIES >= 1 )) &&
+    [[ ${LMLINE_HTTP_RETRIES:-0} =~ ^[0-9]+$ ]] && (( LMLINE_HTTP_RETRIES >= 1 )) &&
     __lmline_request_repeat_allowed; then
     return 1
   fi

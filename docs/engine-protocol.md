@@ -355,8 +355,9 @@ lmline-citation: <url>\t<title>  # a URL the answer cites (native search)
 
 - Empty `rewrite` input exits 0 with no output.
 - The engine retries transient provider failures (HTTP 429/502/503/504 and
-  curl errors) `LMLINE_HTTP_RETRIES` times. On the ChatGPT and native-search
-  routes retries default to 0, so only an explicit value enables them. On a
+  curl errors) `LMLINE_HTTP_RETRIES` times; the default is 0 on every route
+  because a failed response may follow a request the provider already accepted.
+  A positive explicit value opts in. On a
   `chat`/`responses`-format HTTP 400 naming `max_tokens`,
   `max_completion_tokens`, `max_output_tokens`, or `temperature`, it retries once without
   `temperature` (and with `max_completion_tokens` in place of `max_tokens` on `chat`).

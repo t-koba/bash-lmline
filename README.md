@@ -234,11 +234,11 @@ and only the internal token command prints one, on stdout.
 
 On this route the request follows the contract of the subscription API: the
 Responses format, `store: false`, `stream: true`, the instructions as
-`instructions`, and no sampling or account fields. Retries are disabled by
-default because another request can spend the plan; a positive explicit
-`LMLINE_HTTP_RETRIES` enables retries for transient HTTP statuses
-(429, 502, 503, and 504) and curl failures. A curl failure may happen after
-the provider receives the request, so a retry may spend plan usage again.
+`instructions`, and no sampling or account fields. Automatic retries of
+transient HTTP statuses and curl failures are disabled by default on every
+route: a failed response can follow a request the provider already accepted.
+A positive explicit `LMLINE_HTTP_RETRIES` opts in and may spend plan usage
+again if the provider accepted the first request.
 Compatibility, validation, and empty-answer retries remain disabled. Local
 tools are off, so there are no tool rounds that would spend another plan
 request.
@@ -2181,7 +2181,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_CHATGPT_NO_BROWSER` | `0` | skip the browser during the ChatGPT sign-in (`0` opens it, `1` skips it) |
 | `LMLINE_WEB_SEARCH` | `0` | native provider web search (`0` disables, `1` enables; Responses format only) |
 | `LMLINE_ENGINE_TIMEOUT` | `60` | seconds per provider request; positive decimal capped at `2147483642` for portable async tracking, invalid values use the default |
-| `LMLINE_HTTP_RETRIES` | `1` | transient HTTP-status and curl retries (0 by default on ChatGPT or native-search routes; a positive explicit value enables them) |
+| `LMLINE_HTTP_RETRIES` | `0` | transient HTTP-status and curl retries (disabled by default because a failed response may follow an accepted request; a positive value opts in) |
 | `LMLINE_RETRY_DELAY` | `1` | seconds between retries |
 | `LMLINE_CACHE_TTL` | `600` | response cache TTL in seconds (0 disables) |
 | `LMLINE_CACHE_MAX_BYTES` | `4194304` | maximum total bytes of completed response cache entries |

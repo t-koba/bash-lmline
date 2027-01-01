@@ -83,6 +83,16 @@ SSE
     fi
     write_buffered
     ;;
+  accepted-timeout)
+    if (( count == 1 )); then
+      printf 'curl: (28) response lost after request transmission\n' >&2
+      exit 28
+    fi
+    cat >"$out" <<'JSON'
+{"choices":[{"message":{"role":"assistant","content":"echo safe"},"finish_reason":"stop"}]}
+JSON
+    printf '200\tapplication/json'
+    ;;
   toolround)
     if (( count <= 1 )); then
       cat >"$out" <<'JSON'
@@ -578,9 +588,30 @@ fi
 [[ "$(cat "$count_file")" == 1 ]] || fail "default native-search HTTP 429 was retried"
 ok "native search does not retry HTTP 429 by default"
 
-# 17. The effective report shows the same retry budget: a search-enabled
-# route defaults to 0, an explicit value stays visible, and a route without
-# search keeps the catalog default.
+# 17. Ordinary API-key requests also avoid retrying an ambiguous transport
+# failure unless the user explicitly opts in.
+reset_fake
+if run_engine LMLINE_API_FORMAT=chat LMLINE_WEB_SEARCH=0 LMLINE_CACHE_TTL=0 \
+    LMLINE_RETRY_DELAY=0 LMLINE_FAKE_CURL_MODE=accepted-timeout \
+    >"$ws_tmp/t17-default.out" 2>"$ws_tmp/t17-default.err"; then
+  fail "default API-key timeout unexpectedly returned a candidate"
+fi
+[[ "$(cat "$count_file")" == 1 ]] || fail "default API-key timeout repeated the provider request"
+ok "API-key route does not repeat an ambiguous curl failure by default"
+
+reset_fake
+if ! run_engine LMLINE_API_FORMAT=chat LMLINE_WEB_SEARCH=0 LMLINE_CACHE_TTL=0 \
+    LMLINE_HTTP_RETRIES=1 LMLINE_RETRY_DELAY=0 LMLINE_FAKE_CURL_MODE=accepted-timeout \
+    >"$ws_tmp/t17-opt-in.out" 2>"$ws_tmp/t17-opt-in.err"; then
+  fail "explicit API-key retry did not recover"
+fi
+[[ "$(cat "$count_file")" == 2 ]] || fail "explicit API-key retry count"
+[[ "$(candidates_of <"$ws_tmp/t17-opt-in.out")" == "echo safe" ]] \
+  || fail "explicit API-key retry candidate"
+ok "explicit API-key retry remains available"
+
+# 18. The effective report shows the same retry budget on all routes: an
+# explicit value stays visible and the ordinary default is 0.
 search_effective=$(env -u LMLINE_HTTP_RETRIES LMLINE_CONFIG_DIR="$ws_tmp/config-effective" \
   LMLINE_WEB_SEARCH=1 "$repo_dir/lmline/lmline" config effective) \
   || fail "native-search effective report"
@@ -596,9 +627,9 @@ grep -q $'^LMLINE_HTTP_RETRIES\t2\t' <<<"$explicit_effective" \
 plain_effective=$(env -u LMLINE_HTTP_RETRIES -u LMLINE_WEB_SEARCH \
   LMLINE_CONFIG_DIR="$ws_tmp/config-effective" "$repo_dir/lmline/lmline" config effective) \
   || fail "plain effective report"
-grep -q $'^LMLINE_HTTP_RETRIES\t1\t' <<<"$plain_effective" \
+grep -q $'^LMLINE_HTTP_RETRIES\t0\t' <<<"$plain_effective" \
   || fail "plain effective retries"
-ok "the effective report shows the native-search retry default"
+ok "the effective report shows the global opt-in retry default"
 
 # Exercise the bundled engine without the widget's redundant privacy overrides.
 reset_fake

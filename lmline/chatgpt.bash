@@ -23,32 +23,11 @@ if ! declare -F __lmline_tmp_root >/dev/null 2>&1; then
   source "${BASH_SOURCE[0]%/*}/config.bash"
 fi
 
-# A paid route repeats a provider request only when the user asked for it: a
-# repeat on the ChatGPT plan route spends the plan, and a repeat on a
-# search-enabled route can bill another provider search. The engine and
-# `config effective` both read this owner, so the displayed value is the one
-# the request path uses. An unset value means 0; an explicit value is kept.
-__lmline_paid_route_retries() {
-  local default=$1
-  if [[ "${LMLINE_AUTH_MODE:-api-key}" != chatgpt ]] && ! __lmline_web_search_enabled; then
-    printf '%s' "$default"
-    return
-  fi
-  if [[ -n "${LMLINE_HTTP_RETRIES+x}" ]] &&
-    { [[ -z "${__lmline_http_retries_explicit+x}" ]] ||
-      (( __lmline_http_retries_explicit == 1 )); }; then
-    printf '%s' "$LMLINE_HTTP_RETRIES"
-  else
-    printf '0'
-  fi
-}
-
 # The plan route's effective request budget. The engine's request decisions
 # and `config effective` both read it, so the displayed budget is the one used.
 __lmline_chatgpt_route_setting() {
   local key=$1 default=${2-}
   case "$key" in
-    LMLINE_HTTP_RETRIES) __lmline_paid_route_retries "$default" ;;
     LMLINE_TOOL_MODE)
       case "${LMLINE_TOOL_MODE:-none}" in
         openai) printf 'refused (openai)' ;;

@@ -71,16 +71,13 @@ readonly __LMLINE_DEFAULT_CLIP_MAX_TOKENS=1200
 __lmline_load_all_config
 
 __lmline_init_dirs "$script_dir"
-# Settings already present (environment or persisted config) are explicit.
-# The built-in defaults applied below are not, and paid routes use that
-# difference to keep their defaults conservative.
+# Settings already present (environment or persisted config) are explicit;
+# built-in defaults applied below are not.
 __lmline_api_format_explicit=0
 [[ -n "${LMLINE_API_FORMAT+x}" ]] && __lmline_api_format_explicit=1
 __lmline_tool_mode_explicit=0
 # shellcheck disable=SC2031 # This engine process consumes its own tool-mode default below.
 [[ -n "${LMLINE_TOOL_MODE+x}" ]] && __lmline_tool_mode_explicit=1
-__lmline_http_retries_explicit=0
-[[ -n "${LMLINE_HTTP_RETRIES+x}" ]] && __lmline_http_retries_explicit=1
 : "${LMLINE_BASE_URL:=}"
 : "${LMLINE_MODEL:=}"
 : "${LMLINE_API_FORMAT:=chat}"
@@ -115,7 +112,7 @@ __lmline_validate_opencode_go "$LMLINE_OPENCODE_GO" || exit $?
 : "${LMLINE_TOOL_RESULT_SUMMARY_MIN_CHARS:=12000}"
 : "${LMLINE_TOOL_RESULT_SUMMARY_MAX_TOKENS:=300}"
 : "${LMLINE_TOOL_RESULT_MAX_BYTES:=8000}"
-: "${LMLINE_HTTP_RETRIES:=1}"
+: "${LMLINE_HTTP_RETRIES:=0}"
 : "${LMLINE_RETRY_DELAY:=1}"
 : "${LMLINE_CACHE_TTL:=600}"
 : "${LMLINE_STREAM:=0}"
@@ -200,7 +197,7 @@ __lmline_clamp_int LMLINE_MAX_CANDIDATE_BYTES 4096 0 1
 # Async shell watchdog arithmetic is portable through this signed 32-bit cap;
 # leave room for its five-second grace period.
 __lmline_clamp_int LMLINE_ENGINE_TIMEOUT 60 2147483642
-__lmline_clamp_int LMLINE_HTTP_RETRIES 1 0 1
+__lmline_clamp_int LMLINE_HTTP_RETRIES 0 0 1
 __lmline_clamp_int LMLINE_RETRY_DELAY 1 0 1
 __lmline_clamp_int LMLINE_CACHE_TTL 600 0 1
 __lmline_clamp_int LMLINE_CACHE_MAX_BYTES 4194304
@@ -501,12 +498,6 @@ if __lmline_web_search_enabled && [[ "$LMLINE_API_FORMAT" != responses ]]; then
   printf 'lmline-engine: native web search requires the Responses API format; the current api_format is %s\n' "${LMLINE_API_FORMAT:-chat}" >&2
   printf 'lmline-engine: set LMLINE_API_FORMAT=responses for this endpoint to enable it\n' >&2
   exit 2
-fi
-# A retry repeats a provider request. On a paid route (ChatGPT plan usage or
-# native web search) that can spend the user's plan or repeat a billed
-# search, so the default is a single attempt unless retries were requested.
-if [[ "$LMLINE_AUTH_MODE" == chatgpt ]] || __lmline_web_search_enabled; then
-  LMLINE_HTTP_RETRIES=$(__lmline_paid_route_retries "$LMLINE_HTTP_RETRIES")
 fi
 if [[ "$LMLINE_AUTH_MODE" == chatgpt ]]; then
   if [[ "${LMLINE_STORE:-0}" == 1 ]]; then
