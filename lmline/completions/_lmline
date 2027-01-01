@@ -87,9 +87,15 @@ _lmline() {
         config:project-set)
           local -a project_settings
           project_settings=("${(@f)$($cmd complete settings 2>/dev/null)}")
-          compadd -- "${(@)project_settings:#LMLINE_PROJECT_CONFIG}"
+          project_settings=("${(@)project_settings:#LMLINE_PROJECT_CONFIG}")
+          compadd -- "${(@)project_settings:#LMLINE_CONFIG_DIR}"
           ;;
-        config:set|config:unset|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
+        config:set)
+          local -a user_settings
+          user_settings=("${(@f)$($cmd complete settings 2>/dev/null)}")
+          compadd -- "${(@)user_settings:#LMLINE_CONFIG_DIR}"
+          ;;
+        config:unset|config:project-unset) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         complete:subcommands) compadd -- "${(@f)$($cmd complete commands 2>/dev/null)}" ;;
         complete:setting-values) compadd -- "${(@f)$($cmd complete settings 2>/dev/null)}" ;;
         debug:trace) compadd -- on off ;;
@@ -102,7 +108,7 @@ _lmline() {
           [[ "$words[4]" == --workspace ]] && compadd -- readonly writable none
           ;;
         config:set|config:project-set)
-          [[ "$words[3]" == project-set && "$words[4]" == LMLINE_PROJECT_CONFIG ]] && return 0
+          [[ "$words[4]" == LMLINE_CONFIG_DIR || ( "$words[3]" == project-set && "$words[4]" == LMLINE_PROJECT_CONFIG ) ]] && return 0
           if [[ "$words[4]" == LMLINE_CLIPBOARD_PROVIDER ]]; then
             _lmline_complete_profile_names_zsh "$cmd" clipboard-providers ""
           else

@@ -150,12 +150,19 @@ __lmline_cli_complete() {
   elif [[ $command == config && $COMP_CWORD == 3 && ${sub} == project-set ]]; then
     project_settings=
     while IFS= read -r setting; do
-      [[ $setting == LMLINE_PROJECT_CONFIG ]] || project_settings+="$setting "
+      [[ $setting == LMLINE_PROJECT_CONFIG || $setting == LMLINE_CONFIG_DIR ]] || project_settings+="$setting "
     done < <(lmline complete settings 2>/dev/null)
     __lmline_compgen_bash "$project_settings" "$cur"
-  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(set|unset|project-unset)$ ]]; then
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} == set ]]; then
+    user_settings=
+    while IFS= read -r setting; do
+      [[ $setting == LMLINE_CONFIG_DIR ]] || user_settings+="$setting "
+    done < <(lmline complete settings 2>/dev/null)
+    __lmline_compgen_bash "$user_settings" "$cur"
+  elif [[ $command == config && $COMP_CWORD == 3 && ${sub} =~ ^(unset|project-unset)$ ]]; then
     __lmline_compgen_bash "$(lmline complete settings 2>/dev/null)" "$cur"
-  elif [[ $command == config && $COMP_CWORD == 4 && ${sub} == project-set && ${COMP_WORDS[3]} == LMLINE_PROJECT_CONFIG ]]; then
+  elif [[ $command == config && $COMP_CWORD == 4 && ${COMP_WORDS[3]} == LMLINE_CONFIG_DIR && ${sub} =~ ^(set|project-set)$ ]] ||
+    [[ $command == config && $COMP_CWORD == 4 && ${sub} == project-set && ${COMP_WORDS[3]} == LMLINE_PROJECT_CONFIG ]]; then
     COMPREPLY=()
   elif [[ $command == config && $COMP_CWORD == 4 && ${sub} =~ ^(set|project-set)$ ]]; then
     if [[ ${COMP_WORDS[3]} == LMLINE_CLIPBOARD_PROVIDER ]]; then

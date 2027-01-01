@@ -500,6 +500,36 @@ PATH="$repo_dir/lmline:$PATH" LMLINE_CONFIG_DIR="$profiles_dir" \
   COMP_POINT=${#COMP_LINE}
   __lmline_cli_complete
   [[ ${#COMPREPLY[@]} == 0 ]] || exit 1
+  COMP_WORDS=(lmline config set LMLINE_CONFIG_ "")
+  COMP_CWORD=3
+  COMP_LINE="lmline config set LMLINE_CONFIG_"
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  if printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_CONFIG_DIR"; then exit 1; fi
+  COMP_WORDS=(lmline config set LMLINE_CONFIG_DIR "")
+  COMP_CWORD=4
+  COMP_LINE="lmline config set LMLINE_CONFIG_DIR "
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  [[ ${#COMPREPLY[@]} == 0 ]] || exit 1
+  COMP_WORDS=(lmline config project-set LMLINE_CONFIG_ "")
+  COMP_CWORD=3
+  COMP_LINE="lmline config project-set LMLINE_CONFIG_"
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  if printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_CONFIG_DIR"; then exit 1; fi
+  COMP_WORDS=(lmline config project-set LMLINE_CONFIG_DIR "")
+  COMP_CWORD=4
+  COMP_LINE="lmline config project-set LMLINE_CONFIG_DIR "
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  [[ ${#COMPREPLY[@]} == 0 ]] || exit 1
+  COMP_WORDS=(lmline config unset LMLINE_CONFIG_ "")
+  COMP_CWORD=3
+  COMP_LINE="lmline config unset LMLINE_CONFIG_"
+  COMP_POINT=${#COMP_LINE}
+  __lmline_cli_complete
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx "LMLINE_CONFIG_DIR" || exit 1
   COMP_WORDS=(lmline config describe LMLINE_MIC "")
   COMP_CWORD=3
   __lmline_cli_complete
@@ -618,6 +648,36 @@ EOF
     CURRENT=5
     _lmline
     [[ ! -s "$OUT" ]] || exit 1
+    OUT="$cfg_tmp/zsh-complete-user-config-dir.out"
+    : >"$OUT"
+    words=(lmline config set LMLINE_CONFIG_ "")
+    CURRENT=4
+    _lmline
+    if grep -q "^LMLINE_CONFIG_DIR$" "$OUT"; then exit 1; fi
+    OUT="$cfg_tmp/zsh-complete-user-config-dir-values.out"
+    : >"$OUT"
+    words=(lmline config set LMLINE_CONFIG_DIR "")
+    CURRENT=5
+    _lmline
+    [[ ! -s "$OUT" ]] || exit 1
+    OUT="$cfg_tmp/zsh-complete-project-config-dir.out"
+    : >"$OUT"
+    words=(lmline config project-set LMLINE_CONFIG_ "")
+    CURRENT=4
+    _lmline
+    if grep -q "^LMLINE_CONFIG_DIR$" "$OUT"; then exit 1; fi
+    OUT="$cfg_tmp/zsh-complete-project-config-dir-values.out"
+    : >"$OUT"
+    words=(lmline config project-set LMLINE_CONFIG_DIR "")
+    CURRENT=5
+    _lmline
+    [[ ! -s "$OUT" ]] || exit 1
+    OUT="$cfg_tmp/zsh-complete-user-config-dir-unset.out"
+    : >"$OUT"
+    words=(lmline config unset LMLINE_CONFIG_ "")
+    CURRENT=4
+    _lmline
+    grep -q "^LMLINE_CONFIG_DIR$" "$OUT" || exit 1
     OUT="$cfg_tmp/zsh-complete-config-describe.out"
     : >"$OUT"
     words=(lmline config describe LMLINE_MIC "")
