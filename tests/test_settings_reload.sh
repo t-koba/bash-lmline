@@ -272,6 +272,34 @@ if command -v zsh >/dev/null 2>&1; then
       [[ "${LMLINE_PROJECT_CONFIG:-}" == 1 && "${LMLINE_PROGRESS:-}" == project-value ]] || exit 32
     done
   ' _ "$repo_dir" "$reload_tmp/zsh-env-config" || fail "zsh environment project consent survives reload"
+  # A caller can revoke environment-owned consent while the prompt is alive;
+  # the next real widget dispatch must use the caller model, not project data.
+  revoke_dir="$reload_tmp/zsh-live-revoke"
+  mkdir -p "$revoke_dir/config"
+  cat >"$revoke_dir/engine" <<'EOF_ENGINE'
+#!/usr/bin/env bash
+printf '%s|%s\n' "${LMLINE_MODEL-}" "${LMLINE_PROJECT_CONFIG-}" >>"$LMLINE_TEST_DISPATCH_LOG"
+printf 'lmline-candidate: printf safe\n'
+EOF_ENGINE
+  chmod +x "$revoke_dir/engine"
+  printf '%s\n' \
+    "export LMLINE_MODEL=project-model" \
+    "export LMLINE_PROJECT_CONFIG=0" >"$revoke_dir/.lmline.bash"
+  (
+    cd "$revoke_dir" || exit 1
+    LMLINE_CONFIG_DIR="$revoke_dir/config" LMLINE_PROJECT_CONFIG=1 \
+      LMLINE_MODEL=caller-model LMLINE_ENGINE="$revoke_dir/engine" \
+      LMLINE_TEST_DISPATCH_LOG="$revoke_dir/dispatch.log" zsh -fic '
+        source "$1/lmline/init.zsh"
+        [[ "$LMLINE_MODEL" == project-model && "$LMLINE_PROJECT_CONFIG" == 1 ]] || exit 35
+        export LMLINE_PROJECT_CONFIG=0
+        BUFFER="echo before"
+        CURSOR=${#BUFFER}
+        zle() { return 0; }
+        lmline-zsh-generate-widget || :
+      ' _ "$repo_dir"
+  ) || fail "zsh caller consent revocation reaches the Generate dispatch boundary"
+  [[ $(<"$revoke_dir/dispatch.log") == 'caller-model|0' ]] || fail "zsh Generate dispatch retained project settings after consent revocation"
   LMLINE_CONFIG_DIR="$reload_tmp/zsh-injection-config" \
     LMLINE_MODEL=$'ordinary\nLMLINE_TOOL_COMMAND_INFO=1' zsh -fic '
     cfg=$2
@@ -558,21 +586,20 @@ else
   ok 'bash reload applies atomic project replacement on the following reload'
 fi
 
-# When a project file turns consent off, the bridge still applied that file.
-# Its recorded checksum must match what the reload helper recomputes, or every
-# widget starts another Bash bridge without ever settling.
-self_disable=$reload_tmp/zsh-self-disable
-mkdir -p "$self_disable/config" "$self_disable/project"
-printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$self_disable/config/settings.bash"
+# A project file cannot set either side of the consent gate. Ignoring its
+# attempt must leave the bridge checksum stable so reload does not repeat.
+project_gate=$reload_tmp/zsh-project-gate
+mkdir -p "$project_gate/config" "$project_gate/project"
+printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' >"$project_gate/config/settings.bash"
 printf '%s\n' 'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_SPINNER=2' \
-  >"$self_disable/project/.lmline.bash"
+  >"$project_gate/project/.lmline.bash"
 if command -v zsh >/dev/null 2>&1; then
-  LMLINE_CONFIG_DIR="$self_disable/config" zsh -fic '
+  LMLINE_CONFIG_DIR="$project_gate/config" zsh -fic '
     cd "$2/project" || exit 1
     typeset -g project_enabled=USER_VALUE
     source "$1/lmline/init.zsh" || exit 1
     [[ "$project_enabled" == USER_VALUE ]] || exit 40
-    [[ "${LMLINE_SPINNER:-}" == 2 ]] || exit 41
+    [[ "${LMLINE_SPINNER:-}" == 2 && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 41
     bridges=0
     bash() { bridges=$((bridges + 1)); command bash "$@"; }
     expected=$(__lmline_zsh_project_cksum) || exit 42
@@ -581,9 +608,9 @@ if command -v zsh >/dev/null 2>&1; then
       [[ "${__LMLINE_ZSH_PROJECT_CKSUM-}" == "$expected" ]] || exit 44
     done
     (( bridges == 0 ))
-  ' _ "$repo_dir" "$self_disable" >/dev/null 2>&1 \
-    || fail 'zsh reload settles when a project file disables consent'
-  ok 'zsh reload settles when a project file disables consent'
+  ' _ "$repo_dir" "$project_gate" >/dev/null 2>&1 \
+    || fail 'zsh ignores project consent entries and settles'
+  ok 'zsh ignores project consent entries and settles'
 fi
 
 # One prepared boundary serves both reload checksums: its tab-separated pair
@@ -737,45 +764,57 @@ else
   ok "bash checksum recovery reloads current settings and revokes stale opt-ins"
 fi
 
-# A project file may set the consent key itself after the loader applied it.
-# Its later edits must still be seen, while the self-opt-out stays in force.
-self_opt_out=$reload_tmp/self-opt-out
+# Project files cannot alter consent; a caller revocation is remembered under
+# user-settings precedence and takes effect as soon as that setting is removed.
+consent_reload=$reload_tmp/consent-reload
 for shell_name in bash zsh; do
-  mkdir -p "$self_opt_out/$shell_name/config" "$self_opt_out/$shell_name/project"
+  mkdir -p "$consent_reload/$shell_name/config" "$consent_reload/$shell_name/project"
   printf '%s\n' 'export LMLINE_PROJECT_CONFIG=1' \
-    >"$self_opt_out/$shell_name/config/settings.bash"
+    >"$consent_reload/$shell_name/config/settings.bash"
   printf '%s\n' \
-    'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_SPINNER=1' \
-    >"$self_opt_out/$shell_name/project/.lmline.bash"
+    'export LMLINE_PROJECT_CONFIG=0' 'export LMLINE_MODEL=project-model' \
+    >"$consent_reload/$shell_name/project/.lmline.bash"
 done
-LMLINE_CONFIG_DIR="$self_opt_out/bash/config" bash --norc -c '
+LMLINE_CONFIG_DIR="$consent_reload/bash/config" LMLINE_PROJECT_CONFIG=0 bash --norc -c '
   set -euo pipefail
   source "$1/lmline/config.bash"
   cd "$2/project"
   __lmline_load_all_config
   __LMLINE_SETTINGS_CKSUM=$(__lmline_settings_cksum <"$3/settings.bash")
-  [[ $LMLINE_SPINNER == 1 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 81
+  [[ $LMLINE_MODEL == project-model && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 81
   printf "%s\n" \
-    "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_SPINNER=9" \
+    "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_MODEL=project-edited" \
     >"$2/project/.lmline.bash"
   __lmline_reload_settings_if_changed "$3"
-  [[ $LMLINE_SPINNER == 9 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 82
-' _ "$repo_dir" "$self_opt_out/bash" "$self_opt_out/bash/config" \
-  || fail "bash reload misses self-opt-out project edits"
+  [[ $LMLINE_MODEL == project-edited && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 82
+  export LMLINE_PROJECT_CONFIG=0
+  __lmline_reload_settings_if_changed "$3"
+  [[ $LMLINE_MODEL == project-edited && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 83
+  rm "$3/settings.bash"
+  __lmline_reload_settings_if_changed "$3"
+  [[ ${LMLINE_PROJECT_CONFIG:-0} == 0 && -z ${LMLINE_MODEL-} ]] || exit 84
+' _ "$repo_dir" "$consent_reload/bash" "$consent_reload/bash/config" \
+  || fail "bash caller consent and user-settings precedence"
 if command -v zsh >/dev/null 2>&1; then
-  LMLINE_CONFIG_DIR="$self_opt_out/zsh/config" zsh -fic '
+  LMLINE_CONFIG_DIR="$consent_reload/zsh/config" LMLINE_PROJECT_CONFIG=0 zsh -fic '
     cd "$2/project" || exit 1
     source "$1/lmline/init.zsh" || exit 1
-    [[ $LMLINE_SPINNER == 1 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 83
+    [[ $LMLINE_MODEL == project-model && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 85
     printf "%s\n" \
-      "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_SPINNER=9" \
+      "export LMLINE_PROJECT_CONFIG=0" "export LMLINE_MODEL=project-edited" \
       >"$2/project/.lmline.bash"
     __lmline_zsh_reload_settings_if_changed || exit 1
-    [[ $LMLINE_SPINNER == 9 && $LMLINE_PROJECT_CONFIG == 0 ]] || exit 84
-  ' _ "$repo_dir" "$self_opt_out/zsh" "$self_opt_out/zsh/config" >/dev/null 2>&1 \
-    || fail "zsh reload misses self-opt-out project edits"
-  ok "shell reloads see edits to self-opt-out project files"
+    [[ $LMLINE_MODEL == project-edited && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 86
+    export LMLINE_PROJECT_CONFIG=0
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ $LMLINE_MODEL == project-edited && $LMLINE_PROJECT_CONFIG == 1 ]] || exit 87
+    rm "$3/settings.bash"
+    __lmline_zsh_reload_settings_if_changed || exit 1
+    [[ ${LMLINE_PROJECT_CONFIG:-0} == 0 && -z ${LMLINE_MODEL-} ]] || exit 88
+  ' _ "$repo_dir" "$consent_reload/zsh" "$consent_reload/zsh/config" >/dev/null 2>&1 \
+    || fail "zsh caller consent and user-settings precedence"
+  ok "interactive consent changes respect user-settings precedence"
 else
-  ok "bash reload sees edits to self-opt-out project files"
+  ok "bash caller consent and user-settings precedence"
 fi
 

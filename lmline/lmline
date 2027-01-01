@@ -881,7 +881,7 @@ usage: lmline config project-set KEY VALUE
 Persist a project-local setting in ./.lmline.bash.
 
 Project files only take effect when the user enables LMLINE_PROJECT_CONFIG
-in their own settings or environment; a project file cannot enable it.
+in their own settings or environment; a project file cannot set the opt-in.
 EOF
       ;;
     config:project-unset) cat <<'EOF'
@@ -1293,6 +1293,10 @@ __lmline_validate_setting_assignment() {
   }
   if [[ $key == LMLINE_CONFIG_DIR ]]; then
     printf 'lmline: set LMLINE_CONFIG_DIR in your environment, not in a config file\n' >&2
+    return 2
+  fi
+  if [[ $operation == project-set && $key == LMLINE_PROJECT_CONFIG ]]; then
+    printf 'lmline: set LMLINE_PROJECT_CONFIG in user settings or the environment, not a project file\n' >&2
     return 2
   fi
   __lmline_setting_catalog_line "$key" >/dev/null || {

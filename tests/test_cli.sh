@@ -1907,6 +1907,9 @@ LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config get | gr
 ! LMLINE_CONFIG_DIR="$install_like_dir" "$install_like_bin/lmline" config get | grep -q "__lmline_quote_single" || fail "installed config get must not print support helper"
 (
   cd "$cfg_tmp" || fail "could not enter temporary config directory"
+  if LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-set LMLINE_PROJECT_CONFIG 1 >/dev/null 2>&1; then
+    fail "project-set accepted the project consent gate"
+  fi
   LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-set LMLINE_ASYNC 1
   LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-get | grep -q "LMLINE_ASYNC=.*1"
   LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/lmline" config project-set LMLINE_AUTH_SCHEME ""

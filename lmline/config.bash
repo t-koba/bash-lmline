@@ -281,8 +281,11 @@ __lmline_load_export_file() {
     key=${line%%=*}
     raw=${line#*=}
     [[ "$key" =~ ^LMLINE_[A-Z0-9_]+$ && "$line" == *=* ]] || continue
-    # Files cannot relocate the settings, support files or secret store.
+    # Config files cannot relocate settings; project files cannot set their gate.
     [[ $key != LMLINE_CONFIG_DIR ]] || continue
+    if [[ ${2-} == project && $key == LMLINE_PROJECT_CONFIG ]]; then
+      continue
+    fi
     __lmline_parse_export_value "$raw" value || continue
     printf -v "$key" '%s' "$value"
     export "${key?}"
@@ -344,6 +347,68 @@ __lmline_capture_env_baseline() {
   done
 }
 
+# Track caller consent separately from file-applied values. User settings may
+# override it; project files cannot own the gate that decides whether they load.
+__lmline_init_project_config_consent() {
+  local base
+  [[ ${__LMLINE_PROJECT_CONFIG_CALLER_SET+x} ]] && return 0
+  if __lmline_key_in_list "$__LMLINE_ENV_BASELINE_KEYS" LMLINE_PROJECT_CONFIG; then
+    base=__LMLINE_ENV_BASELINE_LMLINE_PROJECT_CONFIG
+    __LMLINE_PROJECT_CONFIG_CALLER_SET=1
+    __LMLINE_PROJECT_CONFIG_CALLER_VALUE=${!base}
+    if __lmline_key_in_list "$__LMLINE_ENV_EXPORTS" LMLINE_PROJECT_CONFIG; then
+      __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=1
+    else
+      __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=0
+    fi
+  else
+    __LMLINE_PROJECT_CONFIG_CALLER_SET=0
+    __LMLINE_PROJECT_CONFIG_CALLER_VALUE=
+    __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=0
+  fi
+}
+
+# Refresh consent only when the live value is not an unchanged settings-file
+# value; this keeps user-settings precedence while ignoring stale file values.
+__lmline_sync_project_config_consent() {
+  local exported_names export_name
+  __lmline_capture_env_baseline
+  __lmline_init_project_config_consent
+  if __lmline_key_in_list "$__LMLINE_FILE_KEYS" LMLINE_PROJECT_CONFIG &&
+     [[ ${LMLINE_PROJECT_CONFIG+x} && "$LMLINE_PROJECT_CONFIG" == "${__LMLINE_FILESTAMP_LMLINE_PROJECT_CONFIG-}" ]]; then
+    return 0
+  fi
+  if [[ ${LMLINE_PROJECT_CONFIG+x} ]]; then
+    __LMLINE_PROJECT_CONFIG_CALLER_SET=1
+    __LMLINE_PROJECT_CONFIG_CALLER_VALUE=$LMLINE_PROJECT_CONFIG
+    __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=0
+    exported_names=$(compgen -e LMLINE_PROJECT_CONFIG) || exported_names=
+    while IFS= read -r export_name; do
+      if [[ $export_name == LMLINE_PROJECT_CONFIG ]]; then
+        __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=1
+        break
+      fi
+    done <<<"$exported_names"
+  else
+    __LMLINE_PROJECT_CONFIG_CALLER_SET=0
+    __LMLINE_PROJECT_CONFIG_CALLER_VALUE=
+    __LMLINE_PROJECT_CONFIG_CALLER_EXPORTED=0
+  fi
+}
+
+__lmline_restore_project_config_caller() {
+  if [[ ${__LMLINE_PROJECT_CONFIG_CALLER_SET:-0} == 1 ]]; then
+    printf -v LMLINE_PROJECT_CONFIG '%s' "${__LMLINE_PROJECT_CONFIG_CALLER_VALUE-}"
+    if [[ ${__LMLINE_PROJECT_CONFIG_CALLER_EXPORTED:-0} == 1 ]]; then
+      builtin export LMLINE_PROJECT_CONFIG
+    else
+      builtin export -n LMLINE_PROJECT_CONFIG
+    fi
+  else
+    unset LMLINE_PROJECT_CONFIG
+  fi
+}
+
 # Drop values the current files no longer define. A previously file-owned key
 # missing now is restored to its pre-file environment value (or unset) --
 # but only while it still holds the value the files set, so intentional user
@@ -368,6 +433,11 @@ __lmline_reconcile_config_load() {
   for k in $old_keys; do
     [[ -n "$k" ]] || continue
     if __lmline_key_in_list "$new_keys" "$k"; then
+      continue
+    fi
+    if [[ $k == LMLINE_PROJECT_CONFIG ]]; then
+      __lmline_restore_project_config_caller
+      unset "__LMLINE_FILESTAMP_$k"
       continue
     fi
     ref=__LMLINE_FILESTAMP_$k
@@ -521,14 +591,15 @@ __lmline_init_dirs() {
 # Loads the full config hierarchy in precedence order: persistent settings,
 # then project config from the Git root, then project config from $PWD.
 # All entry points (CLI, engine, bash/zsh init) share this single loader.
-# Project files are only read when the user enabled LMLINE_PROJECT_CONFIG in
-# their own settings or environment (off by default). Reconcile persistent
-# settings before checking consent, so removing the opt-in also drops stale
-# project-owned values; the gate runs before project files so they cannot
-# enable themselves.
+# Project files are only read when LMLINE_PROJECT_CONFIG is enabled in user
+# settings or the caller environment (off by default); project files cannot
+# set the gate. Reconcile settings before checking consent so removing the
+# opt-in also drops stale project-owned values.
 __lmline_load_all_config() {
   local config_dir=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline} root
   __lmline_capture_env_baseline
+  __lmline_sync_project_config_consent
+  __lmline_restore_project_config_caller
   __LMLINE_LOAD_KEYS=
   __lmline_load_export_file "$config_dir/settings.bash"
   __lmline_reconcile_config_load
@@ -572,7 +643,16 @@ __lmline_load_all_config() {
 # must come from the caller because LMLINE_CONFIG_DIR is not exported by the
 # shell integrations.
 __lmline_reload_settings_if_changed() {
-  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file __lmline_sums sum project_sum
+  local config_dir=${1:-${LMLINE_CONFIG_DIR:-$HOME/.config/lmline}} file __lmline_sums sum project_sum project_config_changed=1 project_config_enabled=0 consent_stamp
+  __lmline_sync_project_config_consent
+  [[ ${LMLINE_PROJECT_CONFIG:-0} == 1 ]] && project_config_enabled=1
+  [[ $project_config_enabled == "${__LMLINE_PROJECT_FILES_APPLIED:-0}" ]] && project_config_changed=0
+  if __lmline_key_in_list "$__LMLINE_FILE_KEYS" LMLINE_PROJECT_CONFIG; then
+    consent_stamp=${__LMLINE_FILESTAMP_LMLINE_PROJECT_CONFIG-}
+    if [[ ! ${LMLINE_PROJECT_CONFIG+x} || "$LMLINE_PROJECT_CONFIG" != "$consent_stamp" ]]; then
+      project_config_changed=1
+    fi
+  fi
   file=$config_dir/settings.bash
   sum='' project_sum=no-project-config
   if [[ -f $file || ${__LMLINE_PROJECT_FILES_APPLIED:-0} == 1 ]]; then
@@ -594,7 +674,8 @@ __lmline_reload_settings_if_changed() {
   fi
   if [[ "$sum" == "${__LMLINE_SETTINGS_CKSUM:-}" &&
         -n "$project_sum" && "$project_sum" == "${__LMLINE_PROJECT_CKSUM-}" &&
-        "$PWD" == "${__LMLINE_CONFIG_PWD-}" ]]; then
+        "$PWD" == "${__LMLINE_CONFIG_PWD-}" &&
+        $project_config_changed == 0 ]]; then
     return 0
   fi
   __LMLINE_SETTINGS_CKSUM=$sum

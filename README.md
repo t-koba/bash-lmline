@@ -785,10 +785,14 @@ Project files (entries 3 and 4) are only loaded when the user enables
 `LMLINE_PROJECT_CONFIG` (`lmline config set LMLINE_PROJECT_CONFIG 1`) in
 their own settings or environment. It defaults to `0`, so a cloned
 repository cannot change the engine, provider, or tool settings on its own,
-and a project file cannot enable it by itself. **Enable project settings only
-if you trust the projects you work in.** Once enabled, `.lmline.bash` can
-also turn on shell-history search, change its limits and select the engine
-and provider, overriding your personal settings.
+and a project file cannot set the opt-in (`config project-set` rejects it,
+and any such entry in `.lmline.bash` is ignored). In interactive shells, a
+caller-owned change to `LMLINE_PROJECT_CONFIG` takes effect on the next widget
+invocation; a user-settings entry keeps precedence until that entry changes or
+is removed.
+**Enable project settings only if you trust the projects you work in.** Once
+enabled, `.lmline.bash` can also turn on shell-history search, change its limits
+and select the engine and provider, overriding your personal settings.
 
 ## Keys
 
@@ -1430,7 +1434,8 @@ The default workspace mount is read-only. Use `--workspace writable` only when
 you deliberately want sandbox commands to write through to the project tree.
 Use `--workspace none` for image-only checks.
 
-After setup, persist the printed `next_config` commands in the project config (and enable `LMLINE_PROJECT_CONFIG` so project files are loaded).
+After setup, persist the printed `next_config` commands in the project config
+and enable `LMLINE_PROJECT_CONFIG` in user settings or the caller environment.
 Then `LMLINE_EXEC_BACKEND=microsandbox` uses `msb exec` in that named sandbox
 instead of ephemeral `msb run`. Ephemeral images must contain `/bin/sh`:
 lmline overrides the image entrypoint with `/bin/sh` and passes the command

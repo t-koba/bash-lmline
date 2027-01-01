@@ -28,6 +28,9 @@ fi
 (( ${+__LMLINE_ZSH_BASELINE_KEYS} )) || typeset -g __LMLINE_ZSH_BASELINE_KEYS=
 (( ${+__LMLINE_ZSH_BRIDGE_KEYS} )) || typeset -g __LMLINE_ZSH_BRIDGE_KEYS=
 (( ${+__LMLINE_ZSH_BASH_BRIDGE_CHECKED} )) || typeset -g __LMLINE_ZSH_BASH_BRIDGE_CHECKED=0
+(( ${+__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET} )) || typeset -g __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET=0
+(( ${+__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE} )) || typeset -g __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE=
+(( ${+__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED} )) || typeset -g __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=0
 
 __lmline_zsh_key_in_list() {
   [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]
@@ -37,7 +40,7 @@ __lmline_zsh_capture_env_baseline() {
   [[ "$__LMLINE_ZSH_BASELINE_SET" == 1 ]] && return 0
   __LMLINE_ZSH_BASELINE_SET=1
   typeset -g __LMLINE_ZSH_EXPORTS=
-  local k
+  local k base
   local -a baseline_names
   # KSH_ARRAYS changes this special-parameter expansion; preserve its old path.
   if [[ -o KSH_ARRAYS ]]; then
@@ -51,6 +54,47 @@ __lmline_zsh_capture_env_baseline() {
     [[ ${parameters[$k]} == *export* ]] && __LMLINE_ZSH_EXPORTS+="$k"$'\n'
     typeset -g "__LMLINE_ZSHBASE_$k=${(P)k}"
   done
+  if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BASELINE_KEYS" LMLINE_PROJECT_CONFIG; then
+    base=__LMLINE_ZSHBASE_LMLINE_PROJECT_CONFIG
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET=1
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE=${(P)base}
+    if __lmline_zsh_key_in_list "$__LMLINE_ZSH_EXPORTS" LMLINE_PROJECT_CONFIG; then
+      __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=1
+    else
+      __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=0
+    fi
+  else
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET=0
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE=
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=0
+  fi
+}
+
+# The live caller owns consent unless an unchanged file value currently
+# shadows it. Project files never own this key; settings.bash remains the
+# higher-precedence file source when the bridge reloads configuration.
+__lmline_zsh_sync_project_config_consent() {
+  setopt localoptions noksharrays
+  local ref stamp
+  if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BRIDGE_KEYS" LMLINE_PROJECT_CONFIG &&
+     (( ${+parameters[LMLINE_PROJECT_CONFIG]} )); then
+    ref=__LMLINE_ZSHSTAMP_LMLINE_PROJECT_CONFIG
+    stamp=${(P)ref}
+    [[ "$LMLINE_PROJECT_CONFIG" == "$stamp" ]] && return 0
+  fi
+  if (( ${+parameters[LMLINE_PROJECT_CONFIG]} )); then
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET=1
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE=$LMLINE_PROJECT_CONFIG
+    if [[ ${parameters[LMLINE_PROJECT_CONFIG]} == *export* ]]; then
+      __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=1
+    else
+      __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=0
+    fi
+  else
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET=0
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE=
+    __LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED=0
+  fi
 }
 
 # Avoid a subprocess for private cleanup without changing `rm` lookup or any
@@ -84,8 +128,12 @@ __lmline_zsh_load_all_config() {
   local status_seen=0 invalid_export=0
   local -a system_restore export_pairs
   local system_was_loaded=0 sysopen_available=1 anonymous_export=0
-  local project_config_baseline_set=0 project_config_baseline_value=
+  local project_config_baseline_set=0 project_config_baseline_value= project_config_baseline_exported=0
   __lmline_zsh_capture_env_baseline
+  __lmline_zsh_sync_project_config_consent
+  project_config_baseline_set=$__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET
+  project_config_baseline_value=$__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE
+  project_config_baseline_exported=$__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_EXPORTED
   # Avoid starting Bash when no config can add or remove values. Keep the
   # caller's post-load check so a setting created during startup is reloaded.
   if [[ "${__LMLINE_ZSH_SETTINGS_CKSUM:-}" == no-settings-file &&
@@ -106,11 +154,6 @@ __lmline_zsh_load_all_config() {
     __LMLINE_ZSH_BASH_BRIDGE_CHECKED=1
   fi
   old_keys=$__LMLINE_ZSH_BRIDGE_KEYS
-  if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BASELINE_KEYS" LMLINE_PROJECT_CONFIG; then
-    base=__LMLINE_ZSHBASE_LMLINE_PROJECT_CONFIG
-    project_config_baseline_set=1
-    project_config_baseline_value=${(P)base}
-  fi
   # Keep the exclusively created file open and unlink it before exporting any
   # values: a writable TMPDIR must not let pathname replacement redirect I/O.
   if system_features=$(builtin zmodload -L -F zsh/system 2>/dev/null); then
@@ -143,6 +186,8 @@ __lmline_zsh_load_all_config() {
       if [[ "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_SET:-0}" == 1 ]]; then
         printf -v LMLINE_PROJECT_CONFIG "%s" "${__LMLINE_ZSH_PROJECT_CONFIG_BASELINE_VALUE-}"
         export LMLINE_PROJECT_CONFIG
+      else
+        unset LMLINE_PROJECT_CONFIG
       fi
       __lmline_load_all_config || exit 1
       printf "%s\0%s\0" "__LMLINE_PROJECT_FILES_APPLIED" "${__LMLINE_PROJECT_FILES_APPLIED:-0}" || exit 1
@@ -216,7 +261,17 @@ __lmline_zsh_load_all_config() {
     if (( ${+parameters[$uk]} )); then cur=${(P)uk}; else cur=$'\001UNSET\001'; fi
     stamp=${(P)ref}
     if [[ "$cur" == "$stamp" ]]; then
-      if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BASELINE_KEYS" "$uk"; then
+      if [[ "$uk" == LMLINE_PROJECT_CONFIG ]]; then
+        if (( project_config_baseline_set )); then
+          if (( project_config_baseline_exported )); then
+            typeset -gx "$uk=$project_config_baseline_value"
+          else
+            typeset -g +x "$uk=$project_config_baseline_value"
+          fi
+        else
+          unset "$uk"
+        fi
+      elif __lmline_zsh_key_in_list "$__LMLINE_ZSH_BASELINE_KEYS" "$uk"; then
         base=__LMLINE_ZSHBASE_$uk
         if __lmline_zsh_key_in_list "$__LMLINE_ZSH_EXPORTS" "$uk"; then
           typeset -gx "$uk=${(P)base}"
@@ -279,7 +334,18 @@ __lmline_zsh_sync_async_notify_hook() {
 # so edits apply to the next widget invocation without restarting the shell.
 # Content identity (not second-precision mtimes) catches same-second replacements.
 __lmline_zsh_reload_settings_if_changed() {
-  local file=$LMLINE_CONFIG_DIR/settings.bash sum project_sum
+  local file=$LMLINE_CONFIG_DIR/settings.bash sum project_sum project_config_changed=1 project_config_enabled=0 ref stamp
+  __lmline_zsh_sync_project_config_consent
+  [[ ${LMLINE_PROJECT_CONFIG:-0} == 1 ]] && project_config_enabled=1
+  [[ $project_config_enabled == "${__LMLINE_PROJECT_FILES_APPLIED:-0}" ]] && project_config_changed=0
+  if __lmline_zsh_key_in_list "$__LMLINE_ZSH_BRIDGE_KEYS" LMLINE_PROJECT_CONFIG; then
+    ref=__LMLINE_ZSHSTAMP_LMLINE_PROJECT_CONFIG
+    stamp=${(P)ref}
+    if (( ! ${+parameters[LMLINE_PROJECT_CONFIG]} )) ||
+       [[ "$LMLINE_PROJECT_CONFIG" != "$stamp" ]]; then
+      project_config_changed=1
+    fi
+  fi
   if [[ -f "$file" ]]; then
     sum=$(cksum <"$file" 2>/dev/null) || sum=
   else
@@ -292,7 +358,8 @@ __lmline_zsh_reload_settings_if_changed() {
   fi
   if [[ -n "$sum" && "$sum" == "$__LMLINE_ZSH_SETTINGS_CKSUM" &&
         -n "$project_sum" && "$project_sum" == "${__LMLINE_ZSH_PROJECT_CKSUM-}" &&
-        "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" ]]; then
+        "$PWD" == "${__LMLINE_ZSH_CONFIG_PWD-}" &&
+        $project_config_changed == 0 ]]; then
     __lmline_zsh_sync_async_notify_hook
     return 0
   fi
