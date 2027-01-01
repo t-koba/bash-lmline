@@ -330,7 +330,7 @@ __lmline_emit_meta() {
   __lmline_usage_summary
   tools=$(__lmline_tools_summary)
   elapsed=$(__lmline_elapsed_seconds)
-  # Candidate-quality counters make prompt changes measurable from logs.
+  # Recovery and candidate-quality counters make automatic repeats visible in logs.
   if [[ -n "${rejected_file:-}" && -s "${rejected_file:-/dev/null}" ]]; then
     quality=" rejected=$(wc -l <"$rejected_file" | tr -d ' ')"
   fi
@@ -2250,6 +2250,8 @@ __lmline_chat_run() {
       # loses its search tool.
       jq 'del(.tools, .tool_choice)' "$payload_file" >"$work_dir/payload.empty-content-auto-text.json" || exit 1
       __lmline_trace_file request.empty-content-auto-text.json "$work_dir/payload.empty-content-auto-text.json"
+      __lmline_progress "empty tool response; retrying once without local tools"
+      __lmline_retry_used=1
       __lmline_post_chat "$work_dir/payload.empty-content-auto-text.json" "$body_file" response.empty-content-auto-text.json || exit 1
       content_ready=0
     else
@@ -2289,6 +2291,7 @@ __lmline_chat_run() {
   if (( count == 0 )) && [[ -s "$rejected_file" ]] && __lmline_retry_worthy_rejections; then
     if __lmline_request_repeat_allowed; then
       __lmline_retry_used=1
+      __lmline_progress "local validation rejected all candidates; retrying once"
       rejected_summary=$(sed -n '1,20p' "$rejected_file")
       printf 'Mode: %s\nThe previous answer was rejected by local validation.\n\nOriginal/input line:\n%s\n\nCaptured execution and user intent, if present:\n%s\n\nRejected candidates and reasons:\n%s\n\nRelevant context:\n%s\n\nReturn up to %s different valid shell command candidates only. Do not repeat rejected candidates. URLs and placeholder values are allowed in command candidates. If there is an inline # comment, treat it as the user intent. No explanations, labels, Markdown, or captured execution text.' \
         "$mode" "$original_line" "$line" "$rejected_summary" "$framed_context" "$n" |

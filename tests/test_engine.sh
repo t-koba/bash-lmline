@@ -649,9 +649,11 @@ printf '200'
 EOF
 chmod +x "$fake_bin/curl"
 printf '0\n' >"$cfg_tmp/fake-curl-state"
-empty_auto_retry_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=auto LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1)
+empty_auto_retry_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=auto LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 2>"$cfg_tmp/empty-auto-retry.err")
 [[ "$(candidates_of <<<"$empty_auto_retry_out")" == "echo recovered-without-tools" ]] || fail "empty content auto retry"
 [[ $(cat "$cfg_tmp/fake-curl-state") == 2 ]] || fail "empty content auto retry count"
+grep -q '^lmline-progress: empty tool response; retrying once without local tools$' "$cfg_tmp/empty-auto-retry.err" || fail "empty content retry progress"
+grep -q '^lmline-meta: .*retried=1' "$cfg_tmp/empty-auto-retry.err" || fail "empty content retry metadata"
 # Auto mode may fall back after an HTTP 400 request rejection, but a server
 # error is not evidence that native tools are unsupported and must not repeat.
 cat >"$fake_bin/curl" <<'EOF'
@@ -835,9 +837,11 @@ printf '200'
 EOF
 chmod +x "$fake_bin/curl"
 printf '0\n' >"$cfg_tmp/fake-curl-state"
-retry_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=none LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1)
+retry_out=$(PATH="$fake_bin:$PATH" LMLINE_FAKE_CURL_STATE="$cfg_tmp/fake-curl-state" LMLINE_TOOL_MODE=none LMLINE_CONFIG_DIR="$cfg_tmp/config" "$repo_dir/lmline/engine" --mode generate --shell bash --cwd "$repo_dir" --point 0 --line-file "$cfg_tmp/line" --context-file "$cfg_tmp/context" --n 1 2>"$cfg_tmp/retry.err")
 [[ "$(candidates_of <<<"$retry_out")" == "echo retry-ok" ]] || fail "shell-syntax retry output"
 [[ $(cat "$cfg_tmp/fake-curl-state") == 2 ]] || fail "shell-syntax retry count"
+grep -q '^lmline-progress: local validation rejected all candidates; retrying once$' "$cfg_tmp/retry.err" || fail "shell-syntax retry progress"
+grep -q '^lmline-meta: .*retried=1' "$cfg_tmp/retry.err" || fail "shell-syntax retry metadata"
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 out=

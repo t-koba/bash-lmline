@@ -324,13 +324,16 @@ which could repeat side effects.
 
 ```text
 lmline-progress: <label>      # live progress (tool calls, retries)
-lmline-meta: model=... tokens=... prompt=... completion=... tools=... time=...
+lmline-meta: model=... tokens=... prompt=... completion=... tools=... time=... [rejected=<N>] [retried=1]
 lmline-status: m=<model>; tok=<in>/<out>/<total>[; tools=...][; t=<N>s]
 lmline-search: <query>         # a web search the provider ran (native search)
 lmline-citation: <url>\t<title>  # a URL the answer cites (native search)
 ```
 
-- `lmline-meta:` is machine-readable usage metadata.
+- `lmline-meta:` is machine-readable usage metadata. `rejected=<N>` counts
+  locally rejected candidates; `retried=1` marks a one-shot content-recovery
+  request after an empty tool-enabled answer or when all candidates fail local
+  validation.
 - `lmline-status:` is the single preformatted status line frontends display
   with terminal controls removed or made visible. The engine owns
   formatting; frontends never rebuild the line.
@@ -361,6 +364,12 @@ lmline-citation: <url>\t<title>  # a URL the answer cites (native search)
   `chat`/`responses`-format HTTP 400 naming `max_tokens`,
   `max_completion_tokens`, `max_output_tokens`, or `temperature`, it retries once without
   `temperature` (and with `max_completion_tokens` in place of `max_tokens` on `chat`).
+- On API-key routes without native search, an empty tool-enabled answer can
+  trigger one retry without local tools, and a response with no locally
+  acceptable candidates can trigger one retry carrying the rejection reasons.
+  Both can incur an extra provider charge and emit `lmline-progress:` before
+  the repeat; a completed operation reports `retried=1` in `lmline-meta`.
+  ChatGPT and native-search routes do not repeat these requests.
 - Provider-side request storage is explicit: the engine sends `store: false` on `chat` and `responses` payloads by default (`LMLINE_STORE=0`, fail-closed) and `store: true` when `LMLINE_STORE=1`. The ChatGPT subscription route always sends `store: false`; an explicit `LMLINE_STORE=1` is ignored with a warning. `messages` has no `store` field. If a provider rejects the `store` field with HTTP 400, the request fails by default; `LMLINE_STORE_FALLBACK=1` opts into one retry without the field. That fallback is limited to errors indicating the `store` field itself was rejected; a broad mention of `store` is not enough, and the retry emits an `lmline-progress:` line.
 - In the buffered `responses` tool loop, each follow-up round re-sends the
   previous response's opaque non-message items (`reasoning` with its

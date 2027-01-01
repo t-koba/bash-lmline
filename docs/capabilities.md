@@ -126,9 +126,13 @@ application-level retries and local tool rounds:
 `LMLINE_HTTP_RETRIES` covers transient HTTP statuses (429, 502, 503, and 504)
 and curl failures on every route. A curl failure can happen after the provider
 accepts a request, so an explicitly enabled retry can incur another API
-charge, spend plan usage, or repeat a billed search. On routes where
-candidate-validation or empty-answer retries are allowed, those retries omit
-local function tools.
+charge, spend plan usage, or repeat a billed search. API-key content-recovery
+retries are separate and one-shot: an empty tool-enabled answer retries without
+local function tools, while a response with no locally acceptable candidates
+retries with the rejection reasons. Both emit a progress notice before the
+second request, can incur an extra provider charge, and report `retried=1` in
+usage metadata when the operation completes. ChatGPT and native-search routes
+do not repeat them.
 
 With `LMLINE_STREAM=1` on the `chat` format, an explain/clip request can also
 make one no-`stream_options` compatibility request after a successful curl
