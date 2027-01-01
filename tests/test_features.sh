@@ -65,7 +65,7 @@ else
 fi
 EOF
 printf '0\n' >"$cfg_tmp/retry-state"
-retry_out=$(run_engine LMLINE_TOOL_MODE=none LMLINE_FAKE_CURL_STATE="$cfg_tmp/retry-state" LMLINE_RETRY_DELAY=0 2>"$cfg_tmp/retry.err") || fail "retry engine run"
+retry_out=$(run_engine LMLINE_TOOL_MODE=none LMLINE_FAKE_CURL_STATE="$cfg_tmp/retry-state" LMLINE_RETRY_DELAY=0 LMLINE_HTTP_RETRIES=1 2>"$cfg_tmp/retry.err") || fail "retry engine run"
 [[ "$(candidates_of <<<"$retry_out")" == "echo retried" ]] || fail "429 retry output"
 [[ $(cat "$cfg_tmp/retry-state") == 2 ]] || fail "429 retry count"
 grep -q 'lmline-progress: transient provider error; retrying (1/1)' "$cfg_tmp/retry.err" || fail "429 retry progress"
