@@ -44,8 +44,8 @@ if [[ -n $api && -n $repository && -n $sha && -n $branch && -n $token ]]; then
           | ($response.jobs // []) as $jobs
           | ($jobs | map(.name) | sort) as $names
           | ($response.total_count == ($jobs | length))
-            and ($names == ["Bash 4.2 minimum", "Pinned ShellCheck", "test (macos-latest)", "test (ubuntu-24.04)"]
-                 or $names == ["Bash 4.2 minimum", "Pinned ShellCheck", "Verify reusable CI on main promotion", "test (macos-latest)", "test (ubuntu-24.04)"])
+            and ($names == ["Bash 4.2 minimum", "Bash 5.3 bindings", "Pinned ShellCheck", "test (macos-latest)", "test (ubuntu-24.04)"]
+                 or $names == ["Bash 4.2 minimum", "Bash 5.3 bindings", "Pinned ShellCheck", "Verify reusable CI on main promotion", "test (macos-latest)", "test (ubuntu-24.04)"])
             and all($jobs[]; .status == "completed" and
               ((.name == "Verify reusable CI on main promotion" and .conclusion == "skipped") or
                (.name != "Verify reusable CI on main promotion" and .conclusion == "success")))

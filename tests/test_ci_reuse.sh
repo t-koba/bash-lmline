@@ -59,7 +59,7 @@ write_run() {
 
 write_jobs() {
   local failed=${1:-} gate=${2:-0} extra=${3:-0} missing=${4:-} total
-  local jobs='[{"name":"Bash 4.2 minimum","status":"completed","conclusion":"success"},{"name":"Pinned ShellCheck","status":"completed","conclusion":"success"},{"name":"test (macos-latest)","status":"completed","conclusion":"success"},{"name":"test (ubuntu-24.04)","status":"completed","conclusion":"success"}]'
+  local jobs='[{"name":"Bash 4.2 minimum","status":"completed","conclusion":"success"},{"name":"Bash 5.3 bindings","status":"completed","conclusion":"success"},{"name":"Pinned ShellCheck","status":"completed","conclusion":"success"},{"name":"test (macos-latest)","status":"completed","conclusion":"success"},{"name":"test (ubuntu-24.04)","status":"completed","conclusion":"success"}]'
   if [[ -n $failed ]]; then
     jobs=$(jq -c --arg name "$failed" 'map(if .name == $name then .conclusion="failure" else . end)' <<<"$jobs")
   fi
@@ -108,10 +108,14 @@ write_jobs 'Pinned ShellCheck'
 expect_reuse false
 write_jobs '' 0 0 'Pinned ShellCheck'
 expect_reuse false
+write_jobs 'Bash 5.3 bindings'
+expect_reuse false
+write_jobs '' 0 0 'Bash 5.3 bindings'
+expect_reuse false
 write_jobs '' 0 1
 expect_reuse false
 write_jobs
-jq '.total_count = 5' "$JOBS_FIXTURE" >"$reuse_tmp/jobs.incomplete.json"
+jq '.total_count = 6' "$JOBS_FIXTURE" >"$reuse_tmp/jobs.incomplete.json"
 mv "$reuse_tmp/jobs.incomplete.json" "$JOBS_FIXTURE"
 expect_reuse false
 write_jobs

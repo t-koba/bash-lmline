@@ -213,3 +213,30 @@ jobs:
           "$bash42" tests/test_widgets_bash.sh
           "$bash42" tests/test_history_search.sh
           "$bash42" tests/test_runner_jobs.sh
+
+  # Bash 5.3 changed bind -X output; cover the live bindings contract without another full-suite leg.
+  bash_5_3_bindings:
+    needs: reuse_main_ci
+    if: >-
+      ${{ !cancelled() &&
+          (needs.reuse_main_ci.result != 'success' ||
+           needs.reuse_main_ci.outputs.reusable != 'true') }}
+    name: Bash 5.3 bindings
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Assert Bash 5.3
+        run: |
+          version=$(bash -c 'printf %s "${BASH_VERSION%%(*}"')
+          [[ $version == 5.3.* ]] || {
+            printf 'Expected Bash 5.3, got %s\n' "$version" >&2
+            exit 1
+          }
+      - name: Install binding-test dependency
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends jq
+      - name: Run live binding contract test
+        run: bash tests/test_bindings.sh
