@@ -1025,6 +1025,12 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-unicode-point" LMLINE_ASYNC=0 \
   source "$1/lmline/init.bash"
   multibyte=日本
   if (( ${#multibyte} == 2 )); then
+    # Make LC_ALL override a conflicting single-byte LANG to protect the
+    # effective-locale restore used after byte-offset slicing.
+    caller_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
+    LC_ALL=$caller_locale
+    LANG=C
+    export LC_ALL LANG
     original="echo $multibyte"
     candidate="echo replacement$multibyte"
     candidate_bytes=$(printf %s "$candidate" | wc -c | tr -d "[:space:]")

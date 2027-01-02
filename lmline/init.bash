@@ -275,10 +275,13 @@ __lmline_current_point_chars() {
   elif (( __LMLINE_READLINE_POINT_IS_CHAR )); then
     __LMLINE_POINT_CHARS=$point
   else
-    local LC_ALL
+    # Slice the Readline byte offset under C, then count it in the caller locale.
+    # LC_ALL is deliberately saved and restored around the byte-only operation.
+    # shellcheck disable=SC2031
+    local lc_all_set=${LC_ALL+x} lc_all=${LC_ALL-} LC_ALL
     LC_ALL=C
     prefix=${line:0:point}
-    unset LC_ALL
+    if [[ $lc_all_set ]]; then LC_ALL=$lc_all; else unset LC_ALL; fi
     __LMLINE_POINT_CHARS=${#prefix}
   fi
 }
