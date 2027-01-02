@@ -141,6 +141,17 @@ growth_unterminated_input() {
     printf 'curl -H "Authorization: Bearer tok%s" --password "p%s" https://h/%s\n' "$i" "$i" "$i"
   done
 }
+growth_redis_operand_input() {
+  local n=$1 i
+  for ((i = 0; i < n; i++)); do printf 'redis-cli word '; done
+  printf '%s\n' '-a LONGLINESECRET; echo TAIL'
+}
+growth_union_operand_input() {
+  local n=$1 i
+  printf 'docker login'
+  for ((i = 1; i <= n; i++)); do printf ' redis-cli word%s' "$i"; done
+  printf ' -p UNIONSECRET; echo KEEPPERF\n'
+}
 growth_work_dir=$(mktemp -d "${TMPDIR:-/tmp}/lmline-clip-work.XXXXXX") || fail 'could not create work-count fixture'
 trap 'rm -rf "$growth_work_dir"' EXIT
 instrumented_classifier=$growth_work_dir/clip-classifier.awk
@@ -168,19 +179,21 @@ END {
 }
 AWK
 scan_work_count() {
-  local shape=$1 n=$2 count_file="$growth_work_dir/work-count" count
+  local shape=$1 n=$2 count_file="$growth_work_dir/work-count" count input_fn
   rm -f "$count_file"
   (
     __LMLINE_ACTIONS_DIR=$growth_work_dir
     export LMLINE_DEFAULTS_DIR=$repo_dir/lmline/defaults
     unset LMLINE_CREDENTIAL_ARGUMENTS_FILE LMLINE_CLIP_USERINFO_MIN
-    if [[ $shape == records ]]; then
-      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_input "$n") >/dev/null
-    elif [[ $shape == unterminated ]]; then
-      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_unterminated_input "$n") >/dev/null
-    else
-      LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <(growth_remote_input "$n") >/dev/null
-    fi
+    case $shape in
+      records) input_fn=growth_input ;;
+      remote) input_fn=growth_remote_input ;;
+      unterminated) input_fn=growth_unterminated_input ;;
+      redis-operand) input_fn=growth_redis_operand_input ;;
+      union-operand) input_fn=growth_union_operand_input ;;
+      *) fail "unknown scanner work fixture: $shape" ;;
+    esac
+    LMLINE_TEST_WORK_COUNT_FILE=$count_file __lmline_redact_clip_text < <("$input_fn" "$n") >/dev/null
   ) || fail "scanner failed on $shape work-count fixture"
   [[ -s $count_file ]] || fail "scanner did not report work for $shape fixture"
   IFS= read -r count <"$count_file"
@@ -189,7 +202,7 @@ scan_work_count() {
 }
 assert_linear_work() {
   local small=$1 large=$2 label=$3
-  # The fixtures double their record count; their byte size also nearly
+  # The fixtures double their generated units; byte size also nearly
   # doubles. A 2.2x ceiling tolerates fixed wrapper cost but rejects the 4x
   # growth of a repeated-prefix scan.
   awk -v small="$small" -v large="$large" 'BEGIN { exit !(small > 0 && large <= 2.2 * small) }' ||
@@ -208,6 +221,12 @@ assert_linear_work "$remote_work_small" "$remote_work_large" 'quoted-script'
 unterminated_work_small=$(scan_work_count unterminated 200)
 unterminated_work_large=$(scan_work_count unterminated 400)
 assert_linear_work "$unterminated_work_small" "$unterminated_work_large" 'unterminated-quoted-script'
+redis_operand_work_small=$(scan_work_count redis-operand 200)
+redis_operand_work_large=$(scan_work_count redis-operand 400)
+assert_linear_work "$redis_operand_work_small" "$redis_operand_work_large" 'repeated-redis-operands'
+union_operand_work_small=$(scan_work_count union-operand 200)
+union_operand_work_large=$(scan_work_count union-operand 400)
+assert_linear_work "$union_operand_work_small" "$union_operand_work_large" 'operand-rule-union'
 unterminated_out=$(printf '%s' "$(growth_unterminated_input 20)" | __lmline_redact_clip_text)
 [[ $unterminated_out != *'Bearer tok7'* && $unterminated_out == *'***REDACTED***'* ]] ||
   fail "unterminated growth input not redacted: $unterminated_out"
@@ -225,4 +244,4 @@ done
 [[ $remote_out == *'https://h/19'* && $remote_out == *'KEEP_AFTER'* ]] ||
   fail "quoted-script tail lost: $remote_out"
 
-ok "credential corpus contract ($checked cases, linear growth in records and quoted scripts)"
+ok "credential corpus contract ($checked cases, linear growth in records, quoted scripts, and repeated operands)"

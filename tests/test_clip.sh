@@ -1888,19 +1888,14 @@ for depth in 128 256; do
   expect_exact "depth $depth second pass" "$actual" "$actual"
 done
 ok 'deep depth-128/256 substitutions stay within runtime bounds with exact masks and tails'
-# A long line repeating a command name as an operand must stay linear:
-# the same-rule operand must not trigger a tail rescan per occurrence.
+# A long line repeating the same command as an operand keeps its mask and
+# shell tail; the contract test measures its scanner-work growth.
 long_line=''
 for ((level = 0; level < 400; level++)); do long_line+='redis-cli word '; done
 long_line+='-a LONGLINESECRET; echo TAIL'
-long_start=$SECONDS
 long_actual=$(redact_clip_line "$long_line") || fail "long operand line redaction failed"
-long_elapsed=$((SECONDS - long_start))
-# Portable Bash seconds with a generous bound to avoid timing flakiness;
-# the quadratic form took about 5s here, the linear form well under 1s.
-(( long_elapsed < 5 )) || fail "long operand line took ${long_elapsed}s, exceeds 5s bound"
 [[ $long_actual == *'-a ***REDACTED***; echo TAIL' ]] || fail "long operand line mask or tail changed"
-ok 'long operand line stays linear with exact mask and tail'
+ok 'long operand line preserves its exact mask and shell tail'
 # Surplus group closers are malformed shell, but the redactor still has to
 # find the outer close without rescanning the remaining suffix for each one.
 closer_fixture='$(curl -u user:SYNTHCLOSER'
@@ -1925,7 +1920,7 @@ giant_elapsed=$((SECONDS - giant_start))
 [[ $giant_actual == *'Authorization:***REDACTED***; echo TAIL' ]] || fail "giant token mask or tail changed"
 ok 'giant token stays linear with exact mask and tail'
 [[ $long_actual != *'LONGLINESECRET'* ]] || fail "long operand line leaked its credential"
-ok 'long operand line redacts in linear time with exact tail mask'
+ok 'long operand line does not leak its credential'
 # Nested substitutions in quoted arguments must preserve every quote and tail.
 depth=128
 fixture='kubectl --token SYNTHQUOTE0 get pods'
@@ -2416,12 +2411,8 @@ for perf_i in $(seq 1 400); do
 done
 perf_line="${perf_line} -p ${perf_secret}; echo KEEPPERF"
 perf_expected="${perf_expected} -p ***REDACTED***; echo KEEPPERF"
-perf_start=$SECONDS
 expect_exact 'bounded operand scan masks tail after many operands' \
   "$perf_line" "$perf_expected"
-# This portable bound catches a return to per-operand suffix scans.
-perf_elapsed=$((SECONDS - perf_start))
-(( perf_elapsed < 4 )) || fail "bounded operand scan took ${perf_elapsed}s, exceeds 4s bound"
 # A long unbroken word must not be rescanned from every offset inside it.
 perf_word=$(printf 'a=%.0s' {1..2000})
 perf_start=$SECONDS
