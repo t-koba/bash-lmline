@@ -1716,12 +1716,13 @@ LMLINE_TEST_CURSOR_DIR="$widget_tmp/cursor" LMLINE_CONFIG_DIR="$widget_tmp/confi
   READLINE_POINT=0
   __lmline_generate_widget >/dev/null 2>&1
   first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_CURSOR_DIR/point-0.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_CURSOR_DIR/point-0.ready" ]]
   READLINE_POINT=3
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$second_pid" != "$first_pid" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
   [[ "$READLINE_LINE" == "echo cursor" ]]
   [[ -s "$LMLINE_TEST_CURSOR_DIR/point-0.stopped" ]]
   [[ ! -e "$LMLINE_TEST_CURSOR_DIR/point-0.finished" ]]
@@ -1798,6 +1799,7 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   READLINE_LINE="# markers"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s one.ready ]] && break; sleep 0.05; done
   [[ -s one.ready ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -1808,7 +1810,7 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   second=$__LMLINE_ASYNC_PID
   # The engine writes its marker from a TERM trap, so wait for the descendant.
   for i in {1..200}; do [[ -s one.stopped ]] && break; sleep 0.05; done
-  [[ "$second" != "$first" && -s one.stopped && "$READLINE_LINE" == "# markers" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s one.stopped && "$READLINE_LINE" == "# markers" ]]
   for i in {1..200}; do [[ -s two.ready ]] && break; sleep 0.05; done
   [[ -s two.ready ]]
   printf "release\n" >two.gate
@@ -1822,6 +1824,7 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   READLINE_LINE="# markers"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s absent.ready ]] && break; sleep 0.05; done
   [[ -s absent.ready ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -1832,7 +1835,7 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   second=$__LMLINE_ASYNC_PID
   # The engine writes its marker from a TERM trap, so wait for the descendant.
   for i in {1..200}; do [[ -s absent.stopped ]] && break; sleep 0.05; done
-  [[ "$second" != "$first" && -s absent.stopped && "$READLINE_LINE" == "# markers" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s absent.stopped && "$READLINE_LINE" == "# markers" ]]
   ! kill -0 "$first" 2>/dev/null
   for i in {1..200}; do [[ -s one.ready ]] && break; sleep 0.05; done
   [[ -s one.ready ]]
@@ -2137,7 +2140,7 @@ LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widg
     ! __lmline_suggested_commands_key >/dev/null )
   READLINE_LINE="# availability"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
-  first=$__LMLINE_ASYNC_PID; first_key=$__LMLINE_ASYNC_KEY
+  first=$__LMLINE_ASYNC_PID; first_key=$__LMLINE_ASYNC_KEY; first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.ready" && ! -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.members" ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -2151,14 +2154,14 @@ LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widg
   # Cancellation is asynchronous: the engine writes its marker from a TERM
   # trap, so wait for it the same way the other cancellation checks do.
   for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]] && break; sleep 0.05; done
-  [[ "$second" != "$first" && "$__LMLINE_ASYNC_KEY" != "$first_key" && "$READLINE_LINE" == "# availability" && -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && "$__LMLINE_ASYNC_KEY" != "$first_key" && "$READLINE_LINE" == "# availability" && -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]]
   [[ "$(cat "$LMLINE_TEST_AVAILABILITY_DIR/external.members")" == lmline-availability-external ]]
   # Add an alias while the worker waits: both context membership and caller
   # availability must invalidate the pending result, without hashing a body.
   key=$(__lmline_suggested_commands_key)
-  first=$second; first_key=$__LMLINE_ASYNC_KEY
+  first=$second; first_key=$__LMLINE_ASYNC_KEY; first_file=$__LMLINE_ASYNC_FILE
   alias lmline-availability-alias=true
   ( __lmline_context_file "$LMLINE_TEST_AVAILABILITY_DIR/foreground.context" "# availability" generate )
   grep -qx lmline-availability-alias "$LMLINE_TEST_AVAILABILITY_DIR/foreground.context"
@@ -2166,7 +2169,7 @@ LMLINE_TEST_AVAILABILITY_DIR="$widget_tmp/availability" LMLINE_CONFIG_DIR="$widg
   [[ "$key" != "$(__lmline_suggested_commands_key)" ]]
   __lmline_generate_widget >/dev/null 2>&1
   third=$__LMLINE_ASYNC_PID; third_key=$__LMLINE_ASYNC_KEY
-  [[ "$third" != "$first" && "$third_key" != "$first_key" && "$READLINE_LINE" == "# availability" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && "$third_key" != "$first_key" && "$READLINE_LINE" == "# availability" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/alias.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/alias.ready" ]]
   grep -qx lmline-availability-alias "$LMLINE_TEST_AVAILABILITY_DIR/alias.members"
@@ -2213,6 +2216,7 @@ LMLINE_TEST_SETTINGS_DIR="$widget_tmp/settings-change" LMLINE_CONFIG_DIR="$widge
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.ready" ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -2220,7 +2224,8 @@ LMLINE_TEST_SETTINGS_DIR="$widget_tmp/settings-change" LMLINE_CONFIG_DIR="$widge
   LMLINE_CANDIDATE_COUNT=2
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$LMLINE_CANDIDATE_COUNT" == 2 && "$second_pid" != "$first_pid" ]]
+  second_file=$__LMLINE_ASYNC_FILE
+  [[ "$LMLINE_CANDIDATE_COUNT" == 2 && "$second_file" != "$first_file" ]]
   [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.stopped" ]]
   [[ ! -e "$LMLINE_TEST_SETTINGS_DIR/count-1.finished" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-2.ready" ]] && break; sleep 0.05; done
@@ -2230,7 +2235,8 @@ LMLINE_TEST_SETTINGS_DIR="$widget_tmp/settings-change" LMLINE_CONFIG_DIR="$widge
   printf "export LMLINE_CANDIDATE_COUNT=3\n" >"$LMLINE_CONFIG_DIR/settings.bash"
   __lmline_generate_widget >/dev/null 2>&1
   third_pid=$__LMLINE_ASYNC_PID
-  [[ "$LMLINE_CANDIDATE_COUNT" == 3 && "$third_pid" != "$second_pid" ]]
+  third_file=$__LMLINE_ASYNC_FILE
+  [[ "$LMLINE_CANDIDATE_COUNT" == 3 && "$third_file" != "$second_file" ]]
   [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-2.stopped" ]]
   [[ ! -e "$LMLINE_TEST_SETTINGS_DIR/count-2.finished" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-3.ready" ]] && break; sleep 0.05; done
@@ -2370,6 +2376,7 @@ LMLINE_TEST_MODEL_DIR="$widget_tmp/model-change" LMLINE_CONFIG_DIR="$widget_tmp/
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.ready" ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -2377,7 +2384,7 @@ LMLINE_TEST_MODEL_DIR="$widget_tmp/model-change" LMLINE_CONFIG_DIR="$widget_tmp/
   LMLINE_MODEL=model-two
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$second_pid" != "$first_pid" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
   [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.stopped" && ! -e "$LMLINE_TEST_MODEL_DIR/model-one.finished" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_MODEL_DIR/model-two.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_MODEL_DIR/model-two.ready" ]]
@@ -2505,6 +2512,7 @@ LMLINE_TEST_UNAME_DIR="$widget_tmp/uname-change" LMLINE_CONFIG_DIR="$widget_tmp/
     READLINE_LINE="# uname"; READLINE_POINT=${#READLINE_LINE}
     __lmline_generate_widget >/dev/null 2>&1
     first_pid=$__LMLINE_ASYNC_PID
+    first_file=$__LMLINE_ASYNC_FILE
     name=off; [[ "$enabled" == 0 ]] || name=one
     for i in {1..200}; do [[ -s "$name.ready" ]] && break; sleep 0.05; done
     [[ -s "$name.ready" ]]
@@ -2520,7 +2528,7 @@ LMLINE_TEST_UNAME_DIR="$widget_tmp/uname-change" LMLINE_CONFIG_DIR="$widget_tmp/
     second_pid=$__LMLINE_ASYNC_PID
     [[ "$READLINE_LINE" == "# uname" && ! -e uname-candidate-executed ]]
     if [[ "$enabled" == 1 ]]; then
-      [[ "$second_pid" != "$first_pid" && -s one.stopped && ! -e one.finished ]]
+      [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s one.stopped && ! -e one.finished ]]
       ! kill -0 "$first_pid" 2>/dev/null
       name=two
     else
@@ -2582,6 +2590,7 @@ LMLINE_TEST_CWD_DIR="$cwd_change_dir" LMLINE_CONFIG_DIR="$widget_tmp/config-cwd"
     READLINE_LINE="# cwd"; READLINE_POINT=${#READLINE_LINE}
     __lmline_generate_widget >/dev/null 2>&1
     first_pid=$__LMLINE_ASYNC_PID
+    first_file=$__LMLINE_ASYNC_FILE
     name=off; [[ "$enabled" == 0 ]] || name=before
     for i in {1..200}; do [[ -s "$LMLINE_TEST_CWD_DIR/$name.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_CWD_DIR/$name.ready" ]]
@@ -2596,7 +2605,7 @@ LMLINE_TEST_CWD_DIR="$cwd_change_dir" LMLINE_CONFIG_DIR="$widget_tmp/config-cwd"
     second_pid=$__LMLINE_ASYNC_PID
     [[ "$READLINE_LINE" == "# cwd" ]]
     if [[ "$enabled" == 1 ]]; then
-      [[ "$second_pid" != "$first_pid" && -s "$LMLINE_TEST_CWD_DIR/before.stopped" ]]
+      [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_CWD_DIR/before.stopped" ]]
       [[ ! -e "$LMLINE_TEST_CWD_DIR/before.finished" ]]
       ! kill -0 "$first_pid" 2>/dev/null
       name=after
@@ -2653,12 +2662,13 @@ LMLINE_TEST_CONTEXT_DIR="$widget_tmp/context-change" LMLINE_CONFIG_DIR="$widget_
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_CONTEXT_DIR/off.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_CONTEXT_DIR/off.ready" ]]
   LMLINE_INCLUDE_SHELL_CONTEXT=1
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$second_pid" != "$first_pid" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
   [[ -s "$LMLINE_TEST_CONTEXT_DIR/off.stopped" && ! -e "$LMLINE_TEST_CONTEXT_DIR/off.finished" ]]
   ! kill -0 "$first_pid" 2>/dev/null
   for i in {1..200}; do [[ -s "$LMLINE_TEST_CONTEXT_DIR/on.ready" ]] && break; sleep 0.05; done
@@ -2791,6 +2801,7 @@ LMLINE_TEST_ENGINE_DIR="$widget_tmp/engine-change" LMLINE_CONFIG_DIR="$widget_tm
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
   first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.ready" ]]
   __lmline_generate_widget >/dev/null 2>&1
@@ -2798,7 +2809,7 @@ LMLINE_TEST_ENGINE_DIR="$widget_tmp/engine-change" LMLINE_CONFIG_DIR="$widget_tm
   LMLINE_ENGINE=$LMLINE_TEST_ENGINE_DIR/engine-two
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$second_pid" != "$first_pid" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
   [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.stopped" && ! -e "$LMLINE_TEST_ENGINE_DIR/engine-one.finished" ]]
   ! kill -0 "$first_pid" 2>/dev/null
   for i in {1..200}; do [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-two.ready" ]] && break; sleep 0.05; done
@@ -2861,7 +2872,6 @@ LMLINE_TEST_FUNCTIONS_DIR="$widget_tmp/functions-change" LMLINE_CONFIG_DIR="$wid
   available_helper() { printf "body-marker\n" >>"$LMLINE_TEST_FUNCTIONS_DIR/body-ran"; }
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$second_pid" != "$first_pid" ]]
   [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
   [[ "$READLINE_LINE" == "# helper" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/first.stopped" ]] && break; sleep 0.05; done
