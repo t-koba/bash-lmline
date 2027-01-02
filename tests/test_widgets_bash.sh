@@ -1007,6 +1007,47 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-function" LMLINE_ASYNC=0 LMLINE_ENGINE="$w
   [[ "$READLINE_LINE" == "lmline/widget-function-probe" ]]
   [[ ! -e "$LMLINE_WIDGET_FUNCTION_MARKER" ]]
 ' _ "$repo_dir" || fail "bash widget hands off function names without executing them"
+# Bash 4.2/4.3 use byte offsets for READLINE_POINT; the engine contract and
+# newer Bash use character offsets. Exercise both sides of the conversion.
+cat >"$widget_tmp/engine-unicode-point" <<'EOF'
+#!/usr/bin/env bash
+point=0
+while (($#)); do
+  case "$1" in --point) point=$2; shift 2 ;; *) shift ;; esac
+done
+printf '%s\n' "$point" >>"$LMLINE_TEST_POINT_FILE"
+printf 'lmline-candidate: low\tno matching risk rule\t-\techo replacement日本\n'
+EOF
+chmod +x "$widget_tmp/engine-unicode-point"
+LMLINE_CONFIG_DIR="$widget_tmp/config-unicode-point" LMLINE_ASYNC=0 \
+  LMLINE_ENGINE="$widget_tmp/engine-unicode-point" LMLINE_HISTORY_DIR="$widget_tmp/history-unicode-point" \
+  bash --norc -e -i -c '
+  source "$1/lmline/init.bash"
+  multibyte=日本
+  if (( ${#multibyte} == 2 )); then
+    original="echo $multibyte"
+    candidate="echo replacement$multibyte"
+    candidate_bytes=$(printf %s "$candidate" | wc -c | tr -d "[:space:]")
+    for point_is_char in 0 1; do
+      __LMLINE_READLINE_POINT_IS_CHAR=$point_is_char
+      point_file="$widget_tmp/point-$point_is_char"
+      export LMLINE_TEST_POINT_FILE=$point_file
+      READLINE_LINE=$original
+      if (( point_is_char )); then READLINE_POINT=6; else READLINE_POINT=8; fi
+      __lmline_rewrite_widget >/dev/null 2>/dev/null
+      [[ $(<"$point_file") == 6 ]]
+      [[ $READLINE_LINE == "$candidate" ]]
+      if (( point_is_char )); then
+        [[ $READLINE_POINT == ${#candidate} ]]
+      else
+        [[ $READLINE_POINT == "$candidate_bytes" ]]
+      fi
+      __lmline_next_widget >/dev/null 2>/dev/null
+      [[ $READLINE_LINE == "$original" ]]
+      if (( point_is_char )); then [[ $READLINE_POINT == 6 ]]; else [[ $READLINE_POINT == 8 ]]; fi
+    done
+  fi
+' _ "$repo_dir" || fail "Bash Unicode cursor offsets"
 # A generated command is inserted into the line buffer, never run: a canary
 # command that would create a file must leave no trace until the user presses Enter.
 printf '#!/usr/bin/env bash\nprintf "lmline-candidate: low\\tno matching risk rule\\t-\\ttouch %%s\\n" "$LMLINE_TEST_NOEXEC_MARKER"\n' >"$widget_tmp/engine-noexec"

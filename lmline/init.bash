@@ -260,13 +260,49 @@ __lmline_clear_candidates() {
   __LMLINE_SHOW_CANDIDATE_COUNT=0
 }
 
+# Bash 4.2 and 4.3 expose Readline's byte offset; later Bash versions use
+# character offsets. Keep the engine and saved request state character-based.
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+  __LMLINE_READLINE_POINT_IS_CHAR=1
+else
+  __LMLINE_READLINE_POINT_IS_CHAR=0
+fi
+
+__lmline_current_point_chars() {
+  local line=$1 point=${READLINE_POINT-} prefix
+  if [[ -z $point ]]; then
+    __LMLINE_POINT_CHARS=${#line}
+  elif (( __LMLINE_READLINE_POINT_IS_CHAR )); then
+    __LMLINE_POINT_CHARS=$point
+  else
+    local lc_all_set=${LC_ALL+x} lc_all=${LC_ALL-} LC_ALL
+    LC_ALL=C
+    prefix=${line:0:point}
+    if [[ $lc_all_set ]]; then LC_ALL=$lc_all; else unset LC_ALL; fi
+    __LMLINE_POINT_CHARS=${#prefix}
+  fi
+}
+
+__lmline_set_readline_point() {
+  local line=$1 point=${2:-0} prefix
+  if (( __LMLINE_READLINE_POINT_IS_CHAR )); then
+    READLINE_POINT=$point
+    return 0
+  fi
+  prefix=${line:0:point}
+  local LC_ALL
+  LC_ALL=C
+  READLINE_POINT=${#prefix}
+}
+
 # Never cycle a previous result under a new recording mode, even while pending.
 __lmline_begin_request() {
   __lmline_clear_candidates
   __LMLINE_CANDIDATE_PWD=$PWD
   __LMLINE_LAST_MODE=$1
   __LMLINE_LAST_ORIGINAL=$2
-  __LMLINE_ORIGINAL_POINT=${READLINE_POINT:-${#2}}
+  __lmline_current_point_chars "$2"
+  __LMLINE_ORIGINAL_POINT=$__LMLINE_POINT_CHARS
 }
 
 # Parses "lmline-candidate:" protocol lines from stdin into the candidate
@@ -412,7 +448,7 @@ __lmline_set_line() {
     line=" $line"
   fi
   READLINE_LINE=$line
-  READLINE_POINT=${#READLINE_LINE}
+  __lmline_set_readline_point "$READLINE_LINE" "${#READLINE_LINE}"
 }
 
 # Active scalar/integer settings may be shell locals as well as exported
@@ -881,7 +917,7 @@ __lmline_apply_candidate() {
   [[ ",$flags," == *,truncated,* || "$cmd" == "# TRUNCATED: "* ]] && truncated=1
   if [ "${__LMLINE_LAST_MODE:-}" = rewrite ] && [ "$cmd" = "${__LMLINE_LAST_ORIGINAL:-}" ]; then
     READLINE_LINE=$cmd
-    READLINE_POINT=${__LMLINE_ORIGINAL_POINT:-${#cmd}}
+    __lmline_set_readline_point "$READLINE_LINE" "${__LMLINE_ORIGINAL_POINT:-${#cmd}}"
     __LMLINE_LAST_APPLIED_LINE=$READLINE_LINE
     if (( __LMLINE_SHOW_CANDIDATE_COUNT == 1 )); then
       __lmline_candidate_position_hint "$n"
@@ -1120,10 +1156,10 @@ __lmline_generate_or_rewrite() {
   __lmline_load_runtime || return 0
   __lmline_begin_request "$mode" "$original"
   if [[ "${LMLINE_ASYNC:-0}" == 1 ]]; then
-    __lmline_generate_async_widget "$original" "$mode" "$READLINE_POINT"
+    __lmline_generate_async_widget "$original" "$mode" "$__LMLINE_ORIGINAL_POINT"
     return 0
   fi
-  if ! __lmline_load_candidates "$mode" "$original" "$READLINE_POINT" "[$mode]"; then
+  if ! __lmline_load_candidates "$mode" "$original" "$__LMLINE_ORIGINAL_POINT" "[$mode]"; then
     __lmline_hint final "$(__lmline_engine_error_hint)"
     return 0
   fi
@@ -1198,8 +1234,11 @@ __lmline_prev_widget() { __lmline_cycle -1; }
 __lmline_explain_widget() { __lmline_widget_request __lmline_explain_request; }
 
 __lmline_explain_request() {
+  local point
   __lmline_load_runtime || return 0
-  __lmline_print_explanation "$LMLINE_ENGINE" bash "$READLINE_LINE" "${READLINE_POINT:-${#READLINE_LINE}}" "$LMLINE_PS0" >&2 || return 0
+  __lmline_current_point_chars "$READLINE_LINE"
+  point=$__LMLINE_POINT_CHARS
+  __lmline_print_explanation "$LMLINE_ENGINE" bash "$READLINE_LINE" "$point" "$LMLINE_PS0" >&2 || return 0
 }
 
 __lmline_clip_widget() { __lmline_widget_request __lmline_clip_request; }
