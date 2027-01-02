@@ -162,27 +162,24 @@ lmline_caller_probe_fn'
   check_caller "$target" 'lmline_caller_probe_fn' command-not-found 'lmline_caller_probe_fn lmline_other_fn'
   # Unsafe stored lines never authorize a different command.
   check_caller "$target" 'definitely-not-a-command-for-lmline' command-not-found 'definitely-not-a-command-for-lmline;other'
-  # A nested literal shell script does not inherit the parent list, even when
-  # it names the same plain or slash-containing function.
-  check_caller "$target" "bash -c 'lmline-caller-probe'" command-not-found 'lmline-caller-probe'
-  check_caller "$target" "bash -c 'lmline_caller_dir/lmline-caller-probe'" command-not-found 'lmline_caller_dir/lmline-caller-probe'
-  check_caller "$target" "bash -c 'printf \"\$(lmline_caller_dir/lmline-caller-probe)\"'" command-not-found 'lmline_caller_dir/lmline-caller-probe'
-  if command -v zsh >/dev/null 2>&1; then
-    check_caller "$target" "zsh -f -c 'lmline_caller_probe_fn'" command-not-found 'lmline_caller_probe_fn'
-    check_caller "$target" "zsh -f -c 'lmline_caller_dir/lmline-caller-probe'" command-not-found 'lmline_caller_dir/lmline-caller-probe'
-    check_caller "$target" "zsh -f -c 'printf \"\$(lmline_caller_dir/lmline-caller-probe)\"'" command-not-found 'lmline_caller_dir/lmline-caller-probe'
-  fi
   # Removal is stateful: a call before removal remains valid, but a later
   # call must use ordinary lookup. Neither removals nor recursive scans mutate
   # the original transport used by the next, independent validation.
   removers=('unset -f')
   [[ "$target" != zsh ]] || removers+=(unfunction)
   for caller_name in lmline_caller_probe_fn lmline-caller-probe lmline_caller_dir/lmline-caller-probe; do
+    # These probes do not depend on the removal syntax, so run once per name
+    # instead of repeating them for both Zsh removal forms.
+    check_caller "$target" "unset -v lmline_caller_variable; $caller_name" ok "$caller_name"
+    check_caller "$target" "printf \"\$($caller_name)\"" ok "$caller_name"
+    check_caller "$target" "eval '$caller_name'" ok "$caller_name"
+    check_caller "$target" "eval 'unset -v lmline_caller_probe_fn'; $caller_name" ok "$caller_name"
+    check_caller "$target" "trap '$caller_name' EXIT" command-not-found "$caller_name"
+    check_caller "$target" "'$caller_name'; \"$caller_name\"" ok "$caller_name"
     for remover in "${removers[@]}"; do
       check_caller "$target" "$caller_name; $remover $caller_name" ok "$caller_name"
       check_caller "$target" "$caller_name; $remover $caller_name; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "$remover lmline_other_fn; $caller_name" ok "$caller_name"
-      check_caller "$target" "unset -v lmline_caller_variable; $caller_name" ok "$caller_name"
       # Pure remover summaries transfer only when the adjacent helper is
       # called; an uncalled body must not change parent state.
       check_caller "$target" "lmline_remove_helper() { $remover $caller_name; }; lmline_remove_helper; $caller_name" command-not-found "$caller_name"
@@ -196,37 +193,31 @@ lmline_caller_probe_fn'
       check_caller "$target" "{ $remover $caller_name; } & $caller_name" ok "$caller_name"
       # Recursive scans inherit the active local set, not the untouched
       # transport. Substitutions are isolated; literal eval changes this shell.
-      check_caller "$target" "printf \"\$($caller_name)\"" ok "$caller_name"
       check_caller "$target" "$remover $caller_name; printf \"\$($caller_name)\"" command-not-found "$caller_name"
       check_caller "$target" "printf \"\$($remover $caller_name)\"; $caller_name" ok "$caller_name"
-      check_caller "$target" "eval '$caller_name'" ok "$caller_name"
       check_caller "$target" "eval '$remover $caller_name'; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "eval '$caller_name; $remover $caller_name'" ok "$caller_name"
       check_caller "$target" "eval '$caller_name; $remover $caller_name'; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "eval '$remover lmline_other_fn'; $caller_name" ok "$caller_name"
-      check_caller "$target" "eval 'unset -v lmline_caller_probe_fn'; $caller_name" ok "$caller_name"
       check_caller "$target" "eval 'lmline_remove_helper() { $remover $caller_name; }; lmline_remove_helper'; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "printf \"\$(eval '$remover $caller_name')\"; $caller_name" ok "$caller_name"
       check_caller "$target" "( eval '$remover $caller_name' ); $caller_name" ok "$caller_name"
       check_caller "$target" "eval '$remover $caller_name' & $caller_name" ok "$caller_name"
       check_caller "$target" "if true; then eval '$remover $caller_name'; fi; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "lmline_remove_helper() { eval '$remover $caller_name'; }; lmline_remove_helper; $caller_name" command-not-found "$caller_name"
-      # A subsequent validation starts from the untouched transport snapshot.
-      check_caller "$target" "$caller_name" ok "$caller_name"
       check_caller "$target" "$remover $caller_name; eval '$caller_name'" command-not-found "$caller_name"
-      check_caller "$target" "trap '$caller_name' EXIT" command-not-found "$caller_name"
       check_caller "$target" "$remover $caller_name; trap '$caller_name' EXIT" command-not-found "$caller_name"
       # Supported whole-word quotes must match the same active function, and
       # must not restore it after removal (including slash names).
-      check_caller "$target" "'$caller_name'; \"$caller_name\"" ok "$caller_name"
       check_caller "$target" "$remover $caller_name; '$caller_name'" command-not-found "$caller_name"
       check_caller "$target" "$remover $caller_name; \"$caller_name\"" command-not-found "$caller_name"
       # Unknown options, quoted removal operands and variable-name punctuation
       # stay outside the literal removal grammar.
       check_caller "$target" "$remover -x; $caller_name" command-not-found "$caller_name"
       check_caller "$target" "$remover '$caller_name'; $caller_name" command-not-found "$caller_name"
-      check_caller "$target" "$caller_name" ok "$caller_name"
     done
+    # A separate validation still uses the original transported names.
+    check_caller "$target" "$caller_name" ok "$caller_name"
     # A fresh shell starts without any transported names, even when they
     # appear only in a nested substitution of its literal script.
     for fresh_shell in 'bash -c' 'zsh -f -c'; do

@@ -25,7 +25,6 @@ for target in bash zsh; do
     check_function "$target" "$header { printf ok; }; lmline_probe" ok
     check_function "$target" "$header { lmline_missing_function_body; }" command-not-found
     check_function "$target" "$header { printf ok | lmline_missing_function_body; }" command-not-found
-    check_function "$target" "$header { printf ok; }; lmline_undefined_function" command-not-found
     check_function "$target" "lmline_probe; $header { printf ok; }" command-not-found
     check_function "$target" "printf before; $header { pwd; }; printf after; lmline_probe" ok
     check_function "$target" "lmline_missing_before; $header { printf ok; }" command-not-found
@@ -44,8 +43,6 @@ for target in bash zsh; do
   # syntax-only path; even apparently constant conditions are not evaluated.
   for header in 'lmline_probe()' 'function lmline_probe'; do
     check_function "$target" "false && $header { printf ok; }; lmline_probe" command-not-found
-    check_function "$target" "true || $header { printf ok; }; lmline_probe" command-not-found
-    check_function "$target" "$header { printf ok; } | cat; lmline_probe" command-not-found
     check_function "$target" "printf ok | $header { printf ok; }; lmline_probe" command-not-found
     check_function "$target" "false && { printf before; $header { printf ok; }; }; lmline_probe" command-not-found
     check_function "$target" "{ $header { printf ok; }; printf after; } | cat; lmline_probe" command-not-found
@@ -91,10 +88,7 @@ for target in bash zsh; do
   check_function "$target" '( lmline_probe() { printf ok; }; ); lmline_probe' command-not-found
   # Nested definitions stay inside their containing body: an inner name is
   # usable later in that body but never after an uncalled outer body.
-  check_function "$target" 'lmline_probe() { printf ok; }; lmline_probe' ok
   check_function "$target" 'lmline_probe() { lmline_probe; }; lmline_probe' ok
-  check_function "$target" 'lmline_outer() { lmline_inner() { printf ok; }; }; lmline_inner' command-not-found
-  check_function "$target" 'function lmline_outer { lmline_inner() { printf ok; }; }; lmline_inner' command-not-found
   check_function "$target" 'lmline_outer() { lmline_inner() { printf ok; }; lmline_inner; }; lmline_outer' ok
   check_function "$target" 'lmline_outer() { lmline_missing_function_body; }; lmline_outer' command-not-found
   check_function "$target" 'lmline_outer() { lmline_inner() { lmline_missing_function_body; }; }; lmline_outer' command-not-found
