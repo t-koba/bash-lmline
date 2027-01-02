@@ -431,6 +431,8 @@ probe() {
   return 0
 }
 preview_words() {
+  # Exercise 1-based candidate lookup with the caller's option enabled.
+  setopt localoptions KSH_ARRAYS
   __LMLINE_ZSH_CANDIDATES=('echo one  two')
   __LMLINE_ZSH_RISKS=(low)
   __LMLINE_ZSH_REASONS=(-)

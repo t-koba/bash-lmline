@@ -598,8 +598,8 @@ __lmline_zsh_begin_request() {
 # they are decoded here to their inert multi-line form (inserted, never executed).
 __lmline_zsh_set_candidates() {
   local output=$1 payload risk reason flags candidate rest decoded
-  # Zsh needs byte matching as well as the C locale; restore options on return.
-  setopt localoptions nomultibyte
+  # Protocol decoding and candidate arrays use byte matching and Zsh indexing.
+  setopt localoptions nomultibyte noksharrays
   local LC_ALL=C
   __lmline_zsh_clear_candidates
   for payload in "${(@f)output}"; do
@@ -1316,6 +1316,7 @@ candidate=${(q)candidate}"
 # Applies the candidate at the given index using the engine's risk/flag
 # annotations; no per-apply risk bridge call.
 __lmline_zsh_apply_index() {
+  setopt localoptions noksharrays
   local index=$1
   __LMLINE_ZSH_INDEX=$index
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}
@@ -1535,6 +1536,7 @@ __lmline_zsh_render_candidate() {
 }
 
 __lmline_zsh_preview_message() {
+  setopt localoptions noksharrays
   local REPLY
   local index=$__LMLINE_ZSH_INDEX
   local candidate=${__LMLINE_ZSH_CANDIDATES[$index]}

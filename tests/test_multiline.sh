@@ -367,6 +367,28 @@ zsh_status=0
 zsh -f -i "$tmp/zsh_front.zsh" "$repo_dir" "$long_enc" "$long_raw" || zsh_status=$?
 (( zsh_status == 0 )) || fail "zsh frontend multiline insertion (status=$zsh_status)"
 
+cat > "$tmp/zsh_ksh_arrays.zsh" <<'ZSHKSH'
+source "$1/lmline/init.zsh" >/dev/null 2>&1
+export LMLINE_RECORD_SUGGESTIONS=0
+setopt KSH_ARRAYS
+__LMLINE_ZSH_LAST_MODE=generate; __LMLINE_ZSH_LAST_ORIGINAL=""
+__lmline_zsh_set_candidates $'lmline-candidate: low\tno matching risk rule\t-\techo solo'
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 1 )) || exit 103
+BUFFER=keep
+__lmline_zsh_apply_index 1
+[[ $BUFFER == 'echo solo' && -o KSH_ARRAYS ]] || exit 104
+__lmline_zsh_set_candidates $'lmline-candidate: low\tno matching risk rule\t-\techo first\nlmline-candidate: low\tno matching risk rule\t-\techo first\nlmline-candidate: low\tno matching risk rule\t-\techo second'
+(( ${#__LMLINE_ZSH_CANDIDATES[@]} == 2 )) || exit 105
+__lmline_zsh_apply_index 1
+[[ $BUFFER == 'echo first' && -o KSH_ARRAYS ]] || exit 106
+__lmline_zsh_apply_index 2
+[[ $BUFFER == 'echo second' && -o KSH_ARRAYS ]] || exit 107
+ZSHKSH
+zsh_status=0
+zsh -f -i "$tmp/zsh_ksh_arrays.zsh" "$repo_dir" || zsh_status=$?
+(( zsh_status == 0 )) || fail "zsh candidate selection with KSH_ARRAYS (status=$zsh_status)"
+ok "zsh candidate parsing and indexing preserve KSH_ARRAYS state"
+
 [[ ! -e "$LMLINE_TEST_EXEC_MARKER" ]] || fail "zsh frontend executed"
 ok "zsh frontend parses, inserts, and comments multi-line without execution"
 else
