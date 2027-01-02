@@ -1003,9 +1003,9 @@ set up the preview, normal immediate insertion and history behavior is used.
 Headless and screen-reader behavior has not been verified.
 
 The request always identifies whether the target shell is Bash or Zsh;
-`LMLINE_INCLUDE_SHELL_CONTEXT` controls optional host and version details, not
-the shell syntax used for candidates. The engine filters candidates before
-printing them:
+`LMLINE_INCLUDE_SHELL_CONTEXT` controls optional shell-version and OS/kernel
+details, not the shell syntax used for candidates. The engine filters
+candidates before printing them:
 
 - single-line candidates as plain lines; multi-line scripts as fenced ```sh
   blocks (one complete block is one candidate; unclosed fences fall back to
@@ -2290,7 +2290,7 @@ redaction. Detailed tables are grouped below.
 | `LMLINE_TOOL_RESULT_SUMMARIZE` | `0` | summarize long multi-round tool history |
 | `LMLINE_TOOL_RESULT_SUMMARY_MIN_CHARS` | `12000` | summarization threshold |
 | `LMLINE_TOOL_RESULT_SUMMARY_MAX_TOKENS` | `300` | summarization token limit |
-| `LMLINE_INCLUDE_SHELL_CONTEXT` | `1` | include the active shell version, `OSTYPE`, and `uname` |
+| `LMLINE_INCLUDE_SHELL_CONTEXT` | `1` | include shell version, `OSTYPE`, OS name, kernel release, and architecture (not host name) |
 | `LMLINE_INCLUDE_CWD_CONTEXT` | `1` | include current directory |
 | `LMLINE_INCLUDE_GIT_CONTEXT` | `1` | include Git root and branch |
 | `LMLINE_INCLUDE_PROJECT_CONTEXT` | `1` | include project type inferred from markers |

@@ -1349,7 +1349,8 @@ __lmline_rank_by_query() {
 # Share this exact rendered value with the async identity key.
 __lmline_uname_context() {
   if command -v uname >/dev/null 2>&1; then
-    uname -a 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
+    # Keep platform details useful for commands without sending the host name.
+    uname -s -r -m 2>/dev/null | __lmline_display_answer | sed 's/^/uname=/'
   fi
 }
 

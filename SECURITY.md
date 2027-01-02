@@ -17,7 +17,10 @@ With the local backend, high-risk commands are refused and medium-risk commands
 require `LMLINE_FIX_ALLOW_MEDIUM=1`. With `microsandbox`, execution requires
 the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
 
-Do not enable a remote provider unless you are comfortable sending shell context to that provider. By default, file contents and shell history are not sent.
+Do not enable a remote provider unless you are comfortable sending shell context
+to that provider. Default shell context includes shell-version and OS/kernel
+details but not the machine hostname. By default, file contents and shell
+history are not sent.
 
 `file_excerpt` is disabled by default. When enabled, the model may request a
 bounded excerpt from any readable NUL-free text file under the current directory.

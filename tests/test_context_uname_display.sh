@@ -8,7 +8,11 @@ bindir="$work/bin"
 mkdir "$bindir"
 cat >"$bindir/uname" <<'UNAME'
 #!/bin/sh
-printf 'synthetic-host\033[2J\n'
+case "$*" in
+  "-s -r -m") printf 'Linux 6.8.1 x86_64\033[2J\n' ;;
+  -a) printf 'Linux synthetic-host 6.8.1 x86_64\033[2J\n' ;;
+  *) printf 'unexpected uname flags: %s\n' "$*" >&2; exit 1 ;;
+esac
 UNAME
 chmod +x "$bindir/uname"
 
@@ -18,8 +22,11 @@ PATH="$bindir:$PATH" LMLINE_CONFIG_DIR="$work/config" \
   LMLINE_INCLUDE_SUGGESTED_COMMANDS=0 LMLINE_TOOL_MODE=none \
   "$repo_dir/lmline/lmline" context >"$work/out" 2>"$work/err" || fail 'context failed with a local uname stub'
 output=$(cat "$work/out")
-[[ "$output" == *'## shell'* && "$output" == *'uname=synthetic-host'* ]] || fail 'shell section lost ordinary uname context'
+[[ "$output" == *'## shell'* &&
+  "$output" == *'uname=Linux 6.8.1 x86_64'* &&
+  "$output" != *'synthetic-host'* ]] ||
+  fail 'shell context should include OS details without the host name'
 assert_safe_text "$output" 'uname output'
 [[ ! -s "$work/err" ]] || fail 'valid shell context wrote an error'
 
-ok 'shell context filters uname output while retaining ordinary text'
+ok 'shell context keeps OS details without disclosing the host name'
