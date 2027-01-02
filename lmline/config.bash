@@ -273,7 +273,7 @@ __lmline_same_destination() {
 }
 
 __lmline_load_export_file() {
-  local file=$1 line key raw value file_keys= project_owner=${3-}
+  local file=$1 line key raw value file_keys='' project_owner=${3-}
   [[ -f "$file" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" == export\ LMLINE_* ]] || continue
