@@ -1437,7 +1437,7 @@ __lmline_hash_stdin() (
 
 __lmline_request_key() (
   set -o pipefail
-  local request_mode=$1 line=$2 physical_cwd_key='' uname_key='' exported_functions=''
+  local request_mode=$1 line=$2 exported_functions='' digest
   # Keep exported bodies out of hash subprocesses without changing caller
   # definitions or lookup semantics; unexported functions cannot reach them.
   # Use the hardened exported-names collector, which never dispatches caller
@@ -1447,8 +1447,9 @@ __lmline_request_key() (
   # the snapshot so policy helpers are included too.
   __lmline_require_policy_support || return 1
   exported_functions=$(__lmline_collect_exported_functions 2>/dev/null) || return 1
-  # Sanitize only the hash side of each pipeline: input producers may need
-  # exported helpers in child shells. Keep their lookup and environment intact.
+  # Hash one NUL-framed input so line and path newlines cannot alias fields.
+  # Sanitize only the hash side: context producers may need the caller's
+  # exported helpers and lookup environment.
   __lmline_request_hash_stdin() (
     local exported_functions=$exported_functions name record
     # POSIX mode makes the special builtin take precedence over caller
@@ -1474,34 +1475,26 @@ __lmline_request_key() (
     fi
     __lmline_hash_stdin
   )
-  # Match the rendered pwd -P bytes without exposing the path in the key.
-  if __lmline_context_enabled LMLINE_INCLUDE_CWD_CONTEXT; then
-    physical_cwd_key=$(pwd -P 2>/dev/null | __lmline_request_hash_stdin) || return 1
-    [[ -n "$physical_cwd_key" ]] || return 1
-  fi
-  # Hash the same sanitized and line-normalized `uname=` bytes that the
-  # context renderer emits. Missing or available-empty output hashes as empty;
-  # a present command, rendering, or hash failure cannot establish identity.
-  if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
-    uname_key=$(__lmline_uname_context 2>/dev/null | __lmline_request_hash_stdin 2>/dev/null) || return 1
-    [[ -n "$uname_key" ]] || return 1
-  fi
-  {
-    printf 'prompt_version=%s\n' "${LMLINE_PROMPT_VERSION:-3}"
-    printf 'mode=%s\n' "$request_mode"
-    printf 'line=%s\n' "$line"
-    printf 'pwd=%s\n' "$PWD"
-    if [[ -n "$physical_cwd_key" ]]; then
-      printf 'physical_cwd=%s\n' "$physical_cwd_key"
+  digest=$({
+    printf 'prompt_version\0%s\0mode\0%s\0line\0%s\0pwd\0%s\0' \
+      "${LMLINE_PROMPT_VERSION:-3}" "$request_mode" "$line" "$PWD" || return 1
+    if __lmline_context_enabled LMLINE_INCLUDE_CWD_CONTEXT; then
+      printf 'physical_cwd\0' || return 1
+      pwd -P 2>/dev/null || return 1
+      printf '\0' || return 1
     fi
-    if [[ -n "$uname_key" ]]; then
-      printf 'uname=%s\n' "$uname_key"
+    if __lmline_context_enabled LMLINE_INCLUDE_SHELL_CONTEXT; then
+      printf 'uname\0' || return 1
+      __lmline_uname_context 2>/dev/null || return 1
+      printf '\0' || return 1
     fi
     if [[ -n ${__LMLINE_ZSH_VERSION-} ]]; then
-      printf 'zsh=%s\n' "$__LMLINE_ZSH_VERSION"
+      printf 'zsh\0%s\0' "$__LMLINE_ZSH_VERSION" || return 1
     else
-      printf 'bash=%s\n' "${BASH_VERSION-}"
+      printf 'bash\0%s\0' "${BASH_VERSION-}" || return 1
     fi
-    printf 'ostype=%s\n' "${OSTYPE-}"
-  } | __lmline_request_hash_stdin
+    printf 'ostype\0%s\0' "${OSTYPE-}"
+  } | __lmline_request_hash_stdin) || return 1
+  [[ -n $digest ]] || return 1
+  printf '%s' "$digest"
 )

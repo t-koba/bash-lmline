@@ -503,7 +503,16 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-hash" bash --norc -e -i -c '
     failed=$(__lmline_request_key generate input) && exit 1
     [[ -z "$failed" ]]
     LMLINE_INCLUDE_CWD_CONTEXT=0
+    LMLINE_INCLUDE_SHELL_CONTEXT=0
     [[ -n "$(__lmline_request_key generate input)" ]]
+    # Newlines in the command and PWD must not make distinct request fields
+    # serialize to the same bytes when physical-CWD context is disabled.
+    PWD=
+    line_value=$(printf "%b" "cmd\npwd=")
+    line_key=$(__lmline_request_key generate "$line_value")
+    PWD=$(printf "%b" "\npwd=")
+    pwd_key=$(__lmline_request_key generate cmd)
+    [[ -n "$line_key" && -n "$pwd_key" && "$line_key" != "$pwd_key" ]]
   )
   export PATH="$2/fail-sort-bin:$PATH"
   command -v cksum >/dev/null
