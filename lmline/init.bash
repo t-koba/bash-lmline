@@ -275,13 +275,10 @@ __lmline_current_point_chars() {
   elif (( __LMLINE_READLINE_POINT_IS_CHAR )); then
     __LMLINE_POINT_CHARS=$point
   else
-    local lc_all_set lc_all
-    lc_all_set=${LC_ALL+x}
-    lc_all=${LC_ALL-}
     local LC_ALL
     LC_ALL=C
     prefix=${line:0:point}
-    if [[ $lc_all_set ]]; then LC_ALL=$lc_all; else unset LC_ALL; fi
+    unset LC_ALL
     __LMLINE_POINT_CHARS=${#prefix}
   fi
 }
