@@ -1758,6 +1758,7 @@ set -eu
 while (($#)); do case "$1" in --context-file) context=$2; shift 2;; *) shift;; esac; done
 if grep -qx one "$context"; then name=one; elif grep -qx two "$context"; then name=two; else name=absent; fi
 trap 'printf stopped >"$LMLINE_TEST_MARKERS_DIR/$name.stopped"; exit 143' TERM
+printf '%s\n' "$name" >>"$LMLINE_TEST_MARKERS_DIR/started"
 printf ready >"$LMLINE_TEST_MARKERS_DIR/$name.ready"
 exec 3<>"$LMLINE_TEST_MARKERS_DIR/$name.gate"
 IFS= read -r -t 20 -u 3 release
@@ -1841,13 +1842,26 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   wait "$second"
   __lmline_generate_widget >/dev/null 2>&1
   [[ "$READLINE_LINE" == "echo one" ]]
-  # An unavailable identity cannot reuse a pending request.
+  # An unavailable identity cannot reuse a pending request. Count engine
+  # starts instead of comparing PIDs, which the OS may reuse after cleanup.
   __lmline_project_markers_key() { return 1; }
   READLINE_LINE="# markers"; READLINE_POINT=${#READLINE_LINE}
+  marker_starts=$LMLINE_TEST_MARKERS_DIR/started
+  before=$(wc -l <"$marker_starts"); before=${before//[[:space:]]/}
   __lmline_generate_widget >/dev/null 2>&1
-  first=$__LMLINE_ASYNC_PID
+  for i in {1..200}; do
+    count=$(wc -l <"$marker_starts"); count=${count//[[:space:]]/}
+    (( count > before )) && break
+    sleep 0.05
+  done
+  (( count == before + 1 ))
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$first" ]]
+  for i in {1..200}; do
+    count=$(wc -l <"$marker_starts"); count=${count//[[:space:]]/}
+    (( count > before + 1 )) && break
+    sleep 0.05
+  done
+  (( count == before + 2 ))
 ' _ "$repo_dir" || fail "bash project-marker content identity"
 # Git root and branch, but not working-tree status, determine pending identity.
 mkdir "$widget_tmp/git-probe" "$widget_tmp/git-probe/repo" "$widget_tmp/git-probe/privacy-bin"
