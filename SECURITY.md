@@ -19,8 +19,10 @@ the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
 
 Do not enable a remote provider unless you are comfortable sending shell context
 to that provider. Default shell context includes shell-version and OS/kernel
-details but not the machine hostname. By default, file contents and shell
-history are not sent.
+details but not the machine hostname. The configured list of suggested
+commands is also sent by default; set `LMLINE_INCLUDE_SUGGESTED_COMMANDS=0` to
+omit it. Contents of arbitrary project files and shell history are not sent by
+default.
 
 `file_excerpt` is disabled by default. When enabled, the model may request a
 bounded excerpt from any readable NUL-free text file under the current directory.
