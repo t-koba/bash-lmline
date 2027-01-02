@@ -1641,7 +1641,6 @@ LMLINE_TEST_ASYNC_DIR="$widget_tmp/cancel" LMLINE_CONFIG_DIR="$widget_tmp/config
     READLINE_POINT=${#READLINE_LINE}
     __lmline_generate_widget >/dev/null 2>&1
     [[ "$old_file" != "$__LMLINE_ASYNC_FILE" ]]
-    [[ "$old_pid" != "$__LMLINE_ASYNC_PID" ]]
     [[ "$READLINE_LINE" == "# second" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.engine.stopped"
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.child.stopped"
@@ -1959,16 +1958,16 @@ LMLINE_TEST_GIT_DIR="$widget_tmp/git-probe" LMLINE_TEST_NEWLINE_REPO="$newline_r
   [[ "$key" == "$(__lmline_git_context_key)" ]]
   READLINE_LINE="# git"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
-  first=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/one.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_GIT_DIR/one.ready" ]]
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" == "$first" ]]
+  [[ "$__LMLINE_ASYNC_FILE" == "$first_file" ]]
   git branch -m two
   [[ "$key" != "$(__lmline_git_context_key)" ]]
   __lmline_generate_widget >/dev/null 2>&1
   second=$__LMLINE_ASYNC_PID
-  [[ "$second" != "$first" && -s "$LMLINE_TEST_GIT_DIR/one.stopped" && "$READLINE_LINE" == "# git" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_GIT_DIR/one.stopped" && "$READLINE_LINE" == "# git" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]]
   printf "release\n" >"$LMLINE_TEST_GIT_DIR/two.gate"
@@ -1978,9 +1977,9 @@ LMLINE_TEST_GIT_DIR="$widget_tmp/git-probe" LMLINE_TEST_NEWLINE_REPO="$newline_r
   __lmline_git_context_key() { return 1; }
   READLINE_LINE="# git"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
-  first=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$first" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
 ' _ "$repo_dir" || fail "bash git context identity"
 
 # Replacing a list at the same path invalidates both pending and ready work.
@@ -2039,28 +2038,31 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/list
   READLINE_LINE="# list"; READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >/dev/null 2>&1
-  first_pid=$__LMLINE_ASYNC_PID
+  first_file=$__LMLINE_ASYNC_FILE
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
   # An unchanged PATH reuses pending work; a byte change cancels it.
   path_key=$(__lmline_async_frontend_key generate)
   [[ "$path_key" != *"$PATH"* ]]
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" == "$first_pid" ]]
-  rm -f "$LMLINE_TEST_SUGGESTED_DIR/printf.ready"
+  [[ "$__LMLINE_ASYNC_FILE" == "$first_file" ]]
+  rm -f "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped"
+  first_file=$__LMLINE_ASYNC_FILE
   export PATH="$LMLINE_TEST_SUGGESTED_DIR:$PATH"
   [[ "$path_key" != "$(__lmline_async_frontend_key generate)" ]]
   __lmline_generate_widget >/dev/null 2>&1
-  path_pid=$__LMLINE_ASYNC_PID
-  [[ "$first_pid" != "$path_pid" && "$READLINE_LINE" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
+  path_file=$__LMLINE_ASYNC_FILE
+  [[ "$first_file" != "$path_file" && "$READLINE_LINE" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
-  first_pid=$path_pid
+  first_file=$path_file
+  rm -f "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped"
   printf "sleep \n" >"$LMLINE_SUGGESTED_COMMANDS_FILE"
   [[ "$key" != "$(__lmline_suggested_commands_key)" ]]
   __lmline_generate_widget >/dev/null 2>&1
   second_pid=$__LMLINE_ASYNC_PID
-  [[ "$first_pid" != "$second_pid" && "$READLINE_LINE" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
+  second_file=$__LMLINE_ASYNC_FILE
+  [[ "$first_file" != "$second_file" && "$READLINE_LINE" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
   for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/sleep.ready" ]] && break; sleep 0.05; done
   [[ -s "$LMLINE_TEST_SUGGESTED_DIR/sleep.ready" ]]
   printf "release\n" >"$LMLINE_TEST_SUGGESTED_DIR/sleep.gate"
@@ -2070,12 +2072,12 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   READLINE_LINE="# list"; READLINE_POINT=${#READLINE_LINE}
   printf "printf\n" >"$LMLINE_SUGGESTED_COMMANDS_FILE"
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$second_pid" && "$READLINE_LINE" == "# list" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$second_file" && "$READLINE_LINE" == "# list" ]]
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/missing
   ! __lmline_suggested_commands_key >/dev/null
-  third_pid=$__LMLINE_ASYNC_PID
+  third_file=$__LMLINE_ASYNC_FILE
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$third_pid" && "$READLINE_LINE" == "# list" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$third_file" && "$READLINE_LINE" == "# list" ]]
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/list
   ( sha256sum() { printf "file-digest\nmembership-digest\n"; return 1; }; ! __lmline_suggested_commands_key >/dev/null )
   LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/missing
@@ -2085,13 +2087,13 @@ LMLINE_TEST_SUGGESTED_DIR="$widget_tmp/suggested" LMLINE_CONFIG_DIR="$widget_tmp
   __lmline_generate_widget >/dev/null 2>&1
   [[ -n "$__LMLINE_ASYNC_KEY" ]]
   __lmline_async_frontend_key() { return 1; }
-  failed_pid=$__LMLINE_ASYNC_PID
+  failed_file=$__LMLINE_ASYNC_FILE
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$failed_pid" && "$READLINE_LINE" == "# list" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$failed_file" && "$READLINE_LINE" == "# list" ]]
   __lmline_async_frontend_key() { return 0; }
-  failed_pid=$__LMLINE_ASYNC_PID
+  failed_file=$__LMLINE_ASYNC_FILE
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_PID" != "$failed_pid" && "$READLINE_LINE" == "# list" ]]
+  [[ "$__LMLINE_ASYNC_FILE" != "$failed_file" && "$READLINE_LINE" == "# list" ]]
 ' _ "$repo_dir" || fail "bash suggested-command content identity"
 # Availability changes inside an existing PATH directory invalidate pending work.
 mkdir "$widget_tmp/availability" "$widget_tmp/availability/bin"
