@@ -1423,10 +1423,13 @@ if [[ ${CHECK_ASYNC_ALIAS:-0} == 1 ]]; then
   grep -Fxq lmline-async-demo <<<"$LMLINE_SHELL_ALIASES" || exit 1
 fi
 sleep 0.3
-printf 'lmline-candidate: low\tno matching risk rule\t-\techo one\nlmline-candidate: low\tno matching risk rule\t-\techo two\n'
+printf 'lmline-candidate: low\tno matching risk rule\t-\ttouch "%s"\nlmline-candidate: low\tno matching risk rule\t-\techo one\n' "$LMLINE_TEST_ASYNC_MARKER"
 EOF
 chmod +x "$widget_tmp/engine-async"
-LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-async" LMLINE_HISTORY_DIR="$widget_tmp/history" bash --norc -e -i -c '
+rm -f "$widget_tmp/async-command-called"
+LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp/engine-async" \
+  LMLINE_HISTORY_DIR="$widget_tmp/history" LMLINE_TEST_ASYNC_MARKER="$widget_tmp/async-command-called" \
+  bash --norc -e -i -c '
   PROMPT_COMMAND="seen=\$?; # prompt"
   LMLINE_ASYNC_NOTIFY=1
   source "$1/lmline/init.bash"
@@ -1448,7 +1451,10 @@ LMLINE_CONFIG_DIR="$widget_tmp/config" LMLINE_ASYNC=1 LMLINE_ENGINE="$widget_tmp
   READLINE_LINE="# say one"
   READLINE_POINT=${#READLINE_LINE}
   __lmline_generate_widget >"$widget_tmp/async2.out" 2>"$widget_tmp/async2.err"
-  [[ "$READLINE_LINE" == "echo one" && $PROMPT_COMMAND == "seen=\$?; # prompt" ]]
+  [[ "$READLINE_LINE" == "touch \"$LMLINE_TEST_ASYNC_MARKER\"" && $PROMPT_COMMAND == "seen=\$?; # prompt" ]]
+  [[ ! -e "$LMLINE_TEST_ASYNC_MARKER" ]]
+  __lmline_next_widget >"$widget_tmp/async-cycle.out" 2>"$widget_tmp/async-cycle.err"
+  [[ "$READLINE_LINE" == "echo one" && ! -e "$LMLINE_TEST_ASYNC_MARKER" ]]
 ' _ "$repo_dir" || fail "async widget"
 # Bash 5 executes PROMPT_COMMAND arrays element-by-element. The notice must
 # follow all caller hooks and remove only its own array element afterwards.
