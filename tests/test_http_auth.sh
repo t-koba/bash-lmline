@@ -162,4 +162,39 @@ route=boundary
 export LMLINE_API_KEY_FILE="$tmp/key"
 printf '%s\n' "$canary" >"$LMLINE_API_KEY_FILE"
 check_route allow 1
-ok 'API-key HTTP transport policy protects context and credentials across inference, discovery, refresh, and doctor'
+
+# A nested key-only project file must not reattach a credential to a route
+# declared without it by the Git-root project file.
+project_root="$tmp/project"
+mkdir -p "$project_root/sub"
+git -C "$project_root" init -q
+printf '%s\n' "export LMLINE_BASE_URL='https://project.test.invalid/v1'" >"$project_root/.lmline.bash"
+printf '%s\n' "export LMLINE_API_KEY_FILE='$tmp/key'" >"$project_root/sub/.lmline.bash"
+export LMLINE_PROJECT_CONFIG=1 LMLINE_CONFIG_DIR="$tmp/config" LMLINE_ALLOW_INSECURE_HTTP=0
+route=generate
+cd "$project_root/sub"
+check_route allow 0
+
+# A nested key-only file cannot replace a key paired with the root route.
+printf '%s\n' 'SYNTHETIC-ROOT-KEY' >"$tmp/root-key"
+printf '%s\n' \
+  "export LMLINE_BASE_URL='https://root-paired.test.invalid/v1'" \
+  "export LMLINE_API_KEY_FILE='$tmp/root-key'" >"$project_root/.lmline.bash"
+: >"$project_root/sub/.lmline.bash"
+check_route allow 1
+printf '%s\n' "export LMLINE_API_KEY_FILE='$tmp/key'" >"$project_root/sub/.lmline.bash"
+check_route allow 0
+
+# A catalog and key paired in a nested file cannot authorize the still-active
+# unkeyed base declared by the Git-root file.
+printf '%s\n' "export LMLINE_BASE_URL='https://project.test.invalid/v1'" >"$project_root/.lmline.bash"
+printf '%s\n' "export LMLINE_MODELS_URL='https://catalog.test.invalid/models'" \
+  "export LMLINE_API_KEY_FILE='$tmp/key'" >"$project_root/sub/.lmline.bash"
+route=discover
+check_route allow 0
+
+# A nested file that declares both its own base and key remains usable.
+printf '%s\n' "export LMLINE_BASE_URL='https://nested.test.invalid/v1'" \
+  "export LMLINE_API_KEY_FILE='$tmp/key'" >"$project_root/sub/.lmline.bash"
+check_route allow 1
+ok 'API-key HTTP transport protects context and credentials across request paths and binds project credentials to their routes'

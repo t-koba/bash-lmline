@@ -273,7 +273,7 @@ __lmline_same_destination() {
 }
 
 __lmline_load_export_file() {
-  local file=$1 line key raw value file_keys=
+  local file=$1 line key raw value file_keys= project_owner=${3-}
   [[ -f "$file" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" == export\ LMLINE_* ]] || continue
@@ -304,6 +304,17 @@ __lmline_load_export_file() {
       ! __lmline_key_in_list "$file_keys" LMLINE_API_KEY_FILE; then
       export LMLINE_API_KEY_FILE=''
       file_keys+=$'LMLINE_API_KEY_FILE\n'
+    fi
+    # Keep file provenance for the effective route and credential. A later
+    # key-only file cannot silently replace a key paired with another route.
+    if __lmline_key_in_list "$file_keys" LMLINE_BASE_URL; then
+      __LMLINE_PROJECT_BASE_OWNER=$project_owner
+    fi
+    if __lmline_key_in_list "$file_keys" LMLINE_MODELS_URL; then
+      __LMLINE_PROJECT_MODELS_OWNER=$project_owner
+    fi
+    if __lmline_key_in_list "$file_keys" LMLINE_API_KEY_FILE; then
+      __LMLINE_PROJECT_KEY_OWNER=$project_owner
     fi
   fi
   __LMLINE_LOAD_KEYS+="$file_keys"
@@ -596,7 +607,7 @@ __lmline_init_dirs() {
 # set the gate. Reconcile settings before checking consent so removing the
 # opt-in also drops stale project-owned values.
 __lmline_load_all_config() {
-  local config_dir=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline} root
+  local config_dir=${LMLINE_CONFIG_DIR:-$HOME/.config/lmline} root key_mismatch=0
   __lmline_capture_env_baseline
   __lmline_sync_project_config_consent
   __lmline_restore_project_config_caller
@@ -607,14 +618,30 @@ __lmline_load_all_config() {
   __LMLINE_PROJECT_CKSUM=no-project-config
   if [[ "${LMLINE_PROJECT_CONFIG:-0}" == 1 ]]; then
     __LMLINE_PROJECT_FILES_APPLIED=1
+    __LMLINE_PROJECT_BASE_OWNER=none
+    __LMLINE_PROJECT_MODELS_OWNER=none
+    __LMLINE_PROJECT_KEY_OWNER=none
     # Hash the bytes about to be applied, not a later read of the files: an
     # atomic save between load and hash must stay detectable on the next call.
     __lmline_find_project_root
     __LMLINE_PROJECT_CKSUM=$(__lmline_project_cksum "$root" 2>/dev/null) || __LMLINE_PROJECT_CKSUM=
     if [[ -n $root ]]; then
-      __lmline_load_export_file "$root/.lmline.bash" project
+      __lmline_load_export_file "$root/.lmline.bash" project root
     fi
-    __lmline_load_export_file "$PWD/.lmline.bash" project
+    __lmline_load_export_file "$PWD/.lmline.bash" project pwd
+    # One API key is shared by inference and catalog requests; it must be
+    # paired with every project file that owns an effective destination.
+    if [[ -n ${LMLINE_API_KEY_FILE-} ]]; then
+      if [[ $__LMLINE_PROJECT_BASE_OWNER != none &&
+            $__LMLINE_PROJECT_KEY_OWNER != "$__LMLINE_PROJECT_BASE_OWNER" ]] ||
+         [[ $__LMLINE_PROJECT_MODELS_OWNER != none &&
+            $__LMLINE_PROJECT_KEY_OWNER != "$__LMLINE_PROJECT_MODELS_OWNER" ]]; then
+        key_mismatch=1
+      fi
+    fi
+    if ((key_mismatch)); then
+      export LMLINE_API_KEY_FILE=''
+    fi
     __lmline_reconcile_config_load
   fi
   # Widget settings are not the environment of the next standalone CLI.
