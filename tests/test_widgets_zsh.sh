@@ -713,7 +713,6 @@ EOF
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     [[ "$old_file" != "$__LMLINE_ZSH_ASYNC_FILE" ]]
-    [[ "$old_pid" != "$__LMLINE_ZSH_ASYNC_PID" ]]
     [[ "$BUFFER" == "# second" ]]
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.engine.stopped"
     wait_for_file "$LMLINE_TEST_ASYNC_DIR/first.child.stopped"
@@ -795,6 +794,7 @@ EOF
     CURSOR=0
     lmline-zsh-generate-widget >/dev/null 2>&1
     first_pid=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for ((i=0; i<LMLINE_TEST_CURSOR_WAIT_SECONDS * 20; i++)); do
       [[ -s "$LMLINE_TEST_CURSOR_DIR/point-0.ready" ]] && break
       sleep 0.05
@@ -809,7 +809,7 @@ EOF
     CURSOR=3
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$second_pid" != 0 && "$second_pid" != "$first_pid" && "$BUFFER" == "echo cursor" ]]
+    [[ "$second_pid" != 0 && "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && "$BUFFER" == "echo cursor" ]]
     [[ -s "$LMLINE_TEST_CURSOR_DIR/point-0.stopped" && ! -e "$LMLINE_TEST_CURSOR_DIR/point-0.finished" ]]
     ! kill -0 "$first_pid" 2>/dev/null
     for ((i=0; i<LMLINE_TEST_CURSOR_WAIT_SECONDS * 20; i++)); do
@@ -897,6 +897,7 @@ EOF
     BUFFER="# markers"; CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s one.ready ]] && break; sleep 0.05; done
     [[ -s one.ready ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -907,7 +908,7 @@ EOF
     second=$__LMLINE_ZSH_ASYNC_PID
     # The engine writes its marker from a TERM trap, so wait for the descendant.
     for i in {1..200}; do [[ -s "$LMLINE_TEST_MARKERS_DIR/one.stopped" ]] && break; sleep 0.05; done
-    [[ "$second" != "$first" && -s one.stopped && "$BUFFER" == "# markers" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && -s one.stopped && "$BUFFER" == "# markers" ]]
     for i in {1..200}; do [[ -s two.ready ]] && break; sleep 0.05; done
     [[ -s two.ready ]]
     printf "release\n" >two.gate
@@ -921,6 +922,7 @@ EOF
     BUFFER="# markers"; CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s absent.ready ]] && break; sleep 0.05; done
     [[ -s absent.ready ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -931,7 +933,7 @@ EOF
     second=$__LMLINE_ZSH_ASYNC_PID
     # The engine writes its marker from a TERM trap, so wait for the descendant.
     for i in {1..200}; do [[ -s "$LMLINE_TEST_MARKERS_DIR/absent.stopped" ]] && break; sleep 0.05; done
-    [[ "$second" != "$first" && -s absent.stopped && "$BUFFER" == "# markers" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && -s absent.stopped && "$BUFFER" == "# markers" ]]
     ! kill -0 "$first" 2>/dev/null
     for i in {1..200}; do [[ -s one.ready ]] && break; sleep 0.05; done
     [[ -s one.ready ]]
@@ -957,7 +959,7 @@ EOF
     lmline-zsh-generate-widget >/dev/null 2>&1
     second=$__LMLINE_ZSH_ASYNC_PID
     second_file=$__LMLINE_ZSH_ASYNC_FILE
-    [[ "$second" != "$first" && "$BUFFER" == "# markers" ]]
+    [[ "$second_file" != "$first_file" && "$BUFFER" == "# markers" ]]
     for i in {1..200}; do [[ -e "$second_file.key.failed" ]] && break; sleep 0.05; done
     [[ -e "$second_file.key.failed" && ! -e "$second_file.key" ]]
     printf "release\n" >one.gate
@@ -1025,6 +1027,7 @@ EOF
     BUFFER="# git"; CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/one.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_GIT_DIR/one.ready" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -1033,7 +1036,7 @@ EOF
     [[ "$key" != "$(__lmline_zsh_git_context_key)" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
     second=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$second" != "$first" && -s "$LMLINE_TEST_GIT_DIR/one.stopped" && "$BUFFER" == "# git" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_GIT_DIR/one.stopped" && "$BUFFER" == "# git" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]]
     printf "release\n" >"$LMLINE_TEST_GIT_DIR/two.gate"
@@ -1058,7 +1061,7 @@ EOF
     lmline-zsh-generate-widget >/dev/null 2>&1
     second=$__LMLINE_ZSH_ASYNC_PID
     second_file=$__LMLINE_ZSH_ASYNC_FILE
-    [[ "$second" != "$first" && "$BUFFER" == "# git" ]]
+    [[ "$second_file" != "$first_file" && "$BUFFER" == "# git" ]]
     for i in {1..200}; do [[ -e "$second_file.key.failed" ]] && break; sleep 0.05; done
     [[ -e "$second_file.key.failed" && ! -e "$second_file.key" ]]
     printf "release\n" >"$LMLINE_TEST_GIT_DIR/two.gate"
@@ -1226,6 +1229,7 @@ EOF
     BUFFER="# list"; CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first_pid=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
     # An unchanged PATH reuses pending work; a byte change cancels it.
@@ -1237,16 +1241,17 @@ EOF
     export PATH="$LMLINE_TEST_SUGGESTED_DIR:$PATH"
     [[ "$frontend_key" != "$(__lmline_zsh_frontend_key)" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
-    path_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$first_pid" != "$path_pid" && "$BUFFER" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
+    path_file=$__LMLINE_ZSH_ASYNC_FILE
+    [[ "$first_file" != "$path_file" && "$BUFFER" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_SUGGESTED_DIR/printf.ready" ]]
-    first_pid=$path_pid
+    first_file=$path_file
     printf "sleep \n" >"$LMLINE_USER_RULES_DIR/suggested_commands.txt"
     [[ "$key" != "$(__lmline_zsh_suggested_commands_key)" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$first_pid" != "$second_pid" && "$BUFFER" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
+    second_file=$__LMLINE_ZSH_ASYNC_FILE
+    [[ "$first_file" != "$second_file" && "$BUFFER" == "# list" && -s "$LMLINE_TEST_SUGGESTED_DIR/printf.stopped" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SUGGESTED_DIR/sleep.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_SUGGESTED_DIR/sleep.ready" ]]
     printf "release\n" >"$LMLINE_TEST_SUGGESTED_DIR/sleep.gate"
@@ -1256,7 +1261,7 @@ EOF
     BUFFER="# list"; CURSOR=${#BUFFER}
     printf "printf\n" >"$LMLINE_USER_RULES_DIR/suggested_commands.txt"
     lmline-zsh-generate-widget >/dev/null 2>&1
-    [[ "$__LMLINE_ZSH_ASYNC_PID" != "$second_pid" && "$BUFFER" == "# list" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$second_file" && "$BUFFER" == "# list" ]]
     # Wait for the pending printf key so the missing-file restart is decided
     # by exact live revalidation, not by a still-preparing supervisor.
     printf_wait=$__LMLINE_ZSH_ASYNC_FILE
@@ -1264,10 +1269,9 @@ EOF
     [[ -s "$printf_wait.key" ]]
     typeset -g LMLINE_SUGGESTED_COMMANDS_FILE=$LMLINE_TEST_SUGGESTED_DIR/missing
     ! __lmline_zsh_suggested_commands_key >/dev/null
-    third_pid=$__LMLINE_ZSH_ASYNC_PID
     lmline-zsh-generate-widget >/dev/null 2>&1
     third_file=$__LMLINE_ZSH_ASYNC_FILE
-    [[ "$__LMLINE_ZSH_ASYNC_PID" != "$third_pid" && "$BUFFER" == "# list" ]]
+    [[ "$third_file" != "$printf_wait" && "$BUFFER" == "# list" ]]
     for i in {1..200}; do [[ -e "$third_file.key.failed" ]] && break; sleep 0.05; done
     [[ -e "$third_file.key.failed" && ! -e "$third_file.key" ]]
     ! __lmline_zsh_async_read_key
@@ -1285,21 +1289,19 @@ EOF
     [[ -n "$__LMLINE_ZSH_ASYNC_KEY" ]]
     LMLINE_DIR=$LMLINE_TEST_SUGGESTED_DIR/../fail-components
     export LMLINE_TEST_IDENTITY_FAILURE=frontend-fail
-    failed_pid=$__LMLINE_ZSH_ASYNC_PID
-    lmline-zsh-generate-widget >/dev/null 2>&1
     failed_file=$__LMLINE_ZSH_ASYNC_FILE
-    [[ "$__LMLINE_ZSH_ASYNC_PID" != "$failed_pid" && "$BUFFER" == "# list" ]]
-    for i in {1..200}; do [[ -e "$failed_file.key.failed" ]] && break; sleep 0.05; done
-    [[ -e "$failed_file.key.failed" && ! -e "$failed_file.key" ]]
+    lmline-zsh-generate-widget >/dev/null 2>&1
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$failed_file" && "$BUFFER" == "# list" ]]
+    for i in {1..200}; do [[ -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" ]] && break; sleep 0.05; done
+    [[ -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" && ! -e "$__LMLINE_ZSH_ASYNC_FILE.key" ]]
     ! __lmline_zsh_async_read_key
     [[ -z "$__LMLINE_ZSH_ASYNC_KEY" ]]
     export LMLINE_TEST_IDENTITY_FAILURE=frontend-empty
-    failed_pid=$__LMLINE_ZSH_ASYNC_PID
-    lmline-zsh-generate-widget >/dev/null 2>&1
     failed_file=$__LMLINE_ZSH_ASYNC_FILE
-    [[ "$__LMLINE_ZSH_ASYNC_PID" != "$failed_pid" && "$BUFFER" == "# list" ]]
-    for i in {1..200}; do [[ -e "$failed_file.key.failed" ]] && break; sleep 0.05; done
-    [[ -e "$failed_file.key.failed" && ! -e "$failed_file.key" ]]
+    lmline-zsh-generate-widget >/dev/null 2>&1
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$failed_file" && "$BUFFER" == "# list" ]]
+    for i in {1..200}; do [[ -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" ]] && break; sleep 0.05; done
+    [[ -e "$__LMLINE_ZSH_ASYNC_FILE.key.failed" && ! -e "$__LMLINE_ZSH_ASYNC_FILE.key" ]]
     ! __lmline_zsh_async_read_key
     [[ -z "$__LMLINE_ZSH_ASYNC_KEY" ]]
   ' _ "$repo_dir" || fail "zsh suggested-command content identity"
@@ -1337,6 +1339,7 @@ EOF
     BUFFER="# availability"; CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.ready" && ! -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.members" ]]
     __lmline_zsh_async_read_key; first_key=$__LMLINE_ZSH_ASYNC_KEY
@@ -1351,7 +1354,7 @@ EOF
     # Cancellation is asynchronous: the engine writes its marker from a TERM
     # trap, so wait for it the same way the other cancellation checks do.
     for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]] && break; sleep 0.05; done
-    [[ "$second" != "$first" && "$BUFFER" == "# availability" && -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && "$BUFFER" == "# availability" && -s "$LMLINE_TEST_AVAILABILITY_DIR/absent.stopped" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_AVAILABILITY_DIR/external.ready" ]]
     __lmline_zsh_async_read_key
@@ -1397,6 +1400,7 @@ EOF
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first_pid=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.ready" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -1404,7 +1408,8 @@ EOF
     LMLINE_CANDIDATE_COUNT=2
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$LMLINE_CANDIDATE_COUNT" == 2 && "$second_pid" != "$first_pid" ]]
+    second_file=$__LMLINE_ZSH_ASYNC_FILE
+    [[ "$LMLINE_CANDIDATE_COUNT" == 2 && "$second_file" != "$first_file" ]]
     [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-1.stopped" ]]
     [[ ! -e "$LMLINE_TEST_SETTINGS_DIR/count-1.finished" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-2.ready" ]] && break; sleep 0.05; done
@@ -1414,7 +1419,8 @@ EOF
     printf "export LMLINE_CANDIDATE_COUNT=3\\n" >"$LMLINE_CONFIG_DIR/settings.bash"
     lmline-zsh-generate-widget >/dev/null 2>&1
     third_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$LMLINE_CANDIDATE_COUNT" == 3 && "$third_pid" != "$second_pid" ]]
+    third_file=$__LMLINE_ZSH_ASYNC_FILE
+    [[ "$LMLINE_CANDIDATE_COUNT" == 3 && "$third_file" != "$second_file" ]]
     [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-2.stopped" ]]
     [[ ! -e "$LMLINE_TEST_SETTINGS_DIR/count-2.finished" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_SETTINGS_DIR/count-3.ready" ]] && break; sleep 0.05; done
@@ -1482,6 +1488,7 @@ EOF
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first_pid=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.ready" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -1489,7 +1496,7 @@ EOF
     LMLINE_MODEL=model-two
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$second_pid" != "$first_pid" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" ]]
     [[ -s "$LMLINE_TEST_MODEL_DIR/model-one.stopped" && ! -e "$LMLINE_TEST_MODEL_DIR/model-one.finished" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_MODEL_DIR/model-two.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_MODEL_DIR/model-two.ready" ]]
@@ -1571,6 +1578,7 @@ EOF
       BUFFER="# uname"; CURSOR=${#BUFFER}
       lmline-zsh-generate-widget >/dev/null 2>&1
       first_pid=$__LMLINE_ZSH_ASYNC_PID
+      first_file=$__LMLINE_ZSH_ASYNC_FILE
       name=off; [[ "$enabled" == 0 ]] || name=one
       for i in {1..200}; do [[ -s "$name.ready" ]] && break; sleep 0.05; done
       [[ -s "$name.ready" ]]
@@ -1586,7 +1594,7 @@ EOF
       second_pid=$__LMLINE_ZSH_ASYNC_PID
       [[ "$BUFFER" == "# uname" && ! -e uname-candidate-executed ]]
       if [[ "$enabled" == 1 ]]; then
-        [[ "$second_pid" != "$first_pid" && -s one.stopped && ! -e one.finished ]]
+        [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && -s one.stopped && ! -e one.finished ]]
         ! kill -0 "$first_pid" 2>/dev/null
         name=two
       else
@@ -1646,6 +1654,7 @@ EOF
       BUFFER="# cwd"; CURSOR=${#BUFFER}
       lmline-zsh-generate-widget >/dev/null 2>&1
       first_pid=$__LMLINE_ZSH_ASYNC_PID
+      first_file=$__LMLINE_ZSH_ASYNC_FILE
       name=off; [[ "$enabled" == 0 ]] || name=before
       for i in {1..200}; do [[ -s "$LMLINE_TEST_CWD_DIR/$name.ready" ]] && break; sleep 0.05; done
       [[ -s "$LMLINE_TEST_CWD_DIR/$name.ready" ]]
@@ -1660,7 +1669,7 @@ EOF
       second_pid=$__LMLINE_ZSH_ASYNC_PID
       [[ "$BUFFER" == "# cwd" ]]
       if [[ "$enabled" == 1 ]]; then
-        [[ "$second_pid" != "$first_pid" && -s "$LMLINE_TEST_CWD_DIR/before.stopped" ]]
+        [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_CWD_DIR/before.stopped" ]]
         [[ ! -e "$LMLINE_TEST_CWD_DIR/before.finished" ]]
         ! kill -0 "$first_pid" 2>/dev/null
         name=after
@@ -1713,6 +1722,7 @@ EOF
     CURSOR=${#BUFFER}
     lmline-zsh-generate-widget >/dev/null 2>&1
     first_pid=$__LMLINE_ZSH_ASYNC_PID
+    first_file=$__LMLINE_ZSH_ASYNC_FILE
     for i in {1..200}; do [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.ready" ]] && break; sleep 0.05; done
     [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.ready" && "$BUFFER" == "# engine" ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
@@ -1721,7 +1731,7 @@ EOF
     [[ "${parameters[LMLINE_ENGINE]}" == scalar ]]
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$second_pid" != "$first_pid" && "$BUFFER" == "# engine" ]]
+    [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" && "$BUFFER" == "# engine" ]]
     [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-one.stopped" && ! -e "$LMLINE_TEST_ENGINE_DIR/engine-one.finished" ]]
     ! kill -0 "$first_pid" 2>/dev/null
     for i in {1..200}; do [[ -s "$LMLINE_TEST_ENGINE_DIR/engine-two.ready" ]] && break; sleep 0.05; done
@@ -1784,7 +1794,6 @@ EOF
     available_helper() { printf "body-marker\n" >>"$LMLINE_TEST_FUNCTIONS_DIR/body-ran"; }
     lmline-zsh-generate-widget >/dev/null 2>&1
     second_pid=$__LMLINE_ZSH_ASYNC_PID
-    [[ "$second_pid" != "$first_pid" ]]
     [[ "$__LMLINE_ZSH_ASYNC_FILE" != "$first_file" ]]
     [[ "$BUFFER" == "# helper" ]]
     for i in {1..200}; do [[ -s "$LMLINE_TEST_FUNCTIONS_DIR/first.stopped" ]] && break; sleep 0.05; done
