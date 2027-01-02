@@ -318,6 +318,7 @@ __lmline_zsh_project_cksum() {
 
 # Keep the opt-in prompt hook synchronized with reloaded interactive settings.
 __lmline_zsh_sync_async_notify_hook() {
+  setopt localoptions noksharrays
   typeset -ga precmd_functions
   if [[ "${LMLINE_ASYNC_NOTIFY:-0}" == 1 ]]; then
     if (( ${precmd_functions[(Ie)__lmline_zsh_async_prompt_check]} == 0 )); then
@@ -648,6 +649,7 @@ __lmline_zsh_set_candidates() {
 }
 
 __lmline_zsh_wait_with_spinner() {
+  setopt localoptions noksharrays
   local pid=$1 label=$2 progress_file=${3:-} frame_index=1 tick=0 elapsed=0 interval=${LMLINE_SPINNER_INTERVAL:-0.2} current_label wait_status=0
   local progress_fd= guard_fd= line partial= last_label=
   local -a frames=('.  ' '.. ' '...')
@@ -762,6 +764,7 @@ __lmline_zsh_precompute_bridge_scrub() {
 # Ordinary aliases expand only when the editing shell enables them, so gate
 # the names-only transport on the aliases option; the validator trusts it.
 __lmline_zsh_alias_names() {
+  setopt localoptions noksharrays
   [[ -o aliases ]] || return 0
   local name
   for name in ${(ok)aliases}; do
@@ -772,7 +775,7 @@ __lmline_zsh_alias_names() {
 }
 
 __lmline_zsh_bridge() {
-  setopt localoptions noxtrace noallexport
+  setopt localoptions noxtrace noallexport noksharrays
   local action=$1 mode=${2-} line=${3-} point=${4-0} async_file=${5-} key caller_functions caller_aliases
   [[ $line != *$'\0'* ]] || return 1
   local identity_frame=${6-}
@@ -924,7 +927,7 @@ __lmline_zsh_bridge() {
 # function names (never bodies) travel only on stdin, with explicit framing.
 # Component entry points below share this path for focused identity checks.
 __lmline_zsh_identity_key() {
-  setopt localoptions pipefail noxtrace noallexport
+  setopt localoptions pipefail noxtrace noallexport noksharrays
   local action=$1 mode=${2-} line=${3-} point=${4-} async_file=${5-} frame= caller_functions caller_aliases
   [[ $line != *$'\0'* ]] || return 1
   local -a key_command
@@ -1033,6 +1036,7 @@ __lmline_zsh_identity_key() {
 # Dynamically scoped snapshot inputs belong to identity_key above. Keeping
 # capture in the caller includes the active values of scoped settings.
 __lmline_zsh_identity_frame() {
+  setopt localoptions noksharrays
   local key
   # Preserve logical PWD even if Bash resets it after a directory rename.
   printf '%s\0' "$line" "$PWD" "${+PATH}" "${PATH-}" "$caller_functions" "$caller_aliases" "${LMLINE_PROMPT_VERSION:-3}" "$ZSH_VERSION"

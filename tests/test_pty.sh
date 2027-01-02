@@ -819,6 +819,8 @@ spawn zsh -f
 expect_required "% "
 send "export PS1='ZSH_SPINNER_''READY> '; export LMLINE_CONFIG_DIR=$pty_tmp/zsh-spinner-config LMLINE_ENGINE=$pty_tmp/engine-slow LMLINE_ASYNC=0 LMLINE_SPINNER=1 LMLINE_SPINNER_INTERVAL=0.1\r"
 expect_required "ZSH_SPINNER_READY> "
+send "setopt KSH_ARRAYS\r"
+expect_required "ZSH_SPINNER_READY> "
 send "source $repo_dir/lmline/init.zsh\r"
 expect_required "ZSH_SPINNER_READY> "
 send "source $pty_tmp/zsh-hint-gate.zsh\r"

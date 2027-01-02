@@ -95,6 +95,7 @@ EOF
   ok "zsh config bridge skips only an empty initial configuration"
   mkdir -p "$zsh_tmp/home-completion-before" "$zsh_tmp/home-completion-after" "$zsh_tmp/config-completion-before" "$zsh_tmp/config-completion-after"
   HOME="$zsh_tmp/home-completion-before" ZDOTDIR="$zsh_tmp/home-completion-before" LMLINE_CONFIG_DIR="$zsh_tmp/config-completion-before" \
+    LMLINE_ENGINE="$zsh_tmp/engine" LMLINE_ASYNC=0 LMLINE_PROJECT_CONFIG=0 LMLINE_BIND_KEYS=0 LMLINE_ASYNC_NOTIFY=1 \
     zsh -efic '
       completion_dir="$1/lmline/completions"
       setopt KSH_ARRAYS
@@ -109,6 +110,19 @@ EOF
       source "$1/lmline/init.zsh"
       [[ -o KSH_ARRAYS ]]
       (( ${#fpath[@]} == before_count + 1 ))
+      (( ${#precmd_functions[@]} == 1 && ${precmd_functions[0]} == __lmline_zsh_async_prompt_check ))
+      __lmline_zsh_sync_async_notify_hook
+      (( ${#precmd_functions[@]} == 1 && ${precmd_functions[0]} == __lmline_zsh_async_prompt_check ))
+      alias lmline_ksh_test_a="echo one"
+      alias lmline_ksh_test_b="echo two"
+      setopt aliases
+      aliases_seen=$(__lmline_zsh_alias_names)
+      [[ $aliases_seen == *lmline_ksh_test_a* && $aliases_seen == *lmline_ksh_test_b* ]]
+      output=$(__lmline_zsh_bridge generate generate "# say one" 0)
+      [[ $output == "lmline-candidate: low"*"echo zsh-widget" ]]
+      identity=$(__lmline_zsh_frontend_key)
+      [[ $identity =~ "^[0-9a-f]{64}$" ]]
+      [[ -o KSH_ARRAYS ]]
       unsetopt KSH_ARRAYS
       [[ ${fpath[(Ie)$completion_dir]} == 1 ]]
       autoload -Uz compinit
