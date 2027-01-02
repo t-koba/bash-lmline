@@ -729,9 +729,24 @@ send "__hs_ready_precmd() { PS1='READY:'; PROMPT='READY:'; }\r"
 send "precmd_functions+=(__hs_ready_precmd)\r"
 send "PS1='READY:'; PROMPT='READY:'\r"
 stage_expect first-prompt READY:
+# Expose when the widget enters its confirmation read. The prompt is printed
+# first, so waiting for it alone can send Ctrl-C before read has started.
+send {read() { if (( $# == 2 )) && [[ $1 == -r && $2 == reply ]]; then : >"$HS_TMP/zctrlc-read-ready"; fi; builtin read "$@"; }}
+send "\r"
+stage_expect read-wrapper READY:
+set read_ready "$env(HS_TMP)/zctrlc-read-ready"
+file delete -force $read_ready
 send "mark query"
 send "\030\010"
 stage_expect proceed {Proceed? [y/N] }
+set stage {Ctrl-C read-ready}
+set deadline [expr {[clock milliseconds] + 1000}]
+while {![file exists $read_ready] && [clock milliseconds] < $deadline} { after 10 }
+if {![file exists $read_ready]} {
+  puts stderr {timed out waiting for the confirmation read to start}
+  exit 1
+}
+set stage {Ctrl-C redraw}
 send "\003"
 # A ZLE abort redraws the interrupted line, then a fresh prompt follows.
 # Wait for both before probing: typeahead sent during the interrupt can
