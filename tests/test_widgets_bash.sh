@@ -1757,7 +1757,6 @@ set -eu
 while (($#)); do case "$1" in --context-file) context=$2; shift 2;; *) shift;; esac; done
 if grep -qx one "$context"; then name=one; elif grep -qx two "$context"; then name=two; else name=absent; fi
 trap 'printf stopped >"$LMLINE_TEST_MARKERS_DIR/$name.stopped"; exit 143' TERM
-printf '%s\n' "$name" >>"$LMLINE_TEST_MARKERS_DIR/started"
 printf ready >"$LMLINE_TEST_MARKERS_DIR/$name.ready"
 exec 3<>"$LMLINE_TEST_MARKERS_DIR/$name.gate"
 IFS= read -r -t 20 -u 3 release
@@ -1841,26 +1840,19 @@ LMLINE_TEST_MARKERS_DIR="$widget_tmp/markers" LMLINE_CONFIG_DIR="$widget_tmp/con
   wait "$second"
   __lmline_generate_widget >/dev/null 2>&1
   [[ "$READLINE_LINE" == "echo one" ]]
-  # An unavailable identity cannot reuse a pending request. Count engine
-  # starts instead of comparing PIDs, which the OS may reuse after cleanup.
+  # An unavailable identity cannot reuse a pending request; use fixture
+  # markers and the unique request file rather than process IDs.
   __lmline_project_markers_key() { return 1; }
   READLINE_LINE="# markers"; READLINE_POINT=${#READLINE_LINE}
-  marker_starts=$LMLINE_TEST_MARKERS_DIR/started
-  before=$(wc -l <"$marker_starts"); before=${before//[[:space:]]/}
+  rm -f "$LMLINE_TEST_MARKERS_DIR/one.ready" "$LMLINE_TEST_MARKERS_DIR/one.stopped"
   __lmline_generate_widget >/dev/null 2>&1
-  for i in {1..200}; do
-    count=$(wc -l <"$marker_starts"); count=${count//[[:space:]]/}
-    (( count > before )) && break
-    sleep 0.05
-  done
-  (( count == before + 1 ))
+  first_file=$__LMLINE_ASYNC_FILE
+  for i in {1..200}; do [[ -s "$LMLINE_TEST_MARKERS_DIR/one.ready" ]] && break; sleep 0.05; done
+  [[ -s "$LMLINE_TEST_MARKERS_DIR/one.ready" ]]
+  rm -f "$LMLINE_TEST_MARKERS_DIR/one.ready"
   __lmline_generate_widget >/dev/null 2>&1
-  for i in {1..200}; do
-    count=$(wc -l <"$marker_starts"); count=${count//[[:space:]]/}
-    (( count > before + 1 )) && break
-    sleep 0.05
-  done
-  (( count == before + 2 ))
+  for i in {1..200}; do [[ -s "$LMLINE_TEST_MARKERS_DIR/one.ready" && -s "$LMLINE_TEST_MARKERS_DIR/one.stopped" ]] && break; sleep 0.05; done
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_MARKERS_DIR/one.ready" && -s "$LMLINE_TEST_MARKERS_DIR/one.stopped" ]]
 ' _ "$repo_dir" || fail "bash project-marker content identity"
 # Git root and branch, but not working-tree status, determine pending identity.
 mkdir "$widget_tmp/git-probe" "$widget_tmp/git-probe/repo" "$widget_tmp/git-probe/privacy-bin"
@@ -1976,10 +1968,15 @@ LMLINE_TEST_GIT_DIR="$widget_tmp/git-probe" LMLINE_TEST_NEWLINE_REPO="$newline_r
   [[ "$READLINE_LINE" == "echo two" ]]
   __lmline_git_context_key() { return 1; }
   READLINE_LINE="# git"; READLINE_POINT=${#READLINE_LINE}
+  rm -f "$LMLINE_TEST_GIT_DIR/two.ready" "$LMLINE_TEST_GIT_DIR/two.stopped"
   __lmline_generate_widget >/dev/null 2>&1
   first_file=$__LMLINE_ASYNC_FILE
+  for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]] && break; sleep 0.05; done
+  [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" ]]
+  rm -f "$LMLINE_TEST_GIT_DIR/two.ready"
   __lmline_generate_widget >/dev/null 2>&1
-  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" ]]
+  for i in {1..200}; do [[ -s "$LMLINE_TEST_GIT_DIR/two.ready" && -s "$LMLINE_TEST_GIT_DIR/two.stopped" ]] && break; sleep 0.05; done
+  [[ "$__LMLINE_ASYNC_FILE" != "$first_file" && -s "$LMLINE_TEST_GIT_DIR/two.ready" && -s "$LMLINE_TEST_GIT_DIR/two.stopped" ]]
 ' _ "$repo_dir" || fail "bash git context identity"
 
 # Replacing a list at the same path invalidates both pending and ready work.
