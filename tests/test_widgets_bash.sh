@@ -1007,8 +1007,8 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-function" LMLINE_ASYNC=0 LMLINE_ENGINE="$w
   [[ "$READLINE_LINE" == "lmline/widget-function-probe" ]]
   [[ ! -e "$LMLINE_WIDGET_FUNCTION_MARKER" ]]
 ' _ "$repo_dir" || fail "bash widget hands off function names without executing them"
-# Bash 4.2/4.3 use byte offsets for READLINE_POINT; the engine contract and
-# newer Bash use character offsets. Exercise both sides of the conversion.
+# Bash 4.x use byte offsets for READLINE_POINT; Bash 5+ use character
+# offsets. Exercise the version boundary and both sides of the conversion.
 cat >"$widget_tmp/engine-unicode-point" <<'EOF'
 #!/usr/bin/env bash
 point=0
@@ -1023,6 +1023,13 @@ LMLINE_CONFIG_DIR="$widget_tmp/config-unicode-point" LMLINE_ASYNC=0 \
   LMLINE_ENGINE="$widget_tmp/engine-unicode-point" LMLINE_HISTORY_DIR="$widget_tmp/history-unicode-point" \
   bash --norc -e -i -c '
   source "$1/lmline/init.bash"
+  ! __lmline_readline_point_is_char_version 4 || exit 1
+  __lmline_readline_point_is_char_version 5 || exit 1
+  if __lmline_readline_point_is_char_version "${BASH_VERSINFO[0]}"; then
+    [[ $__LMLINE_READLINE_POINT_IS_CHAR == 1 ]] || exit 1
+  else
+    [[ $__LMLINE_READLINE_POINT_IS_CHAR == 0 ]] || exit 1
+  fi
   multibyte=日本
   if (( ${#multibyte} == 2 )); then
     # Make LC_ALL override a conflicting single-byte LANG to protect the

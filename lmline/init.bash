@@ -260,9 +260,12 @@ __lmline_clear_candidates() {
   __LMLINE_SHOW_CANDIDATE_COUNT=0
 }
 
-# Bash 4.2 and 4.3 expose Readline's byte offset; later Bash versions use
-# character offsets. Keep the engine and saved request state character-based.
-if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+# Bash 5.0 changed bind -x READLINE_POINT from byte offsets to character
+# offsets. Keep the engine and saved request state character-based.
+__lmline_readline_point_is_char_version() {
+  (( $1 >= 5 ))
+}
+if __lmline_readline_point_is_char_version "${BASH_VERSINFO[0]}"; then
   __LMLINE_READLINE_POINT_IS_CHAR=1
 else
   __LMLINE_READLINE_POINT_IS_CHAR=0
