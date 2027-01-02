@@ -19,6 +19,12 @@ the `msb` CLI or a configured `LMLINE_MICROSANDBOX_COMMAND`.
 
 Do not enable a remote provider unless you are comfortable sending shell context to that provider. By default, file contents and shell history are not sent.
 
+`file_excerpt` is disabled by default. When enabled, the model may request a
+bounded excerpt from any readable NUL-free text file under the current directory.
+Filename-search exclusions do not restrict excerpts. Leave the tool disabled
+unless you are willing to send requested file contents, including credentials
+or other sensitive text, to the configured provider.
+
 Candidate validation recognizes exact, unquoted caller alias names only when
 ordinary alias expansion is enabled in the editing shell (Bash `expand_aliases`,
 Zsh `aliases` option), without reading or expanding their definitions. Names can

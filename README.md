@@ -1746,7 +1746,9 @@ search above). Tools can expose extra local facts only when enabled and only whe
 the model calls them. `command_info` is disabled by default because it may run
 a bounded `--version` probe for an allowlisted model-named external program on
 `PATH` and return its output to the model; a fixed list of macOS commands is
-not probed (see SECURITY.md). `file_excerpt` is disabled by default because it reads bounded file content.
+not probed (see SECURITY.md). `file_excerpt` is disabled by default; when enabled,
+it can send requested file content to the provider (see SECURITY.md for its scope
+and sensitive-file warning).
 Suggestion tools provide reference data only; provider tool calls and stale settings
 never enable model-selected shell execution. `git_status`, `command_info`, and `file_excerpt` require exact `1`
 to enable; unset, empty, and any other value leave them disabled.
