@@ -2108,8 +2108,12 @@ if grep -qx lmline-availability-external "$context"; then phase=external; fi
 if grep -qx lmline-availability-alias "$context"; then phase=alias; fi
 grep -E '^lmline-availability-(external|alias)$' "$context" >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.members" || true
 trap 'printf stopped >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.stopped"; exit 143' TERM
-printf ready >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.ready"
 exec 3<>"$LMLINE_TEST_AVAILABILITY_DIR/$phase.gate"
+# Publish readiness at the gate read, not before opening its descriptor.
+read() {
+  printf ready >"$LMLINE_TEST_AVAILABILITY_DIR/$phase.ready"
+  builtin read "$@"
+}
 IFS= read -r -t 20 -u 3 release
 printf 'lmline-candidate: low\t-\t-\techo %s\n' "$phase"
 EOF
