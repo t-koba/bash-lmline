@@ -1505,7 +1505,7 @@ EOF
   mkfifo "$zsh_tmp/uname-change/one.gate" "$zsh_tmp/uname-change/two.gate" "$zsh_tmp/uname-change/off.gate"
   cat >"$zsh_tmp/uname-change/bin/uname" <<'EOF'
 #!/bin/sh
-[ "$#" = 1 ] && [ "$1" = -a ] || exit 97
+[ "$#" = 3 ] && [ "$1" = -s ] && [ "$2" = -r ] && [ "$3" = -m ] || exit 97
 printf invoked >>"$LMLINE_TEST_UNAME_DIR/calls"
 cat "$LMLINE_TEST_UNAME_DIR/output"
 [ ! -e "$LMLINE_TEST_UNAME_DIR/fail" ]
