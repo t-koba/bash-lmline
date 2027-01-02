@@ -3,7 +3,7 @@
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # Risk: pinned ShellCheck covers every supported Bash source/test input with correct source resolution.
 
-# Both lint paths use the same per-file runner on the same ordered manifest.
+# Both lint paths use the same source-context runner on the same ordered manifest.
 # The required path enforces the ShellCheck pin; the local path allows an
 # installed ShellCheck with --allow-unpinned and skips cleanly when none exists.
 
@@ -150,8 +150,8 @@ else:
 PY
 }
 
-# With no arguments lints the full manifest (one bounded, mirrored single-file
-# ShellCheck invocation per target). The required path enforces the pinned
+# With no arguments lints the full manifest, pairing adjacent targets only
+# when their direct source annotations match. The required path enforces the pinned
 # ShellCheck; the local path passes --allow-unpinned for an installed
 # ShellCheck. Both paths share the same runner and manifest.
 # --provision-only verifies the pinned platform asset without linting;

@@ -1,12 +1,14 @@
-# Per-file ShellCheck runner
+# Source-context ShellCheck runner
 
 `tests/test_shellcheck.sh` lints one ordered manifest with this sequential
 runner in both paths: the required pinned path and the local installed path.
-Every manifest occurrence is linted in order in a disposable mirror with the
-current `.shellcheckrc`; only the current target keeps its literal source
-annotations, so direct annotated source context stays available without
-recursive expansion. Inputs and warnings are not dropped. Python 3.9+ is
-required.
+Every occurrence is checked in order in one disposable mirror with the current
+`.shellcheckrc`. Adjacent targets may share one invocation only when their
+literal source declarations and resolution results match, they share an
+in-manifest source, and neither target is a direct source of the other; only
+those invocation targets keep their source annotations. This preserves direct
+source context without recursive expansion.
+Inputs and target diagnostics are not dropped. Python 3.9+ is required.
 
 The required path enforces the ShellCheck 0.11.0 pin. Provision it only with
 `scripts/install-shellcheck.sh`, which verifies the platform asset digest and
@@ -14,11 +16,12 @@ binary version. The local path calls the same `runner.py` on the same ordered
 `shellcheck_inputs` array with `--allow-unpinned` for an installed ShellCheck,
 and skips cleanly when none is installed. No other entry point is supported.
 
-The test harness pipes the runner's sanitized bounded progress to live output
-and `measurement.log`; the complete per-target stdout, stderr, parsed diagnostics,
-status, elapsed time, and per-child peak RSS stay in a JSONL report. The dedicated
+The test harness pipes sanitized bounded progress to live output and
+`measurement.log`. The JSONL report retains the invocation's stdout, stderr,
+status and resource measurements with each target record, along with the
+full invocation diagnostics and exact per-target diagnostics. The dedicated
 macOS ShellCheck job uploads its report and progress log on failure for seven
-days, once the per-file run starts. A local run prints file/line/column/level/message
+days, once the lint starts. A local run prints file/line/column/level/message
 diagnostics and the retained report path on failure; successful local runs
 remove their temporary report directory. GitHub Actions never replays raw
 diagnostic text to live logs.
@@ -46,13 +49,12 @@ failure, per-child rather than cumulative RSS, and mirror path normalization.
 JSONL tests check lossless reconstruction of the in-memory report, header/target
 visibility from running child processes, retention after later tool failure or
 cancellation, and fail-closed flush errors. The real three-file endpoint subset
-is a bounded regression test. A synthetic two-target `-x` probe compares
-grouped diagnostics with each target's per-file result for a shared source; it
-checks CLI diagnostic routing only and leaves the production runner unchanged.
-A drift test checks the production manifest path list/order without invoking
-ShellCheck on the full list. The runner's summary reports source counts from the
-current manifest; each target is a singleton group, so
-`source_counts.max_group_size` is 1.
+is a bounded regression test. A synthetic shared-source pair is compared with
+serial per-target diagnostics; it exercises the production grouping path and
+checks exact target diagnostic parity. A drift test checks the production
+manifest path list/order without invoking ShellCheck on the full list. The
+runner reports source counts and the actual maximum group size; groups contain
+one target or an adjacent pair.
 
 ## Runner entry points
 
@@ -76,66 +78,69 @@ arguments override the environment. The pinned path rejects any version other
 than the pin; `--allow-unpinned` relaxes only that version check.
 
 Use a new output filename for every invocation. Output paths are caller-relative;
-input paths and annotated sources are repository-root-relative. Each target child
-runs with cwd set to a disposable mirror of all production inputs plus the inputs
-named in this run at repository-relative paths, and receives only the current
-relative target. The project `.shellcheckrc` is copied into that mirror and
-passed with `--rcfile`. The runner adds `-x` deliberately. No command-line caller
-supplies `--rcfile`, `--norc`, `-x`, or `--external-sources`. The Python
-module's `rcfile` argument is a fixture-only hook, not a command-line option.
-Every diagnostic `file` path is normalized from the mirror to the canonical
-repository path, so emitted commands and reports contain only canonical paths.
-There is no network/provisioning inside the runner itself.
+input paths and annotated sources are repository-root-relative. Each ShellCheck
+invocation runs with cwd set to a disposable mirror of all production inputs plus
+the inputs named in this run at repository-relative paths. It receives one target,
+or an adjacent pair with identical direct source declarations and no source edge
+between the pair. All other files have source annotations stubbed with the same
+line count, so `-x` retains only each target's direct source context. The project
+`.shellcheckrc` is copied into the mirror and passed with `--rcfile`. No
+command-line caller supplies `--rcfile`, `--norc`, `-x`, or `--external-sources`.
+The Python module's `rcfile` argument is a fixture-only hook, not a command-line
+option. Every diagnostic `file` path is normalized from the mirror to the
+canonical repository path. The runner does no network access or provisioning.
 
 ## Grouping and status
 
-For **each input occurrence**, in manifest order, the runner scans that file's
-literal `# shellcheck source=...` annotations for source counts and resolution
-evidence, then lints that file alone: `entry["group"] = [target]`. There are no
-multi-file context groups. It runs one sequential
-`shellcheck -s bash --format=json -x --rcfile=<mirror>/.shellcheckrc
-<relative-target>` process per target occurrence (plus one version probe), with
-cwd set to a disposable tree mirroring all production inputs and run inputs at
-repository-relative paths. The current target keeps its literal source
-annotations; peers have those annotation lines replaced by same-line-count
-comments, cutting off recursive source expansion while preserving direct source
-context. The mirror and its rc copy are removed after each target. It does not
-compute a transitive closure, follow non-manifest sources, or drop duplicate
-target occurrences. `/dev/null` is counted when annotated but never added to the
-mirror; an explicit `/dev/null` target fails closed as unrepresentable.
+The runner scans each manifest occurrence's literal `# shellcheck source=...`
+annotations and keeps the ordered manifest and duplicate occurrences intact. It
+pairs only **adjacent, distinct targets** with identical source declarations and
+resolution results, with at least one in-manifest source and no direct source
+edge between the pair. Other targets run alone. A pair's members are the only
+files whose source annotations are restored in the mirror; shared dependencies
+and every other peer remain stubbed, so a dependency cannot become a recursive
+source chain merely because its own manifest occurrence is linted separately.
+Non-manifest source declarations are counted but never added to the mirror.
+`/dev/null` is counted when annotated and never added; an explicit `/dev/null`
+target fails closed as unrepresentable.
 
-The child's diagnostics are filtered by **exact canonical target path** after
-each `file` is mapped from the mirror back to the repository path. Context-only
-rows do not determine that target's lint status. Final exit statuses:
+Each invocation runs `shellcheck -s bash --format=json -x
+--rcfile=<mirror>/.shellcheckrc <relative-target> [<relative-target>]`. Its
+full diagnostics and measurement are retained on each member record; the target's
+own diagnostics are filtered by exact canonical path after every output path is
+mapped from the mirror. Pair members share invocation timing and resource
+measurements, marked by `group_count` in progress records. Context-only rows do
+not determine that target's lint status. Final exit statuses:
 
 - **0:** complete, no collected target diagnostics;
 - **1:** complete, at least one collected target diagnostic;
 - **2:** incomplete/tool/wrapper/evidence failure, even if later targets pass.
 
-Child status other than 0/1 (including signals), malformed JSON/diagnostic
-shape or paths, status/JSON disagreement, unexpected stderr, wrong version,
-source-resolution errors, timeout, and output overflow are recorded as errors.
-Every remaining target is still attempted after ordinary tool/target errors.
-The final summary's `complete` must be true before interpreting 0/1 as a lint
-result. Failure to open, write, flush, or close the report returns 2 and prints
-an error; evidence failures stop the run, and an existing output file is never
-overwritten. The output is opened exclusively **before any ShellCheck child
-starts**.
+A group-level child status other than 0/1 (including signals), malformed
+JSON/diagnostic shape or paths, status/JSON disagreement, unexpected stderr,
+wrong version, source-resolution errors, timeout, and output overflow are
+recorded as errors for each member of that invocation. Ordinary tool errors do
+not prevent later groups from running. The final summary's `complete` must be
+true before interpreting 0/1 as a lint result. Failure to open, write, flush, or
+close the report returns 2 and prints an error; evidence failures stop the run,
+and an existing output file is never overwritten. The output is opened
+exclusively **before any ShellCheck child starts**.
 
 ## Evidence and bounds
 
 `--report` writes schema 1 **JSON Lines** (one JSON object per newline), not
 one final JSON document. Records have a `type` and occur in the order
-`header`, `version`, `target_start`, `target`, `summary`. The header and
-version record identify whether the pin is required; local progress does not
-claim a pinned version. Every record is flushed immediately. If the job is
-cancelled or killed, completed lines remain
-readable; the interrupted record may be absent or partial. **Missing or partial
-final summary means incomplete, never success**, even if every visible target
-has status 0. Accept a lint result only with a complete newline-terminated
-summary, `complete: true`, status 0/1, all manifest occurrences recorded in
-order, and successful report writing/process completion. Flushing makes evidence
-available to other processes; this is not an `fsync`/power-loss guarantee.
+`header`, `version`, one or more `target_start`/`target` records per invocation,
+then `summary`; pair members retain manifest order. The header and version record
+identify whether the pin is required; local progress does not claim a pinned
+version. Every record is flushed immediately. If the job is cancelled or killed,
+completed lines remain readable; the interrupted record may be absent or partial.
+**Missing or partial final summary means incomplete, never success**, even if
+every visible target has status 0. Accept a lint result only with a complete
+newline-terminated summary, `complete: true`, status 0/1, all manifest
+occurrences recorded in order, and successful report writing/process completion.
+Flushing makes evidence available to other processes; this is not an
+`fsync`/power-loss guarantee.
 
 Parse each line separately with `json.loads`, dispatching on `type`; do not call
 `json.load` on the whole file. Concatenating the target records'

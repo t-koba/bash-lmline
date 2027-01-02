@@ -141,53 +141,40 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse({1091, 2034, 2154} & codes, report["target_diagnostics"])
 
     def test_grouped_command_preserves_per_target_source_context(self):
-        # This synthetic parity probe does not enable grouping in the runner.
         dependency = self.file("shared.sh", "#!/bin/bash\nshared_value=ok\n")
         relative = os.path.relpath(dependency, runner.ROOT)
         first = self.file("first.sh", f"#!/bin/bash\n# shellcheck source={relative}\n"
-                                       ". /dev/null\nprintf '%s\\n' \"$shared_value\"\n"
+                                       ". /dev/null\nfirst_only=ok\n"
+                                       "printf '%s\\n' \"$first_only\"\n"
+                                       "printf '%s\\n' \"$shared_value\"\n"
                                        "printf '%s\\n' \"$unset_first\"\n")
         second = self.file("second.sh", f"#!/bin/bash\n# shellcheck source={relative}\n"
-                                         ". /dev/null\nprintf '%s\\n' \"$shared_value\"\n"
+                                         ". /dev/null\n"
+                                         "printf '%s\\n' \"$shared_value\"\n"
+                                         "printf '%s\\n' \"$first_only\"\n"
                                          "printf '%s\\n' \"$unset_second\"\n")
         files = [first, second, dependency]
-        baseline = self.run_runner(files)
+        # Separating the pair with its dependency forces the serial baseline.
+        baseline = self.run_runner([first, dependency, second])
         self.assertEqual(baseline["source_counts"]["in_manifest"], 2)
-        for entry in baseline["targets"][:2]:
-            self.assertIn(2154, [row["code"] for row in entry["target_diagnostics"]])
+        baseline_by_target = {entry["target"]: entry for entry in baseline["targets"]}
+        for target in (first, second):
+            entry = baseline_by_target[target]
+            codes = [row["code"] for row in entry["target_diagnostics"]]
+            self.assertIn(2154, codes)
             self.assertFalse(any(row["code"] == 2154 and "shared_value" in row["message"]
                                  for row in entry["target_diagnostics"]))
+        self.assertTrue(any(row["code"] == 2154 and "first_only" in row["message"]
+                            for row in baseline_by_target[second]["target_diagnostics"]))
 
-        root, _, names = runner.stage_sources(set(baseline["manifest"]), None)
-        first_relative, _ = runner.activate_source(root, first)
-        try:
-            second_relative = Path(second).resolve().relative_to(runner.ROOT).as_posix()
-            second_mirror = root / second_relative
-            original = Path(second).read_text().splitlines(keepends=True)
-            staged = second_mirror.read_text().splitlines(keepends=True)
-            self.assertEqual(len(original), len(staged))
-            second_mirror.write_text("".join(
-                source if runner.SOURCE_ANNOTATION.match(source) else copy
-                for source, copy in zip(original, staged)))
-            command = [self.shellcheck, "-s", "bash", "--format=json", "-x",
-                       "--rcfile=" + str(root / ".shellcheckrc"),
-                       first_relative, second_relative]
-            measured = runner.measure(command, cwd=root, timeout=20)
-            self.assertFalse(measured["errors"], measured)
-            self.assertFalse(measured["stderr"], measured)
-            self.assertIn(measured["status"], (0, 1))
-            rows = json.loads(measured["stdout"])
-            self.assertIsInstance(rows, list)
-            allowed = {str((runner.ROOT / name).resolve()) for name in names}
-            for row in rows:
-                row["file"] = runner.real_diagnostic_file(row["file"], root)
-                self.assertIn(row["file"], allowed)
-            self.assertEqual(measured["status"], int(bool(rows)))
-            for entry in baseline["targets"][:2]:
-                target_rows = [row for row in rows if row["file"] == entry["target"]]
-                self.assert_rows(target_rows, entry["target_diagnostics"])
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
+        grouped = self.run_runner(files)
+        self.assertEqual(grouped["targets"][0]["group"], [first, second])
+        self.assertEqual(grouped["targets"][1]["group"], [first, second])
+        self.assertEqual(grouped["targets"][0]["measurement"]["command"][-2:], [first, second])
+        grouped_by_target = {entry["target"]: entry for entry in grouped["targets"]}
+        for target in (first, second):
+            self.assert_rows(grouped_by_target[target]["target_diagnostics"],
+                             baseline_by_target[target]["target_diagnostics"])
 
     def test_pinned_invocation_uses_one_mirrored_input(self):
         dependency = self.file("peer.sh", '#!/bin/bash\n# shellcheck source=/dev/null\n'
@@ -654,7 +641,7 @@ print("[]")
                 self.assertIn("${{ runner.temp }}/lmline-shellcheck-per-file.*/measurement.log", upload)
     def regular_harness(self, fake, files, pinned, fail_tee=False, github_actions=True, extra_env=None):
         # Exercise the actual pinned/unpinned runner route with a two-file
-        # fixture manifest. Both paths use the same per-file runner on the
+        # fixture manifest. Both paths use the same source-context runner on the
         # same ordered inputs; only the unpinned path adds --allow-unpinned.
         # No real lint of the production manifest is invoked here.
         harness = (runner.ROOT / "tests/test_shellcheck.sh").read_text()

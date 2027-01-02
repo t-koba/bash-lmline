@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sequential per-file ShellCheck runner."""
+"""Sequential ShellCheck runner with bounded shared-source pairs."""
 import argparse
 import json
 import os
@@ -56,7 +56,7 @@ def progress_record(record):
         target = relative_target(record["target"])
         measurement = record["measurement"] or {}
         data.update(index=record["index"], target=target, status=record["status"],
-                    tool_status=measurement.get("status"),
+                    group_count=len(record.get("group", [])), tool_status=measurement.get("status"),
                     elapsed_s=measurement.get("elapsed_s"),
                     peak_rss_kib=measurement.get("peak_rss_kib"),
                     target_diagnostic_count=len(record["target_diagnostics"]),
@@ -196,6 +196,29 @@ def sources(target, manifest):
                     declarations.append(dict(line=line_number, source=value, resolved=resolved,
                                              in_manifest=resolved in manifest))
     return declarations
+
+
+def target_groups(manifest, targets):
+    """Pair adjacent targets only when their direct source contexts are identical."""
+    def signature(rows):
+        return tuple(sorted((row["source"], row["resolved"], row["in_manifest"])
+                            for row in rows))
+
+    groups = []
+    index = 0
+    while index < len(manifest):
+        group = [index]
+        if index + 1 < len(manifest):
+            left_sources = targets[index]["sources"]
+            right_sources = targets[index + 1]["sources"]
+            dependencies = {row["resolved"] for row in left_sources if row["in_manifest"]}
+            if (dependencies and signature(left_sources) == signature(right_sources) and
+                    manifest[index] != manifest[index + 1] and
+                    manifest[index] not in dependencies and manifest[index + 1] not in dependencies):
+                group.append(index + 1)
+        groups.append(group)
+        index += len(group)
+    return groups
 
 
 SOURCE_ANNOTATION = re.compile(r"^\s*#\s*shellcheck\s+source=")
@@ -363,87 +386,98 @@ def run(files, shellcheck="shellcheck", *, rcfile=None, cap=OUTPUT_CAP, timeout=
             root, rc_source, names = stage_sources(manifest, rcfile)
         except Exception as exc:
             stage_error = exc
-    source_tree_error = None
+    report["targets"] = []
+    for index, target in enumerate(manifest):
+        entry = dict(index=index, target=target, sources=[], group=[], measurement=None,
+                     group_diagnostics=None, target_diagnostics=[], errors=[])
+        if index in path_errors:
+            entry["errors"].append(path_errors[index])
+        try:
+            entry["sources"] = sources(target, members)
+        except Exception as exc:
+            entry["errors"].append(f"source resolution failure: {type(exc).__name__}: {exc}")
+        report["targets"].append(entry)
+
     try:
+        source_tree_error = None
         allowed = {str(ROOT / name) for name in names}
-        for index, target in enumerate(manifest):
-            entry = dict(index=index, target=target, sources=[], group=[], measurement=None,
-                         group_diagnostics=None, target_diagnostics=[], errors=[])
-            report["targets"].append(entry)
-            if index in path_errors:
-                entry["errors"].append(path_errors[index])
+        for indices in target_groups(manifest, report["targets"]):
+            group_targets = [manifest[index] for index in indices]
+            group_entries = [report["targets"][index] for index in indices]
+            for entry in group_entries:
+                entry["group"] = group_targets
+            group_errors = []
+            group_rows = None
+            measured = None
+            active = []
             try:
-                try:
-                    entry["sources"] = sources(target, members)
-                except Exception as exc:
-                    entry["errors"].append(f"source resolution failure: {type(exc).__name__}: {exc}")
-                entry["group"] = [target]
                 if stage_error is not None:
                     raise ValueError(str(stage_error)) from None
                 if source_tree_error is not None:
                     raise SourceTreeFailure(str(source_tree_error)) from None
-                try:
+                for index, target in zip(indices, group_targets):
                     relative, stubbed = activate_source(root, target)
-                except SourceTreeFailure as exc:
-                    source_tree_error = exc
-                    entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
-                except Exception as exc:
-                    entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
-                else:
-                    command = [shellcheck, "-s", "bash", "--format=json", "-x",
-                               "--rcfile=" + str(root / ".shellcheckrc"), relative]
-                    display = [str(shellcheck), "-s", "bash", "--format=json", "-x",
-                               "--rcfile=" + str(rc_source), target]
-                    try:
-                        if record is not None:
-                            start = dict(index=index, target=relative, group_count=len(entry["group"]))
-                            progress_record(dict(type="target_start", **start))
-                            emit("target_start", start)  # Flush evidence and live sink before Popen.
-                        measured = measure(command, cwd=root, cap=cap, timeout=timeout)
-                        measured = scrub_stub_paths(measured, root)
-                        measured["command"] = display
-                        entry["measurement"] = measured
-                        entry["errors"].extend(measured["errors"])
-                        if measured["status"] not in (0, 1):
-                            entry["errors"].append("tool failure: status is not 0/1")
-                        if measured["stderr"]:
-                            entry["errors"].append("unexpected stderr")
-                        try:
-                            def reject_constant(value):
-                                raise ValueError("non-JSON constant: " + value)
-                            rows = json.loads(measured["stdout"], parse_constant=reject_constant)
-                            required = {"file", "line", "column", "endLine", "endColumn", "level", "code", "message"}
-                            if not isinstance(rows, list) or any(
-                                    not isinstance(row, dict) or not required <= row.keys() for row in rows):
-                                raise ValueError("unexpected diagnostic shape")
-                            for row in rows:
-                                row["file"] = real_diagnostic_file(row["file"], root)
-                                if row["file"] not in allowed:
-                                    raise ValueError("unexpected diagnostic path")
-                            entry["group_diagnostics"] = rows
-                            entry["target_diagnostics"] = [row for row in rows if row["file"] == target]
-                            if measured["status"] in (0, 1) and measured["status"] != int(bool(rows)):
-                                entry["errors"].append("group status disagrees with diagnostics")
-                        except (ValueError, TypeError) as exc:
-                            entry["errors"].append(f"invalid JSON diagnostics: {exc}")
-                    except EvidenceFailure:
-                        raise
-                    except Exception as exc:
-                        entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
-                    finally:
-                        try:
-                            restore_source(root, relative, stubbed)
-                        except SourceTreeFailure as exc:
-                            source_tree_error = exc
-                            entry["errors"].append(
-                                f"target wrapper failure: {type(exc).__name__}: {exc}")
+                    active.append((index, relative, stubbed))
+                if record is not None:
+                    for index, relative, _ in active:
+                        start = dict(index=index, target=relative, group_count=len(group_targets))
+                        progress_record(dict(type="target_start", **start))
+                        emit("target_start", start)  # Flush evidence and live sink before Popen.
+                relatives = [relative for _, relative, _ in active]
+                command = [shellcheck, "-s", "bash", "--format=json", "-x",
+                           "--rcfile=" + str(root / ".shellcheckrc"), *relatives]
+                display = [str(shellcheck), "-s", "bash", "--format=json", "-x",
+                           "--rcfile=" + str(rc_source), *group_targets]
+                measured = measure(command, cwd=root, cap=cap, timeout=timeout)
+                measured = scrub_stub_paths(measured, root)
+                measured["command"] = display
+                group_errors.extend(measured["errors"])
+                if measured["status"] not in (0, 1):
+                    group_errors.append("tool failure: status is not 0/1")
+                if measured["stderr"]:
+                    group_errors.append("unexpected stderr")
+                try:
+                    def reject_constant(value):
+                        raise ValueError("non-JSON constant: " + value)
+                    rows = json.loads(measured["stdout"], parse_constant=reject_constant)
+                    required = {"file", "line", "column", "endLine", "endColumn", "level", "code", "message"}
+                    if not isinstance(rows, list) or any(
+                            not isinstance(row, dict) or not required <= row.keys() for row in rows):
+                        raise ValueError("unexpected diagnostic shape")
+                    for row in rows:
+                        row["file"] = real_diagnostic_file(row["file"], root)
+                        if row["file"] not in allowed:
+                            raise ValueError("unexpected diagnostic path")
+                    group_rows = rows
+                    if measured["status"] in (0, 1) and measured["status"] != int(bool(rows)):
+                        group_errors.append("group status disagrees with diagnostics")
+                except (ValueError, TypeError) as exc:
+                    group_errors.append(f"invalid JSON diagnostics: {exc}")
             except EvidenceFailure:
                 raise
+            except SourceTreeFailure as exc:
+                source_tree_error = exc
+                group_errors.append(f"target wrapper failure: {type(exc).__name__}: {exc}")
             except Exception as exc:
-                entry["errors"].append(f"target wrapper failure: {type(exc).__name__}: {exc}")
-            report["target_diagnostics"].extend(entry["target_diagnostics"])
-            entry["status"] = 2 if entry["errors"] else int(bool(entry["target_diagnostics"]))
-            emit("target", entry)
+                group_errors.append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+            finally:
+                for _, relative, stubbed in reversed(active):
+                    try:
+                        restore_source(root, relative, stubbed)
+                    except SourceTreeFailure as exc:
+                        source_tree_error = exc
+                        group_errors.append(f"target wrapper failure: {type(exc).__name__}: {exc}")
+
+            for entry in group_entries:
+                entry["measurement"] = measured
+                entry["group_diagnostics"] = group_rows
+                if group_rows is not None:
+                    entry["target_diagnostics"] = [
+                        row for row in group_rows if row["file"] == entry["target"]]
+                entry["errors"].extend(group_errors)
+                report["target_diagnostics"].extend(entry["target_diagnostics"])
+                entry["status"] = 2 if entry["errors"] else int(bool(entry["target_diagnostics"]))
+                emit("target", entry)
     finally:
         if root is not None:
             shutil.rmtree(root, ignore_errors=True)
